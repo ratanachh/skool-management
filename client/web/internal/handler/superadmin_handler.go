@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
@@ -29,19 +29,7 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 		token = c.Cookies("access_token")
 	}
 
-	tenants := mock.GetMockSchoolTenants()
-	totalCount := len(tenants)
-
-	if h.client != nil {
-		resp, err := h.client.ListTenants(ctx, token, "all", 1, 20)
-		if err == nil && resp != nil && len(resp.Data) > 0 {
-			tenants = resp.Data
-			totalCount = resp.Meta.Total
-			if totalCount == 0 {
-				totalCount = len(tenants)
-			}
-		}
-	}
+	tenants, totalCount := h.listTenants(ctx, token, "all", 1, 20)
 
 	return Render(c, superadmin.Dashboard(lang, tenants, totalCount, userName))
 }
@@ -67,19 +55,7 @@ func (h *PageHandler) SuperAdminTenants(c *fiber.Ctx) error {
 	status := c.Query("status", "all")
 	page := c.QueryInt("page", 1)
 
-	tenants := mock.GetMockSchoolTenants()
-	totalCount := len(tenants)
-
-	if h.client != nil {
-		resp, err := h.client.ListTenants(ctx, token, status, page, 50)
-		if err == nil && resp != nil && len(resp.Data) > 0 {
-			tenants = resp.Data
-			totalCount = resp.Meta.Total
-			if totalCount == 0 {
-				totalCount = len(tenants)
-			}
-		}
-	}
+	tenants, totalCount := h.listTenants(ctx, token, status, page, 50)
 
 	return Render(c, superadmin.Tenants(lang, tenants, totalCount, userName))
 }
@@ -102,16 +78,28 @@ func (h *PageHandler) SuperAdminTenantsTable(c *fiber.Ctx) error {
 	plan := c.Query("plan")
 	page := c.QueryInt("page", 1)
 
-	tenants := mock.GetMockSchoolTenants()
-	if h.client != nil {
-		resp, err := h.client.ListTenants(ctx, token, status, page, 50)
-		if err == nil && resp != nil && len(resp.Data) > 0 {
-			tenants = resp.Data
-		}
-	}
-
+	tenants, _ := h.listTenants(ctx, token, status, page, 50)
 	filtered := filterTenants(tenants, query, plan)
 	return Render(c, superadmin.TenantListPartial(lang, filtered))
+}
+
+// listTenants fetches a page of tenants from the gateway, returning the page and the total count.
+// A failed call is logged and shows as an empty list; in development the gateway client itself
+// answers from the mock API when MOCK_API is set or the gateway is down.
+func (h *PageHandler) listTenants(ctx context.Context, token string, status string, page int, pageSize int) ([]domain.SchoolTenant, int) {
+	resp, err := h.client.ListTenants(ctx, token, status, page, pageSize)
+	if err != nil {
+		log.Printf("[superadmin] list tenants: %v", err)
+		return nil, 0
+	}
+	if resp == nil {
+		return nil, 0
+	}
+	total := resp.Meta.Total
+	if total == 0 {
+		total = len(resp.Data)
+	}
+	return resp.Data, total
 }
 
 // filterTenants filters school tenants by query and plan tier
@@ -174,31 +162,12 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).SendString("school_name, subdomain, and admin_email are required")
 	}
 
-	var newTenant *domain.SchoolTenant
-	if h.client != nil {
-		created, err := h.client.CreateTenant(ctx, token, req)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).SendString("Failed to provision tenant: " + err.Error())
-		}
-		newTenant = created
+	newTenant, err := h.client.CreateTenant(ctx, token, req)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString("Failed to provision tenant: " + err.Error())
 	}
-
 	if newTenant == nil {
-		newTenant = &domain.SchoolTenant{
-			ID:        "tenant-" + req.Subdomain + "-uuid-999",
-			Name:      req.SchoolName,
-			Subdomain: req.Subdomain,
-			Email:     req.AdminEmail,
-			Status:    "ACTIVE",
-			PlanID:    req.PlanTier,
-			Quota: domain.TenantQuota{
-				MaxStudents: req.MaxStudents,
-				MaxTeachers: 50,
-			},
-			Branding: domain.TenantBranding{
-				PrimaryColor: req.PrimaryColor,
-			},
-		}
+		return c.Status(fiber.StatusBadGateway).SendString("Failed to provision tenant: empty response from gateway")
 	}
 
 	// For HTMX partial requests, return the new row to prepend in-place
@@ -238,50 +207,33 @@ func (h *PageHandler) SuperAdminUpdateTenantStatus(c *fiber.Ctx) error {
 		status = "ACTIVE"
 	}
 
-	if h.client != nil {
-		if err := h.client.UpdateTenantStatus(ctx, token, tenantID, status); err != nil {
-			return c.Status(fiber.StatusInternalServerError).SendString("Failed to update status: " + err.Error())
-		}
+	if err := h.client.UpdateTenantStatus(ctx, token, tenantID, status); err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString("Failed to update status: " + err.Error())
 	}
 
-	// Locate or build updated tenant for immediate in-place DOM replacement
-	updatedTenant := domain.SchoolTenant{
-		ID:        tenantID,
-		Name:      "School " + tenantID,
-		Subdomain: tenantID,
-		Status:    status,
-		PlanID:    "GROWTH",
-		Quota: domain.TenantQuota{
-			MaxStudents: 500,
-			MaxTeachers: 50,
-		},
-	}
-	for _, t := range mock.GetMockSchoolTenants() {
-		if t.ID == tenantID || t.Subdomain == tenantID {
-			updatedTenant = t
+	// Re-read the tenant so the swapped-in row shows what the gateway now holds. If it can't be
+	// found, ask HTMX to reload the page rather than render a made-up row.
+	var updatedTenant *domain.SchoolTenant
+	tenants, _ := h.listTenants(ctx, token, "all", 1, 50)
+	for i := range tenants {
+		if tenants[i].ID == tenantID || tenants[i].Subdomain == tenantID {
+			updatedTenant = &tenants[i]
 			updatedTenant.Status = status
 			break
-		}
-	}
-	if h.client != nil {
-		if resp, err := h.client.ListTenants(ctx, token, "all", 1, 50); err == nil && resp != nil {
-			for _, t := range resp.Data {
-				if t.ID == tenantID || t.Subdomain == tenantID {
-					updatedTenant = t
-					updatedTenant.Status = status
-					break
-				}
-			}
 		}
 	}
 
 	// HTMX in-place swap: swap the target element with the freshly rendered component
 	if c.Get("HX-Request") == "true" {
+		if updatedTenant == nil {
+			c.Set("HX-Refresh", "true")
+			return c.SendStatus(fiber.StatusOK)
+		}
 		target := c.Get("HX-Target")
 		if strings.HasPrefix(target, "tenant-card-") {
-			return Render(c, superadmin.TenantMobileCard(lang, updatedTenant))
+			return Render(c, superadmin.TenantMobileCard(lang, *updatedTenant))
 		}
-		return Render(c, superadmin.TenantRow(lang, updatedTenant))
+		return Render(c, superadmin.TenantRow(lang, *updatedTenant))
 	}
 
 	return c.SendStatus(fiber.StatusOK)
@@ -322,14 +274,14 @@ func (h *PageHandler) SuperAdminSettings(c *fiber.Ctx) error {
 		token = c.Cookies("access_token")
 	}
 
-	settings := mock.GetMockPlatformSettings()
-	if h.client != nil {
-		if s, err := h.client.GetPlatformSettings(ctx, token); err == nil && s != nil {
-			settings = *s
-		}
+	// Don't render a blank form when the settings can't be loaded: saving it would overwrite them.
+	settings, err := h.client.GetPlatformSettings(ctx, token)
+	if err != nil || settings == nil {
+		log.Printf("[superadmin] get platform settings: %v", err)
+		return c.Status(fiber.StatusBadGateway).SendString("Platform settings are unavailable right now. Please try again.")
 	}
 
-	return Render(c, superadmin.Settings(lang, settings, userName, schoolName))
+	return Render(c, superadmin.Settings(lang, *settings, userName, schoolName))
 }
 
 // SuperAdminUpdateSettings
@@ -446,13 +398,11 @@ func (h *PageHandler) SuperAdminUpdateSettings(c *fiber.Ctx) error {
 		_ = c.BodyParser(&dto)
 	}
 
-	if h.client != nil {
-		if _, err := h.client.UpdatePlatformSettings(ctx, token, dto); err != nil {
-			if c.Get("HX-Request") == "true" {
-				return Render(c, superadmin.SettingsToast(false, "Failed to save: "+err.Error()))
-			}
-			return c.Status(fiber.StatusInternalServerError).SendString(err.Error())
+	if _, err := h.client.UpdatePlatformSettings(ctx, token, dto); err != nil {
+		if c.Get("HX-Request") == "true" {
+			return Render(c, superadmin.SettingsToast(false, "Failed to save: "+err.Error()))
 		}
+		return c.Status(fiber.StatusInternalServerError).SendString(err.Error())
 	}
 
 	if c.Get("HX-Request") == "true" {
@@ -529,19 +479,12 @@ func (h *PageHandler) SuperAdminToggleMaintenance(c *fiber.Ctx) error {
 		AllowedIPs:    ips,
 	}
 
-	var resConfig *domain.MaintenanceConfig
-	if h.client != nil {
-		res, err := h.client.ToggleMaintenance(ctx, token, dto)
-		if err != nil {
-			return c.Status(fiber.StatusInternalServerError).SendString("Failed to toggle maintenance: " + err.Error())
-		}
-		resConfig = res
-	} else {
-		resConfig = &domain.MaintenanceConfig{
-			IsActive:      isActive,
-			NoticeMessage: notice,
-			AllowedIPs:    ips,
-		}
+	resConfig, err := h.client.ToggleMaintenance(ctx, token, dto)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString("Failed to toggle maintenance: " + err.Error())
+	}
+	if resConfig == nil {
+		return c.Status(fiber.StatusBadGateway).SendString("Failed to toggle maintenance: empty response from gateway")
 	}
 
 	if c.Get("HX-Request") == "true" {

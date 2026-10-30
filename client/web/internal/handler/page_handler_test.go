@@ -18,6 +18,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
+	"github.com/ratanachh/skool-management/client/web/internal/mock"
 )
 
 func makeHandlerTestJWT(role, username, fullName string, school ...string) string {
@@ -48,7 +49,8 @@ func setupTestApp() *fiber.App {
 		MockMode:      true,
 		MockFallback:  true,
 	}
-	dashHandler := handler.NewDashboardHandler(cfg)
+	// Same wiring as cmd/web: the gateway client answers from the mock API in mock mode.
+	dashHandler := handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg)))
 	dashHandler.SetupRoutes(app)
 	return app
 }

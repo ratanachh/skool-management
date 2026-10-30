@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
-	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 )
@@ -215,9 +213,9 @@ func Authenticate(username, password, subdomain, tenantID string) (*domain.AuthR
 		}, nil
 	}
 
-	// 1. Try matching predefined seed users
+	// 1. Try matching predefined seed users, by username or email (the login form accepts either)
 	for _, u := range SeedUsers {
-		if strings.EqualFold(u.Username, username) {
+		if strings.EqualFold(u.Username, username) || strings.EqualFold(u.Email, username) {
 			if password != u.Password && password != "testpass" {
 				return &domain.AuthResponse{
 					Success: false,
@@ -257,11 +255,12 @@ func Authenticate(username, password, subdomain, tenantID string) (*domain.AuthR
 	}
 
 	lower := strings.ToLower(username)
+	// "superadmin" must be checked before "admin", which it also contains.
 	switch {
-	case lower == "admin" || strings.Contains(lower, "admin"):
-		return makeAuthResponse(username, username+"@skool.app", "Mock Administrator", "SCHOOL_ADMIN", tid, sub, []string{"all"}), nil
-	case lower == "superadmin":
+	case strings.Contains(lower, "superadmin"):
 		return makeAuthResponse(username, username+"@skool.app", "Mock Super Admin", "SUPER_ADMIN", "system-global", "admin", []string{"all"}), nil
+	case strings.Contains(lower, "admin"):
+		return makeAuthResponse(username, username+"@skool.app", "Mock Administrator", "SCHOOL_ADMIN", tid, sub, []string{"all"}), nil
 	case lower == "teacher" || strings.Contains(lower, "teacher"):
 		return makeAuthResponse(username, username+"@skool.app", "Mock Teacher", "TEACHER", tid, sub, []string{"teaching"}), nil
 	case lower == "parent" || strings.Contains(lower, "parent"):
@@ -272,6 +271,29 @@ func Authenticate(username, password, subdomain, tenantID string) (*domain.AuthR
 		// Default to student for arbitrary accounts in mock dev mode
 		return makeAuthResponse(username, username+"@skool.app", strings.Title(username), "STUDENT", tid, sub, []string{"student"}), nil
 	}
+}
+
+// refreshTokenPrefix starts every mock refresh token; the rest is the username it was issued to.
+const refreshTokenPrefix = "mock-refresh-token-"
+
+// Refresh reissues a session for the user a mock refresh token was issued to. A refresh carries no
+// password or school, so a seed user gets their own profile back as-is, and any other name gets
+// the same alias account it logged in with.
+func Refresh(refreshToken string) *domain.AuthResponse {
+	username, ok := strings.CutPrefix(strings.TrimSpace(refreshToken), refreshTokenPrefix)
+	if !ok || username == "" {
+		return &domain.AuthResponse{Success: false, Error: "Invalid or expired refresh token"}
+	}
+	for _, u := range SeedUsers {
+		if strings.EqualFold(u.Username, username) {
+			return makeAuthResponse(u.Username, u.Email, u.FullName, u.Role, u.TenantID, u.Subdomain, u.Permissions)
+		}
+	}
+	resp, err := Authenticate(username, "testpass", "", "")
+	if err != nil || resp == nil || !resp.Success {
+		return &domain.AuthResponse{Success: false, Error: "Invalid or expired refresh token"}
+	}
+	return resp
 }
 
 func generateMockJWT(username, email, fullName, role, tenantID, subdomain string) string {
@@ -307,7 +329,7 @@ func makeAuthResponse(username, email, fullName, role, tenantID, subdomain strin
 		Success: true,
 		Data: &domain.AuthData{
 			AccessToken:  generateMockJWT(username, email, fullName, role, tenantID, subdomain),
-			RefreshToken: fmt.Sprintf("mock-refresh-token-%s", username),
+			RefreshToken: refreshTokenPrefix + username,
 			ExpiresIn:    86400,
 			TokenType:    "Bearer",
 			User: domain.UserAccount{
@@ -322,94 +344,6 @@ func makeAuthResponse(username, email, fullName, role, tenantID, subdomain strin
 			Permissions: perms,
 		},
 	}
-}
-
-// HandleMockAPI handles downstream /api/v1 requests when the backend API is offline.
-func HandleMockAPI(c *fiber.Ctx, cfg *config.Config) error {
-	path := c.Path()
-
-	// Tenant Lookup: /api/v1/tenants/public/lookup
-	if strings.Contains(path, "/tenants/public/lookup") {
-		sub := c.Query("subdomain")
-		tenantData := GetTenant(sub, cfg.DefaultTenant, cfg.DefaultLogo, cfg.DefaultColor)
-		if tenantData != nil {
-			return c.JSON(fiber.Map{
-				"success": true,
-				"data":    tenantData,
-			})
-		}
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-			"success": false,
-			"error":   "tenant not found",
-		})
-	}
-
-	// Auth Refresh: /api/v1/auth/refresh
-	if strings.Contains(path, "/auth/refresh") && c.Method() == fiber.MethodPost {
-		var req struct {
-			RefreshToken string `json:"refresh_token"`
-		}
-		_ = c.BodyParser(&req)
-		username := "greenwood.admin"
-		if strings.HasPrefix(req.RefreshToken, "mock-refresh-token-") {
-			username = strings.TrimPrefix(req.RefreshToken, "mock-refresh-token-")
-		}
-		authResp, err := Authenticate(username, "AdminSecret123!", "greenwood", "tenant-greenwood-uuid-001")
-		if err != nil || authResp == nil {
-			authResp, _ = Authenticate("developer", "", "greenwood", "")
-		}
-		return c.JSON(authResp)
-	}
-
-	// Profile: /api/v1/auth/me
-	if strings.Contains(path, "/auth/me") {
-		username := "developer"
-		fullName := "Development User"
-		role := "student"
-
-		if sess := session.FromContext(c); sess != nil {
-			if sess.Username != "" {
-				username = sess.Username
-			}
-			if sess.FullName != "" {
-				fullName = sess.FullName
-			}
-			if sess.Role != "" {
-				role = sess.Role
-			}
-		}
-		return c.JSON(fiber.Map{
-			"success": true,
-			"data": fiber.Map{
-				"username":  username,
-				"full_name": fullName,
-				"role":      role,
-			},
-		})
-	}
-
-	// Assets mock: /api/v1/assets/public/*
-	if strings.Contains(path, "/assets/public") {
-		// Return 1x1 transparent PNG or empty response with 200 OK so UI won't show broken link errors
-		c.Set("Content-Type", "image/png")
-		// 1x1 transparent PNG bytes
-		transparentPNG := []byte{
-			0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
-			0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-			0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
-			0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
-			0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
-			0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
-		}
-		return c.Send(transparentPNG)
-	}
-
-	// Default fallback for any other microservice endpoint during offline UI dev
-	return c.JSON(fiber.Map{
-		"success": true,
-		"data":    fiber.Map{},
-		"message": "Mock API response (Gateway offline)",
-	})
 }
 
 // GetMockPlatformSettings provides default platform settings for offline dev and tests.

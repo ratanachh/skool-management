@@ -46,6 +46,53 @@ func TestMock_Authenticate_SeedUsers(t *testing.T) {
 			expectedTenID: "system-global",
 		},
 		{
+			name:          "superadmin by email",
+			username:      "superadmin@skoolsaas.com",
+			password:      "AdminSecret123!",
+			subdomain:     "admin",
+			wantSuccess:   true,
+			expectedRole:  "SUPER_ADMIN",
+			expectedSub:   "admin",
+			expectedTenID: "system-global",
+		},
+		{
+			name:          "school admin by email",
+			username:      "principal@greenwood.edu",
+			password:      "AdminSecret123!",
+			subdomain:     "greenwood",
+			wantSuccess:   true,
+			expectedRole:  "SCHOOL_ADMIN",
+			expectedSub:   "greenwood",
+			expectedTenID: "tenant-greenwood-uuid-001",
+		},
+		{
+			name:        "seed email with the wrong password",
+			username:    "superadmin@skoolsaas.com",
+			password:    "WrongPass123!",
+			subdomain:   "admin",
+			wantSuccess: false,
+		},
+		{
+			name:          "superadmin-like alias is a super admin, not a school admin",
+			username:      "dev.superadmin",
+			password:      "testpass",
+			subdomain:     "admin",
+			wantSuccess:   true,
+			expectedRole:  "SUPER_ADMIN",
+			expectedSub:   "admin",
+			expectedTenID: "system-global",
+		},
+		{
+			name:          "plain admin alias is a school admin",
+			username:      "dev.admin",
+			password:      "testpass",
+			subdomain:     "greenwood",
+			wantSuccess:   true,
+			expectedRole:  "SCHOOL_ADMIN",
+			expectedSub:   "greenwood",
+			expectedTenID: "tenant-greenwood-uuid-001",
+		},
+		{
 			name:          "greenwood admin valid",
 			username:      "greenwood.admin",
 			password:      "AdminSecret123!",
@@ -255,5 +302,91 @@ func TestMock_Handler_LoginEndpoint(t *testing.T) {
 	}
 	if authResp.Data.User.TenantID != "tenant-oakridge-uuid-002" {
 		t.Errorf("expected tenant-oakridge-uuid-002, got %s", authResp.Data.User.TenantID)
+	}
+}
+
+func TestMock_Refresh(t *testing.T) {
+	tests := []struct {
+		name         string
+		refreshToken string
+		wantSuccess  bool
+		wantUser     string
+		wantRole     string
+		wantSub      string
+		wantTenantID string
+	}{
+		{name: "oakridge admin keeps their own school", refreshToken: "mock-refresh-token-oakridge.admin", wantSuccess: true,
+			wantUser: "oakridge.admin", wantRole: "SCHOOL_ADMIN", wantSub: "oakridge", wantTenantID: "tenant-oakridge-uuid-002"},
+		{name: "oakridge teacher keeps their own school", refreshToken: "mock-refresh-token-oakridge.teacher", wantSuccess: true,
+			wantUser: "oakridge.teacher", wantRole: "TEACHER", wantSub: "oakridge", wantTenantID: "tenant-oakridge-uuid-002"},
+		{name: "greenwood teacher, whose password is not the admin one", refreshToken: "mock-refresh-token-sarah.teacher", wantSuccess: true,
+			wantUser: "sarah.teacher", wantRole: "TEACHER", wantSub: "greenwood", wantTenantID: "tenant-greenwood-uuid-001"},
+		{name: "parent", refreshToken: "mock-refresh-token-parent.mary", wantSuccess: true,
+			wantUser: "parent.mary", wantRole: "PARENT", wantSub: "greenwood", wantTenantID: "tenant-greenwood-uuid-001"},
+		{name: "super admin", refreshToken: "mock-refresh-token-superadmin", wantSuccess: true,
+			wantUser: "superadmin", wantRole: "SUPER_ADMIN", wantSub: "admin", wantTenantID: "system-global"},
+		{name: "alias account keeps its role", refreshToken: "mock-refresh-token-dev.teacher", wantSuccess: true,
+			wantUser: "dev.teacher", wantRole: "TEACHER", wantSub: "greenwood", wantTenantID: "tenant-greenwood-uuid-001"},
+		{name: "token without the mock prefix is rejected", refreshToken: "some-other-token"},
+		{name: "token with no username is rejected", refreshToken: "mock-refresh-token-"},
+		{name: "empty token is rejected", refreshToken: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := mock.Refresh(tt.refreshToken)
+			if resp == nil {
+				t.Fatal("nil response")
+			}
+			if resp.Success != tt.wantSuccess {
+				t.Fatalf("success = %v (%s), want %v", resp.Success, resp.Error, tt.wantSuccess)
+			}
+			if !tt.wantSuccess {
+				if resp.Data != nil {
+					t.Errorf("a failed refresh returned a session: %+v", resp.Data)
+				}
+				return
+			}
+			u := resp.Data.User
+			if u.Username != tt.wantUser || u.Role != tt.wantRole || u.Subdomain != tt.wantSub || u.TenantID != tt.wantTenantID {
+				t.Errorf("user = %s/%s/%s/%s, want %s/%s/%s/%s", u.Username, u.Role, u.Subdomain, u.TenantID,
+					tt.wantUser, tt.wantRole, tt.wantSub, tt.wantTenantID)
+			}
+			if resp.Data.AccessToken == "" || resp.Data.RefreshToken != tt.refreshToken {
+				t.Errorf("tokens = %q / %q, want a new access token and the same refresh token", resp.Data.AccessToken, resp.Data.RefreshToken)
+			}
+		})
+	}
+}
+
+func TestMock_Handler_Refresh(t *testing.T) {
+	h := mock.NewHandler(&config.Config{})
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantSub    string
+	}{
+		{name: "oakridge admin refreshes", body: `{"refresh_token":"mock-refresh-token-oakridge.admin"}`, wantStatus: http.StatusOK, wantSub: "oakridge"},
+		{name: "unknown token is unauthorized", body: `{"refresh_token":"not-a-mock-token"}`, wantStatus: http.StatusUnauthorized},
+		{name: "missing token is a bad request", body: `{}`, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", bytes.NewBufferString(tt.body)))
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", rec.Code, rec.Body, tt.wantStatus)
+			}
+			if tt.wantSub == "" {
+				return
+			}
+			var resp domain.AuthResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if !resp.Success || resp.Data.User.Subdomain != tt.wantSub {
+				t.Errorf("response = %+v, want a %s session", resp, tt.wantSub)
+			}
+		})
 	}
 }

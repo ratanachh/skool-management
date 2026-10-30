@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
@@ -27,7 +26,7 @@ func NewDashboardHandler(cfg *config.Config, gatewayClient ...*client.GatewayCli
 	if len(gatewayClient) > 0 && gatewayClient[0] != nil {
 		cli = gatewayClient[0]
 	} else {
-		cli = client.NewGatewayClient(cfg, mock.NewHandler(cfg))
+		cli = client.NewGatewayClient(cfg, nil)
 	}
 	return &PageHandler{
 		cfg:    cfg,

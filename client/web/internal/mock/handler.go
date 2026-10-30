@@ -165,18 +165,13 @@ func (h *MockHandler) handleRefreshToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	username := "greenwood.admin"
-	if strings.HasPrefix(req.RefreshToken, "mock-refresh-token-") {
-		username = strings.TrimPrefix(req.RefreshToken, "mock-refresh-token-")
-	}
-
-	authResp, err := Authenticate(username, "AdminSecret123!", "greenwood", "tenant-greenwood-uuid-001")
-	if err != nil || authResp == nil {
-		authResp, _ = Authenticate("developer", "", "greenwood", "")
-	}
-
+	authResp := Refresh(req.RefreshToken)
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	if !authResp.Success {
+		w.WriteHeader(http.StatusUnauthorized)
+	} else {
+		w.WriteHeader(http.StatusOK)
+	}
 	_ = json.NewEncoder(w).Encode(authResp)
 }
 
@@ -415,4 +410,3 @@ func (h *MockHandler) handleGetMaintenanceStatus(w http.ResponseWriter, r *http.
 		Data:    &res,
 	})
 }
-
