@@ -1,0 +1,72 @@
+package teacher
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Grading(lang string, userName ...string) {
+	@layouts.TeacherLayout(i18n.T(lang, "nav.grading"), "grading", lang, userName...) {
+		@ui.PageHeader(i18n.T(lang, "teacher.grading.title"), i18n.T(lang, "teacher.grading.subtitle"))
+
+		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+			@ui.StatCard(i18n.T(lang, "teacher.stats.pendingGrading"), "18 submissions", "Awaiting evaluation", false, "check-circle", "amber")
+			@ui.StatCard("Graded This Week", "45 papers", "100% on schedule", true, "clipboard-check", "emerald")
+			@ui.StatCard("Class Average", "86.4%", "+2.1% improvement", true, "chart-bar", "blue")
+		</div>
+
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+						<tr>
+							<th class="px-6 py-4">Assignment Title</th>
+							<th class="px-6 py-4">Class</th>
+							<th class="px-6 py-4">Due Date</th>
+							<th class="px-6 py-4">Submissions</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-semibold text-white">
+								<div>Physics Lab Report #3: Momentum</div>
+								<div class="text-xs text-zinc-500">Weight: 15% of final grade</div>
+							</td>
+							<td class="px-6 py-4">Advanced Physics 101</td>
+							<td class="px-6 py-4 text-zinc-400">Oct 14, 2026</td>
+							<td class="px-6 py-4 font-bold text-amber-400">18 / 24 submitted</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.inProgress"), "warning")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors">
+									Grade Papers
+								</button>
+							</td>
+						</tr>
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-semibold text-white">
+								<div>Newton's Laws Problem Set</div>
+								<div class="text-xs text-zinc-500">Weight: 10% of final grade</div>
+							</td>
+							<td class="px-6 py-4">Intro to Mechanics</td>
+							<td class="px-6 py-4 text-zinc-400">Oct 08, 2026</td>
+							<td class="px-6 py-4 font-bold text-emerald-400">30 / 30 evaluated</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.completed"), "success")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-semibold transition-colors">
+									View Marks
+								</button>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}

@@ -1,0 +1,626 @@
+package handler
+
+import (
+	"context"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/assessment/service"
+	"github.com/ratanachh/skool-management/pkg/response"
+)
+
+type AssessmentHTTPHandler struct {
+	svc *service.AssessmentService
+}
+
+func NewAssessmentHTTPHandler(svc *service.AssessmentService) *AssessmentHTTPHandler {
+	return &AssessmentHTTPHandler{svc: svc}
+}
+
+func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
+	// 1. Homework Assignments
+	assignments := router.Group("/assignments")
+	assignments.Post("", h.CreateAssignment)
+	assignments.Get("", h.ListAssignments)
+	assignments.Get("/:id", h.GetAssignment)
+	assignments.Put("/:id", h.UpdateAssignment)
+	assignments.Delete("/:id", h.DeleteAssignment)
+
+	// Submissions & Grading
+	assignments.Post("/:id/submissions", h.SubmitAssignment)
+	assignments.Get("/:id/submissions", h.ListSubmissions)
+	assignments.Put("/submissions/:submissionId/grade", h.GradeSubmission)
+
+	// 2. Exams & Grading Schemes
+	exams := router.Group("/exams")
+	exams.Post("/grading-scales", h.CreateGradingScale)
+	exams.Get("/grading-scales", h.ListGradingScales)
+	exams.Get("/grading-scales/:id", h.GetGradingScale)
+
+	exams.Post("", h.CreateExam)
+	exams.Get("", h.ListExams)
+	exams.Get("/:id", h.GetExam)
+	exams.Put("/:id", h.UpdateExam)
+
+	exams.Post("/:id/schedules", h.CreateExamSchedule)
+	exams.Get("/:id/schedules", h.ListExamSchedules)
+
+	// 3. Marksheet & Report Cards
+	exams.Post("/:id/marksheet", h.RecordBatchMarksheet)
+	exams.Get("/:id/results", h.ListExamResults)
+	exams.Get("/:id/students/:studentId/report-card", h.GenerateStudentReportCard)
+	exams.Get("/:id/classes/:classId/report-cards", h.GenerateClassReportCards)
+}
+
+// -------------------------------------------------------------
+// Homework & Coursework Handlers
+// -------------------------------------------------------------
+
+// CreateAssignment godoc
+// @Summary      Create homework assignment
+// @Description  Publish coursework assignment with due date, instructions, and max marks
+// @Tags         assignments
+// @Accept       json
+// @Produce      json
+// @Param        request body service.CreateAssignmentDTO true "Assignment payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /assignments [post]
+func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	var dto service.CreateAssignmentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	asgn, err := h.svc.CreateAssignment(ctx, schoolID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, asgn)
+}
+
+// GetAssignment godoc
+// @Summary      Get assignment by ID
+// @Description  Retrieve assignment details and submission counts
+// @Tags         assignments
+// @Produce      json
+// @Param        id path string true "Assignment ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /assignments/{id} [get]
+func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	asgn, err := h.svc.GetAssignment(ctx, schoolID, id)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, asgn)
+}
+
+// ListAssignments godoc
+// @Summary      List assignments
+// @Description  Filter homework assignments by class, section, subject, or teacher
+// @Tags         assignments
+// @Produce      json
+// @Param        class_id query string false "Class ID"
+// @Param        section_id query string false "Section ID"
+// @Param        subject_id query string false "Subject ID"
+// @Param        teacher_id query string false "Teacher ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /assignments [get]
+func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	classID := c.Query("class_id")
+	sectionID := c.Query("section_id")
+	subjectID := c.Query("subject_id")
+	teacherID := c.Query("teacher_id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListAssignments(ctx, schoolID, classID, sectionID, subjectID, teacherID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, list)
+}
+
+// UpdateAssignment godoc
+// @Summary      Update assignment
+// @Description  Modify coursework instructions, due date, or status
+// @Tags         assignments
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Assignment ID"
+// @Param        request body service.UpdateAssignmentDTO true "Update payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /assignments/{id} [put]
+func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+	var dto service.UpdateAssignmentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	asgn, err := h.svc.UpdateAssignment(ctx, schoolID, id, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, asgn)
+}
+
+// DeleteAssignment godoc
+// @Summary      Delete assignment
+// @Description  Remove assignment and associated student submissions
+// @Tags         assignments
+// @Produce      json
+// @Param        id path string true "Assignment ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /assignments/{id} [delete]
+func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	if err := h.svc.DeleteAssignment(ctx, schoolID, id); err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, fiber.Map{"message": "Assignment deleted successfully"})
+}
+
+// SubmitAssignment godoc
+// @Summary      Submit student homework
+// @Description  Upload coursework solution or answer text for grading
+// @Tags         assignments
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Assignment ID"
+// @Param        request body service.SubmitAssignmentDTO true "Submission payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /assignments/{id}/submissions [post]
+func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	assignmentID := c.Params("id")
+	var dto service.SubmitAssignmentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	sub, err := h.svc.SubmitAssignment(ctx, schoolID, assignmentID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, sub)
+}
+
+// ListSubmissions godoc
+// @Summary      List submissions for assignment
+// @Description  Review submitted student work and grades
+// @Tags         assignments
+// @Produce      json
+// @Param        id path string true "Assignment ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /assignments/{id}/submissions [get]
+func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	assignmentID := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListSubmissions(ctx, schoolID, assignmentID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, list)
+}
+
+// GradeSubmission godoc
+// @Summary      Grade student submission
+// @Description  Assign marks and written teacher feedback
+// @Tags         assignments
+// @Accept       json
+// @Produce      json
+// @Param        submissionId path string true "Submission ID"
+// @Param        request body service.GradeSubmissionDTO true "Grading payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /assignments/submissions/{submissionId}/grade [put]
+func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	submissionID := c.Params("submissionId")
+	var dto service.GradeSubmissionDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	sub, err := h.svc.GradeSubmission(ctx, schoolID, submissionID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, sub)
+}
+
+// -------------------------------------------------------------
+// Grading Scales Handlers
+// -------------------------------------------------------------
+
+// CreateGradingScale godoc
+// @Summary      Create grading scale
+// @Description  Define customizable grading system (GPA 4.0, Letter Grades A+/A/B/C/F)
+// @Tags         exams
+// @Accept       json
+// @Produce      json
+// @Param        request body service.CreateGradingScaleDTO true "Grading scale payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /exams/grading-scales [post]
+func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	var dto service.CreateGradingScaleDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	scale, err := h.svc.CreateGradingScale(ctx, schoolID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, scale)
+}
+
+// ListGradingScales godoc
+// @Summary      List grading scales
+// @Tags         exams
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/grading-scales [get]
+func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListGradingScales(ctx, schoolID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, list)
+}
+
+// GetGradingScale godoc
+// @Summary      Get grading scale by ID
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Grading scale ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/grading-scales/{id} [get]
+func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	scale, err := h.svc.GetGradingScale(ctx, schoolID, id)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, scale)
+}
+
+// -------------------------------------------------------------
+// Exams & Exam Schedules Handlers
+// -------------------------------------------------------------
+
+// CreateExam godoc
+// @Summary      Create examination term
+// @Description  Schedule Mid-Term, Final, Quiz, or Unit Test evaluation
+// @Tags         exams
+// @Accept       json
+// @Produce      json
+// @Param        request body service.CreateExamDTO true "Exam payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /exams [post]
+func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	var dto service.CreateExamDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	exam, err := h.svc.CreateExam(ctx, schoolID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, exam)
+}
+
+// GetExam godoc
+// @Summary      Get exam by ID
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/{id} [get]
+func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	exam, err := h.svc.GetExam(ctx, schoolID, id)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, exam)
+}
+
+// ListExams godoc
+// @Summary      List exams
+// @Tags         exams
+// @Produce      json
+// @Param        academic_year_id query string false "Academic Year ID"
+// @Param        term_id query string false "Term ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams [get]
+func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	academicYearID := c.Query("academic_year_id")
+	termID := c.Query("term_id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListExams(ctx, schoolID, academicYearID, termID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, list)
+}
+
+// UpdateExam godoc
+// @Summary      Update exam status or schedule
+// @Tags         exams
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        request body service.CreateExamDTO true "Update payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/{id} [put]
+func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	id := c.Params("id")
+
+	var dto service.CreateExamDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid update payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	updated, err := h.svc.UpdateExam(ctx, schoolID, id, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, updated)
+}
+
+// CreateExamSchedule godoc
+// @Summary      Schedule exam paper for class and subject
+// @Tags         exams
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        request body service.CreateExamScheduleDTO true "Schedule payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /exams/{id}/schedules [post]
+func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	var dto service.CreateExamScheduleDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	sched, err := h.svc.CreateExamSchedule(ctx, schoolID, examID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, sched)
+}
+
+// ListExamSchedules godoc
+// @Summary      List scheduled papers for exam
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        class_id query string false "Class ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/{id}/schedules [get]
+func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	classID := c.Query("class_id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListExamSchedules(ctx, schoolID, examID, classID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, list)
+}
+
+// -------------------------------------------------------------
+// Marksheet & Report Cards Handlers
+// -------------------------------------------------------------
+
+// RecordBatchMarksheet godoc
+// @Summary      Batch mark entry for exam paper
+// @Description  Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation
+// @Tags         exams
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        request body service.BatchMarksheetEntryDTO true "Marksheet payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /exams/{id}/marksheet [post]
+func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	var dto service.BatchMarksheetEntryDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	count, err := h.svc.RecordBatchMarksheet(ctx, schoolID, examID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, fiber.Map{
+		"recorded_count": count,
+		"status":         "MARKSHEET_COMMITTED",
+	})
+}
+
+// ListExamResults godoc
+// @Summary      Query exam results and marksheet
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        schedule_id query string false "Exam Schedule ID"
+// @Param        student_id query string false "Student ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /exams/{id}/results [get]
+func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	scheduleID := c.Query("schedule_id")
+	studentID := c.Query("student_id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	results, err := h.svc.ListExamResults(ctx, schoolID, examID, scheduleID, studentID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, results)
+}
+
+// GenerateStudentReportCard godoc
+// @Summary      Generate student term report card
+// @Description  Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        studentId path string true "Student ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /exams/{id}/students/{studentId}/report-card [get]
+func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	studentID := c.Params("studentId")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	reportCard, err := h.svc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, reportCard)
+}
+
+// GenerateClassReportCards godoc
+// @Summary      Generate report cards for entire class
+// @Description  Calculate marks, grades, and class rank across all students in a grade class
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        classId path string true "Class ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /exams/{id}/classes/{classId}/report-cards [get]
+func (h *AssessmentHTTPHandler) GenerateClassReportCards(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	examID := c.Params("id")
+	classID := c.Params("classId")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	cards, err := h.svc.GenerateClassReportCards(ctx, schoolID, examID, classID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, cards)
+}

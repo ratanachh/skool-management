@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Skool SaaS API Documentation</title>
+  <link rel="stylesheet" type="text/css" href="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui.css" />
+  <link rel="icon" type="image/png" href="https://unpkg.com/swagger-ui-dist@5.11.0/favicon-32x32.png" />
+  <style>
+    html {
+      box-sizing: border-box;
+      overflow-y: scroll;
+    }
+
+    *,
+    *:before,
+    *:after {
+      box-sizing: inherit;
+    }
+
+    body {
+      margin: 0;
+      background: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #334155;
+    }
+
+    /* Topbar Header Styling */
+    .topbar {
+      background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #4338ca 100%) !important;
+      padding: 12px 24px !important;
+      box-shadow: 0 4px 14px 0 rgba(0, 0, 0, 0.25);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .topbar-wrapper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      max-width: 1460px;
+      margin: 0 auto;
+    }
+
+    .topbar-wrapper .link {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+    }
+
+    .brand-title {
+      color: #ffffff;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-badge {
+      background: #4f46e5;
+      color: #e0e7ff;
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    /* Service Selector Dropdown */
+    .topbar-wrapper .download-url-wrapper {
+      display: flex !important;
+      align-items: center !important;
+      gap: 10px;
+    }
+
+    .topbar-wrapper .download-url-wrapper label {
+      color: #cbd5e1;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .topbar-wrapper .download-url-wrapper select {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+      border: 1px solid #6366f1 !important;
+      border-radius: 8px !important;
+      padding: 7px 14px !important;
+      font-size: 0.88rem !important;
+      font-weight: 600 !important;
+      cursor: pointer;
+      outline: none;
+      box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.2);
+      transition: all 0.2s ease;
+    }
+
+    .topbar-wrapper .download-url-wrapper select:hover,
+    .topbar-wrapper .download-url-wrapper select:focus {
+      border-color: #818cf8 !important;
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.35);
+    }
+
+    .swagger-ui .topbar .download-url-wrapper input[type=text] {
+      display: none !important;
+    }
+
+    .swagger-ui .topbar .download-url-wrapper .download-url-button {
+      display: none !important;
+    }
+
+    /* Swagger Main UI Container */
+    #swagger-ui {
+      max-width: 1460px;
+      margin: 20px auto 60px auto;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+    }
+
+    .swagger-ui .info .title {
+      color: #1e1b4b;
+      font-weight: 800;
+    }
+
+    .swagger-ui .opblock.opblock-post {
+      border-color: #4f46e5;
+      background: rgba(79, 70, 229, 0.05);
+    }
+
+    .swagger-ui .opblock.opblock-post .opblock-summary-method {
+      background: #4f46e5;
+    }
+
+    .swagger-ui .opblock.opblock-get {
+      border-color: #0284c7;
+      background: rgba(2, 132, 199, 0.05);
+    }
+
+    .swagger-ui .opblock.opblock-get .opblock-summary-method {
+      background: #0284c7;
+    }
+
+    .swagger-ui .opblock.opblock-put {
+      border-color: #d97706;
+      background: rgba(217, 119, 6, 0.05);
+    }
+
+    .swagger-ui .opblock.opblock-put .opblock-summary-method {
+      background: #d97706;
+    }
+
+    .swagger-ui .opblock.opblock-delete {
+      border-color: #dc2626;
+      background: rgba(220, 38, 38, 0.05);
+    }
+
+    .swagger-ui .opblock.opblock-delete .opblock-summary-method {
+      background: #dc2626;
+    }
+
+    .swagger-ui .btn.authorize {
+      border-color: #4f46e5;
+      color: #4f46e5;
+    }
+
+    .swagger-ui .btn.authorize svg {
+      fill: #4f46e5;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui-bundle.js"></script>
+  <script src="https://unpkg.com/swagger-ui-dist@5.11.0/swagger-ui-standalone-preset.js"></script>
+  <script>
+    window.onload = function () {
+      window.ui = SwaggerUIBundle({
+        urls: [
+          { name: "🌐 All Services (Aggregated Gateway)", url: "/openapi.json" },
+          { name: "🔐 Auth & Identity Service", url: "/openapi/auth.json" },
+          { name: "🏫 Tenant & Platform Service", url: "/openapi/tenant.json" },
+          { name: "📚 Academic Service", url: "/openapi/academic.json" },
+          { name: "👥 Member & Admissions Service", url: "/openapi/member.json" },
+          { name: "📊 Assessment & Attendance Service", url: "/openapi/assessment.json" },
+          { name: "📢 Notification & Circular Service", url: "/openapi/notification.json" }
+        ],
+        "urls.primaryName": "🌐 All Services (Aggregated Gateway)",
+        dom_id: '#swagger-ui',
+        deepLinking: true,
+        presets: [
+          SwaggerUIBundle.presets.apis,
+          SwaggerUIStandalonePreset
+        ],
+        layout: "StandaloneLayout",
+        displayRequestDuration: true,
+        docExpansion: "list",
+        filter: true,
+        showExtensions: true,
+        showCommonExtensions: true
+      });
+    };
+  </script>
+</body>
+
+</html>

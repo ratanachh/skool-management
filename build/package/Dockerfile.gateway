@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for api-gateway
+FROM golang:alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/api-gateway ./cmd/api-gateway
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/api-gateway /app/api-gateway
+EXPOSE 8080
+ENTRYPOINT ["/app/api-gateway"]

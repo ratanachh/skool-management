@@ -1,0 +1,31 @@
+package layouts
+
+import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+
+templ ParentLayout(title string, activeID string, lang string, userName ...string) {
+	{{
+		name := "Parent"
+		if len(userName) > 0 && userName[0] != "" {
+			name = userName[0]
+		}
+		school := "Skool Academy"
+		if len(userName) > 1 && userName[1] != "" {
+			school = userName[1]
+		}
+		brand := navigation.BrandInfo{
+			Title:       "Parent Portal",
+			Subtitle:    school,
+			RoleSlug:    "parent",
+			IconBg:      "bg-gradient-to-br from-amber-500 to-orange-600 shadow-amber-500/20",
+			IconSVGType: "user-group",
+		}
+		user := navigation.UserInfo{
+			Name:     name,
+			RoleName: "Parent",
+		}
+		navItems := navigation.GetParentNav(activeID, lang)
+	}}
+	@AppShell(title, lang, brand, navItems, user) {
+		{ children... }
+	}
+}

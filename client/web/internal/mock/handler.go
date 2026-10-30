@@ -1,0 +1,418 @@
+package mock
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/config"
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/session"
+)
+
+var (
+	mockSettingsMu sync.RWMutex
+	mockSettings   = GetMockPlatformSettings()
+)
+
+// MockHandler is a standalone HTTP handler that mocks backend microservices and the API gateway.
+type MockHandler struct {
+	cfg *config.Config
+}
+
+// NewHandler creates a new MockHandler.
+func NewHandler(cfg *config.Config) http.Handler {
+	return &MockHandler{cfg: cfg}
+}
+
+func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+
+	switch {
+	// Tenant Lookup: GET /api/v1/tenants/public/lookup
+	case strings.HasSuffix(path, "/tenants/public/lookup") && r.Method == http.MethodGet:
+		h.handleTenantLookup(w, r)
+
+	// List Tenants: GET /api/v1/tenants
+	case (strings.HasSuffix(path, "/tenants") || strings.HasSuffix(path, "/tenants/")) && r.Method == http.MethodGet:
+		h.handleListTenants(w, r)
+
+	// Create Tenant: POST /api/v1/tenants
+	case (strings.HasSuffix(path, "/tenants") || strings.HasSuffix(path, "/tenants/")) && r.Method == http.MethodPost:
+		h.handleCreateTenant(w, r)
+
+	// Update Status: PATCH /api/v1/tenants/:id/status
+	case strings.Contains(path, "/tenants/") && strings.HasSuffix(path, "/status") && r.Method == http.MethodPatch:
+		h.handleUpdateTenantStatus(w, r)
+
+	// User Login: POST /api/v1/auth/login
+	case strings.HasSuffix(path, "/auth/login") && r.Method == http.MethodPost:
+		h.handleLogin(w, r)
+
+	// Refresh Token: POST /api/v1/auth/refresh
+	case strings.HasSuffix(path, "/auth/refresh") && r.Method == http.MethodPost:
+		h.handleRefreshToken(w, r)
+
+	// User Profile: GET /api/v1/auth/me
+	case strings.HasSuffix(path, "/auth/me") && r.Method == http.MethodGet:
+		h.handleCurrentUser(w, r)
+
+	// Assets: GET /api/v1/assets/public/*
+	case strings.Contains(path, "/assets/public") && r.Method == http.MethodGet:
+		h.handleAssets(w, r)
+
+	// Platform Settings: GET /api/v1/platform/settings
+	case strings.HasSuffix(path, "/platform/settings") && r.Method == http.MethodGet:
+		h.handleGetPlatformSettings(w, r)
+
+	// Platform Settings: PUT /api/v1/platform/settings
+	case strings.HasSuffix(path, "/platform/settings") && r.Method == http.MethodPut:
+		h.handleUpdatePlatformSettings(w, r)
+
+	// Maintenance: PATCH /api/v1/platform/maintenance
+	case strings.HasSuffix(path, "/platform/maintenance") && r.Method == http.MethodPatch:
+		h.handleToggleMaintenance(w, r)
+
+	// Maintenance Status: GET /api/v1/platform/maintenance/status
+	case strings.HasSuffix(path, "/platform/maintenance/status") && r.Method == http.MethodGet:
+		h.handleGetMaintenanceStatus(w, r)
+
+	// Generic fallback for any other microservice endpoint during offline UI dev
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": true,
+			"data":    map[string]interface{}{},
+			"message": "Mock API response (Gateway offline or mocked)",
+		})
+	}
+}
+
+func (h *MockHandler) handleTenantLookup(w http.ResponseWriter, r *http.Request) {
+	subdomain := r.URL.Query().Get("subdomain")
+	if subdomain == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "subdomain is required",
+		})
+		return
+	}
+
+	tenantData := GetTenant(subdomain, h.cfg.DefaultTenant, h.cfg.DefaultLogo, h.cfg.DefaultColor)
+	if tenantData == nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"error":   "tenant not found",
+		})
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.TenantLookupResponse{Data: tenantData})
+}
+
+func (h *MockHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var req domain.LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(domain.AuthResponse{
+			Success: false,
+			Error:   "Invalid request payload",
+		})
+		return
+	}
+
+	authResp, err := Authenticate(req.Username, req.Password, req.Subdomain, req.TenantID)
+	if err != nil || (authResp != nil && !authResp.Success) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		errMsg := "Invalid username or password"
+		if authResp != nil && authResp.Error != "" {
+			errMsg = authResp.Error
+		}
+		_ = json.NewEncoder(w).Encode(domain.AuthResponse{
+			Success: false,
+			Error:   errMsg,
+		})
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(authResp)
+}
+
+func (h *MockHandler) handleRefreshToken(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.RefreshToken) == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(domain.AuthResponse{
+			Success: false,
+			Error:   "refresh_token is required",
+		})
+		return
+	}
+
+	username := "greenwood.admin"
+	if strings.HasPrefix(req.RefreshToken, "mock-refresh-token-") {
+		username = strings.TrimPrefix(req.RefreshToken, "mock-refresh-token-")
+	}
+
+	authResp, err := Authenticate(username, "AdminSecret123!", "greenwood", "tenant-greenwood-uuid-001")
+	if err != nil || authResp == nil {
+		authResp, _ = Authenticate("developer", "", "greenwood", "")
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(authResp)
+}
+
+func (h *MockHandler) handleCurrentUser(w http.ResponseWriter, r *http.Request) {
+	username := "developer"
+	fullName := "Dev User (developer)"
+	role := "student"
+
+	tokenStr := ""
+	if cookie, err := r.Cookie("access_token"); err == nil && cookie.Value != "" {
+		tokenStr = cookie.Value
+	} else if authHdr := r.Header.Get("Authorization"); authHdr != "" {
+		tokenStr = authHdr
+	}
+
+	if tokenStr != "" {
+		if sess, err := session.ParseToken(tokenStr); err == nil && sess != nil {
+			if sess.Username != "" {
+				username = sess.Username
+			}
+			if sess.FullName != "" {
+				fullName = sess.FullName
+			}
+			if sess.Role != "" {
+				role = sess.Role
+			}
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"data": map[string]interface{}{
+			"username":  username,
+			"full_name": fullName,
+			"role":      role,
+		},
+	})
+}
+
+func (h *MockHandler) handleAssets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/png")
+	w.WriteHeader(http.StatusOK)
+	// 1x1 transparent PNG
+	transparentPNG := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+		0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+		0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49,
+		0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+	}
+	_, _ = w.Write(transparentPNG)
+}
+
+func (h *MockHandler) handleListTenants(w http.ResponseWriter, r *http.Request) {
+	tenants := GetMockSchoolTenants()
+	statusFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+
+	filtered := make([]domain.SchoolTenant, 0, len(tenants))
+	for _, t := range tenants {
+		if statusFilter == "" || statusFilter == "ALL" || strings.ToUpper(t.Status) == statusFilter {
+			filtered = append(filtered, t)
+		}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.TenantListResponse{
+		Success: true,
+		Data:    filtered,
+		Meta: domain.TenantListMeta{
+			Page:     1,
+			PageSize: 20,
+			Total:    len(filtered),
+		},
+	})
+}
+
+func (h *MockHandler) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
+	var req domain.CreateTenantRequest
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	newTenant := domain.SchoolTenant{
+		ID:        "tenant-" + req.Subdomain + "-uuid-999",
+		Name:      req.SchoolName,
+		Subdomain: req.Subdomain,
+		Email:     req.AdminEmail,
+		Status:    "ACTIVE",
+		PlanID:    req.PlanTier,
+		Quota: domain.TenantQuota{
+			MaxStudents: req.MaxStudents,
+			MaxTeachers: req.MaxTeachers,
+		},
+		Branding: domain.TenantBranding{
+			PrimaryColor: req.PrimaryColor,
+		},
+		OnboardingStep: 1,
+		CreatedAt:      time.Now().Format(time.RFC3339),
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(domain.SingleTenantResponse{
+		Success: true,
+		Data:    &newTenant,
+		Message: "School provisioned successfully",
+	})
+}
+
+func (h *MockHandler) handleUpdateTenantStatus(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"success": true,
+		"message": "Tenant status updated successfully",
+	})
+}
+
+func (h *MockHandler) handleGetPlatformSettings(w http.ResponseWriter, r *http.Request) {
+	mockSettingsMu.RLock()
+	data := mockSettings
+	mockSettingsMu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.PlatformSettingsAPIResponse{
+		Success: true,
+		Message: "Platform settings retrieved successfully",
+		Data:    &data,
+	})
+}
+
+func (h *MockHandler) handleUpdatePlatformSettings(w http.ResponseWriter, r *http.Request) {
+	var dto domain.UpdatePlatformSettingsDTO
+	if err := json.NewDecoder(r.Body).Decode(&dto); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"message": "Invalid settings payload",
+		})
+		return
+	}
+
+	mockSettingsMu.Lock()
+	if dto.General != nil {
+		mockSettings.General = *dto.General
+	}
+	if dto.Security != nil {
+		mockSettings.Security = *dto.Security
+	}
+	if dto.Storage != nil {
+		mockSettings.Storage = *dto.Storage
+	}
+	if dto.Subscription != nil {
+		mockSettings.Subscription = *dto.Subscription
+	}
+	if dto.FeatureFlags != nil {
+		mockSettings.FeatureFlags = dto.FeatureFlags
+	}
+	if dto.SMTP != nil {
+		mockSettings.SMTP = *dto.SMTP
+	}
+	if dto.SMS != nil {
+		mockSettings.SMS = *dto.SMS
+	}
+	if dto.Localization != nil {
+		mockSettings.Localization = *dto.Localization
+	}
+	if dto.Maintenance != nil {
+		mockSettings.Maintenance = *dto.Maintenance
+	}
+	if dto.BackupSchedule != nil {
+		mockSettings.BackupSchedule = *dto.BackupSchedule
+	}
+	mockSettings.UpdatedAt = time.Now().UTC()
+	updated := mockSettings
+	mockSettingsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.PlatformSettingsAPIResponse{
+		Success: true,
+		Message: "Platform settings updated successfully",
+		Data:    &updated,
+	})
+}
+
+func (h *MockHandler) handleToggleMaintenance(w http.ResponseWriter, r *http.Request) {
+	var dto domain.ToggleMaintenanceDTO
+	if err := json.NewDecoder(r.Body).Decode(&dto); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"success": false,
+			"message": "Invalid maintenance payload",
+		})
+		return
+	}
+
+	mockSettingsMu.Lock()
+	mockSettings.Maintenance.IsActive = dto.IsActive
+	if dto.NoticeMessage != "" {
+		mockSettings.Maintenance.NoticeMessage = dto.NoticeMessage
+	}
+	if dto.EstimatedEndAt != nil {
+		mockSettings.Maintenance.EstimatedEndAt = dto.EstimatedEndAt
+	}
+	if len(dto.AllowedIPs) > 0 {
+		mockSettings.Maintenance.AllowedIPs = dto.AllowedIPs
+	}
+	res := mockSettings.Maintenance
+	mockSettingsMu.Unlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.MaintenanceAPIResponse{
+		Success: true,
+		Message: "Maintenance status updated successfully",
+		Data:    &res,
+	})
+}
+
+func (h *MockHandler) handleGetMaintenanceStatus(w http.ResponseWriter, r *http.Request) {
+	mockSettingsMu.RLock()
+	res := mockSettings.Maintenance
+	mockSettingsMu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.MaintenanceAPIResponse{
+		Success: true,
+		Message: "Maintenance status check",
+		Data:    &res,
+	})
+}
+

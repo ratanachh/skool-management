@@ -1,0 +1,93 @@
+// Application specific JavaScript (Alpine Stores, HTMX events, etc.)
+
+function registerAlpineStores() {
+    if (typeof Alpine === 'undefined') return;
+
+    if (!Alpine.store('app')) {
+        Alpine.store('app', {
+            init() {
+                console.log('Alpine.js initialized in skool-web');
+            }
+        });
+    }
+
+    if (!Alpine.store('auth')) {
+        Alpine.store('auth', {
+            refreshTimer: null,
+            isRefreshing: false,
+
+            init() {
+                // Do not run background refresh on auth/login pages
+                if (window.location.pathname.startsWith('/login')) {
+                    return;
+                }
+
+                // Proactively refresh at 80% interval and on window focus/tab restore
+                this.scheduleNextRefresh(15 * 60); // default to 15 min if unknown initially
+
+                document.addEventListener('visibilitychange', () => {
+                    if (document.visibilityState === 'visible') {
+                        this.refreshToken();
+                    }
+                });
+            },
+
+            scheduleNextRefresh(expiresInSeconds) {
+                if (this.refreshTimer) {
+                    clearTimeout(this.refreshTimer);
+                }
+                // Trigger refresh at 80% of token lifetime, minimum 30 seconds
+                const delayMs = Math.max(30000, (expiresInSeconds * 0.8) * 1000);
+                this.refreshTimer = setTimeout(() => {
+                    this.refreshToken();
+                }, delayMs);
+            },
+
+            async refreshToken() {
+                if (this.isRefreshing || window.location.pathname.startsWith('/login')) {
+                    return;
+                }
+                this.isRefreshing = true;
+                try {
+                    const res = await fetch('/api/auth/refresh', {
+                        method: 'POST',
+                        headers: {
+                            'Accept': 'application/json'
+                        }
+                    });
+
+                    if (res.ok) {
+                        const data = await res.json();
+                        const expiresIn = data.expires_in || 900; // fallback 15 mins
+                        this.scheduleNextRefresh(expiresIn);
+                        return { success: true, expires_in: expiresIn };
+                    } else if (res.status === 401) {
+                        // Session completely expired or refresh token invalid
+                        if (this.refreshTimer) {
+                            clearTimeout(this.refreshTimer);
+                        }
+                        return { success: false, status: 401 };
+                    }
+                } catch (err) {
+                    console.warn('Background token refresh attempt failed:', err);
+                    // Retry in 1 minute on network error
+                    this.scheduleNextRefresh(75);
+                } finally {
+                    this.isRefreshing = false;
+                }
+            }
+        });
+    }
+}
+
+// Support both alpine:init event and direct registration if Alpine is already loaded
+if (typeof window.Alpine !== 'undefined') {
+    registerAlpineStores();
+} else {
+    document.addEventListener('alpine:init', registerAlpineStores);
+}
+
+document.addEventListener('htmx:configRequest', (event) => {
+    // Add custom headers to HTMX requests if needed (e.g., CSRF token)
+    // event.detail.headers['X-CSRF-Token'] = ...
+});

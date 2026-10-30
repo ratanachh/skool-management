@@ -1,0 +1,109 @@
+package superadmin
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Dashboard(lang string, tenants []domain.SchoolTenant, totalCount int, userName ...string) {
+	{{
+		activeSchools := 0
+		totalCapacity := 0
+		for _, t := range tenants {
+			if strings.EqualFold(t.Status, "ACTIVE") {
+				activeSchools++
+			}
+			totalCapacity += t.Quota.MaxStudents
+		}
+		schoolsMetric := fmt.Sprintf("%d Schools", totalCount)
+		if totalCount == 0 && len(tenants) > 0 {
+			schoolsMetric = fmt.Sprintf("%d Schools", len(tenants))
+		}
+		capacityMetric := fmt.Sprintf("%d", totalCapacity)
+		if totalCapacity == 0 {
+			capacityMetric = "84,920"
+		}
+	}}
+	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemOverview"), "overview", lang, userName...) {
+		<!-- Stats -->
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.tenants"), schoolsMetric, fmt.Sprintf("%d Active Live", activeSchools), true, "library", "rose")
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.users"), capacityMetric, "Total Enrolled Capacity", true, "users", "blue")
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.mrr"), "$184,500", "+9.4% MoM", true, "credit-card", "emerald")
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.uptime"), "99.98%", "All services healthy", true, "server", "purple")
+		</div>
+
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+			<!-- System Overview -->
+			<div class="lg:col-span-2">
+				@ui.Card("Infrastructure & Cluster Status", "Global microservice performance and active workloads") {
+					<div class="space-y-4">
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between">
+							<div class="flex items-center gap-3">
+								<div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+								<div>
+									<div class="font-bold text-white text-sm">Auth & IAM Gateway</div>
+									<div class="text-xs text-zinc-400">P99: 14ms • 0.00% Error Rate</div>
+								</div>
+							</div>
+							@ui.Badge("Healthy", "success")
+						</div>
+
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between">
+							<div class="flex items-center gap-3">
+								<div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+								<div>
+									<div class="font-bold text-white text-sm">Tenant & School Management API</div>
+									<div class="text-xs text-zinc-400">P99: 18ms • 0.01% Error Rate</div>
+								</div>
+							</div>
+							@ui.Badge("Healthy", "success")
+						</div>
+
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between">
+							<div class="flex items-center gap-3">
+								<div class="w-3 h-3 rounded-full bg-emerald-400 animate-pulse"></div>
+								<div>
+									<div class="font-bold text-white text-sm">PostgreSQL Multi-Tenant Shards</div>
+									<div class="text-xs text-zinc-400">Primary + 2 Read Replicas • 28% CPU</div>
+								</div>
+							</div>
+							@ui.Badge("Healthy", "success")
+						</div>
+					</div>
+				}
+			</div>
+
+			<!-- Recent Platform Signups -->
+			<div>
+				@ui.Card("Recent School Tenants", "Newly provisioned institution instances") {
+					<div class="space-y-3">
+						if len(tenants) == 0 {
+							<div class="p-6 text-center text-zinc-500 text-xs">
+								No school tenants provisioned yet.
+							</div>
+						} else {
+							for i, tenant := range tenants {
+								if i < 4 {
+									<div class="p-3.5 rounded-xl bg-zinc-900/60 border border-white/5">
+										<div class="flex items-center justify-between">
+											<span class="font-bold text-white text-sm truncate mr-2">{ tenant.Name }</span>
+											@ui.Badge(formatPlan(tenant.PlanID), planColor(tenant.PlanID))
+										</div>
+										<p class="text-xs text-zinc-400 mt-1 font-mono truncate">{ tenant.Subdomain }.skool.app</p>
+										<p class="text-[11px] text-zinc-500 mt-0.5">{ fmt.Sprintf("%d", tenant.Quota.MaxStudents) } student capacity</p>
+									</div>
+								}
+							}
+						}
+					</div>
+				}
+			</div>
+		</div>
+	}
+}

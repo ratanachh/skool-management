@@ -1,0 +1,1375 @@
+basePath: /api/v1
+definitions:
+  domain.AssignmentStatus:
+    enum:
+    - DRAFT
+    - PUBLISHED
+    - CLOSED
+    type: string
+    x-enum-varnames:
+    - AssignmentStatusDraft
+    - AssignmentStatusPublished
+    - AssignmentStatusClosed
+  domain.AttendanceMode:
+    enum:
+    - DAILY
+    - PERIOD
+    type: string
+    x-enum-varnames:
+    - ModeDaily
+    - ModePeriod
+  domain.AttendanceStatus:
+    enum:
+    - PRESENT
+    - ABSENT
+    - LATE
+    - EXCUSED
+    - HALF_DAY
+    type: string
+    x-enum-varnames:
+    - StatusPresent
+    - StatusAbsent
+    - StatusLate
+    - StatusExcused
+    - StatusHalfDay
+  domain.ExamType:
+    enum:
+    - MID_TERM
+    - FINAL
+    - QUIZ
+    - UNIT_TEST
+    type: string
+    x-enum-varnames:
+    - ExamTypeMidTerm
+    - ExamTypeFinal
+    - ExamTypeQuiz
+    - ExamTypeUnitTest
+  domain.GradeRule:
+    properties:
+      description:
+        type: string
+      gpa_point:
+        description: e.g. 4.0, 3.7
+        type: number
+      grade:
+        description: e.g. "A+", "A", "B", "F"
+        type: string
+      max_score:
+        type: number
+      min_score:
+        type: number
+    type: object
+  domain.ScaleType:
+    enum:
+    - LETTER
+    - GPA
+    - PERCENTAGE
+    type: string
+    x-enum-comments:
+      ScaleTypeGPA: 4.0, 3.5, etc.
+      ScaleTypeLetter: A+, A, B, etc.
+      ScaleTypePercentage: 90-100%, etc.
+    x-enum-descriptions:
+    - A+, A, B, etc.
+    - 4.0, 3.5, etc.
+    - 90-100%, etc.
+    x-enum-varnames:
+    - ScaleTypeLetter
+    - ScaleTypeGPA
+    - ScaleTypePercentage
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.BatchMarksheetEntryDTO:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/service.StudentMarkEntryDTO'
+        type: array
+      exam_schedule_id:
+        type: string
+    type: object
+  service.BatchStudentStatusDTO:
+    properties:
+      arrival_time:
+        description: e.g. "08:15"
+        type: string
+      excuse_reason:
+        description: e.g. "Medical appointment"
+        type: string
+      remarks:
+        type: string
+      status:
+        $ref: '#/definitions/domain.AttendanceStatus'
+      student_id:
+        type: string
+    type: object
+  service.CreateAssignmentDTO:
+    properties:
+      attachment_url:
+        type: string
+      class_id:
+        type: string
+      description:
+        type: string
+      due_date:
+        type: string
+      max_marks:
+        type: number
+      section_id:
+        type: string
+      subject_id:
+        type: string
+      teacher_id:
+        type: string
+      title:
+        type: string
+    type: object
+  service.CreateExamDTO:
+    properties:
+      academic_year_id:
+        type: string
+      end_date:
+        description: YYYY-MM-DD
+        type: string
+      exam_type:
+        $ref: '#/definitions/domain.ExamType'
+      grading_scale_id:
+        type: string
+      name:
+        type: string
+      start_date:
+        description: YYYY-MM-DD
+        type: string
+      term_id:
+        type: string
+    type: object
+  service.CreateExamScheduleDTO:
+    properties:
+      class_id:
+        type: string
+      end_time:
+        description: '"12:00"'
+        type: string
+      exam_date:
+        description: YYYY-MM-DD
+        type: string
+      max_marks:
+        type: number
+      pass_marks:
+        type: number
+      start_time:
+        description: '"09:00"'
+        type: string
+      subject_id:
+        type: string
+      weightage_percentage:
+        type: number
+    type: object
+  service.CreateGradingScaleDTO:
+    properties:
+      description:
+        type: string
+      is_default:
+        type: boolean
+      name:
+        type: string
+      rules:
+        items:
+          $ref: '#/definitions/domain.GradeRule'
+        type: array
+      scale_type:
+        $ref: '#/definitions/domain.ScaleType'
+    type: object
+  service.GradeSubmissionDTO:
+    properties:
+      feedback:
+        type: string
+      graded_by:
+        type: string
+      marks_obtained:
+        type: number
+    type: object
+  service.RecordBatchAttendanceDTO:
+    properties:
+      attendance_mode:
+        $ref: '#/definitions/domain.AttendanceMode'
+      class_id:
+        type: string
+      date:
+        description: YYYY-MM-DD
+        type: string
+      mark_all_present:
+        type: boolean
+      period_id:
+        type: string
+      records:
+        items:
+          $ref: '#/definitions/service.BatchStudentStatusDTO'
+        type: array
+      section_id:
+        type: string
+      subject_id:
+        type: string
+      taken_by_teacher_id:
+        type: string
+    type: object
+  service.StudentMarkEntryDTO:
+    properties:
+      is_absent:
+        type: boolean
+      marks_obtained:
+        type: number
+      remarks:
+        type: string
+      student_id:
+        type: string
+    type: object
+  service.SubmitAssignmentDTO:
+    properties:
+      student_id:
+        type: string
+      submission_file_url:
+        type: string
+      submission_text:
+        type: string
+    type: object
+  service.UpdateAssignmentDTO:
+    properties:
+      attachment_url:
+        type: string
+      description:
+        type: string
+      due_date:
+        type: string
+      max_marks:
+        type: number
+      status:
+        $ref: '#/definitions/domain.AssignmentStatus'
+      title:
+        type: string
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Daily and period attendance tracking, examination grading, homework
+    submissions, and report cards.
+  title: Skool Assessment & Attendance Service API
+  version: 1.0.0
+paths:
+  /assignments:
+    get:
+      description: Filter homework assignments by class, section, subject, or teacher
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID
+        in: query
+        name: section_id
+        type: string
+      - description: Subject ID
+        in: query
+        name: subject_id
+        type: string
+      - description: Teacher ID
+        in: query
+        name: teacher_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List assignments
+      tags:
+      - assignments
+    post:
+      consumes:
+      - application/json
+      description: Publish coursework assignment with due date, instructions, and
+        max marks
+      parameters:
+      - description: Assignment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateAssignmentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create homework assignment
+      tags:
+      - assignments
+  /assignments/{id}:
+    delete:
+      description: Remove assignment and associated student submissions
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete assignment
+      tags:
+      - assignments
+    get:
+      description: Retrieve assignment details and submission counts
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get assignment by ID
+      tags:
+      - assignments
+    put:
+      consumes:
+      - application/json
+      description: Modify coursework instructions, due date, or status
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateAssignmentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update assignment
+      tags:
+      - assignments
+  /assignments/{id}/submissions:
+    get:
+      description: Review submitted student work and grades
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List submissions for assignment
+      tags:
+      - assignments
+    post:
+      consumes:
+      - application/json
+      description: Upload coursework solution or answer text for grading
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Submission payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SubmitAssignmentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Submit student homework
+      tags:
+      - assignments
+  /assignments/submissions/{submissionId}/grade:
+    put:
+      consumes:
+      - application/json
+      description: Assign marks and written teacher feedback
+      parameters:
+      - description: Submission ID
+        in: path
+        name: submissionId
+        required: true
+        type: string
+      - description: Grading payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.GradeSubmissionDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Grade student submission
+      tags:
+      - assignments
+  /attendance:
+    get:
+      description: Retrieve logged attendance records by class, section, date, or
+        period
+      parameters:
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      - description: Date filter (YYYY-MM-DD)
+        in: query
+        name: date
+        type: string
+      - description: Period ID filter
+        in: query
+        name: period_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Query attendance roster records
+      tags:
+      - attendance
+  /attendance/alerts/low-attendance:
+    get:
+      description: Detect students with attendance rates below risk threshold (default
+        < 75%)
+      parameters:
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      - description: Threshold percentage (default 75.0)
+        in: query
+        name: threshold
+        type: number
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List high-risk low attendance students
+      tags:
+      - attendance
+  /attendance/batch:
+    post:
+      consumes:
+      - application/json
+      description: Submit daily roll call or period-wise attendance for an entire
+        classroom section with status toggles and auto parent alerts
+      parameters:
+      - description: Batch attendance payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RecordBatchAttendanceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Record batch classroom/period attendance
+      tags:
+      - attendance
+  /attendance/sections/{sectionId}/summary:
+    get:
+      description: Aggregate counts for present, absent, late, excused, and section
+        percentage for a given date
+      parameters:
+      - description: Section ID
+        in: path
+        name: sectionId
+        required: true
+        type: string
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Date (YYYY-MM-DD, defaults to today)
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get class section daily attendance summary
+      tags:
+      - attendance
+  /attendance/students/{studentId}/stats:
+    get:
+      description: Calculate historical attendance rate, total absences, late marks,
+        and high-risk indicator for a student
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Start Date (YYYY-MM-DD)
+        in: query
+        name: start_date
+        type: string
+      - description: End Date (YYYY-MM-DD)
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student attendance rate and history statistics
+      tags:
+      - attendance
+  /exams:
+    get:
+      parameters:
+      - description: Academic Year ID
+        in: query
+        name: academic_year_id
+        type: string
+      - description: Term ID
+        in: query
+        name: term_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List exams
+      tags:
+      - exams
+    post:
+      consumes:
+      - application/json
+      description: Schedule Mid-Term, Final, Quiz, or Unit Test evaluation
+      parameters:
+      - description: Exam payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateExamDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create examination term
+      tags:
+      - exams
+  /exams/{id}:
+    get:
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get exam by ID
+      tags:
+      - exams
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateExamDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update exam status or schedule
+      tags:
+      - exams
+  /exams/{id}/classes/{classId}/report-cards:
+    get:
+      description: Calculate marks, grades, and class rank across all students in
+        a grade class
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Class ID
+        in: path
+        name: classId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate report cards for entire class
+      tags:
+      - exams
+  /exams/{id}/marksheet:
+    post:
+      consumes:
+      - application/json
+      description: Rapid spreadsheet-like scores input for all students in a section
+        with automatic grade and GPA calculation
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Marksheet payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.BatchMarksheetEntryDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch mark entry for exam paper
+      tags:
+      - exams
+  /exams/{id}/results:
+    get:
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Exam Schedule ID
+        in: query
+        name: schedule_id
+        type: string
+      - description: Student ID
+        in: query
+        name: student_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Query exam results and marksheet
+      tags:
+      - exams
+  /exams/{id}/schedules:
+    get:
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Class ID
+        in: query
+        name: class_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List scheduled papers for exam
+      tags:
+      - exams
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Schedule payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateExamScheduleDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Schedule exam paper for class and subject
+      tags:
+      - exams
+  /exams/{id}/students/{studentId}/report-card:
+    get:
+      description: Compile student's results across all subjects, overall GPA, letter
+        grade, and attendance percentage
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate student term report card
+      tags:
+      - exams
+  /exams/grading-scales:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List grading scales
+      tags:
+      - exams
+    post:
+      consumes:
+      - application/json
+      description: Define customizable grading system (GPA 4.0, Letter Grades A+/A/B/C/F)
+      parameters:
+      - description: Grading scale payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateGradingScaleDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create grading scale
+      tags:
+      - exams
+  /exams/grading-scales/{id}:
+    get:
+      parameters:
+      - description: Grading scale ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get grading scale by ID
+      tags:
+      - exams
+  /parent/children/{studentId}/attendance:
+    get:
+      description: Guardian views a linked child's attendance stats and detailed history
+        for a date range
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Start date YYYY-MM-DD
+        in: query
+        name: start_date
+        type: string
+      - description: End date YYYY-MM-DD
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a child's attendance history & stats
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/exams/{examId}/results:
+    get:
+      description: Guardian views a linked child's recorded marks for a given exam
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Exam ID
+        in: path
+        name: examId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a child's exam results
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/homework:
+    get:
+      description: Guardian views homework assigned to a linked child's class/section,
+        merged with submission status
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID
+        in: query
+        name: section_id
+        type: string
+      - description: Subject ID
+        in: query
+        name: subject_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List a child's assigned homework
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/report-cards/{examId}:
+    get:
+      description: Guardian generates and downloads a linked child's term report card
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Exam ID
+        in: path
+        name: examId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a child's official report card
+      tags:
+      - parent-portal
+  /student/attendance:
+    get:
+      description: Resolves the authenticated STUDENT's own attendance stats and detailed
+        history for a date range
+      parameters:
+      - description: Start date YYYY-MM-DD
+        in: query
+        name: start_date
+        type: string
+      - description: End date YYYY-MM-DD
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my attendance history & stats
+      tags:
+      - student-portal
+  /student/exams/{examId}/results:
+    get:
+      description: Returns the authenticated STUDENT's own recorded marks for a given
+        exam
+      parameters:
+      - description: Exam ID
+        in: path
+        name: examId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my exam results
+      tags:
+      - student-portal
+  /student/homework:
+    get:
+      description: Lists homework assigned to the authenticated STUDENT's class/section,
+        merged with their own submission status
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID
+        in: query
+        name: section_id
+        type: string
+      - description: Subject ID
+        in: query
+        name: subject_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my assigned homework
+      tags:
+      - student-portal
+  /student/homework/{assignmentId}/submission:
+    get:
+      description: Returns the authenticated STUDENT's own submission, grading, and
+        feedback for one assignment
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: assignmentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my submission for an assignment
+      tags:
+      - student-portal
+  /student/homework/{assignmentId}/submissions:
+    post:
+      consumes:
+      - application/json
+      description: Authenticated STUDENT uploads/submits completed coursework for
+        an assignment
+      parameters:
+      - description: Assignment ID
+        in: path
+        name: assignmentId
+        required: true
+        type: string
+      - description: Submission payload (student_id is ignored; resolved from the
+          caller's identity)
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SubmitAssignmentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Submit my homework
+      tags:
+      - student-portal
+  /student/report-cards/{examId}:
+    get:
+      description: Generates the authenticated STUDENT's own term report card with
+        subject breakdown, GPA, and class rank
+      parameters:
+      - description: Exam ID
+        in: path
+        name: examId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my official report card
+      tags:
+      - student-portal
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

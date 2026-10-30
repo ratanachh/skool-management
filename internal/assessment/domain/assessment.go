@@ -1,0 +1,278 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	ErrAssignmentNotFound       = errors.New("assignment not found")
+	ErrSubmissionNotFound       = errors.New("assignment submission not found")
+	ErrGradingScaleNotFound     = errors.New("grading scale not found")
+	ErrExamNotFound             = errors.New("exam not found")
+	ErrExamScheduleNotFound     = errors.New("exam schedule not found")
+	ErrExamResultNotFound       = errors.New("exam result record not found")
+	ErrInvalidAssignmentTitle   = errors.New("assignment title is required")
+	ErrInvalidExamName          = errors.New("exam name is required")
+	ErrInvalidMarks             = errors.New("marks must be greater than or equal to 0")
+	ErrDuplicateSubmission      = errors.New("student has already submitted this assignment")
+	ErrDuplicateExamResult      = errors.New("marks for this student and exam paper already entered")
+)
+
+type AssignmentStatus string
+
+const (
+	AssignmentStatusDraft     AssignmentStatus = "DRAFT"
+	AssignmentStatusPublished AssignmentStatus = "PUBLISHED"
+	AssignmentStatusClosed    AssignmentStatus = "CLOSED"
+)
+
+type SubmissionStatus string
+
+const (
+	SubmissionStatusSubmitted SubmissionStatus = "SUBMITTED"
+	SubmissionStatusGraded    SubmissionStatus = "GRADED"
+	SubmissionStatusLate      SubmissionStatus = "LATE"
+)
+
+type ExamType string
+
+const (
+	ExamTypeMidTerm  ExamType = "MID_TERM"
+	ExamTypeFinal    ExamType = "FINAL"
+	ExamTypeQuiz     ExamType = "QUIZ"
+	ExamTypeUnitTest ExamType = "UNIT_TEST"
+)
+
+type ExamStatus string
+
+const (
+	ExamStatusScheduled ExamStatus = "SCHEDULED"
+	ExamStatusOngoing   ExamStatus = "ONGOING"
+	ExamStatusCompleted ExamStatus = "COMPLETED"
+	ExamStatusPublished ExamStatus = "PUBLISHED"
+)
+
+type ScaleType string
+
+const (
+	ScaleTypeLetter     ScaleType = "LETTER"     // A+, A, B, etc.
+	ScaleTypeGPA        ScaleType = "GPA"        // 4.0, 3.5, etc.
+	ScaleTypePercentage ScaleType = "PERCENTAGE" // 90-100%, etc.
+)
+
+// GradeRule defines an individual grade tier boundary within a grading scale
+type GradeRule struct {
+	MinScore    float64 `json:"min_score"`
+	MaxScore    float64 `json:"max_score"`
+	Grade       string  `json:"grade"` // e.g. "A+", "A", "B", "F"
+	GPAPoint    float64 `json:"gpa_point"` // e.g. 4.0, 3.7
+	Description string  `json:"description,omitempty"`
+}
+
+// GradingScale defines a school's customizable grading scheme
+type GradingScale struct {
+	ID          string      `json:"id"`
+	SchoolID    string      `json:"school_id"`
+	Name        string      `json:"name"`
+	ScaleType   ScaleType   `json:"scale_type"`
+	Description string      `json:"description,omitempty"`
+	Rules       []GradeRule `json:"rules"`
+	IsDefault   bool        `json:"is_default"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+}
+
+func (s *GradingScale) CalculateGrade(percentage float64) (string, float64) {
+	for _, rule := range s.Rules {
+		if percentage >= rule.MinScore && percentage <= rule.MaxScore {
+			return rule.Grade, rule.GPAPoint
+		}
+	}
+	if percentage < 0 {
+		return "F", 0.0
+	}
+	return "F", 0.0
+}
+
+// Assignment represents a teacher-assigned coursework task
+type Assignment struct {
+	ID             string           `json:"id"`
+	SchoolID       string           `json:"school_id"`
+	ClassID        string           `json:"class_id"`
+	ClassName      string           `json:"class_name,omitempty"`
+	SectionID      string           `json:"section_id,omitempty"`
+	SectionName    string           `json:"section_name,omitempty"`
+	SubjectID      string           `json:"subject_id"`
+	SubjectName    string           `json:"subject_name,omitempty"`
+	TeacherID      string           `json:"teacher_id"`
+	TeacherName    string           `json:"teacher_name,omitempty"`
+	Title          string           `json:"title"`
+	Description    string           `json:"description,omitempty"`
+	DueDate        time.Time        `json:"due_date"`
+	MaxMarks       float64          `json:"max_marks"`
+	AttachmentURL  string           `json:"attachment_url,omitempty"`
+	Status         AssignmentStatus `json:"status"`
+	SubmissionCount int             `json:"submission_count,omitempty"`
+	CreatedAt      time.Time        `json:"created_at"`
+	UpdatedAt      time.Time        `json:"updated_at"`
+}
+
+func (a *Assignment) Validate() error {
+	if strings.TrimSpace(a.SchoolID) == "" {
+		return errors.New("school_id is required")
+	}
+	if strings.TrimSpace(a.Title) == "" {
+		return ErrInvalidAssignmentTitle
+	}
+	if strings.TrimSpace(a.ClassID) == "" || strings.TrimSpace(a.SubjectID) == "" || strings.TrimSpace(a.TeacherID) == "" {
+		return errors.New("class_id, subject_id, and teacher_id are required")
+	}
+	if a.MaxMarks <= 0 {
+		a.MaxMarks = 100.0
+	}
+	if a.Status == "" {
+		a.Status = AssignmentStatusPublished
+	}
+	return nil
+}
+
+// AssignmentSubmission represents a student's submitted coursework
+type AssignmentSubmission struct {
+	ID                string           `json:"id"`
+	SchoolID          string           `json:"school_id"`
+	AssignmentID      string           `json:"assignment_id"`
+	AssignmentTitle   string           `json:"assignment_title,omitempty"`
+	StudentID         string           `json:"student_id"`
+	StudentName       string           `json:"student_name,omitempty"`
+	SubmittedAt       time.Time        `json:"submitted_at"`
+	SubmissionFileURL string           `json:"submission_file_url,omitempty"`
+	SubmissionText    string           `json:"submission_text,omitempty"`
+	Status            SubmissionStatus `json:"status"`
+	MarksObtained     *float64         `json:"marks_obtained,omitempty"`
+	MaxMarks          float64          `json:"max_marks,omitempty"`
+	Feedback          string           `json:"feedback,omitempty"`
+	GradedBy          string           `json:"graded_by,omitempty"`
+	GradedAt          *time.Time       `json:"graded_at,omitempty"`
+	CreatedAt         time.Time        `json:"created_at"`
+	UpdatedAt         time.Time        `json:"updated_at"`
+}
+
+// Exam represents a formal test evaluation term
+type Exam struct {
+	ID             string     `json:"id"`
+	SchoolID       string     `json:"school_id"`
+	AcademicYearID string     `json:"academic_year_id"`
+	TermID         string     `json:"term_id,omitempty"`
+	Name           string     `json:"name"`
+	ExamType       ExamType   `json:"exam_type"`
+	StartDate      string     `json:"start_date"` // YYYY-MM-DD
+	EndDate        string     `json:"end_date"`   // YYYY-MM-DD
+	GradingScaleID string     `json:"grading_scale_id,omitempty"`
+	Status         ExamStatus `json:"status"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+func (e *Exam) Validate() error {
+	if strings.TrimSpace(e.SchoolID) == "" {
+		return errors.New("school_id is required")
+	}
+	if strings.TrimSpace(e.Name) == "" {
+		return ErrInvalidExamName
+	}
+	if strings.TrimSpace(e.AcademicYearID) == "" {
+		return errors.New("academic_year_id is required")
+	}
+	if e.ExamType == "" {
+		e.ExamType = ExamTypeMidTerm
+	}
+	if e.Status == "" {
+		e.Status = ExamStatusScheduled
+	}
+	return nil
+}
+
+// ExamSchedule represents an individual scheduled examination paper for a class and subject
+type ExamSchedule struct {
+	ID                  string    `json:"id"`
+	SchoolID            string    `json:"school_id"`
+	ExamID              string    `json:"exam_id"`
+	ExamName            string    `json:"exam_name,omitempty"`
+	ClassID             string    `json:"class_id"`
+	ClassName           string    `json:"class_name,omitempty"`
+	SubjectID           string    `json:"subject_id"`
+	SubjectName         string    `json:"subject_name,omitempty"`
+	ExamDate            string    `json:"exam_date"` // YYYY-MM-DD
+	StartTime           string    `json:"start_time"` // "09:00"
+	EndTime             string    `json:"end_time"`   // "12:00"
+	MaxMarks            float64   `json:"max_marks"`
+	PassMarks           float64   `json:"pass_marks"`
+	WeightagePercentage float64   `json:"weightage_percentage"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
+}
+
+// ExamResult represents recorded marks for a single student on an exam paper
+type ExamResult struct {
+	ID             string    `json:"id"`
+	SchoolID       string    `json:"school_id"`
+	ExamID         string    `json:"exam_id"`
+	ExamScheduleID string    `json:"exam_schedule_id"`
+	StudentID      string    `json:"student_id"`
+	StudentName    string    `json:"student_name,omitempty"`
+	RollNumber     string    `json:"roll_number,omitempty"`
+	SubjectID      string    `json:"subject_id,omitempty"`
+	SubjectName    string    `json:"subject_name,omitempty"`
+	MarksObtained  float64   `json:"marks_obtained"`
+	MaxMarks       float64   `json:"max_marks"`
+	Percentage     float64   `json:"percentage"`
+	Grade          string    `json:"grade"`
+	GPAPoint       float64   `json:"gpa_point"`
+	IsPassed       bool      `json:"is_passed"`
+	IsAbsent       bool      `json:"is_absent"`
+	Remarks        string    `json:"remarks,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// SubjectScoreReport itemizes a student's performance in one subject for report cards
+type SubjectScoreReport struct {
+	SubjectID     string  `json:"subject_id"`
+	SubjectCode   string  `json:"subject_code,omitempty"`
+	SubjectName   string  `json:"subject_name"`
+	MarksObtained float64 `json:"marks_obtained"`
+	MaxMarks      float64 `json:"max_marks"`
+	Percentage    float64 `json:"percentage"`
+	Grade         string  `json:"grade"`
+	GPAPoint      float64 `json:"gpa_point"`
+	IsPassed      bool    `json:"is_passed"`
+	TeacherRemark string  `json:"teacher_remark,omitempty"`
+}
+
+// StudentReportCard aggregates term-wide academic performance, rank, and attendance
+type StudentReportCard struct {
+	SchoolID             string               `json:"school_id"`
+	ExamID               string               `json:"exam_id"`
+	ExamName             string               `json:"exam_name"`
+	AcademicYearID       string               `json:"academic_year_id"`
+	StudentID            string               `json:"student_id"`
+	StudentName          string               `json:"student_name"`
+	RollNumber           string               `json:"roll_number,omitempty"`
+	ClassID              string               `json:"class_id"`
+	ClassName            string               `json:"class_name"`
+	SectionID            string               `json:"section_id,omitempty"`
+	SectionName          string               `json:"section_name,omitempty"`
+	Subjects             []SubjectScoreReport `json:"subjects"`
+	TotalMarksObtained   float64              `json:"total_marks_obtained"`
+	TotalMaxMarks        float64              `json:"total_max_marks"`
+	OverallPercentage    float64              `json:"overall_percentage"`
+	OverallGPA           float64              `json:"overall_gpa"`
+	OverallGrade         string               `json:"overall_grade"`
+	ClassRank            int                  `json:"class_rank,omitempty"`
+	TotalClassStudents   int                  `json:"total_class_students,omitempty"`
+	AttendancePercentage float64              `json:"attendance_percentage,omitempty"`
+	PrincipalRemarks     string               `json:"principal_remarks,omitempty"`
+	GeneratedAt          time.Time            `json:"generated_at"`
+}

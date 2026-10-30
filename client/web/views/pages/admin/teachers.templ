@@ -1,0 +1,84 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Teachers(lang string, userName ...string) {
+	@layouts.AdminLayout(i18n.T(lang, "nav.teachers"), "teachers", lang, userName...) {
+		@ui.PageHeader(i18n.T(lang, "admin.teachers.title"), i18n.T(lang, "admin.teachers.subtitle")) {
+			<button class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-purple-500/20 flex items-center gap-2">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+				{ i18n.T(lang, "common.addNew") }
+			</button>
+		}
+
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+			@ui.StatCard(i18n.T(lang, "admin.stats.teachers"), "84", "+2 this quarter", true, "briefcase", "purple")
+			@ui.StatCard("Departments", "12", "STEM, Arts, Languages", true, "library", "blue")
+			@ui.StatCard("On Campus Today", "79", "94% present", true, "clipboard-check", "emerald")
+			@ui.StatCard("Open Positions", "4", "Math & Robotics", false, "users", "amber")
+		</div>
+
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+						<tr>
+							<th class="px-6 py-4">{ i18n.T(lang, "common.name") }</th>
+							<th class="px-6 py-4">Staff ID</th>
+							<th class="px-6 py-4">Department</th>
+							<th class="px-6 py-4">Assigned Subjects</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+								<div class="w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-xs shrink-0">
+									SJ
+								</div>
+								<div>
+									<div class="font-semibold text-white">Sarah Jenkins</div>
+									<div class="text-xs text-zinc-500">sarah.jenkins@greenwood.edu</div>
+								</div>
+							</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">FAC-2024-012</td>
+							<td class="px-6 py-4">Physics & Science</td>
+							<td class="px-6 py-4">Advanced Physics, Mechanics</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+							</td>
+						</tr>
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+								<div class="w-8 h-8 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-xs shrink-0">
+									MC
+								</div>
+								<div>
+									<div class="font-semibold text-white">Michael Chen</div>
+									<div class="text-xs text-zinc-500">michael.c@greenwood.edu</div>
+								</div>
+							</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">FAC-2023-088</td>
+							<td class="px-6 py-4">Mathematics</td>
+							<td class="px-6 py-4">Calculus BC, Linear Algebra</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}

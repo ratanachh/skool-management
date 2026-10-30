@@ -1,0 +1,72 @@
+package domain
+
+import "context"
+
+// AcademicRepository defines data persistence operations for academic structures
+type AcademicRepository interface {
+	// Academic Years
+	CreateAcademicYear(ctx context.Context, year *AcademicYear) error
+	GetAcademicYear(ctx context.Context, schoolID string, id string) (*AcademicYear, error)
+	GetActiveAcademicYear(ctx context.Context, schoolID string) (*AcademicYear, error)
+	ListAcademicYears(ctx context.Context, schoolID string) ([]*AcademicYear, error)
+	UpdateAcademicYear(ctx context.Context, year *AcademicYear) error
+	SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error
+
+	// Academic Terms
+	CreateAcademicTerm(ctx context.Context, term *AcademicTerm) error
+	GetAcademicTerm(ctx context.Context, schoolID string, id string) (*AcademicTerm, error)
+	ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*AcademicTerm, error)
+	UpdateAcademicTerm(ctx context.Context, term *AcademicTerm) error
+
+	// Classes
+	CreateClass(ctx context.Context, class *GradeClass) error
+	GetClass(ctx context.Context, schoolID string, id string) (*GradeClass, error)
+	ListClasses(ctx context.Context, schoolID string) ([]*GradeClass, error)
+	UpdateClass(ctx context.Context, class *GradeClass) error
+
+	// Sections
+	CreateSection(ctx context.Context, section *Section) error
+	GetSection(ctx context.Context, schoolID string, id string) (*Section, error)
+	ListSections(ctx context.Context, schoolID string, classID string) ([]*Section, error)
+	UpdateSection(ctx context.Context, section *Section) error
+
+	// Subjects Catalog
+	CreateSubject(ctx context.Context, subject *Subject) error
+	GetSubject(ctx context.Context, schoolID string, id string) (*Subject, error)
+	ListSubjects(ctx context.Context, schoolID string) ([]*Subject, error)
+	UpdateSubject(ctx context.Context, subject *Subject) error
+
+	// Curriculum / Class-Subject Mappings
+	CreateClassSubjectMapping(ctx context.Context, mapping *ClassSubjectMapping) error
+	ListClassSubjectMappings(ctx context.Context, schoolID string, classID string, sectionID string) ([]*ClassSubjectMapping, error)
+	DeleteMapping(ctx context.Context, schoolID string, id string) error
+
+	// Timetable & Scheduling Periods
+	CreatePeriod(ctx context.Context, period *TimetablePeriod) error
+	GetPeriod(ctx context.Context, schoolID string, id string) (*TimetablePeriod, error)
+	ListPeriods(ctx context.Context, schoolID string, dayOfWeek string) ([]*TimetablePeriod, error)
+	UpdatePeriod(ctx context.Context, period *TimetablePeriod) error
+	DeletePeriod(ctx context.Context, schoolID string, id string) error
+
+	// Timetable Slots & Conflict Resolution
+	CreateSlot(ctx context.Context, slot *TimetableSlot) error
+	GetSlot(ctx context.Context, schoolID string, id string) (*TimetableSlot, error)
+	ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*TimetableSlot, error)
+	DeleteSlot(ctx context.Context, schoolID string, id string) error
+	CheckSlotConflict(ctx context.Context, schoolID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*SlotConflict, error)
+
+	// Lesson Plans & Curriculum Tracking
+	CreateLessonPlan(ctx context.Context, plan *LessonPlan) error
+	GetLessonPlan(ctx context.Context, schoolID string, id string) (*LessonPlan, error)
+	ListLessonPlans(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*LessonPlan, error)
+	UpdateLessonPlan(ctx context.Context, plan *LessonPlan) error
+	DeleteLessonPlan(ctx context.Context, schoolID string, id string) error
+
+	// Study Materials & Digital Content
+	CreateStudyMaterial(ctx context.Context, material *StudyMaterial) error
+	GetStudyMaterial(ctx context.Context, schoolID string, id string) (*StudyMaterial, error)
+	ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*StudyMaterial, error)
+	UpdateStudyMaterial(ctx context.Context, material *StudyMaterial) error
+	DeleteStudyMaterial(ctx context.Context, schoolID string, id string) error
+	IncrementMaterialDownloadCount(ctx context.Context, schoolID string, id string) error
+}

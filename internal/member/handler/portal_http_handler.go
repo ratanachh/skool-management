@@ -1,0 +1,417 @@
+package handler
+
+import (
+	"context"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/internal/member/service"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/response"
+)
+
+// PortalHTTPHandler exposes self-service endpoints backing the Phase 4 Student & Parent Portals,
+// plus the internal ownership-resolution endpoint consumed by other microservices.
+type PortalHTTPHandler struct {
+	svc *service.MemberService
+}
+
+func NewPortalHTTPHandler(svc *service.MemberService) *PortalHTTPHandler {
+	return &PortalHTTPHandler{svc: svc}
+}
+
+func (h *PortalHTTPHandler) RegisterRoutes(router fiber.Router) {
+	// Student Portal: self profile
+	router.Get("/student/me", middleware.RequireRole(authDomain.RoleStudent), h.GetMyStudentProfile)
+	router.Get("/student/leave-requests", middleware.RequireRole(authDomain.RoleStudent), h.ListMyLeaveRequestsAsStudent)
+
+	// Parent Portal: multi-child switcher
+	router.Get("/parent/children", middleware.RequireRole(authDomain.RoleParent), h.ListMyChildren)
+	router.Get("/parent/children/:studentId", middleware.RequireRole(authDomain.RoleParent), h.GetMyChild)
+
+	// Parent Portal: student leave / absence excuse requests
+	router.Post("/parent/children/:studentId/leave-requests", middleware.RequireRole(authDomain.RoleParent), h.ApplyStudentLeave)
+	router.Get("/parent/children/:studentId/leave-requests", middleware.RequireRole(authDomain.RoleParent), h.ListChildLeaveRequests)
+
+	// School Admin / Teacher: leave request review queue
+	router.Get("/leave-requests", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ListLeaveRequestsForReview)
+	router.Patch("/leave-requests/:id/status", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ReviewStudentLeaveRequest)
+
+	// Parent Portal: Parent-Teacher Meeting scheduling
+	router.Post("/parent/children/:studentId/ptm-appointments", middleware.RequireRole(authDomain.RoleParent), h.RequestPTMAppointment)
+	router.Get("/parent/ptm-appointments", middleware.RequireRole(authDomain.RoleParent), h.ListMyPTMAppointments)
+
+	// Teacher / School Admin: PTM appointment management
+	router.Get("/staff/ptm-appointments", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ListStaffPTMAppointments)
+	router.Patch("/ptm-appointments/:id/status", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.RespondPTMAppointment)
+}
+
+// RegisterInternalRoutes mounts the ownership resolver other services call through
+// pkg/memberclient. router must already require a service token (middleware.RequireServiceToken),
+// which also supplies the tenant. Register it before MemberHTTPHandler.RegisterInternalRoutes so
+// "/students/authorized" isn't taken for a student ID.
+func (h *PortalHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/students/authorized", h.GetAuthorizedStudents)
+}
+
+func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
+	schoolID, _ = c.Locals("tenant_id").(string)
+	userID, _ = c.Locals("user_id").(string)
+	return schoolID, userID
+}
+
+// -------------------------------------------------------------
+// Student Portal
+// -------------------------------------------------------------
+
+// GetMyStudentProfile godoc
+// @Summary      Get my student profile
+// @Description  Resolves and returns the authenticated STUDENT's own admissions profile
+// @Tags         student-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /student/me [get]
+func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, student)
+}
+
+// ListMyLeaveRequestsAsStudent godoc
+// @Summary      List my leave requests
+// @Description  Lists the authenticated STUDENT's own submitted leave/absence excuse requests
+// @Tags         student-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /student/leave-requests [get]
+func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, student.ID, c.Query("status"))
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, requests)
+}
+
+// -------------------------------------------------------------
+// Parent Portal: Multi-Child Overview
+// -------------------------------------------------------------
+
+// ListMyChildren godoc
+// @Summary      List my children
+// @Description  Multi-child switcher: lists every student linked to the authenticated PARENT/guardian
+// @Tags         parent-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /parent/children [get]
+func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	children, err := h.svc.ListMyChildren(ctx, schoolID, userID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, children)
+}
+
+// GetMyChild godoc
+// @Summary      Get one linked child's profile
+// @Description  Returns a single child's profile after verifying the caller is a linked guardian
+// @Tags         parent-portal
+// @Produce      json
+// @Param        studentId path string true "Student ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Router       /parent/children/{studentId} [get]
+func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	student, err := h.svc.GetMyChild(ctx, schoolID, userID, c.Params("studentId"))
+	if err != nil {
+		return response.Error(c, fiber.StatusForbidden, err.Error())
+	}
+	return response.Success(c, student)
+}
+
+// -------------------------------------------------------------
+// Parent Portal: Leave / Absence Excuse Requests
+// -------------------------------------------------------------
+
+// ApplyStudentLeave godoc
+// @Summary      Submit student leave / absence excuse
+// @Description  Guardian submits an advance leave request or absence excuse note for a linked child
+// @Tags         parent-portal
+// @Accept       json
+// @Produce      json
+// @Param        studentId path string true "Student ID"
+// @Param        request body service.ApplyStudentLeaveDTO true "Leave request payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Router       /parent/children/{studentId}/leave-requests [post]
+func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.ApplyStudentLeaveDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	leave, err := h.svc.ApplyStudentLeave(ctx, schoolID, userID, c.Params("studentId"), dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, leave)
+}
+
+// ListChildLeaveRequests godoc
+// @Summary      List a child's leave requests
+// @Description  Guardian lists all leave/absence excuse requests submitted for a linked child
+// @Tags         parent-portal
+// @Produce      json
+// @Param        studentId path string true "Student ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Router       /parent/children/{studentId}/leave-requests [get]
+func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	studentID := c.Params("studentId")
+	if _, err := h.svc.GetMyChild(ctx, schoolID, userID, studentID); err != nil {
+		return response.Error(c, fiber.StatusForbidden, err.Error())
+	}
+	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, studentID, c.Query("status"))
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, requests)
+}
+
+// -------------------------------------------------------------
+// School Admin / Teacher: Leave Request Review
+// -------------------------------------------------------------
+
+// ListLeaveRequestsForReview godoc
+// @Summary      List student leave requests for review
+// @Description  Teacher/School Admin queue of submitted student leave requests, optionally filtered by status
+// @Tags         academic-operations
+// @Produce      json
+// @Param        student_id query string false "Filter by student ID"
+// @Param        status query string false "Filter by status (PENDING, APPROVED, REJECTED)"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /leave-requests [get]
+func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
+	schoolID, _ := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, c.Query("student_id"), c.Query("status"))
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, requests)
+}
+
+// ReviewStudentLeaveRequest godoc
+// @Summary      Approve or reject a student leave request
+// @Description  Teacher/School Admin reviews a submitted student leave/absence excuse request
+// @Tags         academic-operations
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "Leave Request ID"
+// @Param        request body service.ReviewStudentLeaveDTO true "Review decision payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /leave-requests/{id}/status [patch]
+func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.ReviewStudentLeaveDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	leave, err := h.svc.ReviewStudentLeaveRequest(ctx, schoolID, c.Params("id"), userID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, leave)
+}
+
+// -------------------------------------------------------------
+// Parent Portal: Parent-Teacher Meeting Appointments
+// -------------------------------------------------------------
+
+// RequestPTMAppointment godoc
+// @Summary      Request a Parent-Teacher Meeting appointment
+// @Description  Guardian requests a meeting slot with a teacher regarding a linked child
+// @Tags         parent-portal
+// @Accept       json
+// @Produce      json
+// @Param        studentId path string true "Student ID"
+// @Param        request body service.RequestPTMAppointmentDTO true "PTM appointment request payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /parent/children/{studentId}/ptm-appointments [post]
+func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.RequestPTMAppointmentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	appointment, err := h.svc.RequestPTMAppointment(ctx, schoolID, userID, c.Params("studentId"), dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Created(c, appointment)
+}
+
+// ListMyPTMAppointments godoc
+// @Summary      List my requested PTM appointments
+// @Description  Lists all Parent-Teacher Meeting appointments requested by the authenticated guardian
+// @Tags         parent-portal
+// @Produce      json
+// @Param        status query string false "Filter by status"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /parent/ptm-appointments [get]
+func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	appointments, err := h.svc.ListMyPTMAppointments(ctx, schoolID, userID, c.Query("status"))
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, appointments)
+}
+
+// -------------------------------------------------------------
+// Teacher / School Admin: PTM Appointment Management
+// -------------------------------------------------------------
+
+// ListStaffPTMAppointments godoc
+// @Summary      List PTM appointments addressed to me
+// @Description  Teacher lists Parent-Teacher Meeting appointments requested with them
+// @Tags         academic-operations
+// @Produce      json
+// @Param        status query string false "Filter by status"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Router       /staff/ptm-appointments [get]
+func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
+	schoolID, userID := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	appointments, err := h.svc.ListStaffPTMAppointments(ctx, schoolID, userID, c.Query("status"))
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, appointments)
+}
+
+// RespondPTMAppointment godoc
+// @Summary      Respond to a PTM appointment request
+// @Description  Teacher/School Admin confirms, declines, or completes a requested PTM appointment
+// @Tags         academic-operations
+// @Accept       json
+// @Produce      json
+// @Param        id path string true "PTM Appointment ID"
+// @Param        request body service.RespondPTMAppointmentDTO true "Response payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Router       /ptm-appointments/{id}/status [patch]
+func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
+	schoolID, _ := callerContext(c)
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.RespondPTMAppointmentDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	appointment, err := h.svc.RespondPTMAppointment(ctx, schoolID, c.Params("id"), dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, appointment)
+}
+
+// -------------------------------------------------------------
+// Internal Service-to-Service Ownership Resolution
+// -------------------------------------------------------------
+
+// GetAuthorizedStudents godoc
+// @Summary      [Internal] Resolve authorized student IDs for a platform user
+// @Description  Service-to-service endpoint used by other microservices (assessment, academic) to
+// @Description  verify which student records a caller (identified by their verified JWT user_id) may access.
+// @Description  Requires an X-Service-Token from another internal service; the school comes from that token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        user_id query string true "Platform User ID (JWT sub claim)"
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /internal/students/authorized [get]
+func (h *PortalHTTPHandler) GetAuthorizedStudents(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	userID := c.Query("user_id")
+	if schoolID == "" || userID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "tenant and user_id are required")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	authorized, err := h.svc.ResolveAuthorizedStudents(ctx, schoolID, userID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, err.Error())
+	}
+	return response.Success(c, authorized)
+}

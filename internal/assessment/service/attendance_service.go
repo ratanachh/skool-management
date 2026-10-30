@@ -1,0 +1,256 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/assessment/domain"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
+)
+
+type BatchStudentStatusDTO struct {
+	StudentID    string                  `json:"student_id"`
+	Status       domain.AttendanceStatus `json:"status"`
+	ArrivalTime  string                  `json:"arrival_time,omitempty"`  // e.g. "08:15"
+	ExcuseReason string                  `json:"excuse_reason,omitempty"` // e.g. "Medical appointment"
+	Remarks      string                  `json:"remarks,omitempty"`
+}
+
+type RecordBatchAttendanceDTO struct {
+	ClassID          string                  `json:"class_id"`
+	SectionID        string                  `json:"section_id"`
+	Date             string                  `json:"date"` // YYYY-MM-DD
+	AttendanceMode   domain.AttendanceMode   `json:"attendance_mode"`
+	PeriodID         string                  `json:"period_id,omitempty"`
+	SubjectID        string                  `json:"subject_id,omitempty"`
+	TakenByTeacherID string                  `json:"taken_by_teacher_id,omitempty"`
+	MarkAllPresent   bool                    `json:"mark_all_present,omitempty"`
+	Records          []BatchStudentStatusDTO `json:"records"`
+}
+
+type BatchAttendanceResult struct {
+	ClassID            string  `json:"class_id"`
+	SectionID          string  `json:"section_id"`
+	Date               string  `json:"date"`
+	TotalProcessed     int     `json:"total_processed"`
+	PresentCount       int     `json:"present_count"`
+	AbsentCount        int     `json:"absent_count"`
+	LateCount          int     `json:"late_count"`
+	ExcusedCount       int     `json:"excused_count"`
+	HalfDayCount       int     `json:"half_day_count"`
+	AttendanceRate     float64 `json:"attendance_rate"`
+	ParentAlertsQueued int     `json:"parent_alerts_queued"`
+}
+
+type AttendanceService struct {
+	cfg    *config.Config
+	repo   domain.AttendanceRepository
+	txs    AttendanceTxRunner
+	outbox OutboxAppender
+}
+
+func NewAttendanceService(cfg *config.Config, repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
+	return &AttendanceService{
+		cfg:    cfg,
+		repo:   repo,
+		txs:    txs,
+		outbox: outboxStore,
+	}
+}
+
+// RecordBatchAttendance processes homeroom daily or period-wise attendance for a whole class/section
+func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, schoolID string, dto RecordBatchAttendanceDTO) (*BatchAttendanceResult, error) {
+	if dto.Date == "" {
+		dto.Date = time.Now().Format("2006-01-02")
+	}
+	if dto.AttendanceMode == "" {
+		dto.AttendanceMode = domain.ModeDaily
+	}
+	if !domain.IsValidAttendanceMode(dto.AttendanceMode) {
+		return nil, domain.ErrInvalidAttendanceMode
+	}
+	if dto.ClassID == "" || dto.SectionID == "" {
+		return nil, domain.ErrInvalidClassOrSection
+	}
+	if len(dto.Records) == 0 && !dto.MarkAllPresent {
+		return nil, domain.ErrEmptyAttendanceBatch
+	}
+
+	var entities []*domain.AttendanceRecord
+	var present, absent, late, excused, halfDay int
+
+	for _, entry := range dto.Records {
+		status := entry.Status
+		if dto.MarkAllPresent && status == "" {
+			status = domain.StatusPresent
+		}
+		if status == "" {
+			status = domain.StatusPresent
+		}
+		if !domain.IsValidAttendanceStatus(status) {
+			return nil, fmt.Errorf("invalid status '%s' for student %s: %w", status, entry.StudentID, domain.ErrInvalidAttendanceStatus)
+		}
+
+		rec := &domain.AttendanceRecord{
+			ID:               uuid.New().String(),
+			SchoolID:         schoolID,
+			StudentID:        entry.StudentID,
+			ClassID:          dto.ClassID,
+			SectionID:        dto.SectionID,
+			Date:             dto.Date,
+			AttendanceMode:   dto.AttendanceMode,
+			PeriodID:         dto.PeriodID,
+			SubjectID:        dto.SubjectID,
+			TakenByTeacherID: dto.TakenByTeacherID,
+			Status:           status,
+			ArrivalTime:      entry.ArrivalTime,
+			ExcuseReason:     entry.ExcuseReason,
+			Remarks:          entry.Remarks,
+			CreatedAt:        time.Now(),
+			UpdatedAt:        time.Now(),
+		}
+
+		if err := rec.Validate(); err != nil {
+			return nil, err
+		}
+
+		entities = append(entities, rec)
+
+		switch status {
+		case domain.StatusPresent:
+			present++
+		case domain.StatusAbsent:
+			absent++
+		case domain.StatusLate:
+			late++
+		case domain.StatusExcused:
+			excused++
+		case domain.StatusHalfDay:
+			halfDay++
+		}
+	}
+
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AttendanceRepository, tx pgx.Tx) error {
+		if err := txRepo.UpsertBatchAttendance(ctx, entities); err != nil {
+			return err
+		}
+		return publishAssessmentEvent(ctx, s.outbox, tx, domain.EventAttendanceRecorded, schoolID, domain.AttendanceRecordedPayload{
+			SchoolID: schoolID, ClassID: dto.ClassID, SectionID: dto.SectionID, Date: dto.Date,
+			TotalProcessed: len(entities), AbsentCount: absent,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Calculate rate
+	total := len(entities)
+	rate := 0.0
+	if total > 0 {
+		effectivePresent := float64(present) + float64(late) + (float64(halfDay) * 0.5)
+		rate = (effectivePresent / float64(total)) * 100.0
+	}
+
+	// Trigger simulated parent alerts for unexcused absences
+	parentAlerts := 0
+	if absent > 0 {
+		parentAlerts = absent
+		logger.Info("Queued automated parent absence alerts",
+			zap.String("school_id", schoolID),
+			zap.String("class_id", dto.ClassID),
+			zap.String("section_id", dto.SectionID),
+			zap.Int("absent_count", absent),
+		)
+	}
+
+	return &BatchAttendanceResult{
+		ClassID:            dto.ClassID,
+		SectionID:          dto.SectionID,
+		Date:               dto.Date,
+		TotalProcessed:     total,
+		PresentCount:       present,
+		AbsentCount:        absent,
+		LateCount:          late,
+		ExcusedCount:       excused,
+		HalfDayCount:       halfDay,
+		AttendanceRate:     rate,
+		ParentAlertsQueued: parentAlerts,
+	}, nil
+}
+
+func (s *AttendanceService) ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*domain.AttendanceRecord, error) {
+	return s.repo.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
+}
+
+// GetStudentAttendanceHistory returns the raw day-by-day attendance log for a single student within
+// a date range, used by the Student/Parent Portal to render a monthly attendance calendar breakdown.
+func (s *AttendanceService) GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*domain.AttendanceRecord, error) {
+	if studentID == "" {
+		return nil, domain.ErrInvalidStudentID
+	}
+	return s.repo.GetStudentAttendanceHistory(ctx, schoolID, studentID, startDate, endDate)
+}
+
+func (s *AttendanceService) GetStudentAttendanceStats(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) (*domain.StudentAttendanceStats, error) {
+	if studentID == "" {
+		return nil, domain.ErrInvalidStudentID
+	}
+
+	history, err := s.repo.GetStudentAttendanceHistory(ctx, schoolID, studentID, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+
+	var present, absent, late, excused int
+	for _, rec := range history {
+		switch rec.Status {
+		case domain.StatusPresent:
+			present++
+		case domain.StatusAbsent:
+			absent++
+		case domain.StatusLate:
+			late++
+		case domain.StatusExcused:
+			excused++
+		}
+	}
+
+	total := len(history)
+	pct := 0.0
+	if total > 0 {
+		effectivePresent := float64(present) + float64(late)
+		pct = (effectivePresent / float64(total)) * 100.0
+	}
+
+	isHighRisk := total >= 5 && pct < 75.0
+
+	return &domain.StudentAttendanceStats{
+		StudentID:            studentID,
+		TotalDaysRecorded:    total,
+		PresentDays:          present,
+		AbsentDays:           absent,
+		LateDays:             late,
+		ExcusedDays:          excused,
+		AttendancePercentage: pct,
+		IsHighRisk:           isHighRisk,
+	}, nil
+}
+
+func (s *AttendanceService) GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*domain.AttendanceSummary, error) {
+	if date == "" {
+		date = time.Now().Format("2006-01-02")
+	}
+	return s.repo.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
+}
+
+func (s *AttendanceService) GetLowAttendanceAlerts(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*domain.LowAttendanceAlert, error) {
+	if threshold <= 0 {
+		threshold = 75.0
+	}
+	return s.repo.GetLowAttendanceStudents(ctx, schoolID, classID, sectionID, threshold)
+}

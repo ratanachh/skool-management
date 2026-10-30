@@ -1,0 +1,60 @@
+package domain
+
+import "context"
+
+type MemberRepository interface {
+	// Staff Management
+	CreateStaff(ctx context.Context, staff *StaffMember) error
+	GetStaff(ctx context.Context, schoolID string, id string) (*StaffMember, error)
+	GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*StaffMember, error)
+	ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*StaffMember, error)
+	UpdateStaff(ctx context.Context, staff *StaffMember) error
+	DeleteStaff(ctx context.Context, schoolID string, id string) error
+
+	// Staff Leaves
+	CreateLeave(ctx context.Context, leave *StaffLeave) error
+	GetLeave(ctx context.Context, schoolID string, id string) (*StaffLeave, error)
+	ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*StaffLeave, error)
+	UpdateLeaveStatus(ctx context.Context, schoolID string, id string, status LeaveStatus, approvedBy string, rejectionReason string) error
+
+	// Performance Reviews
+	CreateReview(ctx context.Context, review *PerformanceReview) error
+	ListReviews(ctx context.Context, schoolID string, staffID string) ([]*PerformanceReview, error)
+
+	// Student Admissions & Directory
+	CreateStudent(ctx context.Context, student *Student) error
+	GetStudent(ctx context.Context, schoolID string, id string) (*Student, error)
+	ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]*Student, error)
+	UpdateStudent(ctx context.Context, student *Student) error
+	BatchUpdateClassSection(ctx context.Context, schoolID string, studentIDs []string, targetAcademicYearID string, targetClassID string, targetSectionID string, status StudentStatus) error
+
+	// Guardians & Sibling Associations
+	CreateGuardian(ctx context.Context, guardian *Guardian) error
+	GetGuardian(ctx context.Context, schoolID string, id string) (*Guardian, error)
+	UpdateGuardian(ctx context.Context, guardian *Guardian) error
+	ListGuardians(ctx context.Context, schoolID string, search string) ([]*Guardian, error)
+	LinkStudentGuardian(ctx context.Context, mapping *StudentGuardian) error
+	ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*Guardian, error)
+	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
+
+	// Student Progression & Promotions
+	RecordProgression(ctx context.Context, progression *StudentProgression) error
+	ListStudentProgressions(ctx context.Context, schoolID string, studentID string) ([]*StudentProgression, error)
+
+	// Self-Service Identity Resolution (Student & Parent Portals)
+	GetStudentByUserID(ctx context.Context, schoolID string, userID string) (*Student, error)
+	GetGuardianByUserID(ctx context.Context, schoolID string, userID string) (*Guardian, error)
+	GetStaffByUserID(ctx context.Context, schoolID string, userID string) (*StaffMember, error)
+
+	// Student Leave Requests (Parent Portal)
+	CreateStudentLeaveRequest(ctx context.Context, leave *StudentLeaveRequest) error
+	GetStudentLeaveRequest(ctx context.Context, schoolID string, id string) (*StudentLeaveRequest, error)
+	ListStudentLeaveRequests(ctx context.Context, schoolID string, studentID string, status string) ([]*StudentLeaveRequest, error)
+	UpdateStudentLeaveRequestStatus(ctx context.Context, schoolID string, id string, status LeaveRequestStatus, reviewedByUserID string, rejectionReason string) error
+
+	// Parent-Teacher Meeting Appointments (Parent Portal)
+	CreatePTMAppointment(ctx context.Context, appointment *PTMAppointment) error
+	GetPTMAppointment(ctx context.Context, schoolID string, id string) (*PTMAppointment, error)
+	ListPTMAppointments(ctx context.Context, schoolID string, guardianID string, staffID string, status string) ([]*PTMAppointment, error)
+	UpdatePTMAppointmentStatus(ctx context.Context, schoolID string, id string, status PTMStatus, teacherNotes string) error
+}

@@ -1,0 +1,165 @@
+package memberclient_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
+	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+)
+
+const tenant = "tenant-1"
+
+// fakeMember answers each call with the next status in statuses (repeating the last one), and a
+// student list on 200.
+func fakeMember(t *testing.T, statuses ...int) (url string, calls *atomic.Int32) {
+	t.Helper()
+	calls = &atomic.Int32{}
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		n := int(calls.Add(1))
+		status := statuses[min(n, len(statuses))-1]
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []memberclient.Student{{ID: "std-1"}}})
+		}
+	})
+	return srv.URL, calls
+}
+
+func newClient(url string, opts ...memberclient.Option) *memberclient.Client {
+	opts = append([]memberclient.Option{memberclient.WithRetryDelays(time.Millisecond, time.Millisecond)}, opts...)
+	return memberclient.NewClient(url, servicetoken.NewSigner(memberclienttest.Secret, "test-service"), opts...)
+}
+
+func TestClient_Retries(t *testing.T) {
+	tests := []struct {
+		name      string
+		statuses  []int
+		wantErr   error
+		wantCalls int32
+	}{
+		{name: "succeeds first time", statuses: []int{200}, wantCalls: 1},
+		{name: "retries a 503 then succeeds", statuses: []int{503, 503, 200}, wantCalls: 3},
+		{name: "retries a 429", statuses: []int{429, 200}, wantCalls: 2},
+		{name: "gives up after two retries", statuses: []int{500}, wantErr: memberclient.ErrUnavailable, wantCalls: 3},
+		{name: "does not retry a 404", statuses: []int{404}, wantCalls: 1},
+		{name: "does not retry a 401", statuses: []int{401}, wantCalls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			url, calls := fakeMember(t, tt.statuses...)
+			students, err := newClient(url).ListStudents(context.Background(), tenant, "", "", "")
+			switch {
+			case tt.wantErr != nil && !errors.Is(err, tt.wantErr):
+				t.Errorf("err = %v, want %v", err, tt.wantErr)
+			case tt.wantErr == nil && tt.statuses[len(tt.statuses)-1] == 200 && (err != nil || len(students) != 1):
+				t.Errorf("students = %v, err = %v", students, err)
+			case tt.wantErr == nil && tt.statuses[len(tt.statuses)-1] != 200 && (err == nil || errors.Is(err, memberclient.ErrUnavailable)):
+				t.Errorf("err = %v, want a plain error for a %d answer", err, tt.statuses[0])
+			}
+			if calls.Load() != tt.wantCalls {
+				t.Errorf("calls = %d, want %d", calls.Load(), tt.wantCalls)
+			}
+		})
+	}
+}
+
+func TestClient_UnreachableIsUnavailable(t *testing.T) {
+	url, _ := fakeMember(t, 200)
+	client := newClient(url + "-gone") // unresolvable host:port suffix
+	if _, err := client.ListStudents(context.Background(), tenant, "", "", ""); !errors.Is(err, memberclient.ErrUnavailable) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestClient_OwnershipDeniedIsNotRetried(t *testing.T) {
+	url, calls := fakeMember(t, 404)
+	_, err := newClient(url).VerifyStudentAccess(context.Background(), tenant, "kc-parent", "std-1")
+	if !errors.Is(err, memberclient.ErrAccessDenied) {
+		t.Errorf("err = %v, want ErrAccessDenied", err)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("calls = %d, want 1", calls.Load())
+	}
+}
+
+func TestClient_CircuitBreaker(t *testing.T) {
+	t.Run("opens after consecutive failures and fails fast", func(t *testing.T) {
+		url, calls := fakeMember(t, 500)
+		client := newClient(url, memberclient.WithRetryDelays(), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 2, OpenTimeout: time.Hour}))
+		ctx := context.Background()
+		for i := range 2 {
+			if _, err := client.ListStudents(ctx, tenant, "", "", ""); !errors.Is(err, memberclient.ErrUnavailable) {
+				t.Fatalf("call %d: err = %v", i, err)
+			}
+		}
+		_, err := client.ListStudents(ctx, tenant, "", "", "")
+		if !errors.Is(err, memberclient.ErrUnavailable) || !errors.Is(err, circuitbreaker.ErrOpen) {
+			t.Errorf("err = %v, want ErrUnavailable from an open breaker", err)
+		}
+		if calls.Load() != 2 {
+			t.Errorf("calls = %d, want 2 (the third call must not reach member-service)", calls.Load())
+		}
+	})
+
+	t.Run("closes again once member-service recovers", func(t *testing.T) {
+		url, calls := fakeMember(t, 500, 200)
+		now := time.Now()
+		clock := func() time.Time { return now }
+		client := newClient(url, memberclient.WithRetryDelays(), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Minute, Now: clock}))
+		ctx := context.Background()
+		_, _ = client.ListStudents(ctx, tenant, "", "", "")
+		if _, err := client.ListStudents(ctx, tenant, "", "", ""); !errors.Is(err, circuitbreaker.ErrOpen) {
+			t.Fatalf("err = %v, want the breaker open", err)
+		}
+		now = now.Add(2 * time.Minute)
+		if _, err := client.ListStudents(ctx, tenant, "", "", ""); err != nil {
+			t.Fatalf("trial call after the open timeout: %v", err)
+		}
+		if calls.Load() != 2 {
+			t.Errorf("calls = %d, want 2", calls.Load())
+		}
+	})
+
+	t.Run("4xx answers do not trip it", func(t *testing.T) {
+		url, calls := fakeMember(t, 404)
+		client := newClient(url, memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
+		for range 3 {
+			_, _ = client.VerifyStudentAccess(context.Background(), tenant, "kc-parent", "std-1")
+		}
+		if calls.Load() != 3 {
+			t.Errorf("calls = %d, want 3", calls.Load())
+		}
+	})
+
+	t.Run("a cancelled caller does not trip it", func(t *testing.T) {
+		url, calls := fakeMember(t, 500)
+		client := newClient(url, memberclient.WithRetryDelays(time.Hour), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		if _, err := client.ListStudents(ctx, tenant, "", "", ""); err == nil {
+			t.Fatal("want an error")
+		}
+		if time.Since(start) > 2*time.Second {
+			t.Error("the retry wait ignored the caller's context")
+		}
+		// Also cancelled during its (hour-long) retry wait; what matters is that it was attempted.
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel2()
+		if _, err := client.ListStudents(ctx2, tenant, "", "", ""); errors.Is(err, circuitbreaker.ErrOpen) {
+			t.Error("breaker opened because the caller gave up")
+		}
+		if calls.Load() < 2 {
+			t.Errorf("calls = %d, want the second call to reach member-service", calls.Load())
+		}
+	})
+}

@@ -1,0 +1,246 @@
+package middleware_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+)
+
+const identityTestSecret = "identity-test-internal-service-secret-0123456789"
+
+// zitadelLikeToken is a bearer token shaped like a real Zitadel access token: a subject and
+// project roles, but no tenant, email or name.
+func zitadelLikeToken(userID string, role domain.Role) string {
+	claims := iamclaims.TokenClaims{UserID: userID, RealmAccess: iamclaims.RealmAccess{Roles: []string{string(role)}}}
+	s, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(mockSigningSecret))
+	return "Bearer " + s
+}
+
+func TestUserIdentityMiddleware(t *testing.T) {
+	app := fiber.New()
+	app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetoken.NewVerifier(identityTestSecret, "member-service")))
+	echo := func(c *fiber.Ctx) error {
+		out := map[string]string{}
+		for _, k := range []string{"user_id", "user_role", "user_email", "user_name", "tenant_id", "tenant_subdomain"} {
+			if v, ok := c.Locals(k).(string); ok {
+				out[k] = v
+			}
+		}
+		return c.JSON(out)
+	}
+	app.Get("/api/v1/things", echo)
+	app.Get("/api/v1/auth/login", echo) // public route
+
+	gateway := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject)
+	assert := func(signer *servicetoken.Signer, audience string, id servicetoken.Identity) string {
+		token, err := signer.SignIdentity(audience, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	sarah := servicetoken.Identity{
+		UserID: "kc-sarah.teacher", Email: "sarah.jenkins@greenwood.edu", Name: "Sarah Jenkins",
+		TenantID: "tenant-greenwood-uuid-001", TenantSubdomain: "greenwood",
+	}
+	sarahToken := zitadelLikeToken("kc-sarah.teacher", domain.RoleTeacher)
+	serviceToken, err := gateway.Sign("member-service", "tenant-greenwood-uuid-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name       string
+		path       string
+		headers    map[string]string
+		wantStatus int
+		want       map[string]string // expected locals; nil skips the check
+	}{
+		{
+			name:       "token and matching assertion: user and role from the token, tenant and profile from the assertion",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			wantStatus: 200,
+			want: map[string]string{
+				"user_id": "kc-sarah.teacher", "user_role": "TEACHER", "user_email": "sarah.jenkins@greenwood.edu",
+				"user_name": "Sarah Jenkins", "tenant_id": "tenant-greenwood-uuid-001", "tenant_subdomain": "greenwood",
+			},
+		},
+		{
+			name: "raw tenant and profile headers are ignored",
+			path: "/api/v1/things",
+			headers: map[string]string{
+				"Authorization": sarahToken, "X-User-ID": "kc-sarah.teacher", "X-Tenant-ID": "tenant-other",
+				"X-Tenant-Subdomain": "other", "X-User-Email": "spoof@example.com", "X-User-Name": "Spoof", "X-User-Role": "SUPER_ADMIN",
+			},
+			wantStatus: 200,
+			want:       map[string]string{"user_id": "kc-sarah.teacher", "user_role": "TEACHER"},
+		},
+		{
+			name: "assertion beats a conflicting tenant header",
+			path: "/api/v1/things",
+			headers: map[string]string{
+				"Authorization": sarahToken, servicetoken.GatewayHeader: assert(gateway, "member-service", sarah), "X-Tenant-ID": "tenant-other",
+			},
+			wantStatus: 200,
+		},
+		{
+			name:       "token claims fill in when there is no assertion",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": generateMockBearerToken(domain.RoleTeacher, "sarah.teacher")},
+			wantStatus: 200,
+			want: map[string]string{
+				"user_id": "kc-sarah.teacher", "user_role": "TEACHER", "user_email": "sarah.teacher@greenwood.edu",
+				"user_name": "sarah.teacher", "tenant_id": "tenant-greenwood-uuid-001", "tenant_subdomain": "greenwood",
+			},
+		},
+		{
+			name: "super admin's tenant choice comes through the assertion",
+			path: "/api/v1/things",
+			headers: map[string]string{
+				"Authorization":            zitadelLikeToken("kc-root", domain.RoleSuperAdmin),
+				servicetoken.GatewayHeader: assert(gateway, "member-service", servicetoken.Identity{UserID: "kc-root", TenantID: "tenant-picked"}),
+			},
+			wantStatus: 200,
+			want:       map[string]string{"user_id": "kc-root", "user_role": "SUPER_ADMIN", "tenant_id": "tenant-picked"},
+		},
+		{
+			name:       "assertion for a different user than the token is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", domain.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			wantStatus: 401,
+		},
+		{
+			name:       "token for a different user than X-User-ID is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, "X-User-ID": "kc-superadmin"},
+			wantStatus: 401,
+		},
+		{
+			name:       "forged token is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": forgedBearerToken()},
+			wantStatus: 401,
+		},
+		{
+			name:       "X-User-ID without a token is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"X-User-ID": "kc-sarah.teacher"},
+			wantStatus: 401,
+		},
+		{
+			name:       "assertion naming a user without a token is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			wantStatus: 401,
+		},
+		{
+			name:       "assertion signed with another secret is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetoken.NewSigner("another-secret-0123456789abcdefghijklmn", servicetoken.GatewaySubject), "member-service", sarah)},
+			wantStatus: 401,
+		},
+		{
+			name:       "assertion addressed to another service is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(gateway, "finance-service", sarah)},
+			wantStatus: 401,
+		},
+		{
+			name:       "assertion from a service other than the gateway is rejected",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetoken.NewSigner(identityTestSecret, "finance-service"), "member-service", sarah)},
+			wantStatus: 401,
+		},
+		{
+			name:       "a service token is not an identity assertion",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: serviceToken},
+			wantStatus: 401,
+		},
+		{
+			name:       "anonymous request with only a tenant header gets no tenant",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"X-Tenant-ID": "tenant-greenwood-uuid-001"},
+			wantStatus: 200,
+			want:       map[string]string{},
+		},
+		{
+			name:       "anonymous request with a tenant-only assertion gets that tenant",
+			path:       "/api/v1/things",
+			headers:    map[string]string{servicetoken.GatewayHeader: assert(gateway, "member-service", servicetoken.Identity{TenantID: "tenant-greenwood-uuid-001", TenantSubdomain: "greenwood"})},
+			wantStatus: 200,
+			want:       map[string]string{"tenant_id": "tenant-greenwood-uuid-001", "tenant_subdomain": "greenwood"},
+		},
+		{
+			name:       "public route with a bad token and a bad assertion continues anonymously",
+			path:       "/api/v1/auth/login",
+			headers:    map[string]string{"Authorization": forgedBearerToken(), "X-User-ID": "kc-mallory", servicetoken.GatewayHeader: "garbage"},
+			wantStatus: 200,
+			want:       map[string]string{},
+		},
+		{
+			name:       "public route with a mismatched assertion continues anonymously",
+			path:       "/api/v1/auth/login",
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", domain.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			wantStatus: 200,
+			want:       map[string]string{},
+		},
+		{
+			name:       "public route with a valid token still gets identity",
+			path:       "/api/v1/auth/login",
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			wantStatus: 200,
+			want: map[string]string{
+				"user_id": "kc-sarah.teacher", "user_role": "TEACHER", "user_email": "sarah.jenkins@greenwood.edu",
+				"user_name": "Sarah Jenkins", "tenant_id": "tenant-greenwood-uuid-001", "tenant_subdomain": "greenwood",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", resp.StatusCode, raw, tt.wantStatus)
+			}
+			var got map[string]string
+			if resp.StatusCode == 200 {
+				if err := json.Unmarshal(raw, &got); err != nil {
+					t.Fatalf("decode %s: %v", raw, err)
+				}
+			}
+			if tt.name == "assertion beats a conflicting tenant header" && got["tenant_id"] != "tenant-greenwood-uuid-001" {
+				t.Errorf("tenant_id = %q, want the asserted tenant", got["tenant_id"])
+			}
+			if tt.want == nil {
+				return
+			}
+			if len(got) != len(tt.want) {
+				t.Errorf("locals = %v, want %v", got, tt.want)
+			}
+			for k, v := range tt.want {
+				if got[k] != v {
+					t.Errorf("%s = %q, want %q", k, got[k], v)
+				}
+			}
+		})
+	}
+}

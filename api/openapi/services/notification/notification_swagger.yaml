@@ -1,0 +1,626 @@
+basePath: /api/v1
+definitions:
+  domain.EventType:
+    enum:
+    - HOLIDAY
+    - ACADEMIC
+    - SPORTS
+    - MEETING
+    - EXAM
+    - ACTIVITY
+    type: string
+    x-enum-varnames:
+    - EventTypeHoliday
+    - EventTypeAcademic
+    - EventTypeSports
+    - EventTypeMeeting
+    - EventTypeExam
+    - EventTypeActivity
+  domain.Priority:
+    enum:
+    - NORMAL
+    - IMPORTANT
+    - URGENT
+    type: string
+    x-enum-varnames:
+    - PriorityNormal
+    - PriorityImportant
+    - PriorityUrgent
+  domain.TargetAudience:
+    enum:
+    - ALL
+    - TEACHERS
+    - PARENTS
+    - STUDENTS
+    - SPECIFIC_CLASSES
+    type: string
+    x-enum-varnames:
+    - AudienceAll
+    - AudienceTeachers
+    - AudienceParents
+    - AudienceStudents
+    - AudienceSpecificClasses
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.CreateAnnouncementDTO:
+    properties:
+      attachment_urls:
+        items:
+          type: string
+        type: array
+      class_ids:
+        items:
+          type: string
+        type: array
+      content:
+        type: string
+      expires_at:
+        type: string
+      is_pinned:
+        type: boolean
+      priority:
+        $ref: '#/definitions/domain.Priority'
+      published_by_user_id:
+        type: string
+      publisher_name:
+        type: string
+      target_audience:
+        $ref: '#/definitions/domain.TargetAudience'
+      title:
+        type: string
+    type: object
+  service.CreateCalendarEventDTO:
+    properties:
+      created_by_user_id:
+        type: string
+      description:
+        type: string
+      end_datetime:
+        type: string
+      event_type:
+        $ref: '#/definitions/domain.EventType'
+      is_all_day:
+        type: boolean
+      location:
+        type: string
+      start_datetime:
+        type: string
+      target_audience:
+        $ref: '#/definitions/domain.TargetAudience'
+      title:
+        type: string
+    type: object
+  service.CreateStreamPostDTO:
+    properties:
+      attachment_urls:
+        items:
+          type: string
+        type: array
+      class_id:
+        type: string
+      content:
+        type: string
+      is_pinned:
+        type: boolean
+      section_id:
+        type: string
+      teacher_id:
+        type: string
+      teacher_name:
+        type: string
+      title:
+        type: string
+    type: object
+  service.SendDirectMessageDTO:
+    properties:
+      attachment_url:
+        type: string
+      content:
+        type: string
+      recipient_id:
+        type: string
+      recipient_name:
+        type: string
+      recipient_role:
+        type: string
+      subject:
+        type: string
+    type: object
+  service.UpdateAnnouncementDTO:
+    properties:
+      attachment_urls:
+        items:
+          type: string
+        type: array
+      class_ids:
+        items:
+          type: string
+        type: array
+      content:
+        type: string
+      expires_at:
+        type: string
+      is_pinned:
+        type: boolean
+      priority:
+        $ref: '#/definitions/domain.Priority'
+      target_audience:
+        $ref: '#/definitions/domain.TargetAudience'
+      title:
+        type: string
+    type: object
+  service.UpdateCalendarEventDTO:
+    properties:
+      description:
+        type: string
+      end_datetime:
+        type: string
+      event_type:
+        $ref: '#/definitions/domain.EventType'
+      is_all_day:
+        type: boolean
+      location:
+        type: string
+      start_datetime:
+        type: string
+      target_audience:
+        $ref: '#/definitions/domain.TargetAudience'
+      title:
+        type: string
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: School announcements, bulletin noticeboard, academic events calendar,
+    iCal sync, teacher-parent direct messaging, and class stream posts.
+  title: Skool Notification & Communication Service API
+  version: 1.0.0
+paths:
+  /announcements:
+    get:
+      description: Filter noticeboard by audience, class ID, or priority
+      parameters:
+      - description: Audience filter (ALL, TEACHERS, PARENTS, STUDENTS)
+        in: query
+        name: audience
+        type: string
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Priority filter (NORMAL, IMPORTANT, URGENT)
+        in: query
+        name: priority
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List announcements
+      tags:
+      - announcements
+    post:
+      consumes:
+      - application/json
+      description: Broadcast bulletin notice with priority and audience filters
+      parameters:
+      - description: Announcement payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateAnnouncementDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create school announcement
+      tags:
+      - announcements
+  /announcements/{id}:
+    delete:
+      parameters:
+      - description: Announcement ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete announcement
+      tags:
+      - announcements
+    get:
+      parameters:
+      - description: Announcement ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get announcement by ID
+      tags:
+      - announcements
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Announcement ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateAnnouncementDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update announcement
+      tags:
+      - announcements
+  /class-streams:
+    get:
+      description: Retrieve stream feed for a class/section
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID
+        in: query
+        name: section_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List class stream posts
+      tags:
+      - class-streams
+    post:
+      consumes:
+      - application/json
+      description: Teacher publishes reminders and homework notices to class stream
+      parameters:
+      - description: Class stream payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateStreamPostDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Post announcement to class stream
+      tags:
+      - class-streams
+  /class-streams/{id}:
+    delete:
+      parameters:
+      - description: Stream post ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete class stream post
+      tags:
+      - class-streams
+    get:
+      parameters:
+      - description: Stream post ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get class stream post by ID
+      tags:
+      - class-streams
+  /events:
+    get:
+      description: Query academic and extracurricular events
+      parameters:
+      - description: Event type (HOLIDAY, ACADEMIC, SPORTS, MEETING, EXAM)
+        in: query
+        name: event_type
+        type: string
+      - description: Start datetime filter (RFC3339)
+        in: query
+        name: start_date
+        type: string
+      - description: End datetime filter (RFC3339)
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List calendar events
+      tags:
+      - events
+    post:
+      consumes:
+      - application/json
+      description: Add holiday, exam schedule, sports day, or meeting to academic
+        calendar
+      parameters:
+      - description: Event payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateCalendarEventDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create calendar event
+      tags:
+      - events
+  /events/{id}:
+    delete:
+      parameters:
+      - description: Event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete calendar event
+      tags:
+      - events
+    get:
+      parameters:
+      - description: Event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get calendar event by ID
+      tags:
+      - events
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Event ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateCalendarEventDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update calendar event
+      tags:
+      - events
+  /events/calendar.ics:
+    get:
+      description: Returns standard RFC 5545 iCalendar (.ics) stream for Apple/Google
+        Calendar
+      produces:
+      - text/calendar
+      responses: {}
+      summary: Export syncable iCal calendar feed
+      tags:
+      - events
+  /messages:
+    post:
+      consumes:
+      - application/json
+      description: 1-to-1 in-app communication between Teacher and Parent
+      parameters:
+      - description: Message payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SendDirectMessageDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Send direct message
+      tags:
+      - messages
+  /messages/{id}/read:
+    put:
+      parameters:
+      - description: Message ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Mark direct message as read
+      tags:
+      - messages
+  /messages/conversations/{otherUserId}:
+    get:
+      description: Get chronological chat history with another user
+      parameters:
+      - description: Other User ID
+        in: path
+        name: otherUserId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List messages in conversation
+      tags:
+      - messages
+  /messages/inbox:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List user message inbox
+      tags:
+      - messages
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

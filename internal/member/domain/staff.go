@@ -1,0 +1,185 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	ErrStaffNotFound         = errors.New("staff member not found")
+	ErrDuplicateEmployeeCode = errors.New("employee code already exists for this school")
+	ErrInvalidStaffName      = errors.New("staff first name, last name, and email are required")
+	ErrLeaveNotFound         = errors.New("leave request not found")
+	ErrInvalidLeaveDates     = errors.New("leave end date must be on or after start date")
+	ErrInvalidReviewRating   = errors.New("performance rating must be between 1 and 5")
+	ErrStudentNotFound       = errors.New("student not found")
+	ErrInvalidStudentName    = errors.New("student first name, last name, and admission number are required")
+)
+
+type StaffStatus string
+
+const (
+	StaffStatusActive     StaffStatus = "ACTIVE"
+	StaffStatusOnLeave    StaffStatus = "ON_LEAVE"
+	StaffStatusTerminated StaffStatus = "TERMINATED"
+)
+
+type StaffRole string
+
+const (
+	StaffRoleTeacher    StaffRole = "TEACHER"
+	StaffRoleAdmin      StaffRole = "SCHOOL_ADMIN"
+	StaffRoleAccountant StaffRole = "ACCOUNTANT"
+	StaffRoleStaff      StaffRole = "STAFF"
+	StaffRoleCounselor  StaffRole = "COUNSELOR"
+)
+
+type LeaveType string
+
+const (
+	LeaveTypeCasual    LeaveType = "CASUAL"
+	LeaveTypeSick      LeaveType = "SICK"
+	LeaveTypeAnnual    LeaveType = "ANNUAL"
+	LeaveTypeMaternity LeaveType = "MATERNITY"
+	LeaveTypeUnpaid    LeaveType = "UNPAID"
+)
+
+type LeaveStatus string
+
+const (
+	LeaveStatusPending  LeaveStatus = "PENDING"
+	LeaveStatusApproved LeaveStatus = "APPROVED"
+	LeaveStatusRejected LeaveStatus = "REJECTED"
+)
+
+type EmergencyContact struct {
+	Name         string `json:"name"`
+	Relationship string `json:"relationship"`
+	Phone        string `json:"phone"`
+}
+
+type KYCDocument struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"` // e.g. "NATIONAL_ID", "PASSPORT", "DEGREE_CERTIFICATE"
+	FileName string `json:"file_name"`
+	FileURL  string `json:"file_url"`
+}
+
+// StaffMember represents a faculty teacher or administrative staff member
+type StaffMember struct {
+	ID               string            `json:"id"`
+	SchoolID         string            `json:"school_id"`
+	UserID           string            `json:"user_id,omitempty"` // External IdP User ID
+	EmployeeCode     string            `json:"employee_code"`
+	FirstName        string            `json:"first_name"`
+	LastName         string            `json:"last_name"`
+	Email            string            `json:"email"`
+	Phone            string            `json:"phone,omitempty"`
+	Gender           string            `json:"gender,omitempty"`
+	DateOfBirth      *time.Time        `json:"date_of_birth,omitempty"`
+	BloodGroup       string            `json:"blood_group,omitempty"`
+	Department       string            `json:"department,omitempty"`  // e.g. "Mathematics", "Science"
+	Designation      string            `json:"designation,omitempty"` // e.g. "Senior Teacher", "Head of Department"
+	Role             StaffRole         `json:"role"`
+	JoiningDate      *time.Time        `json:"joining_date,omitempty"`
+	Qualification    string            `json:"qualification,omitempty"`
+	EmergencyContact *EmergencyContact `json:"emergency_contact,omitempty"`
+	KYCDocuments     []KYCDocument     `json:"kyc_documents,omitempty"`
+	Status           StaffStatus       `json:"status"`
+	// Bank disbursement details (Phase 5.3 payroll): used to build the batch bank-transfer export.
+	BankAccountHolderName string    `json:"bank_account_holder_name,omitempty"`
+	BankAccountNumber     string    `json:"bank_account_number,omitempty"`
+	BankName              string    `json:"bank_name,omitempty"`
+	SubjectIDs            []string  `json:"subject_ids,omitempty"`
+	HomeroomSectionID     string    `json:"homeroom_section_id,omitempty"`
+	CreatedAt             time.Time `json:"created_at"`
+	UpdatedAt             time.Time `json:"updated_at"`
+}
+
+func (s *StaffMember) Validate() error {
+	if strings.TrimSpace(s.FirstName) == "" || strings.TrimSpace(s.LastName) == "" || strings.TrimSpace(s.Email) == "" {
+		return ErrInvalidStaffName
+	}
+	if s.Role == "" {
+		s.Role = StaffRoleTeacher
+	}
+	if s.Status == "" {
+		s.Status = StaffStatusActive
+	}
+	return nil
+}
+
+// StaffLeave represents an employee's time-off or sick leave request
+type StaffLeave struct {
+	ID              string      `json:"id"`
+	SchoolID        string      `json:"school_id"`
+	StaffID         string      `json:"staff_id"`
+	StaffName       string      `json:"staff_name,omitempty"`
+	LeaveType       LeaveType   `json:"leave_type"`
+	StartDate       time.Time   `json:"start_date"`
+	EndDate         time.Time   `json:"end_date"`
+	TotalDays       int         `json:"total_days"`
+	Reason          string      `json:"reason,omitempty"`
+	Status          LeaveStatus `json:"status"`
+	AppliedAt       time.Time   `json:"applied_at"`
+	ApprovedBy      string      `json:"approved_by,omitempty"`
+	RejectionReason string      `json:"rejection_reason,omitempty"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
+}
+
+func (l *StaffLeave) Validate() error {
+	if l.StaffID == "" {
+		return errors.New("staff_id is required")
+	}
+	if l.EndDate.Before(l.StartDate) {
+		return ErrInvalidLeaveDates
+	}
+	if l.TotalDays <= 0 {
+		l.TotalDays = 1
+	}
+	if l.Status == "" {
+		l.Status = LeaveStatusPending
+	}
+	if l.LeaveType == "" {
+		l.LeaveType = LeaveTypeCasual
+	}
+	return nil
+}
+
+// PerformanceReview represents a periodic evaluation appraisal
+type PerformanceReview struct {
+	ID           string    `json:"id"`
+	SchoolID     string    `json:"school_id"`
+	StaffID      string    `json:"staff_id"`
+	ReviewDate   time.Time `json:"review_date"`
+	Rating       int       `json:"rating"` // 1 - 5
+	ReviewerID   string    `json:"reviewer_id,omitempty"`
+	ReviewerName string    `json:"reviewer_name,omitempty"`
+	Comments     string    `json:"comments,omitempty"`
+	Goals        string    `json:"goals,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (r *PerformanceReview) Validate() error {
+	if r.StaffID == "" {
+		return errors.New("staff_id is required")
+	}
+	if r.Rating < 1 || r.Rating > 5 {
+		return ErrInvalidReviewRating
+	}
+	return nil
+}
+
+// StaffWorkload aggregates assigned subjects and teaching schedule
+type StaffWorkload struct {
+	StaffID      string   `json:"staff_id"`
+	StaffName    string   `json:"staff_name"`
+	Department   string   `json:"department"`
+	Designation  string   `json:"designation"`
+	SubjectCount int      `json:"subject_count"`
+	SubjectIDs   []string `json:"subject_ids"`
+	TotalHours   float64  `json:"total_hours"`
+}

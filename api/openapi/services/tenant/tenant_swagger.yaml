@@ -1,0 +1,1772 @@
+basePath: /api/v1
+definitions:
+  domain.BackupScheduleConfig:
+    properties:
+      backup_time_utc:
+        description: e.g. "02:00"
+        type: string
+      frequency:
+        description: DAILY, WEEKLY, MONTHLY
+        type: string
+      is_enabled:
+        type: boolean
+      retention_days:
+        type: integer
+      storage_bucket:
+        type: string
+    type: object
+  domain.BillingCycle:
+    enum:
+    - MONTHLY
+    - YEARLY
+    type: string
+    x-enum-varnames:
+    - BillingCycleMonthly
+    - BillingCycleYearly
+  domain.CouponType:
+    enum:
+    - PERCENTAGE
+    - FIXED
+    type: string
+    x-enum-varnames:
+    - CouponTypePercentage
+    - CouponTypeFixed
+  domain.GeneralConfig:
+    properties:
+      favicon_url:
+        type: string
+      logo_url:
+        type: string
+      platform_name:
+        type: string
+      platform_tagline:
+        type: string
+      privacy_policy_url:
+        type: string
+      support_email:
+        type: string
+      support_phone:
+        type: string
+      terms_of_service_url:
+        type: string
+    type: object
+  domain.LocalizationConfig:
+    properties:
+      date_format:
+        description: YYYY-MM-DD, DD/MM/YYYY
+        type: string
+      default_currency:
+        description: USD, KHR, EUR, etc.
+        type: string
+      default_language:
+        description: en, km
+        type: string
+      default_timezone:
+        type: string
+      supported_languages:
+        items:
+          type: string
+        type: array
+    type: object
+  domain.MaintenanceConfig:
+    properties:
+      allowed_ips:
+        items:
+          type: string
+        type: array
+      estimated_end_at:
+        type: string
+      is_active:
+        type: boolean
+      notice_message:
+        type: string
+    type: object
+  domain.OnboardingStep:
+    enum:
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    type: integer
+    x-enum-varnames:
+    - StepBrandingAndInfo
+    - StepAcademicCalendar
+    - StepClassesAndGrades
+    - StepAdminCredentials
+    - StepCompleted
+  domain.PaymentMode:
+    enum:
+    - BANK_TRANSFER
+    - STRIPE_BILLING
+    - ABA_PAYWAY
+    type: string
+    x-enum-varnames:
+    - PaymentModeBankTransfer
+    - PaymentModeStripeBilling
+    - PaymentModeABAPayway
+  domain.PaymentStatus:
+    enum:
+    - RECORDED
+    - CONFIRMED
+    - FAILED
+    - REFUNDED
+    type: string
+    x-enum-varnames:
+    - PaymentStatusRecorded
+    - PaymentStatusConfirmed
+    - PaymentStatusFailed
+    - PaymentStatusRefunded
+  domain.PlanTier:
+    enum:
+    - STARTER
+    - GROWTH
+    - ENTERPRISE
+    - CUSTOM
+    type: string
+    x-enum-varnames:
+    - PlanTierStarter
+    - PlanTierGrowth
+    - PlanTierEnterprise
+    - PlanTierCustom
+  domain.PlatformAnalyticsKPIs:
+    properties:
+      active_schools:
+        type: integer
+      calculated_at:
+        type: string
+      daily_active_users:
+        type: integer
+      deactivated_schools:
+        type: integer
+      enrollment_growth_pct:
+        type: number
+      monthly_new_schools:
+        description: Platform Growth Metrics
+        type: integer
+      monthly_new_students:
+        type: integer
+      suspended_schools:
+        type: integer
+      total_admins:
+        type: integer
+      total_parents:
+        type: integer
+      total_schools:
+        description: School Metrics
+        type: integer
+      total_students:
+        description: Global User Metrics
+        type: integer
+      total_teachers:
+        type: integer
+      trial_schools:
+        type: integer
+    type: object
+  domain.PlatformSettings:
+    properties:
+      backup_schedule:
+        $ref: '#/definitions/domain.BackupScheduleConfig'
+      feature_flags:
+        additionalProperties:
+          type: boolean
+        type: object
+      general:
+        $ref: '#/definitions/domain.GeneralConfig'
+      id:
+        type: string
+      localization:
+        $ref: '#/definitions/domain.LocalizationConfig'
+      maintenance:
+        $ref: '#/definitions/domain.MaintenanceConfig'
+      security:
+        $ref: '#/definitions/domain.SecurityPolicyConfig'
+      sms:
+        $ref: '#/definitions/domain.SMSConfig'
+      smtp:
+        $ref: '#/definitions/domain.SMTPConfig'
+      storage:
+        $ref: '#/definitions/domain.StorageConfig'
+      subscription:
+        $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
+      updated_at:
+        type: string
+    type: object
+  domain.PricingModel:
+    enum:
+    - PER_STUDENT
+    - FLAT_FEE
+    type: string
+    x-enum-comments:
+      PricingModelFlatFee: flat institution fee per billing cycle
+      PricingModelPerStudent: charged per enrolled student per billing cycle
+    x-enum-descriptions:
+    - charged per enrolled student per billing cycle
+    - flat institution fee per billing cycle
+    x-enum-varnames:
+    - PricingModelPerStudent
+    - PricingModelFlatFee
+  domain.SMSConfig:
+    properties:
+      account_sid:
+        type: string
+      auth_token:
+        type: string
+      is_enabled:
+        type: boolean
+      provider:
+        description: TWILIO, AWS_SNS, LOCAL_GATEWAY
+        type: string
+      sender_id:
+        type: string
+    type: object
+  domain.SMTPConfig:
+    properties:
+      encryption:
+        description: TLS, SSL, NONE
+        type: string
+      from_email:
+        type: string
+      from_name:
+        type: string
+      host:
+        type: string
+      is_enabled:
+        type: boolean
+      password:
+        type: string
+      port:
+        type: integer
+      provider:
+        description: SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP
+        type: string
+      username:
+        type: string
+    type: object
+  domain.SchoolTenant:
+    properties:
+      address:
+        type: string
+      branding:
+        $ref: '#/definitions/domain.TenantBranding'
+      created_at:
+        type: string
+      custom_domain:
+        type: string
+      email:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      onboarding_step:
+        $ref: '#/definitions/domain.OnboardingStep'
+      phone:
+        type: string
+      plan_id:
+        type: string
+      quota:
+        $ref: '#/definitions/domain.TenantQuota'
+      registration_number:
+        type: string
+      status:
+        $ref: '#/definitions/domain.TenantStatus'
+      subdomain:
+        type: string
+      trial_ends_at:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.SecurityPolicyConfig:
+    properties:
+      lockout_duration_mins:
+        type: integer
+      max_login_attempts:
+        type: integer
+      mfa_enforcement:
+        description: OPTIONAL, REQUIRED_FOR_ADMINS, REQUIRED_FOR_ALL
+        type: string
+      min_password_length:
+        type: integer
+      require_numbers:
+        type: boolean
+      require_special_chars:
+        type: boolean
+      require_uppercase:
+        type: boolean
+      session_timeout_mins:
+        type: integer
+    type: object
+  domain.StorageConfig:
+    properties:
+      access_key:
+        type: string
+      allowed_mime_types:
+        items:
+          type: string
+        type: array
+      bucket_name:
+        type: string
+      cdn_endpoint:
+        type: string
+      endpoint:
+        type: string
+      max_upload_size_mb:
+        type: integer
+      provider:
+        description: LOCAL, S3, MINIO, GCS
+        type: string
+      region:
+        type: string
+      secret_key:
+        type: string
+    type: object
+  domain.SubscriptionDefaultsConfig:
+    properties:
+      default_max_students:
+        type: integer
+      default_max_teachers:
+        type: integer
+      default_plan_id:
+        type: string
+      default_storage_mb:
+        type: integer
+      default_trial_days:
+        type: integer
+      grace_period_days:
+        type: integer
+    type: object
+  domain.SystemActivityEvent:
+    properties:
+      actor_id:
+        type: string
+      actor_name:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      event_type:
+        description: SCHOOL_REGISTERED, ONBOARDING_COMPLETED, USER_LOGIN, SETTINGS_UPDATED
+        type: string
+      id:
+        type: string
+      metadata:
+        additionalProperties: {}
+        type: object
+      tenant_id:
+        type: string
+    type: object
+  domain.TenantBranding:
+    properties:
+      accent_color:
+        type: string
+      logo_url:
+        type: string
+      primary_color:
+        type: string
+      school_motto:
+        type: string
+    type: object
+  domain.TenantQuota:
+    properties:
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+    type: object
+  domain.TenantStatus:
+    enum:
+    - TRIAL
+    - ACTIVE
+    - SUSPENDED
+    - DEACTIVATED
+    type: string
+    x-enum-varnames:
+    - StatusTrial
+    - StatusActive
+    - StatusSuspended
+    - StatusDeactivated
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.CancelInvoiceDTO:
+    properties:
+      reason:
+        type: string
+    type: object
+  service.CancelSubscriptionDTO:
+    properties:
+      at_period_end:
+        type: boolean
+    type: object
+  service.ChangePlanDTO:
+    properties:
+      new_plan_id:
+        type: string
+    type: object
+  service.ConfirmOnlinePaymentDTO:
+    properties:
+      gateway_reference:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentStatus'
+        description: CONFIRMED or FAILED
+    type: object
+  service.CreateCouponDTO:
+    properties:
+      code:
+        type: string
+      description:
+        type: string
+      expires_at:
+        type: string
+      max_redemptions:
+        type: integer
+      type:
+        $ref: '#/definitions/domain.CouponType'
+      value:
+        type: number
+    type: object
+  service.CreatePlanDTO:
+    properties:
+      billing_cycle:
+        $ref: '#/definitions/domain.BillingCycle'
+      description:
+        type: string
+      features:
+        items:
+          type: string
+        type: array
+      flat_price:
+        type: number
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+      name:
+        type: string
+      price_per_student:
+        type: number
+      pricing_model:
+        $ref: '#/definitions/domain.PricingModel'
+      tier:
+        $ref: '#/definitions/domain.PlanTier'
+    type: object
+  service.CreateSubscriptionDTO:
+    properties:
+      coupon_code:
+        type: string
+      plan_id:
+        type: string
+      tenant_id:
+        type: string
+      trial_days:
+        type: integer
+    type: object
+  service.InitiateOnlinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      gateway_reference:
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: STRIPE_BILLING or ABA_PAYWAY
+    type: object
+  service.OnboardingProgressDTO:
+    properties:
+      payload_data:
+        additionalProperties: {}
+        type: object
+      step:
+        type: integer
+    type: object
+  service.PlatformDashboardDTO:
+    properties:
+      kpis:
+        $ref: '#/definitions/domain.PlatformAnalyticsKPIs'
+      recent_activities:
+        items:
+          $ref: '#/definitions/domain.SystemActivityEvent'
+        type: array
+      total_activities:
+        type: integer
+    type: object
+  service.RecordOfflinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: BANK_TRANSFER
+      notes:
+        type: string
+      transaction_ref:
+        type: string
+    type: object
+  service.RegisterTenantDTO:
+    properties:
+      address:
+        type: string
+      admin_email:
+        type: string
+      admin_name:
+        type: string
+      admin_password:
+        type: string
+      contact_phone:
+        type: string
+      country:
+        type: string
+      custom_domain:
+        type: string
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+      plan_tier:
+        type: string
+      primary_color:
+        type: string
+      registration_number:
+        type: string
+      school_name:
+        type: string
+      subdomain:
+        type: string
+    type: object
+  service.ToggleMaintenanceDTO:
+    properties:
+      allowed_ips:
+        items:
+          type: string
+        type: array
+      estimated_end_at:
+        type: string
+      is_active:
+        type: boolean
+      notice_message:
+        type: string
+    type: object
+  service.UpdateCouponDTO:
+    properties:
+      description:
+        type: string
+      expires_at:
+        type: string
+      is_active:
+        type: boolean
+      max_redemptions:
+        type: integer
+      value:
+        type: number
+    type: object
+  service.UpdatePlanDTO:
+    properties:
+      billing_cycle:
+        $ref: '#/definitions/domain.BillingCycle'
+      description:
+        type: string
+      features:
+        items:
+          type: string
+        type: array
+      flat_price:
+        type: number
+      is_active:
+        type: boolean
+      max_storage_mb:
+        type: integer
+      max_students:
+        type: integer
+      max_teachers:
+        type: integer
+      name:
+        type: string
+      price_per_student:
+        type: number
+      pricing_model:
+        $ref: '#/definitions/domain.PricingModel'
+      tier:
+        $ref: '#/definitions/domain.PlanTier'
+    type: object
+  service.UpdatePlatformSettingsDTO:
+    properties:
+      backup_schedule:
+        $ref: '#/definitions/domain.BackupScheduleConfig'
+      feature_flags:
+        additionalProperties:
+          type: boolean
+        type: object
+      general:
+        $ref: '#/definitions/domain.GeneralConfig'
+      localization:
+        $ref: '#/definitions/domain.LocalizationConfig'
+      maintenance:
+        $ref: '#/definitions/domain.MaintenanceConfig'
+      security:
+        $ref: '#/definitions/domain.SecurityPolicyConfig'
+      sms:
+        $ref: '#/definitions/domain.SMSConfig'
+      smtp:
+        $ref: '#/definitions/domain.SMTPConfig'
+      storage:
+        $ref: '#/definitions/domain.StorageConfig'
+      subscription:
+        $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Multi-tenant school provisioning, onboarding wizard, global platform
+    settings, and live system analytics.
+  title: Skool Tenant & Platform Service API
+  version: 1.0.0
+paths:
+  /billing/invoices:
+    get:
+      parameters:
+      - description: Filter by tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List platform invoices
+      tags:
+      - billing
+  /billing/invoices/{id}:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CancelInvoiceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel/void a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/payments:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List payments for a platform invoice
+      tags:
+      - billing
+  /billing/invoices/{id}/payments/offline:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Offline payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RecordOfflinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Record an offline bank-transfer payment
+      tags:
+      - billing
+  /billing/invoices/{id}/payments/online:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Online payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.InitiateOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Initiate an online recurring-billing gateway payment
+      tags:
+      - billing
+  /billing/invoices/refresh-overdue:
+    post:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Force-refresh overdue status across all platform invoices
+      tags:
+      - billing
+  /billing/payments/{id}:
+    get:
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a platform payment
+      tags:
+      - billing
+  /billing/payments/{id}/confirm:
+    patch:
+      consumes:
+      - application/json
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Confirmation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ConfirmOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm/fail an online gateway payment
+      tags:
+      - billing
+  /billing/process-dunning:
+    post:
+      description: Suspends every PAST_DUE subscription whose grace period has lapsed
+        or retry limit is exhausted, also suspending the underlying tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch-process dunning (retry/suspend overdue subscriptions)
+      tags:
+      - subscriptions
+  /billing/process-renewals:
+    post:
+      description: Generates the next period's invoice for every subscription whose
+        current period has ended, rolling the period window forward
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch-process subscription renewals
+      tags:
+      - subscriptions
+  /billing/tenants/{tenantId}/usage:
+    get:
+      description: Resolves the tenant's active enrolled student count (used for PER_STUDENT
+        plan pricing)
+      parameters:
+      - description: Tenant ID
+        in: path
+        name: tenantId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a tenant's current usage-based metering snapshot
+      tags:
+      - subscriptions
+  /coupons:
+    get:
+      parameters:
+      - description: Only return active coupons
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List coupons
+      tags:
+      - coupons
+    post:
+      consumes:
+      - application/json
+      description: Percentage or fixed discount code with optional expiry and redemption
+        limit
+      parameters:
+      - description: Coupon payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateCouponDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a promotional coupon
+      tags:
+      - coupons
+  /coupons/{code}:
+    get:
+      parameters:
+      - description: Coupon Code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Look up a coupon by its code
+      tags:
+      - coupons
+  /coupons/{id}:
+    delete:
+      parameters:
+      - description: Coupon ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a coupon
+      tags:
+      - coupons
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Coupon ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Coupon payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateCouponDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a coupon
+      tags:
+      - coupons
+  /plans:
+    get:
+      parameters:
+      - description: Only return active plans
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List subscription plans
+      tags:
+      - subscription-plans
+    post:
+      consumes:
+      - application/json
+      description: Creates a purchasable platform subscription tier (Starter/Growth/Enterprise)
+        with pricing model, billing cycle, and feature entitlements
+      parameters:
+      - description: Plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreatePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Define a subscription plan
+      tags:
+      - subscription-plans
+  /plans/{id}:
+    delete:
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a subscription plan
+      tags:
+      - subscription-plans
+    get:
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a subscription plan
+      tags:
+      - subscription-plans
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a subscription plan
+      tags:
+      - subscription-plans
+  /platform/activities:
+    get:
+      description: Returns paginated live system event feed across all schools and
+        administrative operations.
+      parameters:
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.SystemActivityEvent'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List Live Platform Activity Events
+      tags:
+      - Platform Settings & Analytics
+  /platform/analytics:
+    get:
+      description: Aggregates high-level multi-tenant platform metrics, school statuses,
+        global users, growth rates, and recent activity events.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.PlatformDashboardDTO'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Platform Analytics Dashboard & KPIs
+      tags:
+      - Platform Settings & Analytics
+  /platform/maintenance:
+    patch:
+      consumes:
+      - application/json
+      description: Activates or deactivates maintenance mode with a custom notification
+        message displayed to tenants.
+      parameters:
+      - description: Maintenance Toggle Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ToggleMaintenanceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.MaintenanceConfig'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Toggle Platform Maintenance Mode
+      tags:
+      - Platform Settings & Analytics
+  /platform/maintenance/status:
+    get:
+      description: Public health and operational check for tenant applications to
+        inspect if maintenance is active.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.MaintenanceConfig'
+              type: object
+      summary: Get Public Maintenance Status Check
+      tags:
+      - Platform Settings & Analytics
+  /platform/settings:
+    get:
+      description: Retrieves current global settings (SMTP, SMS, Localization, Maintenance,
+        Backup schedules) with credentials masked.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PlatformSettings'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Global Platform Configuration
+      tags:
+      - Platform Settings & Analytics
+    put:
+      consumes:
+      - application/json
+      description: Updates SMTP providers, SMS gateway configurations, default timezones/currencies,
+        maintenance windows, and backup schedules. Only the sections present in the
+        payload are changed; omitted sections keep their stored values.
+      parameters:
+      - description: Settings Configuration Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePlatformSettingsDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PlatformSettings'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update Global Platform Configuration
+      tags:
+      - Platform Settings & Analytics
+  /subscriptions:
+    get:
+      parameters:
+      - description: Filter by tenant ID
+        in: query
+        name: tenant_id
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List tenant subscriptions
+      tags:
+      - subscriptions
+    post:
+      consumes:
+      - application/json
+      description: Subscribes a tenant to a plan, optionally with a coupon and/or
+        trial period
+      parameters:
+      - description: Subscription payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateSubscriptionDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Start a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}:
+    get:
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CancelSubscriptionDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel a tenant subscription
+      tags:
+      - subscriptions
+  /subscriptions/{id}/change-plan:
+    post:
+      consumes:
+      - application/json
+      description: Switches to a new plan immediately with prorated billing for the
+        remainder of the current period
+      parameters:
+      - description: Subscription ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ChangePlanDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Upgrade or downgrade a subscription's plan
+      tags:
+      - subscriptions
+  /tenants:
+    get:
+      description: Paginated listing of schools with optional status filtering
+      parameters:
+      - description: 'Filter by status: TRIAL, ACTIVE, SUSPENDED, DEACTIVATED'
+        in: query
+        name: status
+        type: string
+      - description: Page number (default 1)
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20)
+        in: query
+        name: page_size
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.SchoolTenant'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List School Tenants
+      tags:
+      - Tenants (Super Admin)
+    post:
+      consumes:
+      - application/json
+      description: Creates a new multi-tenant school account with trial quota and
+        onboarding wizard initial state
+      parameters:
+      - description: School Registration Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.RegisterTenantDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Register a new School Tenant
+      tags:
+      - Tenants (Super Admin)
+  /tenants/{id}:
+    get:
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get School Tenant by ID
+      tags:
+      - Tenants
+  /tenants/{id}/onboarding:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Onboarding Step
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.OnboardingProgressDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Advance Onboarding Wizard Step
+      tags:
+      - Tenants
+  /tenants/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Transitions school state between TRIAL, ACTIVE, SUSPENDED, DEACTIVATED
+      parameters:
+      - description: Tenant UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Status Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          additionalProperties:
+            type: string
+          type: object
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update Tenant Status
+      tags:
+      - Tenants (Super Admin)
+  /tenants/public/{subdomain}:
+    get:
+      description: Resolves school logo, name, and primary branding without authentication
+      parameters:
+      - description: School subdomain
+        in: path
+        name: subdomain
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Public Tenant Discovery by Subdomain
+      tags:
+      - Tenant Discovery (Public)
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

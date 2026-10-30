@@ -1,0 +1,489 @@
+services:
+  # -----------------------------------------------------------
+  # Core Infrastructure: Database, Redis & Messaging
+  # -----------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: skool_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: skool_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - redis_data:/data
+
+  nats:
+    image: nats:2.10-alpine
+    container_name: skool_nats
+    command: ["-js", "-sd", "/data"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+    volumes:
+      - nats_data:/data
+
+  minio:
+    image: ghcr.io/ratanachh/minio:RELEASE.2025-04-22T22-12-26Z
+    build:
+      context: ./minio
+    container_name: skool_minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_SERVER_URL: "http://localhost:9000"
+      MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio-init-buckets:
+    image: ghcr.io/ratanachh/minio:RELEASE.2025-04-22T22-12-26Z
+    container_name: skool_minio_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc config host add myminio http://minio:9000 minioadmin minioadmin;
+      /usr/bin/mc mb -p myminio/skool-public;
+      /usr/bin/mc mb -p myminio/skool-private;
+      /usr/bin/mc anonymous set download myminio/skool-public;
+      /usr/bin/mc anonymous set none myminio/skool-private;
+      exit 0;
+      "
+
+  # -----------------------------------------------------------
+  # Zitadel IAM (Direct Grant & OIDC Server)
+  # -----------------------------------------------------------
+  zitadel-api:
+    image: ghcr.io/zitadel/zitadel:v4.19.4
+    container_name: skool_zitadel_api
+    command: start-from-init --masterkey=${ZITADEL_MASTERKEY:-ChangeThisMasterkey1234567890abc}
+    environment:
+      ZITADEL_DATABASE_POSTGRES_HOST: postgres
+      ZITADEL_DATABASE_POSTGRES_PORT: "5432"
+      ZITADEL_DATABASE_POSTGRES_DATABASE: zt_skool_saas
+      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: postgres
+      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: postgrespassword
+      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
+      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: postgres
+      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: postgrespassword
+      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
+      # externalDomain/Port set to this container's own internal bind address (8080), not the
+      # host-side port mapping below (8090) — every other service on the docker network reaches
+      # Zitadel via "http://zitadel-api:8080", never through the host mapping.
+      ZITADEL_EXTERNALDOMAIN: localhost
+      ZITADEL_EXTERNALPORT: "8080"
+      ZITADEL_EXTERNALSECURE: "false"
+      ZITADEL_TLS_ENABLED: false
+      ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: true
+      ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /shared/zitadel-admin-sa.json
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: skool-bootstrap-sa
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Skool Bootstrap Service Account
+      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE: "1"
+      ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: false
+      ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /shared/login-client.pat
+    ports:
+      - "8090:8080"
+    volumes:
+      - zitadel_data:/data
+      - ./zitadel-shared:/shared
+    healthcheck:
+      test: ['CMD', '/app/zitadel', 'ready']
+      interval: 10s
+      timeout: 30s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Zitadel v4's login UI (Login V2) is a separate Next.js app — the zitadel-api image no longer
+  # serves /ui/v2/login itself. zitadel-bootstrap points the instance's loginV2 baseUri at
+  # http://localhost:5001/ui/v2/login, so without this service every Console / OIDC sign-in
+  # redirects the browser to a port nothing listens on.
+  zitadel-login:
+    image: ghcr.io/zitadel/zitadel-login:v4.19.4
+    container_name: skool_zitadel_login
+    environment:
+      ZITADEL_API_URL: http://zitadel-api:8080
+      NEXT_PUBLIC_BASE_PATH: /ui/v2
+      # PAT for the IAM_LOGIN_CLIENT service account, written by zitadel-bootstrap.
+      ZITADEL_SERVICE_USER_TOKEN_FILE: /shared/login-client.pat
+      # Zitadel picks the instance by Host header; "zitadel-api" isn't a registered domain, so
+      # present the instance's ExternalDomain instead (same reason as ZITADEL_HOST_HEADER above).
+      CUSTOM_REQUEST_HEADERS: Host:localhost
+      # Signs the login-session cookie. Without it the key is derived from the PAT, so re-running
+      # bootstrap (new PAT) would sign everyone out of the Login UI.
+      ZITADEL_SESSION_COOKIE_SECRET: ${ZITADEL_SESSION_COOKIE_SECRET:-dev-only-login-cookie-secret-change-me-32+}
+    ports:
+      - "5001:3000"
+    volumes:
+      - ./zitadel-shared:/shared:ro
+    depends_on:
+      zitadel-api:
+        condition: service_healthy
+      bootstrap-service:
+        condition: service_completed_successfully
+
+  # Local mail catcher: Zitadel sends password-reset emails here over plain SMTP (port 1025, set up
+  # by bootstrap-service). Read them in the web inbox at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit:v1.27.11
+    container_name: skool_mailpit
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+
+  bootstrap-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.bootstrap-service
+    container_name: skool_bootstrap_service
+    environment:
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
+      ZITADEL_APP_REDIRECT_URI: http://auth-service:8081/internal/zitadel/callback
+      BOOTSTRAP_OUTPUT_PATH: /shared/zitadel-bootstrap.env
+      ZITADEL_BOOTSTRAP_OUTPUT_PATH: /shared/zitadel-bootstrap.env
+      ZITADEL_LOGIN_PAT_OUTPUT_PATH: /shared/login-client.pat
+      ZITADEL_LOGIN_BASE_URI: http://localhost:5001/ui/v2/login
+      ZITADEL_SMTP_HOST: mailpit:1025
+      ZITADEL_SMTP_SENDER_ADDRESS: no-reply@skoolsaas.com
+      ZITADEL_SMTP_SENDER_NAME: Skool
+      TENANT_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
+    volumes:
+      - ./zitadel-shared:/shared
+    depends_on:
+      mailpit:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      zitadel-api:
+        condition: service_started
+
+  # -----------------------------------------------------------
+  # Go Microservices Backend Platform (Database-Per-Service)
+  # -----------------------------------------------------------
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.gateway
+    container_name: skool_api_gateway
+    ports:
+      - "8000:8080"
+    environment:
+      PORT: 8080
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      # The gateway enriches token claims with tenant/role metadata at validation time, using
+      # its own Zitadel service-account credentials (separate from auth-service's) — see
+      # pkg/zitadel/jwt.go's doc comment for why.
+      ZITADEL_URL: http://zitadel-api:8080
+      # See zitadel-bootstrap's ZITADEL_HOST_HEADER comment above for why this is needed.
+      ZITADEL_HOST_HEADER: localhost
+      ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
+      AUTH_SERVICE_HOST: auth-service
+      TENANT_SERVICE_HOST: tenant-service
+      ACADEMIC_SERVICE_HOST: academic-service
+      MEMBER_SERVICE_HOST: member-service
+      ASSESSMENT_SERVICE_HOST: assessment-service
+      NOTIFICATION_SERVICE_HOST: notification-service
+      FINANCE_SERVICE_HOST: finance-service
+    volumes:
+      - ./zitadel-shared:/shared:ro
+    # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    # Don't accept traffic until login (auth) and tenant resolution (tenant) can actually work;
+    # otherwise the first requests after `docker compose up` fail with 502.
+    depends_on:
+      redis:
+        condition: service_healthy
+      zitadel-api:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      tenant-service:
+        condition: service_healthy
+
+  auth-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.auth
+    container_name: skool_auth_service
+    ports:
+      - "8081:8081"
+    environment:
+      PORT: 8081
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      # ZITADEL_PROJECT_ID/CLIENT_ID are NOT set here — they're generated by zitadel-bootstrap
+      # and loaded from its output file at startup (see pkg/config.LoadConfig), not hardcoded
+      # the way a static client secret would be.
+      ZITADEL_URL: http://zitadel-api:8080
+      # See zitadel-bootstrap's ZITADEL_HOST_HEADER comment above for why this is needed.
+      ZITADEL_HOST_HEADER: localhost
+      ZITADEL_REDIRECT_URI: http://auth-service:8081/internal/zitadel/callback
+      ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_auth?sslmode=disable
+      # Web client origin for links in reset emails (<base>/reset-password).
+      WEB_BASE_URL: http://localhost:3000
+      # Signs the login-hint token in "password changed" emails (dev value; set a real secret elsewhere).
+      AUTH_LOGIN_HINT_SECRET: ${AUTH_LOGIN_HINT_SECRET:-dev-only-login-hint-secret-change-me}
+      NATS_URL: nats://nats:4222
+    volumes:
+      - ./zitadel-shared:/shared:ro
+    # Busybox wget (in the alpine runtime image) exits non-zero on the 503 /ready returns while
+    # Postgres or NATS is unreachable.
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      bootstrap-service:
+        condition: service_completed_successfully
+
+  tenant-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.tenant
+    container_name: skool_tenant_service
+    ports:
+      - "8082:8082"
+    environment:
+      PORT: 8082
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+      bootstrap-service:
+        condition: service_completed_successfully
+
+  academic-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.academic
+    container_name: skool_academic_service
+    ports:
+      - "8083:8083"
+    environment:
+      PORT: 8083
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  member-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.member
+    container_name: skool_member_service
+    ports:
+      - "8084:8084"
+    environment:
+      PORT: 8084
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8084/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  assessment-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.assessment
+    container_name: skool_assessment_service
+    ports:
+      - "8085:8085"
+    environment:
+      PORT: 8085
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_assessment?sslmode=disable
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  notification-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.notification
+    container_name: skool_notification_service
+    ports:
+      - "8086:8086"
+    environment:
+      PORT: 8086
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_notification?sslmode=disable
+      # Account emails ("your password was changed") go through Mailpit locally; links point at
+      # the web client.
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_FROM_ADDRESS: no-reply@skoolsaas.com
+      SMTP_FROM_NAME: Skool
+      WEB_BASE_URL: http://localhost:3000
+      NATS_URL: nats://nats:4222
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+  finance-service:
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.finance
+    container_name: skool_finance_service
+    ports:
+      - "8087:8087"
+    environment:
+      PORT: 8087
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Shared by the gateway and every service: signs the gateway's identity assertions and
+      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
+      # (32+ characters) elsewhere.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me}
+      DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_finance?sslmode=disable
+      NATS_URL: nats://nats:4222
+      MEMBER_SERVICE_HOST: member-service
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8087/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      nats:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  minio_data:
+  nats_data:
+  zitadel_data:
+  redis_data:
+  # zitadel-shared is a host bind mount (./zitadel-shared), not a named volume: local
+  # (non-docker) processes — e.g. auth-service/api-gateway run via an IDE — need to read the
+  # same machine-key file a purely-internal docker volume wouldn't expose to the host.

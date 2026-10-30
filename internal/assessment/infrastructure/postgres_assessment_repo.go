@@ -1,0 +1,752 @@
+package infrastructure
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/assessment/domain"
+)
+
+type PostgresAssessmentRepository struct {
+	db   Querier // shared with PostgresAttendanceRepository, defined in postgres_repo.go
+	pool *pgxpool.Pool
+}
+
+func NewPostgresAssessmentRepository(pool *pgxpool.Pool) (*PostgresAssessmentRepository, error) {
+	if pool == nil {
+		return nil, errors.New("postgres connection pool is nil")
+	}
+	return &PostgresAssessmentRepository{db: pool, pool: pool}, nil
+}
+
+// RunInTx begins a transaction, hands fn a repository bound to that transaction (covering both
+// this file's and portal_postgres_repo.go's methods, since both are defined on this receiver)
+// plus the raw pgx.Tx, so an outbox.Store can append an event row in the same transaction as the
+// business write. Commits on success, rolls back on any error returned by fn.
+func (r *PostgresAssessmentRepository) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error) error {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	txRepo := &PostgresAssessmentRepository{db: tx, pool: r.pool}
+	if err := fn(ctx, txRepo, tx); err != nil {
+		if rbErr := tx.Rollback(ctx); rbErr != nil {
+			return fmt.Errorf("failed to roll back after error %q: %w", err, rbErr)
+		}
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return nil
+}
+
+// -------------------------------------------------------------
+// 1. Homework Assignments
+// -------------------------------------------------------------
+
+func (r *PostgresAssessmentRepository) CreateAssignment(ctx context.Context, asgn *domain.Assignment) error {
+	query := `
+		INSERT INTO assignments (
+			id, school_id, class_id, section_id, subject_id, teacher_id,
+			title, description, due_date, max_marks, attachment_url, status,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`
+	var sectionID *string
+	if asgn.SectionID != "" {
+		sectionID = &asgn.SectionID
+	}
+
+	_, err := r.db.Exec(ctx, query,
+		asgn.ID, asgn.SchoolID, asgn.ClassID, sectionID, asgn.SubjectID, asgn.TeacherID,
+		asgn.Title, asgn.Description, asgn.DueDate, asgn.MaxMarks, asgn.AttachmentURL,
+		string(asgn.Status), asgn.CreatedAt, asgn.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert assignment: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, schoolID string, id string) (*domain.Assignment, error) {
+	query := `
+		SELECT 
+			a.id, a.school_id, a.class_id, COALESCE(a.section_id, ''),
+			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
+			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
+			a.created_at, a.updated_at,
+			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+		FROM assignments a
+		WHERE a.id = $1 AND (a.school_id = $2 OR $2 = '')
+	`
+	var a domain.Assignment
+	var statusStr string
+
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
+		&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
+		&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
+		&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrAssignmentNotFound
+		}
+		return nil, fmt.Errorf("failed to get assignment: %w", err)
+	}
+	a.Status = domain.AssignmentStatus(statusStr)
+	return &a, nil
+}
+
+func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string, teacherID string) ([]*domain.Assignment, error) {
+	query := `
+		SELECT 
+			a.id, a.school_id, a.class_id, COALESCE(a.section_id, ''),
+			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
+			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
+			a.created_at, a.updated_at,
+			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+		FROM assignments a
+		WHERE (a.school_id = $1 OR $1 = '')
+		  AND (a.class_id = $2 OR $2 = '')
+		  AND (a.section_id = $3 OR $3 = '' OR a.section_id IS NULL)
+		  AND (a.subject_id = $4 OR $4 = '')
+		  AND (a.teacher_id = $5 OR $5 = '')
+		ORDER BY a.due_date ASC, a.created_at DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, subjectID, teacherID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list assignments: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Assignment
+	for rows.Next() {
+		var a domain.Assignment
+		var statusStr string
+		if err := rows.Scan(
+			&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
+			&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
+			&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
+			&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+		); err != nil {
+			return nil, err
+		}
+		a.Status = domain.AssignmentStatus(statusStr)
+		list = append(list, &a)
+	}
+	return list, nil
+}
+
+func (r *PostgresAssessmentRepository) UpdateAssignment(ctx context.Context, asgn *domain.Assignment) error {
+	query := `
+		UPDATE assignments
+		SET title = $2, description = $3, due_date = $4, max_marks = $5,
+		    attachment_url = $6, status = $7, updated_at = NOW()
+		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+	`
+	tag, err := r.db.Exec(ctx, query,
+		asgn.ID, asgn.Title, asgn.Description, asgn.DueDate, asgn.MaxMarks,
+		asgn.AttachmentURL, string(asgn.Status), asgn.SchoolID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update assignment: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrAssignmentNotFound
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) DeleteAssignment(ctx context.Context, schoolID string, id string) error {
+	tag, err := r.db.Exec(ctx, `DELETE FROM assignments WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to delete assignment: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrAssignmentNotFound
+	}
+	return nil
+}
+
+// -------------------------------------------------------------
+// 2. Assignment Submissions
+// -------------------------------------------------------------
+
+func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
+	query := `
+		INSERT INTO assignment_submissions (
+			id, school_id, assignment_id, student_id, submitted_at,
+			submission_file_url, submission_text, status, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		ON CONFLICT (school_id, assignment_id, student_id)
+		DO UPDATE SET
+			submitted_at = EXCLUDED.submitted_at,
+			submission_file_url = EXCLUDED.submission_file_url,
+			submission_text = EXCLUDED.submission_text,
+			status = EXCLUDED.status,
+			updated_at = NOW()
+	`
+	_, err := r.db.Exec(ctx, query,
+		sub.ID, sub.SchoolID, sub.AssignmentID, sub.StudentID, sub.SubmittedAt,
+		sub.SubmissionFileURL, sub.SubmissionText, string(sub.Status),
+		sub.CreatedAt, sub.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to submit assignment: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) GetSubmission(ctx context.Context, schoolID string, id string) (*domain.AssignmentSubmission, error) {
+	query := `
+		SELECT 
+			sub.id, sub.school_id, sub.assignment_id, a.title, sub.student_id,
+			sub.submitted_at, COALESCE(sub.submission_file_url, ''), COALESCE(sub.submission_text, ''),
+			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
+			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
+		FROM assignment_submissions sub
+		INNER JOIN assignments a ON sub.assignment_id = a.id
+		WHERE sub.id = $1 AND (sub.school_id = $2 OR $2 = '')
+	`
+	var s domain.AssignmentSubmission
+	var statusStr string
+
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&s.ID, &s.SchoolID, &s.AssignmentID, &s.AssignmentTitle, &s.StudentID,
+		&s.SubmittedAt, &s.SubmissionFileURL, &s.SubmissionText,
+		&statusStr, &s.MarksObtained, &s.MaxMarks, &s.Feedback,
+		&s.GradedBy, &s.GradedAt, &s.CreatedAt, &s.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrSubmissionNotFound
+		}
+		return nil, fmt.Errorf("failed to get assignment submission: %w", err)
+	}
+	s.Status = domain.SubmissionStatus(statusStr)
+	return &s, nil
+}
+
+func (r *PostgresAssessmentRepository) ListSubmissions(ctx context.Context, schoolID string, assignmentID string) ([]*domain.AssignmentSubmission, error) {
+	query := `
+		SELECT 
+			sub.id, sub.school_id, sub.assignment_id, a.title, sub.student_id,
+			sub.submitted_at, COALESCE(sub.submission_file_url, ''), COALESCE(sub.submission_text, ''),
+			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
+			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
+		FROM assignment_submissions sub
+		INNER JOIN assignments a ON sub.assignment_id = a.id
+		WHERE (sub.school_id = $1 OR $1 = '') AND sub.assignment_id = $2
+		ORDER BY sub.submitted_at DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, assignmentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list submissions: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.AssignmentSubmission
+	for rows.Next() {
+		var s domain.AssignmentSubmission
+		var statusStr string
+		if err := rows.Scan(
+			&s.ID, &s.SchoolID, &s.AssignmentID, &s.AssignmentTitle, &s.StudentID,
+			&s.SubmittedAt, &s.SubmissionFileURL, &s.SubmissionText,
+			&statusStr, &s.MarksObtained, &s.MaxMarks, &s.Feedback,
+			&s.GradedBy, &s.GradedAt, &s.CreatedAt, &s.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		s.Status = domain.SubmissionStatus(statusStr)
+		list = append(list, &s)
+	}
+	return list, nil
+}
+
+func (r *PostgresAssessmentRepository) GradeSubmission(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string) error {
+	query := `
+		UPDATE assignment_submissions
+		SET marks_obtained = $2, feedback = $3, graded_by = $4,
+		    status = 'GRADED', graded_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND (school_id = $5 OR $5 = '')
+	`
+	tag, err := r.db.Exec(ctx, query, id, marks, feedback, gradedBy, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to grade submission: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrSubmissionNotFound
+	}
+	return nil
+}
+
+// -------------------------------------------------------------
+// 3. Grading Scales
+// -------------------------------------------------------------
+
+func (r *PostgresAssessmentRepository) CreateGradingScale(ctx context.Context, scale *domain.GradingScale) error {
+	rulesJSON, err := json.Marshal(scale.Rules)
+	if err != nil {
+		return fmt.Errorf("failed to serialize grading rules: %w", err)
+	}
+
+	query := `
+		INSERT INTO grading_scales (
+			id, school_id, name, scale_type, description, rules, is_default, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`
+	_, err = r.db.Exec(ctx, query,
+		scale.ID, scale.SchoolID, scale.Name, string(scale.ScaleType), scale.Description,
+		rulesJSON, scale.IsDefault, scale.CreatedAt, scale.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert grading scale: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) GetGradingScale(ctx context.Context, schoolID string, id string) (*domain.GradingScale, error) {
+	query := `
+		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
+		FROM grading_scales
+		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+	`
+	var gs domain.GradingScale
+	var scaleTypeStr string
+	var rulesJSON []byte
+
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&gs.ID, &gs.SchoolID, &gs.Name, &scaleTypeStr, &gs.Description,
+		&rulesJSON, &gs.IsDefault, &gs.CreatedAt, &gs.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrGradingScaleNotFound
+		}
+		return nil, fmt.Errorf("failed to get grading scale: %w", err)
+	}
+	gs.ScaleType = domain.ScaleType(scaleTypeStr)
+	_ = json.Unmarshal(rulesJSON, &gs.Rules)
+	return &gs, nil
+}
+
+func (r *PostgresAssessmentRepository) GetDefaultGradingScale(ctx context.Context, schoolID string) (*domain.GradingScale, error) {
+	query := `
+		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
+		FROM grading_scales
+		WHERE (school_id = $1 OR $1 = '') AND is_default = TRUE
+		LIMIT 1
+	`
+	var gs domain.GradingScale
+	var scaleTypeStr string
+	var rulesJSON []byte
+
+	err := r.db.QueryRow(ctx, query, schoolID).Scan(
+		&gs.ID, &gs.SchoolID, &gs.Name, &scaleTypeStr, &gs.Description,
+		&rulesJSON, &gs.IsDefault, &gs.CreatedAt, &gs.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Fallback standard grading rules in code
+			return &domain.GradingScale{
+				ID:        "default-std-gpa",
+				SchoolID:  schoolID,
+				Name:      "Standard GPA 4.0 Scale",
+				ScaleType: domain.ScaleTypeLetter,
+				Rules: []domain.GradeRule{
+					{MinScore: 90.0, MaxScore: 100.0, Grade: "A+", GPAPoint: 4.0, Description: "Outstanding"},
+					{MinScore: 80.0, MaxScore: 89.99, Grade: "A", GPAPoint: 3.7, Description: "Excellent"},
+					{MinScore: 70.0, MaxScore: 79.99, Grade: "B", GPAPoint: 3.0, Description: "Good"},
+					{MinScore: 60.0, MaxScore: 69.99, Grade: "C", GPAPoint: 2.0, Description: "Average"},
+					{MinScore: 50.0, MaxScore: 59.99, Grade: "D", GPAPoint: 1.0, Description: "Pass"},
+					{MinScore: 0.0, MaxScore: 49.99, Grade: "F", GPAPoint: 0.0, Description: "Fail"},
+				},
+				IsDefault: true,
+			}, nil
+		}
+		return nil, fmt.Errorf("failed to get default grading scale: %w", err)
+	}
+	gs.ScaleType = domain.ScaleType(scaleTypeStr)
+	_ = json.Unmarshal(rulesJSON, &gs.Rules)
+	return &gs, nil
+}
+
+func (r *PostgresAssessmentRepository) ListGradingScales(ctx context.Context, schoolID string) ([]*domain.GradingScale, error) {
+	query := `
+		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
+		FROM grading_scales
+		WHERE (school_id = $1 OR $1 = '')
+		ORDER BY created_at ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list grading scales: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.GradingScale
+	for rows.Next() {
+		var gs domain.GradingScale
+		var scaleTypeStr string
+		var rulesJSON []byte
+		if err := rows.Scan(
+			&gs.ID, &gs.SchoolID, &gs.Name, &scaleTypeStr, &gs.Description,
+			&rulesJSON, &gs.IsDefault, &gs.CreatedAt, &gs.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		gs.ScaleType = domain.ScaleType(scaleTypeStr)
+		_ = json.Unmarshal(rulesJSON, &gs.Rules)
+		list = append(list, &gs)
+	}
+	return list, nil
+}
+
+// -------------------------------------------------------------
+// 4. Exams & Exam Schedules
+// -------------------------------------------------------------
+
+func (r *PostgresAssessmentRepository) CreateExam(ctx context.Context, exam *domain.Exam) error {
+	query := `
+		INSERT INTO exams (
+			id, school_id, academic_year_id, term_id, name, exam_type,
+			start_date, end_date, grading_scale_id, status, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`
+	var termID, scaleID *string
+	if exam.TermID != "" {
+		termID = &exam.TermID
+	}
+	if exam.GradingScaleID != "" {
+		scaleID = &exam.GradingScaleID
+	}
+
+	_, err := r.db.Exec(ctx, query,
+		exam.ID, exam.SchoolID, exam.AcademicYearID, termID, exam.Name, string(exam.ExamType),
+		exam.StartDate, exam.EndDate, scaleID, string(exam.Status), exam.CreatedAt, exam.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert exam: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) GetExam(ctx context.Context, schoolID string, id string) (*domain.Exam, error) {
+	query := `
+		SELECT 
+			id, school_id, academic_year_id, COALESCE(term_id, ''), name,
+			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
+			COALESCE(grading_scale_id, ''), status, created_at, updated_at
+		FROM exams
+		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+	`
+	var e domain.Exam
+	var typeStr, statusStr string
+
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&e.ID, &e.SchoolID, &e.AcademicYearID, &e.TermID, &e.Name,
+		&typeStr, &e.StartDate, &e.EndDate, &e.GradingScaleID,
+		&statusStr, &e.CreatedAt, &e.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrExamNotFound
+		}
+		return nil, fmt.Errorf("failed to get exam: %w", err)
+	}
+	e.ExamType = domain.ExamType(typeStr)
+	e.Status = domain.ExamStatus(statusStr)
+	return &e, nil
+}
+
+func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID string, academicYearID string, termID string) ([]*domain.Exam, error) {
+	query := `
+		SELECT 
+			id, school_id, academic_year_id, COALESCE(term_id, ''), name,
+			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
+			COALESCE(grading_scale_id, ''), status, created_at, updated_at
+		FROM exams
+		WHERE (school_id = $1 OR $1 = '')
+		  AND (academic_year_id = $2 OR $2 = '')
+		  AND (term_id = $3 OR $3 = '' OR term_id IS NULL)
+		ORDER BY start_date DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, academicYearID, termID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list exams: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Exam
+	for rows.Next() {
+		var e domain.Exam
+		var typeStr, statusStr string
+		if err := rows.Scan(
+			&e.ID, &e.SchoolID, &e.AcademicYearID, &e.TermID, &e.Name,
+			&typeStr, &e.StartDate, &e.EndDate, &e.GradingScaleID,
+			&statusStr, &e.CreatedAt, &e.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		e.ExamType = domain.ExamType(typeStr)
+		e.Status = domain.ExamStatus(statusStr)
+		list = append(list, &e)
+	}
+	return list, nil
+}
+
+func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *domain.Exam) error {
+	query := `
+		UPDATE exams
+		SET name = $2, exam_type = $3, start_date = $4, end_date = $5,
+		    grading_scale_id = $6, status = $7, updated_at = NOW()
+		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+	`
+	var scaleID *string
+	if exam.GradingScaleID != "" {
+		scaleID = &exam.GradingScaleID
+	}
+
+	tag, err := r.db.Exec(ctx, query,
+		exam.ID, exam.Name, string(exam.ExamType), exam.StartDate, exam.EndDate,
+		scaleID, string(exam.Status), exam.SchoolID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update exam: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrExamNotFound
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) CreateExamSchedule(ctx context.Context, sched *domain.ExamSchedule) error {
+	query := `
+		INSERT INTO exam_schedules (
+			id, school_id, exam_id, class_id, subject_id, exam_date,
+			start_time, end_time, max_marks, pass_marks, weightage_percentage,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+	`
+	_, err := r.db.Exec(ctx, query,
+		sched.ID, sched.SchoolID, sched.ExamID, sched.ClassID, sched.SubjectID, sched.ExamDate,
+		sched.StartTime, sched.EndTime, sched.MaxMarks, sched.PassMarks, sched.WeightagePercentage,
+		sched.CreatedAt, sched.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert exam schedule: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, schoolID string, id string) (*domain.ExamSchedule, error) {
+	query := `
+		SELECT 
+			es.id, es.school_id, es.exam_id, e.name, es.class_id, es.subject_id,
+			TO_CHAR(es.exam_date, 'YYYY-MM-DD'), es.start_time, es.end_time,
+			es.max_marks, es.pass_marks, es.weightage_percentage,
+			es.created_at, es.updated_at
+		FROM exam_schedules es
+		INNER JOIN exams e ON es.exam_id = e.id
+		WHERE es.id = $1 AND (es.school_id = $2 OR $2 = '')
+	`
+	var es domain.ExamSchedule
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&es.ID, &es.SchoolID, &es.ExamID, &es.ExamName, &es.ClassID, &es.SubjectID,
+		&es.ExamDate, &es.StartTime, &es.EndTime,
+		&es.MaxMarks, &es.PassMarks, &es.WeightagePercentage,
+		&es.CreatedAt, &es.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrExamScheduleNotFound
+		}
+		return nil, fmt.Errorf("failed to get exam schedule: %w", err)
+	}
+	return &es, nil
+}
+
+func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
+	query := `
+		SELECT 
+			es.id, es.school_id, es.exam_id, e.name, es.class_id, es.subject_id,
+			TO_CHAR(es.exam_date, 'YYYY-MM-DD'), es.start_time, es.end_time,
+			es.max_marks, es.pass_marks, es.weightage_percentage,
+			es.created_at, es.updated_at
+		FROM exam_schedules es
+		INNER JOIN exams e ON es.exam_id = e.id
+		WHERE (es.school_id = $1 OR $1 = '')
+		  AND es.exam_id = $2
+		  AND (es.class_id = $3 OR $3 = '')
+		ORDER BY es.exam_date ASC, es.start_time ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, examID, classID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list exam schedules: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.ExamSchedule
+	for rows.Next() {
+		var es domain.ExamSchedule
+		if err := rows.Scan(
+			&es.ID, &es.SchoolID, &es.ExamID, &es.ExamName, &es.ClassID, &es.SubjectID,
+			&es.ExamDate, &es.StartTime, &es.EndTime,
+			&es.MaxMarks, &es.PassMarks, &es.WeightagePercentage,
+			&es.CreatedAt, &es.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, &es)
+	}
+	return list, nil
+}
+
+// -------------------------------------------------------------
+// 5. Results & Marksheets
+// -------------------------------------------------------------
+
+func (r *PostgresAssessmentRepository) UpsertBatchExamResults(ctx context.Context, results []*domain.ExamResult) error {
+	if len(results) == 0 {
+		return nil
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin marksheet transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	query := `
+		INSERT INTO exam_results (
+			id, school_id, exam_id, exam_schedule_id, student_id,
+			marks_obtained, max_marks, grade, gpa_point, is_absent, remarks,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		ON CONFLICT (school_id, exam_schedule_id, student_id)
+		DO UPDATE SET
+			marks_obtained = EXCLUDED.marks_obtained,
+			max_marks = EXCLUDED.max_marks,
+			grade = EXCLUDED.grade,
+			gpa_point = EXCLUDED.gpa_point,
+			is_absent = EXCLUDED.is_absent,
+			remarks = EXCLUDED.remarks,
+			updated_at = NOW()
+	`
+
+	for _, res := range results {
+		now := time.Now()
+		if res.CreatedAt.IsZero() {
+			res.CreatedAt = now
+		}
+		res.UpdatedAt = now
+
+		_, err := tx.Exec(ctx, query,
+			res.ID, res.SchoolID, res.ExamID, res.ExamScheduleID, res.StudentID,
+			res.MarksObtained, res.MaxMarks, res.Grade, res.GPAPoint, res.IsAbsent, res.Remarks,
+			res.CreatedAt, res.UpdatedAt,
+		)
+		if err != nil {
+			return fmt.Errorf("failed upserting mark for student %s: %w", res.StudentID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("failed committing marksheet transaction: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAssessmentRepository) ListExamResults(ctx context.Context, schoolID string, examID string, examScheduleID string, studentID string) ([]*domain.ExamResult, error) {
+	query := `
+		SELECT 
+			er.id, er.school_id, er.exam_id, er.exam_schedule_id, er.student_id,
+			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
+			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
+		FROM exam_results er
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		WHERE (er.school_id = $1 OR $1 = '')
+		  AND (er.exam_id = $2 OR $2 = '')
+		  AND (er.exam_schedule_id = $3 OR $3 = '')
+		  AND (er.student_id = $4 OR $4 = '')
+		ORDER BY er.student_id ASC, er.created_at ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, examID, examScheduleID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list exam results: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.ExamResult
+	for rows.Next() {
+		var er domain.ExamResult
+		if err := rows.Scan(
+			&er.ID, &er.SchoolID, &er.ExamID, &er.ExamScheduleID, &er.StudentID,
+			&er.SubjectID, &er.MarksObtained, &er.MaxMarks, &er.Grade, &er.GPAPoint,
+			&er.IsAbsent, &er.Remarks, &er.CreatedAt, &er.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if er.MaxMarks > 0 {
+			er.Percentage = (er.MarksObtained / er.MaxMarks) * 100.0
+		}
+		er.IsPassed = er.Percentage >= 40.0 && !er.IsAbsent
+		list = append(list, &er)
+	}
+	return list, nil
+}
+
+func (r *PostgresAssessmentRepository) GetStudentExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*domain.ExamResult, error) {
+	return r.ListExamResults(ctx, schoolID, examID, "", studentID)
+}
+
+func (r *PostgresAssessmentRepository) GetClassExamResults(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamResult, error) {
+	query := `
+		SELECT 
+			er.id, er.school_id, er.exam_id, er.exam_schedule_id, er.student_id,
+			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
+			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
+		FROM exam_results er
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		WHERE (er.school_id = $1 OR $1 = '')
+		  AND er.exam_id = $2
+		  AND es.class_id = $3
+		ORDER BY er.student_id ASC, es.subject_id ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, examID, classID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query class exam results: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.ExamResult
+	for rows.Next() {
+		var er domain.ExamResult
+		if err := rows.Scan(
+			&er.ID, &er.SchoolID, &er.ExamID, &er.ExamScheduleID, &er.StudentID,
+			&er.SubjectID, &er.MarksObtained, &er.MaxMarks, &er.Grade, &er.GPAPoint,
+			&er.IsAbsent, &er.Remarks, &er.CreatedAt, &er.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		if er.MaxMarks > 0 {
+			er.Percentage = (er.MarksObtained / er.MaxMarks) * 100.0
+		}
+		er.IsPassed = er.Percentage >= 40.0 && !er.IsAbsent
+		list = append(list, &er)
+	}
+	return list, nil
+}

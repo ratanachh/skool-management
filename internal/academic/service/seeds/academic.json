@@ -1,0 +1,115 @@
+{
+  "academic_years": [
+    {
+      "name": "2025-2026 Academic Year",
+      "start_date": "2025-09-01T00:00:00Z",
+      "end_date": "2026-06-30T00:00:00Z",
+      "is_current": true,
+      "terms": [
+        {
+          "name": "Term 1 (Fall Semester)",
+          "start_date": "2025-09-01T00:00:00Z",
+          "end_date": "2025-12-20T00:00:00Z",
+          "exam_start_date": "2025-12-10T00:00:00Z",
+          "exam_end_date": "2025-12-18T00:00:00Z",
+          "is_current": false
+        },
+        {
+          "name": "Term 2 (Spring Semester)",
+          "start_date": "2026-01-05T00:00:00Z",
+          "end_date": "2026-06-30T00:00:00Z",
+          "exam_start_date": "2026-06-15T00:00:00Z",
+          "exam_end_date": "2026-06-25T00:00:00Z",
+          "is_current": true
+        }
+      ]
+    }
+  ],
+  "classes": [
+    {
+      "name": "Grade 10",
+      "code": "G10",
+      "grade_level": 10,
+      "description": "Secondary High School Sophomore",
+      "sections": [
+        {
+          "name": "Section A",
+          "capacity": 35,
+          "room_number": "Room 301",
+          "head_teacher_id": "usr-greenwood-teacher-002"
+        },
+        {
+          "name": "Section B",
+          "capacity": 35,
+          "room_number": "Room 302",
+          "head_teacher_id": "usr-greenwood-teacher-003"
+        }
+      ]
+    },
+    {
+      "name": "Grade 9",
+      "code": "G9",
+      "grade_level": 9,
+      "description": "Secondary High School Freshman",
+      "sections": [
+        {
+          "name": "Section A",
+          "capacity": 35,
+          "room_number": "Room 201"
+        }
+      ]
+    }
+  ],
+  "subjects": [
+    {
+      "code": "MATH-101",
+      "name": "Advanced Mathematics",
+      "type": "CORE",
+      "credit_hours": 4.0,
+      "weekly_periods": 5,
+      "pass_marks": 50.0,
+      "max_marks": 100.0,
+      "description": "Algebra, Trigonometry, and Calculus foundations"
+    },
+    {
+      "code": "SCI-101",
+      "name": "Physics & Chemistry",
+      "type": "CORE",
+      "credit_hours": 4.0,
+      "weekly_periods": 4,
+      "pass_marks": 50.0,
+      "max_marks": 100.0,
+      "description": "General physics and chemistry laboratory principles"
+    },
+    {
+      "code": "ENG-101",
+      "name": "English Literature & Composition",
+      "type": "CORE",
+      "credit_hours": 3.0,
+      "weekly_periods": 4,
+      "pass_marks": 50.0,
+      "max_marks": 100.0,
+      "description": "Literary analysis and academic essay composition"
+    },
+    {
+      "code": "KHM-101",
+      "name": "Khmer Language & Culture",
+      "type": "LANGUAGE",
+      "credit_hours": 3.0,
+      "weekly_periods": 3,
+      "pass_marks": 50.0,
+      "max_marks": 100.0,
+      "description": "Khmer grammar, poetry, and cultural history"
+    },
+    {
+      "code": "CS-101",
+      "name": "Computer Science & Coding",
+      "type": "ELECTIVE",
+      "credit_hours": 2.0,
+      "weekly_periods": 2,
+      "pass_marks": 50.0,
+      "max_marks": 100.0,
+      "description": "Introduction to programming algorithms and web basics"
+    }
+  ]
+}

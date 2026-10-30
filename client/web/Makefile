@@ -1,0 +1,50 @@
+.PHONY: all build dev templ tailwind vendor clean kill-dev docker-build docker-run
+
+# Ensure GOPATH/bin is on PATH so air and templ are found
+export PATH := $(shell go env GOPATH)/bin:$(PATH)
+
+TEMPL_VERSION ?= $(shell go list -m -f '{{.Version}}' github.com/a-h/templ 2>/dev/null || echo "v0.3.1100")
+
+all: build
+
+build: vendor templ tailwind
+	go build -o bin/web ./cmd/web
+
+dev: build
+	@echo "Starting development environment..."
+	@which air >/dev/null 2>&1 || go install github.com/air-verse/air@latest
+	@trap 'kill 0' EXIT INT TERM; \
+	npx @tailwindcss/cli -i ./static/css/input.css -o ./static/css/output.css --watch & \
+	go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION) generate --watch --proxy="http://127.0.0.1:3000" --proxyport="3001" --open-browser=false & \
+	air -c .air.toml
+
+templ:
+	go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION) generate
+
+tailwind:
+	npx @tailwindcss/cli -i ./static/css/input.css -o ./static/css/output.css --minify
+
+vendor:
+	@if [ ! -d "node_modules" ]; then npm install; fi
+	@mkdir -p ./static/js/vendor
+	@cp ./node_modules/htmx.org/dist/htmx.esm.min.js ./static/js/vendor/
+	@cp ./node_modules/alpinejs/dist/cdn.min.js ./static/js/vendor/alpine.min.js
+
+clean:
+	rm -rf bin/
+	rm -f static/css/output.css
+	rm -rf static/js/vendor/
+	rm -rf tmp/
+
+kill-dev:
+	@echo "Stopping running dev processes..."
+	@pkill -f "air -c .air.toml" || true
+	@pkill -f "templ generate --watch" || true
+	@pkill -f "@tailwindcss/cli" || true
+
+docker-build:
+	docker build -t skool-web:latest .
+
+docker-run:
+	docker run -p 3000:3000 skool-web:latest
+

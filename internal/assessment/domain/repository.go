@@ -1,0 +1,53 @@
+package domain
+
+import "context"
+
+// AttendanceRepository defines database persistence operations for attendance records
+type AttendanceRepository interface {
+	UpsertBatchAttendance(ctx context.Context, records []*AttendanceRecord) error
+	GetAttendanceRecord(ctx context.Context, schoolID string, id string) (*AttendanceRecord, error)
+	ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*AttendanceRecord, error)
+	GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*AttendanceRecord, error)
+	GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*AttendanceSummary, error)
+	GetLowAttendanceStudents(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*LowAttendanceAlert, error)
+	DeleteAttendanceRecord(ctx context.Context, schoolID string, id string) error
+}
+
+// AssessmentRepository defines comprehensive persistence for assignments, exams, grading scales, and marksheets
+type AssessmentRepository interface {
+	// 1. Homework Assignments
+	CreateAssignment(ctx context.Context, asgn *Assignment) error
+	GetAssignment(ctx context.Context, schoolID string, id string) (*Assignment, error)
+	ListAssignments(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string, teacherID string) ([]*Assignment, error)
+	UpdateAssignment(ctx context.Context, asgn *Assignment) error
+	DeleteAssignment(ctx context.Context, schoolID string, id string) error
+
+	// 2. Submissions
+	SubmitAssignment(ctx context.Context, sub *AssignmentSubmission) error
+	GetSubmission(ctx context.Context, schoolID string, id string) (*AssignmentSubmission, error)
+	ListSubmissions(ctx context.Context, schoolID string, assignmentID string) ([]*AssignmentSubmission, error)
+	ListSubmissionsByStudent(ctx context.Context, schoolID string, studentID string) ([]*AssignmentSubmission, error)
+	GetSubmissionByStudent(ctx context.Context, schoolID string, assignmentID string, studentID string) (*AssignmentSubmission, error)
+	GradeSubmission(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string) error
+
+	// 3. Grading Scales
+	CreateGradingScale(ctx context.Context, scale *GradingScale) error
+	GetGradingScale(ctx context.Context, schoolID string, id string) (*GradingScale, error)
+	GetDefaultGradingScale(ctx context.Context, schoolID string) (*GradingScale, error)
+	ListGradingScales(ctx context.Context, schoolID string) ([]*GradingScale, error)
+
+	// 4. Exams & Schedules
+	CreateExam(ctx context.Context, exam *Exam) error
+	GetExam(ctx context.Context, schoolID string, id string) (*Exam, error)
+	ListExams(ctx context.Context, schoolID string, academicYearID string, termID string) ([]*Exam, error)
+	UpdateExam(ctx context.Context, exam *Exam) error
+	CreateExamSchedule(ctx context.Context, sched *ExamSchedule) error
+	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
+	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
+
+	// 5. Results & Marksheets
+	UpsertBatchExamResults(ctx context.Context, results []*ExamResult) error
+	ListExamResults(ctx context.Context, schoolID string, examID string, examScheduleID string, studentID string) ([]*ExamResult, error)
+	GetStudentExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*ExamResult, error)
+	GetClassExamResults(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamResult, error)
+}

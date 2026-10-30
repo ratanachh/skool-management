@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS exam_grades CASCADE;
+DROP TABLE IF EXISTS attendance_records CASCADE;

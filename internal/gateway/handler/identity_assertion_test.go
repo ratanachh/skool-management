@@ -1,0 +1,150 @@
+package handler_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/gateway/handler"
+	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+)
+
+// newAssertingGateway wires tenant resolution, the auth middleware and the proxy as the real
+// gateway does, in front of a fake member-service that records the assertion it receives.
+func newAssertingGateway(t *testing.T, claims *iamclaims.TokenClaims) (*fiber.App, *atomic.Value) {
+	t.Helper()
+	var received atomic.Value
+	member := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received.Store(r.Header.Get(servicetoken.GatewayHeader))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(member.Close)
+
+	cfg := &config.Config{}
+	cfg.Services.MemberService.URL = member.URL
+	routing := service.NewRoutingService(cfg)
+	app := fiber.New()
+	app.Use(middleware.TenantResolutionMiddleware(nil))
+	api := app.Group("/api/v1")
+	api.Use(handler.NewAuthMiddleware(service.NewAuthService(validator{claims: claims})))
+	handler.RegisterProxyRoutes(api, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+	return app, &received
+}
+
+func TestProxyForwardsSignedIdentity(t *testing.T) {
+	verifier := servicetoken.NewVerifier(testServiceSecret, "member-service")
+	teacher := &iamclaims.TokenClaims{
+		UserID: "kc-sarah", Username: "Sarah", Email: "sarah@greenwood.edu",
+		TenantID: "tenant-greenwood", TenantSubdomain: "greenwood",
+		RealmAccess: iamclaims.RealmAccess{Roles: []string{"TEACHER"}},
+	}
+	noTenantTeacher := &iamclaims.TokenClaims{UserID: "kc-drifter", RealmAccess: iamclaims.RealmAccess{Roles: []string{"TEACHER"}}}
+	superAdmin := &iamclaims.TokenClaims{UserID: "kc-root", RealmAccess: iamclaims.RealmAccess{Roles: []string{"SUPER_ADMIN"}}}
+
+	tests := []struct {
+		name       string
+		claims     *iamclaims.TokenClaims
+		path       string
+		headers    map[string]string
+		wantUser   string
+		wantTenant string
+		wantNone   bool // no assertion forwarded
+	}{
+		{
+			name:   "user's own tenant is asserted, not the one the client names",
+			claims: teacher, path: "/api/v1/students",
+			headers:  map[string]string{"Authorization": "Bearer x", "X-Tenant-ID": "tenant-other"},
+			wantUser: "kc-sarah", wantTenant: "tenant-greenwood",
+		},
+		{
+			name:   "a client-named tenant is dropped for a non-super-admin without one",
+			claims: noTenantTeacher, path: "/api/v1/students",
+			headers:  map[string]string{"Authorization": "Bearer x", "X-Tenant-ID": "tenant-other"},
+			wantUser: "kc-drifter", wantTenant: "",
+		},
+		{
+			name:   "a super admin may pick a tenant",
+			claims: superAdmin, path: "/api/v1/students",
+			headers:  map[string]string{"Authorization": "Bearer x", "X-Tenant-ID": "tenant-picked"},
+			wantUser: "kc-root", wantTenant: "tenant-picked",
+		},
+		{
+			name:   "a client-sent assertion is replaced",
+			claims: teacher, path: "/api/v1/students",
+			headers: map[string]string{"Authorization": "Bearer x", servicetoken.GatewayHeader: func() string {
+				forged, _ := servicetoken.NewSigner(testServiceSecret, servicetoken.GatewaySubject).SignIdentity("member-service", servicetoken.Identity{UserID: "kc-sarah", TenantID: "tenant-other"})
+				return forged
+			}()},
+			wantUser: "kc-sarah", wantTenant: "tenant-greenwood",
+		},
+		{
+			name: "anonymous public request with a tenant gets a tenant-only assertion",
+			path: "/api/v1/admissions/public/apply", headers: map[string]string{"X-Tenant-ID": "tenant-greenwood"},
+			wantTenant: "tenant-greenwood",
+		},
+		{
+			name: "anonymous public request without a tenant gets no assertion",
+			path: "/api/v1/admissions/public/apply", headers: map[string]string{servicetoken.GatewayHeader: "forged"},
+			wantNone: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, received := newAssertingGateway(t, tt.claims)
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			raw, _ := received.Load().(string)
+			if tt.wantNone {
+				if raw != "" {
+					t.Errorf("assertion forwarded: %q", raw)
+				}
+				return
+			}
+			claims, err := verifier.VerifyIdentity(raw)
+			if err != nil {
+				t.Fatalf("forwarded assertion does not verify for member-service: %v", err)
+			}
+			if claims.UserID != tt.wantUser || claims.TenantID != tt.wantTenant {
+				t.Errorf("asserted user %q tenant %q, want %q %q", claims.UserID, claims.TenantID, tt.wantUser, tt.wantTenant)
+			}
+		})
+	}
+}
+
+func TestProxyFailsClosedWithoutSecret(t *testing.T) {
+	member := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("request reached the service without an identity assertion")
+	}))
+	t.Cleanup(member.Close)
+	cfg := &config.Config{}
+	cfg.Services.MemberService.URL = member.URL
+	routing := service.NewRoutingService(cfg)
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error { c.Locals("user_id", "kc-sarah"); return c.Next() })
+	handler.RegisterProxyRoutes(app.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), servicetoken.NewSigner("", servicetoken.GatewaySubject))
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/students", nil), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", resp.StatusCode)
+	}
+}

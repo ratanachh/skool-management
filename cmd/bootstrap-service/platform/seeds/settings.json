@@ -1,0 +1,94 @@
+{
+  "general": {
+    "platform_name": "Skool Management Cloud",
+    "platform_tagline": "Next-Generation Intelligent School Management SaaS",
+    "support_email": "support@skoolsaas.com",
+    "support_phone": "+1-800-555-SKOOL",
+    "logo_url": "/branding/platform-logo.png",
+    "favicon_url": "/branding/favicon.ico",
+    "terms_of_service_url": "https://skoolsaas.com/terms",
+    "privacy_policy_url": "https://skoolsaas.com/privacy"
+  },
+  "security": {
+    "min_password_length": 8,
+    "require_uppercase": true,
+    "require_numbers": true,
+    "require_special_chars": true,
+    "max_login_attempts": 5,
+    "lockout_duration_mins": 15,
+    "session_timeout_mins": 60,
+    "mfa_enforcement": "OPTIONAL"
+  },
+  "storage": {
+    "provider": "S3",
+    "bucket_name": "skool-saas-assets-prod",
+    "region": "ap-southeast-1",
+    "endpoint": "",
+    "access_key": "",
+    "secret_key": "",
+    "max_upload_size_mb": 25,
+    "allowed_mime_types": [
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ],
+    "cdn_endpoint": "https://cdn.skoolsaas.com"
+  },
+  "subscription": {
+    "default_trial_days": 30,
+    "grace_period_days": 7,
+    "default_plan_id": "standard",
+    "default_max_students": 500,
+    "default_max_teachers": 50,
+    "default_storage_mb": 10240
+  },
+  "feature_flags": {
+    "enable_ai_grading_assistant": true,
+    "enable_sms_broadcasts": true,
+    "enable_online_examinations": true,
+    "enable_parent_portal_app": true,
+    "enable_digital_id_cards": true,
+    "enable_khqr_payments": true
+  },
+  "smtp": {
+    "provider": "SENDGRID",
+    "host": "smtp.sendgrid.net",
+    "port": 587,
+    "username": "apikey",
+    "password": "",
+    "from_email": "no-reply@skoolsaas.com",
+    "from_name": "Skool Management Platform",
+    "encryption": "TLS",
+    "is_enabled": false
+  },
+  "sms": {
+    "provider": "TWILIO",
+    "account_sid": "",
+    "auth_token": "",
+    "sender_id": "SKOOL_ALERT",
+    "is_enabled": false
+  },
+  "localization": {
+    "default_timezone": "Asia/Phnom_Penh",
+    "default_currency": "USD",
+    "date_format": "YYYY-MM-DD",
+    "default_language": "en",
+    "supported_languages": ["en", "km"]
+  },
+  "maintenance": {
+    "is_active": false,
+    "notice_message": "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
+    "allowed_ips": ["127.0.0.1", "::1"]
+  },
+  "backup_schedule": {
+    "is_enabled": true,
+    "frequency": "DAILY",
+    "backup_time_utc": "02:00",
+    "retention_days": 30,
+    "storage_bucket": "skool-backups-prod"
+  }
+}
+

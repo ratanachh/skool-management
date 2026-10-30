@@ -1,0 +1,134 @@
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+var (
+	ErrInvalidSubdomain      = errors.New("subdomain must be 3-63 characters, alphanumeric and hyphens only")
+	ErrSubdomainAlreadyTaken = errors.New("subdomain is already registered")
+	ErrTenantNotFound        = errors.New("tenant not found")
+	ErrQuotaExceeded         = errors.New("tenant quota limit exceeded for current subscription plan")
+	ErrInvalidStatusChange   = errors.New("invalid tenant status transition")
+	ErrInvalidOnboardingStep = errors.New("invalid onboarding step")
+)
+
+var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)
+
+// TenantStatus represents the SaaS lifecycle state of a school
+type TenantStatus string
+
+const (
+	StatusTrial       TenantStatus = "TRIAL"
+	StatusActive      TenantStatus = "ACTIVE"
+	StatusSuspended   TenantStatus = "SUSPENDED"
+	StatusDeactivated TenantStatus = "DEACTIVATED"
+)
+
+// OnboardingStep represents the step in the 4-stage school onboarding wizard
+type OnboardingStep int
+
+const (
+	StepBrandingAndInfo  OnboardingStep = 1
+	StepAcademicCalendar OnboardingStep = 2
+	StepClassesAndGrades OnboardingStep = 3
+	StepAdminCredentials OnboardingStep = 4
+	StepCompleted        OnboardingStep = 5
+)
+
+// IsValid validates whether an onboarding step falls within standard wizard stages (1 to 5)
+func (s OnboardingStep) IsValid() bool {
+	return s >= StepBrandingAndInfo && s <= StepCompleted
+}
+
+// TenantQuota defines resource limits enforced per subscription tier
+type TenantQuota struct {
+	MaxStudents  int   `json:"max_students"`
+	MaxTeachers  int   `json:"max_teachers"`
+	MaxStorageMB int64 `json:"max_storage_mb"`
+}
+
+// TenantBranding defines school UI white-labeling
+type TenantBranding struct {
+	LogoURL      string `json:"logo_url"`
+	PrimaryColor string `json:"primary_color"`
+	AccentColor  string `json:"accent_color"`
+	SchoolMotto  string `json:"school_motto,omitempty"`
+}
+
+// SchoolTenant is the core multi-tenant school entity
+type SchoolTenant struct {
+	ID             string         `json:"id"`
+	Name           string         `json:"name"`
+	Subdomain      string         `json:"subdomain"`
+	CustomDomain   string         `json:"custom_domain,omitempty"`
+	RegistrationNo string         `json:"registration_number,omitempty"`
+	Email          string         `json:"email"`
+	Phone          string         `json:"phone,omitempty"`
+	Address        string         `json:"address,omitempty"`
+	Status         TenantStatus   `json:"status"`
+	PlanID         string         `json:"plan_id"`
+	Quota          TenantQuota    `json:"quota"`
+	Branding       TenantBranding `json:"branding"`
+	OnboardingStep OnboardingStep `json:"onboarding_step"`
+	TrialEndsAt    time.Time      `json:"trial_ends_at"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+// Validate performs structural domain validation on a tenant
+func (t *SchoolTenant) Validate() error {
+	if strings.TrimSpace(t.Name) == "" {
+		return errors.New("school name is required")
+	}
+	if strings.TrimSpace(t.Email) == "" {
+		return errors.New("official admin email is required")
+	}
+	t.Subdomain = strings.ToLower(strings.TrimSpace(t.Subdomain))
+	if !subdomainRegex.MatchString(t.Subdomain) {
+		return ErrInvalidSubdomain
+	}
+	if t.OnboardingStep != 0 && !t.OnboardingStep.IsValid() {
+		return ErrInvalidOnboardingStep
+	}
+	return nil
+}
+
+// CanTransitionTo validates state machine transitions for school lifecycle
+func (t *SchoolTenant) CanTransitionTo(next TenantStatus) bool {
+	switch t.Status {
+	case StatusTrial:
+		return next == StatusActive || next == StatusSuspended || next == StatusDeactivated
+	case StatusActive:
+		return next == StatusSuspended || next == StatusDeactivated
+	case StatusSuspended:
+		return next == StatusActive || next == StatusDeactivated
+	case StatusDeactivated:
+		return next == StatusActive // Reactivation
+	default:
+		return false
+	}
+}
+
+// IsActive returns true if the school can perform daily operations
+func (t *SchoolTenant) IsActive() bool {
+	if t.Status == StatusActive {
+		return true
+	}
+	if t.Status == StatusTrial && time.Now().Before(t.TrialEndsAt) {
+		return true
+	}
+	return false
+}
+
+// CheckStudentQuota verifies if adding new students exceeds subscription plan limits
+func (t *SchoolTenant) CheckStudentQuota(currentStudentCount int) error {
+	if t.Quota.MaxStudents > 0 && currentStudentCount >= t.Quota.MaxStudents {
+		return fmt.Errorf("%w: max allowed students is %d (current: %d)", ErrQuotaExceeded, t.Quota.MaxStudents, currentStudentCount)
+	}
+	return nil
+}

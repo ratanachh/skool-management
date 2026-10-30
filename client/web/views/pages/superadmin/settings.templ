@@ -1,0 +1,705 @@
+package superadmin
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ SettingsToast(isSuccess bool, message string) {
+	if isSuccess {
+		<div class="flex items-center gap-2 px-4 py-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl text-sm font-medium animate-in fade-in slide-in-from-top-2 duration-300">
+			<svg class="w-4 h-4 shrink-0 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+			</svg>
+			<span>{ message }</span>
+		</div>
+	} else {
+		<div class="flex items-center gap-2 px-4 py-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-sm font-medium animate-in fade-in slide-in-from-top-2 duration-300">
+			<svg class="w-4 h-4 shrink-0 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+			</svg>
+			<span>{ message }</span>
+		</div>
+	}
+}
+
+templ MaintenanceBanner(lang string, m domain.MaintenanceConfig) {
+	<div id="maintenance-banner" class="space-y-4">
+		if m.IsActive {
+			<div class="p-4 sm:p-5 bg-rose-500/15 border border-rose-500/30 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-lg shadow-rose-500/10">
+				<div class="flex items-start gap-3">
+					<div class="w-3 h-3 rounded-full bg-rose-500 animate-ping mt-1 shrink-0"></div>
+					<div>
+						<div class="text-sm font-bold text-rose-400">{ i18n.T(lang, "superadmin.settings.maintenanceActive") }</div>
+						<div class="text-xs text-zinc-300 mt-0.5">{ m.NoticeMessage }</div>
+						if len(m.AllowedIPs) > 0 {
+							<div class="text-[11px] text-zinc-400 mt-1 font-mono">{ i18n.T(lang, "superadmin.settings.maintenance.bypassIps") }: { strings.Join(m.AllowedIPs, ", ") }</div>
+						}
+					</div>
+				</div>
+				<button
+					type="button"
+					@click="showMaintenanceModal = true"
+					class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition-all shadow-md active:scale-95 shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.toggleMaintenance") }
+				</button>
+			</div>
+		} else {
+			<div class="p-4 sm:p-5 bg-zinc-900/60 border border-white/5 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+				<div class="flex items-center gap-3">
+					<div class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></div>
+					<div>
+						<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.maintenanceInactive") }</div>
+						<div class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.maintenance.allTenantsNormal") }</div>
+					</div>
+				</div>
+				<button
+					type="button"
+					@click="showMaintenanceModal = true"
+					class="px-4 py-2 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-semibold transition-all active:scale-95 shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.toggleMaintenance") }
+				</button>
+			</div>
+		}
+	</div>
+}
+
+templ Settings(lang string, settings domain.PlatformSettings, userName ...string) {
+	@layouts.SuperAdminLayout(i18n.T(lang, "nav.platformSettings"), "settings", lang, userName...) {
+		<div
+			x-data="{
+				activeTab: (new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem('superadmin_settings_tab') || 'general'),
+				showMaintenanceModal: false,
+				setTab(t) {
+					this.activeTab = t;
+					try { sessionStorage.setItem('superadmin_settings_tab', t); } catch(e) {}
+					const url = new URL(window.location);
+					url.searchParams.set('tab', t);
+					window.history.replaceState({}, '', url);
+				}
+			}"
+			x-init="
+				const validTabs = ['general', 'localization', 'security', 'storage', 'comms', 'quotas', 'maintenance', 'features'];
+				if (!validTabs.includes(activeTab)) { activeTab = 'general'; }
+				try { sessionStorage.setItem('superadmin_settings_tab', activeTab); } catch(e) {}
+				const url = new URL(window.location);
+				url.searchParams.set('tab', activeTab);
+				window.history.replaceState({}, '', url);
+			"
+			class="space-y-6"
+		>
+			<!-- Page Header -->
+			@ui.PageHeader(i18n.T(lang, "superadmin.settings.title"), i18n.T(lang, "superadmin.settings.subtitle"))
+
+			<!-- Toast Notification Feedback Area -->
+			<div id="settings-toast-container"></div>
+
+			<!-- Tab Navigation Bar -->
+			<div class="flex items-center gap-1.5 p-1.5 bg-zinc-900 border border-white/10 rounded-2xl overflow-x-auto text-xs font-medium">
+				<button
+					type="button"
+					@click="setTab('general')"
+					:class="activeTab === 'general' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabGeneral") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('localization')"
+					:class="activeTab === 'localization' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabLocalization") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('security')"
+					:class="activeTab === 'security' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabSecurity") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('storage')"
+					:class="activeTab === 'storage' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabStorage") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('comms')"
+					:class="activeTab === 'comms' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabComms") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('quotas')"
+					:class="activeTab === 'quotas' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabQuotas") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('maintenance')"
+					:class="activeTab === 'maintenance' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabMaintenance") }
+				</button>
+				<button
+					type="button"
+					@click="setTab('features')"
+					:class="activeTab === 'features' ? 'bg-white/15 text-white font-semibold shadow' : 'text-zinc-400 hover:text-white'"
+					class="px-4 py-2 rounded-xl transition-all shrink-0 cursor-pointer"
+				>
+					{ i18n.T(lang, "superadmin.settings.tabFeatures") }
+				</button>
+			</div>
+
+			<!-- TAB 1: General Branding -->
+			<div x-show="activeTab === 'general'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.general.title"), i18n.T(lang, "superadmin.settings.general.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="general" />
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.platformName") }</label>
+								<input type="text" name="platform_name" value={ settings.General.PlatformName } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.platformTagline") }</label>
+								<input type="text" name="platform_tagline" value={ settings.General.PlatformTagline } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.supportEmail") }</label>
+								<input type="email" name="support_email" value={ settings.General.SupportEmail } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.supportPhone") }</label>
+								<input type="text" name="support_phone" value={ settings.General.SupportPhone } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.logoUrl") }</label>
+								<input type="text" name="logo_url" value={ settings.General.LogoURL } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.faviconUrl") }</label>
+								<input type="text" name="favicon_url" value={ settings.General.FaviconURL } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.termsUrl") }</label>
+								<input type="url" name="terms_of_service_url" value={ settings.General.TermsOfServiceURL } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.general.privacyUrl") }</label>
+								<input type="url" name="privacy_policy_url" value={ settings.General.PrivacyPolicyURL } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+						</div>
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB: Localization -->
+			<div x-show="activeTab === 'localization'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.localization.title"), i18n.T(lang, "superadmin.settings.localization.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="localization" />
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							<div>
+								<label for="loc-timezone" class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.localization.timezone") }</label>
+								<select id="loc-timezone" name="default_timezone" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required>
+									for _, opt := range withCurrent(timezoneOptions, settings.Localization.DefaultTimezone) {
+										<option value={ opt.Value } selected?={ opt.Value == settings.Localization.DefaultTimezone }>{ opt.Label }</option>
+									}
+								</select>
+							</div>
+							<div>
+								<label for="loc-currency" class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.localization.currency") }</label>
+								<select id="loc-currency" name="default_currency" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required>
+									for _, opt := range withCurrent(currencyOptions, settings.Localization.DefaultCurrency) {
+										<option value={ opt.Value } selected?={ opt.Value == settings.Localization.DefaultCurrency }>{ opt.Label }</option>
+									}
+								</select>
+							</div>
+							<div>
+								<label for="loc-date-format" class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.localization.dateFormat") }</label>
+								<select id="loc-date-format" name="date_format" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required>
+									for _, opt := range withCurrent(dateFormatOptions, settings.Localization.DateFormat) {
+										<option value={ opt.Value } selected?={ opt.Value == settings.Localization.DateFormat }>{ opt.Label }</option>
+									}
+								</select>
+							</div>
+							<div>
+								<label for="loc-language" class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.localization.defaultLanguage") }</label>
+								<select id="loc-language" name="default_language" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required>
+									for _, opt := range withCurrent(languageOptions, settings.Localization.DefaultLanguage) {
+										<option value={ opt.Value } selected?={ opt.Value == settings.Localization.DefaultLanguage }>{ opt.Label }</option>
+									}
+								</select>
+							</div>
+						</div>
+						<fieldset>
+							<legend class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.localization.supportedLanguages") }</legend>
+							<div class="flex flex-wrap gap-3">
+								for _, opt := range languageOptions {
+									<label class="flex items-center gap-2 px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white cursor-pointer">
+										<input type="checkbox" name="supported_languages" value={ opt.Value } checked?={ slices.Contains(settings.Localization.SupportedLanguages, opt.Value) } class="w-4 h-4 accent-rose-600 rounded" />
+										{ opt.Label }
+									</label>
+								}
+							</div>
+							<p class="mt-1.5 text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.localization.supportedHint") }</p>
+						</fieldset>
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 2: Security & IAM -->
+			<div x-show="activeTab === 'security'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.settings.security.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="security" />
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.minPasswordLength") }</label>
+								<input type="number" name="min_password_length" value={ fmt.Sprintf("%d", settings.Security.MinPasswordLength) } min="8" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.maxLoginAttempts") }</label>
+								<input type="number" name="max_login_attempts" value={ fmt.Sprintf("%d", settings.Security.MaxLoginAttempts) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.lockoutDuration") }</label>
+								<input type="number" name="lockout_duration_mins" value={ fmt.Sprintf("%d", settings.Security.LockoutDurationMins) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.sessionTimeout") }</label>
+								<input type="number" name="session_timeout_mins" value={ fmt.Sprintf("%d", settings.Security.SessionTimeoutMins) } min="5" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div class="sm:col-span-2">
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.mfaPolicy") }</label>
+								<select name="mfa_enforcement" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="OPTIONAL" selected?={ settings.Security.MFAEnforcement == "OPTIONAL" }>{ i18n.T(lang, "superadmin.settings.security.mfaOptional") }</option>
+									<option value="REQUIRED_FOR_ADMINS" selected?={ settings.Security.MFAEnforcement == "REQUIRED_FOR_ADMINS" }>{ i18n.T(lang, "superadmin.settings.security.mfaAdmins") }</option>
+									<option value="REQUIRED_FOR_ALL" selected?={ settings.Security.MFAEnforcement == "REQUIRED_FOR_ALL" }>{ i18n.T(lang, "superadmin.settings.security.mfaAll") }</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-white/5">
+							<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer">
+								<input type="checkbox" name="require_uppercase" value="true" checked?={ settings.Security.RequireUppercase } class="w-4 h-4 accent-rose-600 rounded" />
+								<div>
+									<div class="text-xs font-medium text-white">{ i18n.T(lang, "superadmin.settings.security.requireUppercase") }</div>
+									<div class="text-[11px] text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.requireUppercaseHint") }</div>
+								</div>
+							</label>
+							<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer">
+								<input type="checkbox" name="require_numbers" value="true" checked?={ settings.Security.RequireNumbers } class="w-4 h-4 accent-rose-600 rounded" />
+								<div>
+									<div class="text-xs font-medium text-white">{ i18n.T(lang, "superadmin.settings.security.requireNumbers") }</div>
+									<div class="text-[11px] text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.requireNumbersHint") }</div>
+								</div>
+							</label>
+							<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer">
+								<input type="checkbox" name="require_special_chars" value="true" checked?={ settings.Security.RequireSpecialChars } class="w-4 h-4 accent-rose-600 rounded" />
+								<div>
+									<div class="text-xs font-medium text-white">{ i18n.T(lang, "superadmin.settings.security.requireSpecialChars") }</div>
+									<div class="text-[11px] text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.requireSpecialCharsHint") }</div>
+								</div>
+							</label>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 3: Storage & S3 -->
+			<div x-show="activeTab === 'storage'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.storage.title"), i18n.T(lang, "superadmin.settings.storage.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="storage" />
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.provider") }</label>
+								<select name="storage_provider" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="S3" selected?={ settings.Storage.Provider == "S3" }>Amazon S3</option>
+									<option value="MINIO" selected?={ settings.Storage.Provider == "MINIO" }>MinIO (Self-Hosted)</option>
+									<option value="GCS" selected?={ settings.Storage.Provider == "GCS" }>Google Cloud Storage</option>
+									<option value="LOCAL" selected?={ settings.Storage.Provider == "LOCAL" }>Local Filesystem</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.bucketName") }</label>
+								<input type="text" name="bucket_name" value={ settings.Storage.BucketName } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.region") }</label>
+								<input type="text" name="region" value={ settings.Storage.Region } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.endpoint") }</label>
+								<input type="text" name="endpoint" value={ settings.Storage.Endpoint } placeholder="https://s3.ap-southeast-1.amazonaws.com" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.cdnEndpoint") }</label>
+								<input type="text" name="cdn_endpoint" value={ settings.Storage.CDNEndpoint } placeholder="https://cdn.skoolsaas.com" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.accessKey") }</label>
+								<input type="text" name="access_key" value={ settings.Storage.AccessKey } placeholder={ i18n.T(lang, "superadmin.settings.storage.leaveBlank") } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.secretKey") }</label>
+								<input type="password" name="secret_key" placeholder="••••••••••••••••" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.maxUploadSize") }</label>
+								<input type="number" name="max_upload_size_mb" value={ fmt.Sprintf("%d", settings.Storage.MaxUploadSizeMB) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 4: Email & SMS Gateways -->
+			<div x-show="activeTab === 'comms'" class="space-y-6">
+				<!-- SMTP Configuration -->
+				@ui.Card(i18n.T(lang, "superadmin.settings.comms.smtpTitle"), i18n.T(lang, "superadmin.settings.comms.smtpSubtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="smtp" />
+						<div class="flex items-center justify-between pb-3 border-b border-white/5">
+							<div>
+								<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.comms.enableSmtp") }</div>
+								<div class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.comms.enableSmtpDesc") }</div>
+							</div>
+							<input type="checkbox" name="smtp_enabled" value="true" checked?={ settings.SMTP.IsEnabled } class="w-4 h-4 accent-rose-600 rounded" />
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpProvider") }</label>
+								<select name="smtp_provider" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="SENDGRID" selected?={ settings.SMTP.Provider == "SENDGRID" }>SendGrid</option>
+									<option value="RESEND" selected?={ settings.SMTP.Provider == "RESEND" }>Resend</option>
+									<option value="AWS_SES" selected?={ settings.SMTP.Provider == "AWS_SES" }>Amazon SES</option>
+									<option value="CUSTOM_SMTP" selected?={ settings.SMTP.Provider == "CUSTOM_SMTP" }>Custom SMTP</option>
+								</select>
+							</div>
+							<div class="sm:col-span-2">
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpHost") }</label>
+								<input type="text" name="smtp_host" value={ settings.SMTP.Host } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpPort") }</label>
+								<input type="number" name="smtp_port" value={ fmt.Sprintf("%d", settings.SMTP.Port) } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpEncryption") }</label>
+								<select name="smtp_encryption" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="TLS" selected?={ settings.SMTP.Encryption == "TLS" }>TLS</option>
+									<option value="SSL" selected?={ settings.SMTP.Encryption == "SSL" }>SSL</option>
+									<option value="NONE" selected?={ settings.SMTP.Encryption == "NONE" }>None</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpUsername") }</label>
+								<input type="text" name="smtp_username" value={ settings.SMTP.Username } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpPassword") }</label>
+								<input type="password" name="smtp_password" placeholder="••••••••••••••••" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smtpFromEmail") }</label>
+								<input type="email" name="smtp_from_email" value={ settings.SMTP.FromEmail } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+
+				<!-- SMS Configuration -->
+				@ui.Card(i18n.T(lang, "superadmin.settings.comms.smsTitle"), i18n.T(lang, "superadmin.settings.comms.smsSubtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="sms" />
+						<div class="flex items-center justify-between pb-3 border-b border-white/5">
+							<div>
+								<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.comms.enableSms") }</div>
+								<div class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.comms.enableSmsDesc") }</div>
+							</div>
+							<input type="checkbox" name="sms_enabled" value="true" checked?={ settings.SMS.IsEnabled } class="w-4 h-4 accent-rose-600 rounded" />
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smsProvider") }</label>
+								<select name="sms_provider" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="TWILIO" selected?={ settings.SMS.Provider == "TWILIO" }>Twilio</option>
+									<option value="AWS_SNS" selected?={ settings.SMS.Provider == "AWS_SNS" }>Amazon SNS</option>
+									<option value="LOCAL_GATEWAY" selected?={ settings.SMS.Provider == "LOCAL_GATEWAY" }>Local Telecom Gateway</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smsSenderId") }</label>
+								<input type="text" name="sms_sender_id" value={ settings.SMS.SenderID } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smsAccountSid") }</label>
+								<input type="text" name="sms_account_sid" value={ settings.SMS.AccountSID } placeholder={ i18n.T(lang, "superadmin.settings.storage.leaveBlank") } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.comms.smsAuthToken") }</label>
+								<input type="password" name="sms_auth_token" placeholder="••••••••••••••••" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+							</div>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 5: Tenant Defaults & Quotas -->
+			<div x-show="activeTab === 'quotas'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.quotas.title"), i18n.T(lang, "superadmin.settings.quotas.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="subscription" />
+						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.trialDays") }</label>
+								<input type="number" name="default_trial_days" value={ fmt.Sprintf("%d", settings.Subscription.DefaultTrialDays) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.gracePeriod") }</label>
+								<input type="number" name="grace_period_days" value={ fmt.Sprintf("%d", settings.Subscription.GracePeriodDays) } min="0" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.defaultPlan") }</label>
+								<input type="text" name="default_plan_id" value={ settings.Subscription.DefaultPlanID } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.maxStudents") }</label>
+								<input type="number" name="default_max_students" value={ fmt.Sprintf("%d", settings.Subscription.DefaultMaxStudents) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.maxTeachers") }</label>
+								<input type="number" name="default_max_teachers" value={ fmt.Sprintf("%d", settings.Subscription.DefaultMaxTeachers) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.defaultStorage") }</label>
+								<input type="number" name="default_storage_mb" value={ fmt.Sprintf("%d", settings.Subscription.DefaultStorageMB) } min="100" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 6: Maintenance & DR -->
+			<div x-show="activeTab === 'maintenance'" class="space-y-6">
+				<!-- Live Maintenance Status Banner -->
+				@MaintenanceBanner(lang, settings.Maintenance)
+
+				<!-- Automated Backup Schedules -->
+				@ui.Card(i18n.T(lang, "superadmin.settings.maintenance.drTitle"), i18n.T(lang, "superadmin.settings.maintenance.drSubtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="backup_schedule" />
+						<div class="flex items-center justify-between pb-3 border-b border-white/5">
+							<div>
+								<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.maintenance.enableSnapshots") }</div>
+								<div class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.maintenance.enableSnapshotsDesc") }</div>
+							</div>
+							<input type="checkbox" name="backup_enabled" value="true" checked?={ settings.BackupSchedule.IsEnabled } class="w-4 h-4 accent-rose-600 rounded" />
+						</div>
+
+						<div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.frequency") }</label>
+								<select name="backup_frequency" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+									<option value="DAILY" selected?={ settings.BackupSchedule.Frequency == "DAILY" }>{ i18n.T(lang, "superadmin.settings.maintenance.freqDaily") }</option>
+									<option value="WEEKLY" selected?={ settings.BackupSchedule.Frequency == "WEEKLY" }>{ i18n.T(lang, "superadmin.settings.maintenance.freqWeekly") }</option>
+									<option value="MONTHLY" selected?={ settings.BackupSchedule.Frequency == "MONTHLY" }>{ i18n.T(lang, "superadmin.settings.maintenance.freqMonthly") }</option>
+								</select>
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.executionTime") }</label>
+								<input type="text" name="backup_time_utc" value={ settings.BackupSchedule.BackupTimeUTC } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.retentionDays") }</label>
+								<input type="number" name="retention_days" value={ fmt.Sprintf("%d", settings.BackupSchedule.RetentionDays) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+							<div>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.backupBucket") }</label>
+								<input type="text" name="storage_bucket" value={ settings.BackupSchedule.StorageBucket } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" required />
+							</div>
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- TAB 7: Feature Flags -->
+			<div x-show="activeTab === 'features'" class="space-y-6">
+				@ui.Card(i18n.T(lang, "superadmin.settings.features.title"), i18n.T(lang, "superadmin.settings.features.subtitle")) {
+					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+						<input type="hidden" name="section" value="feature_flags" />
+						<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+							for k, v := range settings.FeatureFlags {
+								<label class="p-4 bg-zinc-900/60 rounded-xl border border-white/5 flex items-center justify-between cursor-pointer hover:border-white/10 transition-colors">
+									<div>
+										<div class="text-sm font-medium text-white">{ strings.ReplaceAll(strings.TrimPrefix(k, "enable_"), "_", " ") }</div>
+										<div class="text-xs text-zinc-500 font-mono">{ k }</div>
+									</div>
+									<input type="checkbox" name={ k } value="true" checked?={ v } class="w-4 h-4 accent-rose-600 rounded" />
+								</label>
+							}
+						</div>
+
+						<div class="pt-3 border-t border-white/5 flex justify-end">
+							<button type="submit" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer">
+								{ i18n.T(lang, "common.save") }
+							</button>
+						</div>
+					</form>
+				}
+			</div>
+
+			<!-- Maintenance Mode Modal -->
+			<div
+				x-show="showMaintenanceModal"
+				x-cloak
+				class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+			>
+				<div
+					@click.away="showMaintenanceModal = false"
+					class="bg-[#1c1c1e] border border-white/10 rounded-2xl w-full max-w-lg p-6 space-y-6 shadow-2xl"
+				>
+					<div class="flex items-start justify-between">
+						<div>
+							<h3 class="text-lg font-bold text-white">{ i18n.T(lang, "superadmin.settings.maintenance.modalTitle") }</h3>
+							<p class="text-xs text-zinc-400 mt-1">{ i18n.T(lang, "superadmin.settings.maintenance.modalDesc") }</p>
+						</div>
+						<button
+							type="button"
+							@click="showMaintenanceModal = false"
+							class="text-zinc-400 hover:text-white"
+						>
+							<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+							</svg>
+						</button>
+					</div>
+
+					<form
+						hx-patch="/superadmin/maintenance"
+						hx-target="#maintenance-banner"
+						hx-swap="outerHTML"
+						@submit="showMaintenanceModal = false"
+						class="space-y-4"
+					>
+						<div class="flex items-center justify-between p-3 bg-zinc-900 rounded-xl border border-white/5">
+							<span class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.maintenance.modeStatus") }</span>
+							<select name="is_active" class="px-3 py-1.5 bg-zinc-800 border border-white/10 rounded-lg text-xs text-white">
+								<option value="true" selected?={ !settings.Maintenance.IsActive }>{ i18n.T(lang, "superadmin.settings.maintenance.activateOption") }</option>
+								<option value="false" selected?={ settings.Maintenance.IsActive }>{ i18n.T(lang, "superadmin.settings.maintenance.deactivateOption") }</option>
+							</select>
+						</div>
+
+						<div>
+							<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.noticeMessage") }</label>
+							<textarea name="notice_message" rows="3" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">{ settings.Maintenance.NoticeMessage }</textarea>
+						</div>
+
+						<div>
+							<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.maintenance.allowedIps") }</label>
+							<input type="text" name="allowed_ips" value={ strings.Join(settings.Maintenance.AllowedIPs, ", ") } placeholder="127.0.0.1, ::1, 192.168.1.1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white font-mono text-xs focus:outline-none focus:ring-2 focus:ring-rose-500" />
+						</div>
+
+						<div class="flex items-center justify-end gap-3 pt-3 border-t border-white/5">
+							<button
+								type="button"
+								@click="showMaintenanceModal = false"
+								class="px-4 py-2 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-semibold transition-all"
+							>
+								{ i18n.T(lang, "common.cancel") }
+							</button>
+							<button
+								type="submit"
+								class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold transition-all shadow-lg shadow-rose-500/20"
+							>
+								{ i18n.T(lang, "superadmin.settings.maintenance.confirmChange") }
+							</button>
+						</div>
+					</form>
+				</div>
+			</div>
+
+			<!-- HTMX Activity Spinner Indicator -->
+			<div id="settings-spinner" class="htmx-indicator fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-rose-600 text-white rounded-xl shadow-xl text-xs font-semibold">
+				<svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+					<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+					<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+				</svg>
+				<span>{ i18n.T(lang, "superadmin.settings.saving") }</span>
+			</div>
+		</div>
+	}
+}

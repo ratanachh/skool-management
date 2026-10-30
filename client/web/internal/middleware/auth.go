@@ -1,0 +1,160 @@
+package middleware
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/session"
+	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
+)
+
+// TokenRefresher abstracts refreshing access tokens against the Gateway API.
+type TokenRefresher interface {
+	RefreshToken(ctx context.Context, refreshToken string) (*domain.AuthResponse, error)
+}
+
+// ProfileFetcher returns the signed-in user's profile for an access token. When RequireAuth's
+// refresher also implements it (*client.GatewayClient does), the session's name, email and school
+// come from the profile, since Zitadel access tokens don't carry them.
+type ProfileFetcher interface {
+	FetchProfile(ctx context.Context, token string) (*domain.UserAccount, error)
+}
+
+// applyProfile overlays the gateway-verified profile onto the token-derived session. The role
+// stays the token's.
+func applyProfile(sess *session.UserSession, profile *domain.UserAccount) {
+	if profile.Username != "" {
+		sess.Username = profile.Username
+	}
+	if profile.FullName != "" {
+		sess.FullName = profile.FullName
+	} else if profile.Username != "" && (sess.FullName == "" || sess.FullName == sess.UserID) {
+		sess.FullName = profile.Username
+	}
+	if profile.Email != "" {
+		sess.Email = profile.Email
+	}
+	if sess.TenantID == "" {
+		sess.TenantID = profile.TenantID
+	}
+	if sess.TenantSubdomain == "" {
+		sess.TenantSubdomain = profile.Subdomain
+	}
+}
+
+// RequireAuth ensures the user is logged in with a valid JWT token and extracts their identity claims.
+// If the access token is near expiration (>= 80% elapsed) or expired, it automatically and
+// silently refreshes the session using the refresh_token cookie, updating response cookies.
+func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
+	var tr TokenRefresher
+	if len(refresher) > 0 && refresher[0] != nil {
+		tr = refresher[0]
+	}
+
+	return func(c *fiber.Ctx) error {
+		sess := session.FromContext(c)
+		refreshToken := c.Cookies("refresh_token")
+		nowUnix := time.Now().Unix()
+
+		// If access token is missing, invalid, expired, or >= 80% through its lifetime, attempt auto-refresh
+		shouldRefresh := (sess == nil || sess.Role == "" || sess.NeedsRefresh(nowUnix)) && refreshToken != "" && tr != nil
+
+		if shouldRefresh {
+			authResp, err := tr.RefreshToken(c.Context(), refreshToken)
+			if err == nil && authResp != nil && authResp.Success && authResp.Data != nil && authResp.Data.AccessToken != "" {
+				accessExpiry := 24 * time.Hour
+				if authResp.Data.ExpiresIn > 0 {
+					accessExpiry = time.Duration(authResp.Data.ExpiresIn) * time.Second
+				}
+				// The backend doesn't report a real refresh-token expiry (see domain.AuthData's
+				// doc comment), so this cookie just uses a fixed, generous default.
+				refreshExpiry := 7 * 24 * time.Hour
+
+				c.Cookie(&fiber.Cookie{
+					Name:     "access_token",
+					Value:    authResp.Data.AccessToken,
+					Expires:  time.Now().Add(accessExpiry),
+					HTTPOnly: true,
+					Secure:   true,
+					SameSite: "Lax",
+					Path:     "/",
+				})
+				if authResp.Data.RefreshToken != "" {
+					c.Cookie(&fiber.Cookie{
+						Name:     "refresh_token",
+						Value:    authResp.Data.RefreshToken,
+						Expires:  time.Now().Add(refreshExpiry),
+						HTTPOnly: true,
+						Secure:   true,
+						SameSite: "Lax",
+						Path:     "/",
+					})
+				}
+
+				if newSess, err := session.ParseToken(authResp.Data.AccessToken); err == nil && newSess != nil {
+					sess = newSess
+				}
+			}
+		}
+
+		if sess == nil || sess.Role == "" || (sess.ExpiresAt > 0 && nowUnix >= sess.ExpiresAt) {
+			return c.Redirect("/login")
+		}
+
+		if pf, ok := tr.(ProfileFetcher); ok {
+			if profile, err := pf.FetchProfile(c.Context(), sess.RawToken); err == nil && profile != nil {
+				applyProfile(sess, profile)
+			}
+		}
+
+		c.Locals("userSession", sess)
+		c.Locals("role", sess.Role)
+		c.Locals("token", sess.RawToken)
+		c.Locals("username", sess.Username)
+		c.Locals("fullName", sess.FullName)
+		c.Locals("tenantSubdomain", sess.TenantSubdomain)
+		c.Locals("schoolName", sess.SchoolName)
+		return c.Next()
+	}
+}
+
+// RequireRole checks if the authenticated user has one of the required roles.
+// When an unauthorized role attempts to access a protected URL, it responds with 404 Not Found
+// (Page Not Found) to obscure internal route existence and enhance security.
+func RequireRole(allowedRoles ...string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		rawRole, _ := c.Locals("role").(string)
+		currentRole := strings.ToLower(strings.TrimSpace(rawRole))
+		for _, allowed := range allowedRoles {
+			if currentRole == strings.ToLower(strings.TrimSpace(allowed)) {
+				return c.Next()
+			}
+		}
+
+		c.Status(fiber.StatusNotFound)
+
+		// API / JSON consumers receive JSON error
+		if strings.Contains(c.Get("Accept"), "application/json") || c.Is("json") {
+			return c.JSON(fiber.Map{
+				"success": false,
+				"error":   "Page Not Found",
+			})
+		}
+
+		lang, _ := c.Locals("lang").(string)
+		if lang == "" {
+			lang = c.Cookies("skool_lang", "en")
+		}
+		schoolName, _ := c.Locals("schoolName").(string)
+		if schoolName == "" {
+			schoolName = "Skool Management"
+		}
+
+		c.Set("Content-Type", "text/html; charset=utf-8")
+		return errorPages.NotFound(lang, schoolName).Render(c.Context(), c.Response().BodyWriter())
+	}
+}
+

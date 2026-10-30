@@ -1,0 +1,130 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Students(lang string, userName ...string) {
+	@layouts.AdminLayout(i18n.T(lang, "nav.students"), "students", lang, userName...) {
+		@ui.PageHeader(i18n.T(lang, "admin.students.title"), i18n.T(lang, "admin.students.subtitle")) {
+			<button class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20 flex items-center gap-2">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+				{ i18n.T(lang, "common.addNew") }
+			</button>
+		}
+
+		<!-- Stats Overview -->
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+			@ui.StatCard(i18n.T(lang, "common.active"), "1,180", "94.5% enrolled", true, "users", "blue")
+			@ui.StatCard(i18n.T(lang, "common.pending"), "42", "Verification in progress", false, "clipboard-check", "amber")
+			@ui.StatCard("Honor Roll", "215", "GPA >= 3.8", true, "academic-cap", "emerald")
+			@ui.StatCard("Graduating", "289", "Senior cohort", true, "book-open", "indigo")
+		</div>
+
+		<!-- Students Table Container -->
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<!-- Filter & Search Bar -->
+			<div class="p-4 sm:p-6 border-b border-white/5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+				<div class="relative flex-1 max-w-md">
+					<input 
+						type="text" 
+						placeholder={ i18n.T(lang, "common.search") } 
+						class="w-full pl-10 pr-4 py-2 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+					/>
+					<svg class="w-4 h-4 text-zinc-500 absolute left-3.5 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+					</svg>
+				</div>
+				<div class="flex items-center gap-2">
+					<button class="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5">
+						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
+						{ i18n.T(lang, "common.filter") }
+					</button>
+					<button class="px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-medium transition-colors flex items-center gap-1.5">
+						{ i18n.T(lang, "common.export") }
+					</button>
+				</div>
+			</div>
+
+			<!-- Responsive Table -->
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+						<tr>
+							<th class="px-6 py-4">{ i18n.T(lang, "common.name") }</th>
+							<th class="px-6 py-4">Student ID</th>
+							<th class="px-6 py-4">Grade / Section</th>
+							<th class="px-6 py-4">Guardian</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+								<div class="w-8 h-8 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-xs shrink-0">
+									AM
+								</div>
+								<div>
+									<div class="font-semibold text-white">Alex Morgan</div>
+									<div class="text-xs text-zinc-500">alex.morgan@student.greenwood.edu</div>
+								</div>
+							</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">STU-2026-0891</td>
+							<td class="px-6 py-4">Grade 11 - Section A</td>
+							<td class="px-6 py-4">Mary Morgan</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+							</td>
+						</tr>
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+								<div class="w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-xs shrink-0">
+									SL
+								</div>
+								<div>
+									<div class="font-semibold text-white">Sophia Lauren</div>
+									<div class="text-xs text-zinc-500">sophia.l@student.greenwood.edu</div>
+								</div>
+							</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">STU-2026-0892</td>
+							<td class="px-6 py-4">Grade 12 - Honors</td>
+							<td class="px-6 py-4">David Lauren</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+							</td>
+						</tr>
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
+								<div class="w-8 h-8 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0">
+									EK
+								</div>
+								<div>
+									<div class="font-semibold text-white">Ethan Kim</div>
+									<div class="text-xs text-zinc-500">ethan.kim@student.greenwood.edu</div>
+								</div>
+							</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">STU-2026-0893</td>
+							<td class="px-6 py-4">Grade 10 - Science</td>
+							<td class="px-6 py-4">Grace Kim</td>
+							<td class="px-6 py-4">
+								@ui.Badge(i18n.T(lang, "common.pending"), "warning")
+							</td>
+							<td class="px-6 py-4 text-right">
+								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}

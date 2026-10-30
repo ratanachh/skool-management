@@ -1,0 +1,14 @@
+# Ignore build artifacts and directories
+bin/
+tmp/
+node_modules/
+
+# Ignore version control
+.git/
+.gitignore
+
+# Ignore air live-reload configuration
+.air.toml
+
+# Do NOT ignore static directory, we need it to copy input.css
+# But we can ignore the output.css if we want, though the build will overwrite it anyway.

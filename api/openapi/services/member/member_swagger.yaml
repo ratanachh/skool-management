@@ -1,0 +1,2171 @@
+basePath: /api/v1
+definitions:
+  domain.AllowanceItem:
+    properties:
+      amount:
+        type: number
+      name:
+        type: string
+      type:
+        $ref: '#/definitions/domain.AllowanceType'
+    type: object
+  domain.AllowanceType:
+    enum:
+    - HOUSING
+    - TRANSPORT
+    - MEDICAL
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - AllowanceHousing
+    - AllowanceTransport
+    - AllowanceMedical
+    - AllowanceOther
+  domain.DeductionItem:
+    properties:
+      amount:
+        description: currency amount, or percentage points if IsPercentage
+        type: number
+      is_percentage:
+        type: boolean
+      name:
+        type: string
+      type:
+        $ref: '#/definitions/domain.DeductionType'
+    type: object
+  domain.DeductionType:
+    enum:
+    - TAX
+    - SOCIAL_SECURITY
+    - PENSION
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - DeductionTax
+    - DeductionSocialSecurity
+    - DeductionPension
+    - DeductionOther
+  domain.EmergencyContact:
+    properties:
+      name:
+        type: string
+      phone:
+        type: string
+      relationship:
+        type: string
+    type: object
+  domain.KYCDocument:
+    properties:
+      file_name:
+        type: string
+      file_url:
+        type: string
+      id:
+        type: string
+      type:
+        description: e.g. "NATIONAL_ID", "PASSPORT", "DEGREE_CERTIFICATE"
+        type: string
+    type: object
+  domain.LeaveRequestStatus:
+    enum:
+    - PENDING
+    - APPROVED
+    - REJECTED
+    type: string
+    x-enum-varnames:
+    - LeaveRequestStatusPending
+    - LeaveRequestStatusApproved
+    - LeaveRequestStatusRejected
+  domain.LeaveStatus:
+    enum:
+    - PENDING
+    - APPROVED
+    - REJECTED
+    type: string
+    x-enum-varnames:
+    - LeaveStatusPending
+    - LeaveStatusApproved
+    - LeaveStatusRejected
+  domain.LeaveType:
+    enum:
+    - CASUAL
+    - SICK
+    - ANNUAL
+    - MATERNITY
+    - UNPAID
+    type: string
+    x-enum-varnames:
+    - LeaveTypeCasual
+    - LeaveTypeSick
+    - LeaveTypeAnnual
+    - LeaveTypeMaternity
+    - LeaveTypeUnpaid
+  domain.PTMStatus:
+    enum:
+    - REQUESTED
+    - CONFIRMED
+    - DECLINED
+    - COMPLETED
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - PTMStatusRequested
+    - PTMStatusConfirmed
+    - PTMStatusDeclined
+    - PTMStatusCompleted
+    - PTMStatusCancelled
+  domain.PayslipLineItemCategory:
+    enum:
+    - ALLOWANCE
+    - DEDUCTION
+    - UNPAID_LEAVE
+    - BONUS
+    - OVERTIME
+    - ADJUSTMENT
+    type: string
+    x-enum-comments:
+      LineItemAdjustment: manual correction, positive or negative
+    x-enum-descriptions:
+    - ""
+    - ""
+    - ""
+    - ""
+    - ""
+    - manual correction, positive or negative
+    x-enum-varnames:
+    - LineItemAllowance
+    - LineItemDeduction
+    - LineItemUnpaidLeave
+    - LineItemBonus
+    - LineItemOvertime
+    - LineItemAdjustment
+  domain.StaffRole:
+    enum:
+    - TEACHER
+    - SCHOOL_ADMIN
+    - ACCOUNTANT
+    - STAFF
+    - COUNSELOR
+    type: string
+    x-enum-varnames:
+    - StaffRoleTeacher
+    - StaffRoleAdmin
+    - StaffRoleAccountant
+    - StaffRoleStaff
+    - StaffRoleCounselor
+  domain.StaffStatus:
+    enum:
+    - ACTIVE
+    - ON_LEAVE
+    - TERMINATED
+    type: string
+    x-enum-varnames:
+    - StaffStatusActive
+    - StaffStatusOnLeave
+    - StaffStatusTerminated
+  domain.StudentStatus:
+    enum:
+    - ENROLLED
+    - PROMOTED
+    - RETAINED
+    - GRADUATED
+    - SUSPENDED
+    - WITHDRAWN
+    type: string
+    x-enum-varnames:
+    - StudentStatusEnrolled
+    - StudentStatusPromoted
+    - StudentStatusRetained
+    - StudentStatusGraduated
+    - StudentStatusSuspended
+    - StudentStatusWithdrawn
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.AddPayslipAdjustmentDTO:
+    properties:
+      amount:
+        description: positive adds to net pay; ADJUSTMENT may be negative
+        type: number
+      category:
+        allOf:
+        - $ref: '#/definitions/domain.PayslipLineItemCategory'
+        description: BONUS, OVERTIME, or ADJUSTMENT
+      name:
+        type: string
+    type: object
+  service.AdmitStudentDTO:
+    properties:
+      academic_year_id:
+        type: string
+      address:
+        type: string
+      admission_number:
+        type: string
+      blood_group:
+        type: string
+      class_id:
+        type: string
+      date_of_birth:
+        type: string
+      enrollment_date:
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      guardian_email:
+        type: string
+      guardian_name:
+        type: string
+      guardian_phone:
+        type: string
+      guardian_relation:
+        type: string
+      guardians:
+        items:
+          $ref: '#/definitions/service.CreateGuardianDTO'
+        type: array
+      kyc_documents:
+        items:
+          $ref: '#/definitions/domain.KYCDocument'
+        type: array
+      last_name:
+        type: string
+      medical_notes:
+        type: string
+      nationality:
+        type: string
+      native_language:
+        type: string
+      photo_url:
+        type: string
+      previous_school:
+        type: string
+      roll_number:
+        type: integer
+      section_id:
+        type: string
+    type: object
+  service.ApplyLeaveDTO:
+    properties:
+      end_date:
+        type: string
+      leave_type:
+        $ref: '#/definitions/domain.LeaveType'
+      reason:
+        type: string
+      start_date:
+        type: string
+      total_days:
+        type: integer
+    type: object
+  service.ApplyStudentLeaveDTO:
+    properties:
+      attachment_url:
+        type: string
+      end_date:
+        type: string
+      reason:
+        type: string
+      start_date:
+        type: string
+    type: object
+  service.BatchPromoteDTO:
+    properties:
+      notes:
+        type: string
+      processed_by:
+        type: string
+      source_academic_year_id:
+        type: string
+      source_class_id:
+        type: string
+      source_section_id:
+        type: string
+      student_ids:
+        description: Optional specific list or all students in source class/sec
+        items:
+          type: string
+        type: array
+      target_academic_year_id:
+        type: string
+      target_class_id:
+        type: string
+      target_section_id:
+        type: string
+    type: object
+  service.CreateGuardianDTO:
+    properties:
+      address:
+        type: string
+      email:
+        type: string
+      emergency_contact:
+        type: boolean
+      first_name:
+        type: string
+      is_primary:
+        type: boolean
+      last_name:
+        type: string
+      occupation:
+        type: string
+      phone:
+        type: string
+      relationship:
+        description: FATHER, MOTHER, LEGAL_GUARDIAN
+        type: string
+    type: object
+  service.CreateReviewDTO:
+    properties:
+      comments:
+        type: string
+      goals:
+        type: string
+      rating:
+        description: 1 - 5
+        type: integer
+      review_date:
+        type: string
+      reviewer_id:
+        type: string
+      reviewer_name:
+        type: string
+    type: object
+  service.CreateSalaryStructureDTO:
+    properties:
+      allowances:
+        items:
+          $ref: '#/definitions/domain.AllowanceItem'
+        type: array
+      base_salary:
+        type: number
+      deductions:
+        items:
+          $ref: '#/definitions/domain.DeductionItem'
+        type: array
+      effective_from:
+        type: string
+      staff_id:
+        type: string
+    type: object
+  service.CreateStaffDTO:
+    properties:
+      blood_group:
+        type: string
+      date_of_birth:
+        type: string
+      department:
+        type: string
+      designation:
+        type: string
+      email:
+        type: string
+      emergency_contact:
+        $ref: '#/definitions/domain.EmergencyContact'
+      first_name:
+        type: string
+      gender:
+        type: string
+      homeroom_section_id:
+        type: string
+      joining_date:
+        type: string
+      last_name:
+        type: string
+      phone:
+        type: string
+      qualification:
+        type: string
+      role:
+        $ref: '#/definitions/domain.StaffRole'
+      subject_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  service.GenerateBatchPayrollRunDTO:
+    properties:
+      generated_by_user_id:
+        type: string
+      period_end:
+        type: string
+      period_label:
+        type: string
+      period_start:
+        type: string
+      staff_ids:
+        description: empty = every ACTIVE staff member
+        items:
+          type: string
+        type: array
+    type: object
+  service.LinkGuardianDTO:
+    properties:
+      guardian_id:
+        type: string
+      is_primary:
+        type: boolean
+      relationship:
+        type: string
+    type: object
+  service.PromoteStudentDTO:
+    properties:
+      notes:
+        type: string
+      processed_by:
+        type: string
+      target_academic_year_id:
+        type: string
+      target_class_id:
+        type: string
+      target_section_id:
+        type: string
+    type: object
+  service.RequestPTMAppointmentDTO:
+    properties:
+      agenda:
+        type: string
+      duration_minutes:
+        type: integer
+      requested_at:
+        type: string
+      staff_id:
+        type: string
+    type: object
+  service.RespondPTMAppointmentDTO:
+    properties:
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.PTMStatus'
+        description: CONFIRMED, DECLINED, COMPLETED, or CANCELLED
+      teacher_notes:
+        type: string
+    type: object
+  service.RetainStudentDTO:
+    properties:
+      academic_year_id:
+        type: string
+      class_id:
+        type: string
+      processed_by:
+        type: string
+      reason:
+        type: string
+      section_id:
+        type: string
+    type: object
+  service.ReviewLeaveDTO:
+    properties:
+      approved_by:
+        type: string
+      rejection_reason:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.LeaveStatus'
+        description: APPROVED or REJECTED
+    type: object
+  service.ReviewStudentLeaveDTO:
+    properties:
+      rejection_reason:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.LeaveRequestStatus'
+        description: APPROVED or REJECTED
+    type: object
+  service.UpdateSalaryStructureDTO:
+    properties:
+      allowances:
+        items:
+          $ref: '#/definitions/domain.AllowanceItem'
+        type: array
+      base_salary:
+        type: number
+      deductions:
+        items:
+          $ref: '#/definitions/domain.DeductionItem'
+        type: array
+      effective_from:
+        type: string
+      is_active:
+        type: boolean
+    type: object
+  service.UpdateStaffDTO:
+    properties:
+      blood_group:
+        type: string
+      date_of_birth:
+        type: string
+      department:
+        type: string
+      designation:
+        type: string
+      email:
+        type: string
+      emergency_contact:
+        $ref: '#/definitions/domain.EmergencyContact'
+      first_name:
+        type: string
+      gender:
+        type: string
+      homeroom_section_id:
+        type: string
+      kyc_documents:
+        items:
+          $ref: '#/definitions/domain.KYCDocument'
+        type: array
+      last_name:
+        type: string
+      phone:
+        type: string
+      qualification:
+        type: string
+      role:
+        $ref: '#/definitions/domain.StaffRole'
+      status:
+        $ref: '#/definitions/domain.StaffStatus'
+      subject_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  service.UpdateStudentDTO:
+    properties:
+      academic_year_id:
+        type: string
+      address:
+        type: string
+      blood_group:
+        type: string
+      class_id:
+        type: string
+      date_of_birth:
+        type: string
+      enrollment_date:
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      guardian_email:
+        type: string
+      guardian_name:
+        type: string
+      guardian_phone:
+        type: string
+      guardian_relation:
+        type: string
+      kyc_documents:
+        items:
+          $ref: '#/definitions/domain.KYCDocument'
+        type: array
+      last_name:
+        type: string
+      medical_notes:
+        type: string
+      nationality:
+        type: string
+      native_language:
+        type: string
+      photo_url:
+        type: string
+      previous_school:
+        type: string
+      roll_number:
+        type: integer
+      section_id:
+        type: string
+      status:
+        $ref: '#/definitions/domain.StudentStatus'
+      transfer_certificate_no:
+        type: string
+      withdrawal_reason:
+        type: string
+    type: object
+  service.WithdrawStudentDTO:
+    properties:
+      processed_by:
+        type: string
+      reason:
+        type: string
+      transfer_cert_number:
+        type: string
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Student admissions, digital KYC, guardian profiles, and faculty staff
+    directory.
+  title: Skool Member & Admissions Service API
+  version: 1.0.0
+paths:
+  /admissions:
+    post:
+      consumes:
+      - application/json
+      description: Process student admission with guardians and KYC documents
+      parameters:
+      - description: Student admission payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.AdmitStudentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Admit new student
+      tags:
+      - students
+  /guardians:
+    get:
+      description: Search and list parents and guardians registered in the school
+      parameters:
+      - description: Search query (name, email, phone)
+        in: query
+        name: search
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List guardians
+      tags:
+      - guardians
+    post:
+      consumes:
+      - application/json
+      description: Register a parent/guardian in the school directory
+      parameters:
+      - description: Guardian creation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateGuardianDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create guardian profile
+      tags:
+      - guardians
+  /guardians/{id}:
+    get:
+      description: Retrieve guardian profile details
+      parameters:
+      - description: Guardian ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get guardian by ID
+      tags:
+      - guardians
+  /internal/students/authorized:
+    get:
+      description: |-
+        Service-to-service endpoint used by other microservices (assessment, academic) to
+        verify which student records a caller (identified by their verified JWT user_id) may access.
+        Requires an X-Service-Token from another internal service; the school comes from that token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Platform User ID (JWT sub claim)
+        in: query
+        name: user_id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Resolve authorized student IDs for a platform user'
+      tags:
+      - internal
+  /leave-requests:
+    get:
+      description: Teacher/School Admin queue of submitted student leave requests,
+        optionally filtered by status
+      parameters:
+      - description: Filter by student ID
+        in: query
+        name: student_id
+        type: string
+      - description: Filter by status (PENDING, APPROVED, REJECTED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List student leave requests for review
+      tags:
+      - academic-operations
+  /leave-requests/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Teacher/School Admin reviews a submitted student leave/absence
+        excuse request
+      parameters:
+      - description: Leave Request ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Review decision payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ReviewStudentLeaveDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Approve or reject a student leave request
+      tags:
+      - academic-operations
+  /parent/children:
+    get:
+      description: 'Multi-child switcher: lists every student linked to the authenticated
+        PARENT/guardian'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my children
+      tags:
+      - parent-portal
+  /parent/children/{studentId}:
+    get:
+      description: Returns a single child's profile after verifying the caller is
+        a linked guardian
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get one linked child's profile
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/leave-requests:
+    get:
+      description: Guardian lists all leave/absence excuse requests submitted for
+        a linked child
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List a child's leave requests
+      tags:
+      - parent-portal
+    post:
+      consumes:
+      - application/json
+      description: Guardian submits an advance leave request or absence excuse note
+        for a linked child
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Leave request payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ApplyStudentLeaveDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Submit student leave / absence excuse
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/ptm-appointments:
+    post:
+      consumes:
+      - application/json
+      description: Guardian requests a meeting slot with a teacher regarding a linked
+        child
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: PTM appointment request payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RequestPTMAppointmentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Request a Parent-Teacher Meeting appointment
+      tags:
+      - parent-portal
+  /parent/ptm-appointments:
+    get:
+      description: Lists all Parent-Teacher Meeting appointments requested by the
+        authenticated guardian
+      parameters:
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my requested PTM appointments
+      tags:
+      - parent-portal
+  /payroll-runs:
+    get:
+      parameters:
+      - description: Filter by status (DRAFT, PENDING_APPROVAL, APPROVED, PAID, CANCELLED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List payroll runs
+      tags:
+      - payroll-runs
+    post:
+      consumes:
+      - application/json
+      description: Auto-generates a DRAFT payroll run with one DRAFT payslip per active
+        staff member with an active salary structure, itemizing allowances, standard
+        deductions, and approved unpaid-leave deductions for the period
+      parameters:
+      - description: Batch generation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.GenerateBatchPayrollRunDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate a batch payroll run
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}:
+    get:
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a payroll run
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/approve:
+    post:
+      description: Moves a PENDING_APPROVAL run to APPROVED, unlocking the bank disbursement
+        report
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Approve a payroll run
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/cancel:
+    post:
+      description: Voids a DRAFT or PENDING_APPROVAL run and all of its payslips
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel a payroll run
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/disbursement-report:
+    get:
+      description: Exports the batch bank-transfer rows (account holder, account number,
+        bank, net amount) for an APPROVED or PAID payroll run
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Generate the bank disbursement report
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/mark-paid:
+    post:
+      description: Moves an APPROVED run to PAID once the bank disbursement has completed,
+        stamping every payslip's disbursed_at
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Mark a payroll run as paid
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/payslips:
+    get:
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List a payroll run's payslips
+      tags:
+      - payroll-runs
+  /payroll-runs/{id}/submit:
+    post:
+      description: Moves a DRAFT run to PENDING_APPROVAL, freezing its payslips against
+        further adjustment
+      parameters:
+      - description: Payroll Run ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Submit a payroll run for approval
+      tags:
+      - payroll-runs
+  /payslips/{id}:
+    get:
+      parameters:
+      - description: Payslip ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a payslip
+      tags:
+      - payroll-payslips
+  /payslips/{id}/adjustments:
+    post:
+      consumes:
+      - application/json
+      description: Appends a one-off line item and recalculates totals; only permitted
+        while the owning payroll run is still DRAFT
+      parameters:
+      - description: Payslip ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Adjustment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.AddPayslipAdjustmentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Add a bonus, overtime, or manual adjustment to a payslip
+      tags:
+      - payroll-payslips
+  /ptm-appointments/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Teacher/School Admin confirms, declines, or completes a requested
+        PTM appointment
+      parameters:
+      - description: PTM Appointment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Response payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RespondPTMAppointmentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Respond to a PTM appointment request
+      tags:
+      - academic-operations
+  /salary-structures:
+    get:
+      parameters:
+      - description: Filter by staff ID
+        in: query
+        name: staff_id
+        type: string
+      - description: Only return active structures
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List salary structures
+      tags:
+      - payroll-salary-structures
+    post:
+      consumes:
+      - application/json
+      description: Creates the recurring base salary, allowances, and standing deductions
+        for a staff member; automatically deactivates any prior active structure for
+        the same staff member
+      parameters:
+      - description: Salary structure payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateSalaryStructureDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Define a staff member's salary structure
+      tags:
+      - payroll-salary-structures
+  /salary-structures/{id}:
+    delete:
+      parameters:
+      - description: Salary Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a salary structure
+      tags:
+      - payroll-salary-structures
+    get:
+      parameters:
+      - description: Salary Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a salary structure
+      tags:
+      - payroll-salary-structures
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Salary Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Salary structure payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateSalaryStructureDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a salary structure
+      tags:
+      - payroll-salary-structures
+  /staff:
+    get:
+      description: Get directory of school teachers and administrative staff with
+        optional filtering
+      parameters:
+      - description: Department filter (e.g. Science, Mathematics)
+        in: query
+        name: department
+        type: string
+      - description: Designation filter (e.g. Head of Department, Senior Teacher)
+        in: query
+        name: designation
+        type: string
+      - description: Role filter (e.g. TEACHER, SCHOOL_ADMIN)
+        in: query
+        name: role
+        type: string
+      - description: Status filter (e.g. ACTIVE, ON_LEAVE, TERMINATED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List faculty and staff members
+      tags:
+      - staff
+    post:
+      consumes:
+      - application/json
+      description: Register a new teacher or administrative officer with qualifications
+        and contact info
+      parameters:
+      - description: Staff onboarding payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateStaffDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Onboard new staff member
+      tags:
+      - staff
+  /staff/{id}:
+    delete:
+      description: Remove or archive a faculty staff member
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Deactivate staff member
+      tags:
+      - staff
+    get:
+      description: Retrieve detailed employee profile and qualifications
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get staff member profile
+      tags:
+      - staff
+    put:
+      consumes:
+      - application/json
+      description: Modify employee profile, designation, emergency contacts, or status
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Staff update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateStaffDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update staff profile
+      tags:
+      - staff
+  /staff/{id}/leaves:
+    get:
+      description: Get leave request history for a staff member
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Filter by status (PENDING, APPROVED, REJECTED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List staff leave requests
+      tags:
+      - staff
+    post:
+      consumes:
+      - application/json
+      description: Employee applies for annual, sick, or casual time off
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Leave request payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ApplyLeaveDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Submit a staff leave request
+      tags:
+      - staff
+  /staff/{id}/reviews:
+    get:
+      description: Get historical evaluations and ratings for a staff member
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List staff performance reviews
+      tags:
+      - staff
+    post:
+      consumes:
+      - application/json
+      description: Add an annual/periodic performance evaluation with 1-5 rating and
+        goals
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Performance review payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateReviewDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Record staff performance appraisal
+      tags:
+      - staff
+  /staff/{id}/workload:
+    get:
+      description: Retrieve teaching hours and assigned subjects for a faculty teacher
+      parameters:
+      - description: Staff ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get teacher workload summary
+      tags:
+      - staff
+  /staff/leaves/{leaveId}:
+    patch:
+      consumes:
+      - application/json
+      description: Administrative officer reviews and approves/rejects a pending leave
+        request
+      parameters:
+      - description: Leave Request ID
+        in: path
+        name: leaveId
+        required: true
+        type: string
+      - description: Review payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ReviewLeaveDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Approve or reject a staff leave request
+      tags:
+      - staff
+  /staff/payslips:
+    get:
+      description: Lists the authenticated staff member's own payslip history
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my payslips
+      tags:
+      - payroll-self-service
+  /staff/payslips/{id}:
+    get:
+      description: Returns a single payslip after verifying it belongs to the authenticated
+        staff member
+      parameters:
+      - description: Payslip ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get one of my payslips
+      tags:
+      - payroll-self-service
+  /staff/ptm-appointments:
+    get:
+      description: Teacher lists Parent-Teacher Meeting appointments requested with
+        them
+      parameters:
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List PTM appointments addressed to me
+      tags:
+      - academic-operations
+  /student/leave-requests:
+    get:
+      description: Lists the authenticated STUDENT's own submitted leave/absence excuse
+        requests
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my leave requests
+      tags:
+      - student-portal
+  /student/me:
+    get:
+      description: Resolves and returns the authenticated STUDENT's own admissions
+        profile
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get my student profile
+      tags:
+      - student-portal
+  /students:
+    get:
+      description: Retrieve student directory filtered by class, section, or status
+      parameters:
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      - description: Enrollment status filter
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List enrolled students
+      tags:
+      - students
+  /students/{id}:
+    get:
+      description: Retrieve complete profile and guardian details for a student
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student by ID
+      tags:
+      - students
+    put:
+      consumes:
+      - application/json
+      description: Modify student demographics, address, medical notes, or status
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Student update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateStudentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update student profile
+      tags:
+      - students
+  /students/{id}/guardians:
+    get:
+      description: Retrieve parent and guardian profiles mapped to a specific student
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List guardians for a student
+      tags:
+      - guardians
+    post:
+      consumes:
+      - application/json
+      description: Associate an existing parent/guardian profile with a student
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Link guardian payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.LinkGuardianDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Link guardian to student
+      tags:
+      - guardians
+  /students/{id}/progressions:
+    get:
+      description: Retrieve history of promotions, retentions, and transfers
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student academic progression trail
+      tags:
+      - students
+  /students/{id}/promote:
+    post:
+      consumes:
+      - application/json
+      description: Advance student to next academic year and target class/section
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Promotion payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.PromoteStudentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Promote student to next class
+      tags:
+      - students
+  /students/{id}/retain:
+    post:
+      consumes:
+      - application/json
+      description: Mark student to repeat grade for next academic year
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Retention payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RetainStudentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Retain student in current grade
+      tags:
+      - students
+  /students/{id}/siblings:
+    get:
+      description: Find sibling pupils sharing parents/guardians with the student
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student siblings
+      tags:
+      - guardians
+  /students/{id}/withdraw:
+    post:
+      consumes:
+      - application/json
+      description: Process student withdrawal and assign Transfer Certificate number
+      parameters:
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Withdrawal payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.WithdrawStudentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Withdraw student and generate Transfer Certificate
+      tags:
+      - students
+  /students/batch-promote:
+    post:
+      consumes:
+      - application/json
+      description: End-of-year batch promotion tool to advance students from source
+        class/section to target class/section
+      parameters:
+      - description: Batch promotion payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.BatchPromoteDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch promote entire class or section
+      tags:
+      - students
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

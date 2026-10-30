@@ -1,0 +1,1871 @@
+basePath: /api/v1
+definitions:
+  domain.AcademicTerm:
+    properties:
+      academic_year_id:
+        type: string
+      created_at:
+        type: string
+      end_date:
+        type: string
+      exam_end_date:
+        type: string
+      exam_start_date:
+        type: string
+      id:
+        type: string
+      is_current:
+        type: boolean
+      name:
+        description: e.g. "Term 1", "Semester 1"
+        type: string
+      school_id:
+        type: string
+      start_date:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.AcademicYear:
+    properties:
+      created_at:
+        type: string
+      end_date:
+        type: string
+      id:
+        type: string
+      is_current:
+        type: boolean
+      name:
+        description: e.g. "2025-2026"
+        type: string
+      school_id:
+        type: string
+      start_date:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.ClassSubjectMapping:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: string
+      is_elective:
+        type: boolean
+      school_id:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      subject_code:
+        type: string
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+      teacher_id:
+        type: string
+      teacher_name:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.DayOfWeek:
+    enum:
+    - MONDAY
+    - TUESDAY
+    - WEDNESDAY
+    - THURSDAY
+    - FRIDAY
+    - SATURDAY
+    - SUNDAY
+    - ALL
+    type: string
+    x-enum-varnames:
+    - DayMonday
+    - DayTuesday
+    - DayWednesday
+    - DayThursday
+    - DayFriday
+    - DaySaturday
+    - DaySunday
+    - DayAll
+  domain.GradeClass:
+    properties:
+      code:
+        description: e.g. "G10"
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      grade_level:
+        description: e.g. 10
+        type: integer
+      id:
+        type: string
+      name:
+        description: e.g. "Grade 10"
+        type: string
+      school_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.LessonPlanStatus:
+    enum:
+    - DRAFT
+    - PLANNED
+    - IN_PROGRESS
+    - COMPLETED
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - LessonPlanStatusDraft
+    - LessonPlanStatusPlanned
+    - LessonPlanStatusInProgress
+    - LessonPlanStatusCompleted
+    - LessonPlanStatusCancelled
+  domain.MaterialStatus:
+    enum:
+    - DRAFT
+    - PUBLISHED
+    - SCHEDULED
+    type: string
+    x-enum-varnames:
+    - MaterialStatusDraft
+    - MaterialStatusPublished
+    - MaterialStatusScheduled
+  domain.MaterialType:
+    enum:
+    - DOCUMENT
+    - PRESENTATION
+    - WORKSHEET
+    - VIDEO_LINK
+    - EXTERNAL_LINK
+    type: string
+    x-enum-varnames:
+    - MaterialTypeDocument
+    - MaterialTypePresentation
+    - MaterialTypeWorksheet
+    - MaterialTypeVideoLink
+    - MaterialTypeExternalLink
+  domain.PeriodType:
+    enum:
+    - LESSON
+    - BREAK
+    - ASSEMBLY
+    type: string
+    x-enum-varnames:
+    - PeriodTypeLesson
+    - PeriodTypeBreak
+    - PeriodTypeAssembly
+  domain.Section:
+    properties:
+      capacity:
+        description: e.g. 35
+        type: integer
+      class_id:
+        type: string
+      created_at:
+        type: string
+      head_teacher_id:
+        description: Homeroom Teacher User ID
+        type: string
+      id:
+        type: string
+      name:
+        description: e.g. "Section A"
+        type: string
+      room_number:
+        type: string
+      school_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  domain.Subject:
+    properties:
+      code:
+        description: e.g. "MATH-101"
+        type: string
+      created_at:
+        type: string
+      credit_hours:
+        type: number
+      description:
+        type: string
+      id:
+        type: string
+      max_marks:
+        description: e.g. 100.0
+        type: number
+      name:
+        description: e.g. "Mathematics"
+        type: string
+      pass_marks:
+        description: e.g. 50.0
+        type: number
+      school_id:
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/domain.SubjectType'
+        description: CORE, ELECTIVE, etc.
+      updated_at:
+        type: string
+      weekly_periods:
+        type: integer
+    type: object
+  domain.SubjectType:
+    enum:
+    - CORE
+    - ELECTIVE
+    - EXTRA_CURRICULAR
+    - LANGUAGE
+    type: string
+    x-enum-varnames:
+    - SubjectTypeCore
+    - SubjectTypeElective
+    - SubjectTypeExtraCurricular
+    - SubjectTypeLanguage
+  domain.TeacherSchedule:
+    properties:
+      slots:
+        items:
+          $ref: '#/definitions/domain.TimetableSlot'
+        type: array
+      teacher_id:
+        type: string
+      total_periods:
+        type: integer
+    type: object
+  domain.TimetableGrid:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      days:
+        items:
+          $ref: '#/definitions/domain.DayOfWeek'
+        type: array
+      periods:
+        items:
+          $ref: '#/definitions/domain.TimetablePeriod'
+        type: array
+      schedule:
+        additionalProperties:
+          items:
+            $ref: '#/definitions/domain.TimetableSlot'
+          type: array
+        type: object
+      section_id:
+        type: string
+      section_name:
+        type: string
+    type: object
+  domain.TimetablePeriod:
+    properties:
+      created_at:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        description: e.g. "08:50"
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+      period_number:
+        type: integer
+      school_id:
+        type: string
+      start_time:
+        description: e.g. "08:00"
+        type: string
+      type:
+        $ref: '#/definitions/domain.PeriodType'
+      updated_at:
+        type: string
+    type: object
+  domain.TimetableSlot:
+    properties:
+      academic_term_id:
+        type: string
+      academic_year_id:
+        type: string
+      class_id:
+        type: string
+      class_name:
+        type: string
+      created_at:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        type: string
+      id:
+        type: string
+      period_id:
+        type: string
+      period_name:
+        type: string
+      period_number:
+        type: integer
+      room_number:
+        type: string
+      school_id:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      start_time:
+        type: string
+      subject_code:
+        type: string
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+      teacher_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.AssignClassSubjectDTO:
+    properties:
+      class_id:
+        type: string
+      is_elective:
+        type: boolean
+      section_id:
+        type: string
+      subject_id:
+        type: string
+      teacher_id:
+        type: string
+    type: object
+  service.AssignSlotDTO:
+    properties:
+      academic_term_id:
+        type: string
+      academic_year_id:
+        type: string
+      class_id:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      period_id:
+        type: string
+      room_number:
+        type: string
+      section_id:
+        type: string
+      subject_id:
+        type: string
+      teacher_id:
+        type: string
+    type: object
+  service.CreateAcademicYearDTO:
+    properties:
+      end_date:
+        type: string
+      is_current:
+        type: boolean
+      name:
+        type: string
+      start_date:
+        type: string
+    type: object
+  service.CreateClassDTO:
+    properties:
+      code:
+        type: string
+      description:
+        type: string
+      grade_level:
+        type: integer
+      name:
+        type: string
+    type: object
+  service.CreateLessonPlanDTO:
+    properties:
+      academic_year_id:
+        type: string
+      class_id:
+        type: string
+      duration_periods:
+        type: integer
+      learning_objectives:
+        type: string
+      planned_activities:
+        type: string
+      resources_needed:
+        type: string
+      section_id:
+        type: string
+      subject_id:
+        type: string
+      target_date:
+        type: string
+      teacher_id:
+        type: string
+      title:
+        type: string
+      topic:
+        type: string
+      unit_chapter:
+        type: string
+    type: object
+  service.CreatePeriodDTO:
+    properties:
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        type: string
+      name:
+        type: string
+      period_number:
+        type: integer
+      start_time:
+        type: string
+      type:
+        $ref: '#/definitions/domain.PeriodType'
+    type: object
+  service.CreateSectionDTO:
+    properties:
+      capacity:
+        type: integer
+      class_id:
+        type: string
+      head_teacher_id:
+        type: string
+      name:
+        type: string
+      room_number:
+        type: string
+    type: object
+  service.CreateStudyMaterialDTO:
+    properties:
+      class_id:
+        type: string
+      description:
+        type: string
+      file_size_bytes:
+        type: integer
+      file_url:
+        type: string
+      lesson_plan_id:
+        type: string
+      material_type:
+        $ref: '#/definitions/domain.MaterialType'
+      mime_type:
+        type: string
+      publish_at:
+        type: string
+      section_id:
+        type: string
+      status:
+        $ref: '#/definitions/domain.MaterialStatus'
+      subject_id:
+        type: string
+      teacher_id:
+        type: string
+      title:
+        type: string
+      topic:
+        type: string
+      unit_chapter:
+        type: string
+    type: object
+  service.CreateSubjectDTO:
+    properties:
+      code:
+        type: string
+      credit_hours:
+        type: number
+      description:
+        type: string
+      max_marks:
+        type: number
+      name:
+        type: string
+      pass_marks:
+        type: number
+      type:
+        $ref: '#/definitions/domain.SubjectType'
+      weekly_periods:
+        type: integer
+    type: object
+  service.CreateTermDTO:
+    properties:
+      academic_year_id:
+        type: string
+      end_date:
+        type: string
+      exam_end_date:
+        type: string
+      exam_start_date:
+        type: string
+      is_current:
+        type: boolean
+      name:
+        type: string
+      start_date:
+        type: string
+    type: object
+  service.UpdateLessonPlanDTO:
+    properties:
+      completed_date:
+        type: string
+      completion_percentage:
+        type: integer
+      duration_periods:
+        type: integer
+      learning_objectives:
+        type: string
+      planned_activities:
+        type: string
+      resources_needed:
+        type: string
+      status:
+        $ref: '#/definitions/domain.LessonPlanStatus'
+      target_date:
+        type: string
+      title:
+        type: string
+      topic:
+        type: string
+      unit_chapter:
+        type: string
+    type: object
+  service.UpdatePeriodDTO:
+    properties:
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        type: string
+      name:
+        type: string
+      period_number:
+        type: integer
+      start_time:
+        type: string
+      type:
+        $ref: '#/definitions/domain.PeriodType'
+    type: object
+  service.UpdateStudyMaterialDTO:
+    properties:
+      description:
+        type: string
+      file_size_bytes:
+        type: integer
+      file_url:
+        type: string
+      material_type:
+        $ref: '#/definitions/domain.MaterialType'
+      mime_type:
+        type: string
+      publish_at:
+        type: string
+      status:
+        $ref: '#/definitions/domain.MaterialStatus'
+      title:
+        type: string
+      topic:
+        type: string
+      unit_chapter:
+        type: string
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Academic sessions, classes, sections, subjects catalog, and curriculum
+    management.
+  title: Skool Academic Service API
+  version: 1.0.0
+paths:
+  /academic/classes:
+    get:
+      description: Retrieve all grade levels / classes in the school
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.GradeClass'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List grade classes
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Define a new grade level / class
+      parameters:
+      - description: Grade class payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateClassDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.GradeClass'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a grade class
+      tags:
+      - academic
+  /academic/classes/{id}:
+    get:
+      description: Retrieve details of a specific grade class
+      parameters:
+      - description: Class ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.GradeClass'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get class by ID
+      tags:
+      - academic
+  /academic/curriculum/mappings:
+    get:
+      description: Get subject assignments and designated teachers for classes and
+        sections
+      parameters:
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.ClassSubjectMapping'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List curriculum mappings
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Map a subject and optional teacher to a class or section
+      parameters:
+      - description: Mapping payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.AssignClassSubjectDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.ClassSubjectMapping'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Assign subject to class/section
+      tags:
+      - academic
+  /academic/curriculum/mappings/{id}:
+    delete:
+      description: Unassign a subject from a class/section
+      parameters:
+      - description: Mapping ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove curriculum mapping
+      tags:
+      - academic
+  /academic/lesson-plans:
+    get:
+      description: Retrieve structured curriculum lesson plans filtered by teacher,
+        class, subject, or status
+      parameters:
+      - description: Teacher ID filter
+        in: query
+        name: teacher_id
+        type: string
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Subject ID filter
+        in: query
+        name: subject_id
+        type: string
+      - description: Status filter (PLANNED, IN_PROGRESS, COMPLETED, DRAFT)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List lesson plans
+      tags:
+      - lesson-plans
+    post:
+      consumes:
+      - application/json
+      description: Add a new structured curriculum lesson plan with learning objectives
+        and planned activities
+      parameters:
+      - description: Lesson plan payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateLessonPlanDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create lesson plan
+      tags:
+      - lesson-plans
+  /academic/lesson-plans/{id}:
+    delete:
+      description: Remove a lesson plan from the curriculum registry
+      parameters:
+      - description: Lesson Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete lesson plan
+      tags:
+      - lesson-plans
+    get:
+      description: Retrieve detailed lesson plan objectives, activities, resources,
+        and completion status
+      parameters:
+      - description: Lesson Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get lesson plan by ID
+      tags:
+      - lesson-plans
+    put:
+      consumes:
+      - application/json
+      description: Modify lesson plan details, update completion percentage, or mark
+        as completed
+      parameters:
+      - description: Lesson Plan ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Lesson plan update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateLessonPlanDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update lesson plan
+      tags:
+      - lesson-plans
+  /academic/materials:
+    get:
+      description: Retrieve downloadable educational digital resources filtered by
+        subject, class, or teacher
+      parameters:
+      - description: Teacher ID filter
+        in: query
+        name: teacher_id
+        type: string
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Subject ID filter
+        in: query
+        name: subject_id
+        type: string
+      - description: Status filter (PUBLISHED, DRAFT, SCHEDULED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List study materials
+      tags:
+      - study-materials
+    post:
+      consumes:
+      - application/json
+      description: Publish a new digital learning resource (PDF, presentation, worksheet,
+        or video link)
+      parameters:
+      - description: Study material payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateStudyMaterialDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload study material
+      tags:
+      - study-materials
+  /academic/materials/{id}:
+    delete:
+      description: Remove a study material document from the digital repository
+      parameters:
+      - description: Study Material ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete study material
+      tags:
+      - study-materials
+    get:
+      description: Retrieve study material details and increment download counter
+      parameters:
+      - description: Study Material ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get study material by ID
+      tags:
+      - study-materials
+    put:
+      consumes:
+      - application/json
+      description: Modify study material metadata, publishing schedule, or resource
+        URL
+      parameters:
+      - description: Study Material ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateStudyMaterialDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update study material
+      tags:
+      - study-materials
+  /academic/sections:
+    get:
+      description: Retrieve sections for a class or across all classes
+      parameters:
+      - description: Filter by Class ID
+        in: query
+        name: class_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.Section'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List sections
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Add a new section under a grade class with capacity limits and
+        homeroom teacher
+      parameters:
+      - description: Section payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateSectionDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.Section'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a class section
+      tags:
+      - academic
+  /academic/sections/{id}:
+    get:
+      description: Retrieve details of a class section
+      parameters:
+      - description: Section ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.Section'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get section by ID
+      tags:
+      - academic
+  /academic/subjects:
+    get:
+      description: Get all academic subjects, course codes, credit hours, and pass
+        marks
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.Subject'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List subject catalog
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Add a new subject to the school catalog
+      parameters:
+      - description: Subject payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateSubjectDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.Subject'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a subject
+      tags:
+      - academic
+  /academic/subjects/{id}:
+    get:
+      description: Retrieve details of an academic subject
+      parameters:
+      - description: Subject ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.Subject'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get subject by ID
+      tags:
+      - academic
+  /academic/teachers/{teacherId}/dashboard:
+    get:
+      description: 'Retrieve educator workspace overview: today''s scheduled classes,
+        current & next periods, syllabus completion rates, and quick action metrics'
+      parameters:
+      - description: Teacher ID
+        in: path
+        name: teacherId
+        required: true
+        type: string
+      - description: Date (YYYY-MM-DD, defaults to today)
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get teacher academic dashboard
+      tags:
+      - teachers
+  /academic/terms:
+    get:
+      description: List terms/semesters for an academic year
+      parameters:
+      - description: Academic Year ID
+        in: query
+        name: year_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.AcademicTerm'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List academic terms
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Define a semester/term window with exam dates
+      parameters:
+      - description: Term details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateTermDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.AcademicTerm'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create an academic term / semester
+      tags:
+      - academic
+  /academic/timetable/grid:
+    get:
+      description: Retrieve structured 2D schedule grid (Days x Periods) for a grade
+        class or section
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID
+        in: query
+        name: section_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetableGrid'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get class weekly timetable grid
+      tags:
+      - timetable
+  /academic/timetable/periods:
+    get:
+      description: Get configured daily bell schedule periods and recess slots
+      parameters:
+      - description: Filter by Day of Week (e.g. MONDAY, FRIDAY, ALL)
+        in: query
+        name: day
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.TimetablePeriod'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List timetable periods
+      tags:
+      - timetable
+    post:
+      consumes:
+      - application/json
+      description: Add a new period or break to the school's bell schedule
+      parameters:
+      - description: Period payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreatePeriodDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetablePeriod'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a timetable period
+      tags:
+      - timetable
+  /academic/timetable/periods/{id}:
+    delete:
+      description: Remove a bell schedule period
+      parameters:
+      - description: Period ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete timetable period
+      tags:
+      - timetable
+    get:
+      description: Retrieve details of a single timetable bell period
+      parameters:
+      - description: Period ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetablePeriod'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get timetable period by ID
+      tags:
+      - timetable
+    put:
+      consumes:
+      - application/json
+      description: Update period timings, numbering, or type
+      parameters:
+      - description: Period ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update period payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePeriodDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetablePeriod'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update timetable period
+      tags:
+      - timetable
+  /academic/timetable/slots:
+    get:
+      description: Query timetable slots by class, section, teacher, or day
+      parameters:
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      - description: Teacher ID filter
+        in: query
+        name: teacher_id
+        type: string
+      - description: Day of week filter
+        in: query
+        name: day
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.TimetableSlot'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List timetable slots
+      tags:
+      - timetable
+    post:
+      consumes:
+      - application/json
+      description: Schedule a class period slot with automatic teacher and room conflict
+        detection
+      parameters:
+      - description: Slot assignment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.AssignSlotDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetableSlot'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Assign timetable slot
+      tags:
+      - timetable
+  /academic/timetable/slots/{id}:
+    delete:
+      description: Unassign a scheduled timetable period slot
+      parameters:
+      - description: Slot ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete timetable slot
+      tags:
+      - timetable
+    get:
+      description: Retrieve details of a single scheduled slot
+      parameters:
+      - description: Slot ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TimetableSlot'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get timetable slot by ID
+      tags:
+      - timetable
+  /academic/timetable/teachers/{teacherId}:
+    get:
+      description: Retrieve weekly scheduled periods and total teaching load for a
+        specific teacher
+      parameters:
+      - description: Teacher User ID
+        in: path
+        name: teacherId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherSchedule'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get teacher individual schedule
+      tags:
+      - timetable
+  /academic/years:
+    get:
+      description: Get all academic years and sessions configured for the school tenant
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.AcademicYear'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List academic years
+      tags:
+      - academic
+    post:
+      consumes:
+      - application/json
+      description: Define a new school academic year calendar session
+      parameters:
+      - description: Academic year details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateAcademicYearDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.AcademicYear'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Create an academic year
+      tags:
+      - academic
+  /academic/years/{id}:
+    get:
+      description: Retrieve details of an academic year by its ID
+      parameters:
+      - description: Academic Year ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.AcademicYear'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get academic year by ID
+      tags:
+      - academic
+  /academic/years/{id}/set-active:
+    post:
+      description: Atomically switch the school tenant's active academic year
+      parameters:
+      - description: Academic Year ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Set active academic year
+      tags:
+      - academic
+  /academic/years/active:
+    get:
+      description: Retrieve the currently active school academic year session
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.AcademicYear'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get current active academic year
+      tags:
+      - academic
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

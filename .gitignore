@@ -1,0 +1,9 @@
+.env
+
+node_modules
+.agents
+.claude
+bin
+docs
+# Project exclude paths
+/client/web/static/js/vendor/

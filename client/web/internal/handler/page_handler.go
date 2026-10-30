@@ -1,0 +1,142 @@
+package handler
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/client/web/internal/client"
+	"github.com/ratanachh/skool-management/client/web/internal/config"
+	"github.com/ratanachh/skool-management/client/web/internal/middleware"
+	"github.com/ratanachh/skool-management/client/web/internal/mock"
+	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
+	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
+	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
+	"github.com/ratanachh/skool-management/client/web/views/pages/student"
+	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
+)
+
+type PageHandler struct {
+	cfg    *config.Config
+	client *client.GatewayClient
+}
+
+func NewDashboardHandler(cfg *config.Config, gatewayClient ...*client.GatewayClient) *PageHandler {
+	var cli *client.GatewayClient
+	if len(gatewayClient) > 0 && gatewayClient[0] != nil {
+		cli = gatewayClient[0]
+	} else {
+		cli = client.NewGatewayClient(cfg, mock.NewHandler(cfg))
+	}
+	return &PageHandler{
+		cfg:    cfg,
+		client: cli,
+	}
+}
+
+// SetupRoutes registers all protected dashboard navigation routes for all 5 roles.
+func (h *PageHandler) SetupRoutes(router fiber.Router) {
+	authMw := middleware.RequireAuth(h.client)
+
+	// Root dispatcher
+	router.Get("/", authMw, h.GetDashboard)
+
+	// Admin Subpages
+	adminGroup := router.Group("/admin", authMw, middleware.RequireRole("admin", "school_admin"))
+	adminGroup.Get("/", h.AdminOverview)
+	adminGroup.Get("/students", h.AdminStudents)
+	adminGroup.Get("/teachers", h.AdminTeachers)
+	adminGroup.Get("/classes", h.AdminClasses)
+	adminGroup.Get("/attendance", h.AdminAttendance)
+	adminGroup.Get("/settings", h.AdminSettings)
+
+	// Teacher Subpages
+	teacherGroup := router.Group("/teacher", authMw, middleware.RequireRole("teacher"))
+	teacherGroup.Get("/", h.TeacherOverview)
+	teacherGroup.Get("/classes", h.TeacherClasses)
+	teacherGroup.Get("/grading", h.TeacherGrading)
+	teacherGroup.Get("/attendance", h.TeacherAttendance)
+	teacherGroup.Get("/schedule", h.TeacherSchedule)
+
+	// Student Subpages
+	studentGroup := router.Group("/student", authMw, middleware.RequireRole("student"))
+	studentGroup.Get("/", h.StudentOverview)
+	studentGroup.Get("/assignments", h.StudentAssignments)
+	studentGroup.Get("/courses", h.StudentCourses)
+	studentGroup.Get("/grades", h.StudentGrades)
+	studentGroup.Get("/schedule", h.StudentSchedule)
+
+	// Parent Subpages
+	parentGroup := router.Group("/parent", authMw, middleware.RequireRole("parent"))
+	parentGroup.Get("/", h.ParentOverview)
+	parentGroup.Get("/children", h.ParentChildren)
+	parentGroup.Get("/progress", h.ParentProgress)
+	parentGroup.Get("/tuition", h.ParentTuition)
+	parentGroup.Get("/attendance", h.ParentAttendance)
+
+	// Super Admin Subpages
+	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
+	superGroup.Get("/", h.SuperAdminOverview)
+	superGroup.Get("/tenants", h.SuperAdminTenants)
+	superGroup.Get("/tenants/table", h.SuperAdminTenantsTable)
+	superGroup.Post("/tenants", h.SuperAdminCreateTenant)
+	superGroup.Patch("/tenants/:id/status", h.SuperAdminUpdateTenantStatus)
+	superGroup.Get("/subscriptions", h.SuperAdminSubscriptions)
+	superGroup.Get("/logs", h.SuperAdminLogs)
+	superGroup.Get("/settings", h.SuperAdminSettings)
+	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
+	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)
+}
+
+func (h *PageHandler) getLangAndUser(c *fiber.Ctx) (string, string, string) {
+	lang := "en"
+	if l, ok := c.Locals("lang").(string); ok && l != "" {
+		lang = l
+	}
+	userName := ""
+	if fn, ok := c.Locals("fullName").(string); ok && fn != "" {
+		userName = fn
+	} else if un, ok := c.Locals("username").(string); ok && un != "" {
+		userName = un
+	}
+	schoolName := ""
+	if sn, ok := c.Locals("schoolName").(string); ok && sn != "" {
+		schoolName = sn
+	}
+	// If schoolName is not in token claims, fetch the real school name directly from Gateway Tenant Lookup API
+	if schoolName == "" && h.client != nil {
+		if sub, ok := c.Locals("tenantSubdomain").(string); ok && sub != "" {
+			schoolName = h.client.FetchSchoolName(c.Context(), sub)
+			c.Locals("schoolName", schoolName)
+		}
+	}
+	return lang, userName, schoolName
+}
+
+// GetDashboard @Description Renders the appropriate role dashboard based on authenticated user claims
+// @Router / [get]
+func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+	_ = ctx
+
+	role, _ := c.Locals("role").(string)
+	lang, userName, schoolName := h.getLangAndUser(c)
+
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "admin", "school_admin":
+		return Render(c, admin.Dashboard(lang, userName, schoolName))
+	case "teacher":
+		return Render(c, teacher.Dashboard(lang, userName, schoolName))
+	case "student":
+		return Render(c, student.Dashboard(lang, userName, schoolName))
+	case "parent":
+		return Render(c, parent.Dashboard(lang, userName, schoolName))
+	case "superadmin", "super_admin":
+		return h.SuperAdminOverview(c)
+	default:
+		c.Status(fiber.StatusNotFound)
+		return Render(c, errorPages.NotFound(lang, schoolName))
+	}
+}

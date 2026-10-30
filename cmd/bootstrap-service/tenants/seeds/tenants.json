@@ -1,0 +1,51 @@
+[
+  {
+    "id": "tenant-greenwood-uuid-001",
+    "name": "Greenwood International School",
+    "subdomain": "greenwood",
+    "custom_domain": "portal.greenwood.edu",
+    "registration_number": "REG-2026-GW01",
+    "email": "admin@greenwood.edu",
+    "phone": "+1-555-0100",
+    "address": "100 Academy Lane, Greenwood, CA",
+    "status": "ACTIVE",
+    "plan_id": "growth_monthly",
+    "quota": {
+      "max_students": 1500,
+      "max_teachers": 100,
+      "max_storage_mb": 50000
+    },
+    "branding": {
+      "logo_url": "/branding/greenwood-logo.png",
+      "primary_color": "#2563EB",
+      "accent_color": "#3B82F6",
+      "school_motto": "Excellence in Knowledge & Character"
+    },
+    "onboarding_step": 5
+  },
+  {
+    "id": "tenant-oakridge-uuid-002",
+    "name": "Oakridge STEM Academy",
+    "subdomain": "oakridge",
+    "custom_domain": "",
+    "registration_number": "REG-2026-OAK02",
+    "email": "admin@oakridge.edu",
+    "phone": "+1-555-0200",
+    "address": "450 Silicon Blvd, Oakridge, CA",
+    "status": "ACTIVE",
+    "plan_id": "starter_monthly",
+    "quota": {
+      "max_students": 500,
+      "max_teachers": 30,
+      "max_storage_mb": 10000
+    },
+    "branding": {
+      "logo_url": "/branding/oakridge-logo.png",
+      "primary_color": "#059669",
+      "accent_color": "#10B981",
+      "school_motto": "Innovate, Discover, Excel"
+    },
+    "onboarding_step": 5
+  }
+]
+

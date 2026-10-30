@@ -1,0 +1,31 @@
+package layouts
+
+import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+
+templ SuperAdminLayout(title string, activeID string, lang string, userName ...string) {
+	{{
+		name := "Global Administrator"
+		if len(userName) > 0 && userName[0] != "" {
+			name = userName[0]
+		}
+		cloud := "Skool Cloud"
+		if len(userName) > 1 && userName[1] != "" {
+			cloud = userName[1]
+		}
+		brand := navigation.BrandInfo{
+			Title:       "Super Admin",
+			Subtitle:    cloud,
+			RoleSlug:    "superadmin",
+			IconBg:      "bg-gradient-to-br from-rose-500 to-red-600 shadow-rose-500/20",
+			IconSVGType: "server",
+		}
+		user := navigation.UserInfo{
+			Name:     name,
+			RoleName: "Super Admin",
+		}
+		navItems := navigation.GetSuperAdminNav(activeID, lang)
+	}}
+	@AppShell(title, lang, brand, navItems, user) {
+		{ children... }
+	}
+}

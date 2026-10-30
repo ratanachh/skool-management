@@ -1,0 +1,73 @@
+[
+  {
+    "username": "superadmin",
+    "email": "superadmin@skoolsaas.com",
+    "first_name": "Global",
+    "last_name": "Administrator",
+    "password": "AdminSecret123!",
+    "role": "SUPER_ADMIN",
+    "tenant_id": "system-global",
+    "subdomain": "admin"
+  },
+  {
+    "username": "greenwood.admin",
+    "email": "principal@greenwood.edu",
+    "first_name": "Robert",
+    "last_name": "Greenwood",
+    "password": "AdminSecret123!",
+    "role": "SCHOOL_ADMIN",
+    "tenant_id": "tenant-greenwood-uuid-001",
+    "subdomain": "greenwood"
+  },
+  {
+    "username": "sarah.teacher",
+    "email": "sarah.jenkins@greenwood.edu",
+    "first_name": "Sarah",
+    "last_name": "Jenkins",
+    "password": "TeacherSecret123!",
+    "role": "TEACHER",
+    "tenant_id": "tenant-greenwood-uuid-001",
+    "subdomain": "greenwood"
+  },
+  {
+    "username": "alex.student",
+    "email": "alex.morgan@student.greenwood.edu",
+    "first_name": "Alex",
+    "last_name": "Morgan",
+    "password": "StudentSecret123!",
+    "role": "STUDENT",
+    "tenant_id": "tenant-greenwood-uuid-001",
+    "subdomain": "greenwood"
+  },
+  {
+    "username": "parent.mary",
+    "email": "mary.morgan@gmail.com",
+    "first_name": "Mary",
+    "last_name": "Morgan",
+    "password": "ParentSecret123!",
+    "role": "PARENT",
+    "tenant_id": "tenant-greenwood-uuid-001",
+    "subdomain": "greenwood"
+  },
+  {
+    "username": "oakridge.admin",
+    "email": "admin@oakridge.edu",
+    "first_name": "Oakridge",
+    "last_name": "Administrator",
+    "password": "AdminSecret123!",
+    "role": "SCHOOL_ADMIN",
+    "tenant_id": "tenant-oakridge-uuid-002",
+    "subdomain": "oakridge"
+  },
+  {
+    "username": "oakridge.teacher",
+    "email": "marcus.vance@oakridge.edu",
+    "first_name": "Marcus",
+    "last_name": "Vance",
+    "password": "TeacherSecret123!",
+    "role": "TEACHER",
+    "tenant_id": "tenant-oakridge-uuid-002",
+    "subdomain": "oakridge"
+  }
+]
+

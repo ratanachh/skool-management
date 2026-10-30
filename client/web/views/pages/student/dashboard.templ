@@ -1,0 +1,83 @@
+package student
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Dashboard(lang string, userName ...string) {
+	@layouts.StudentLayout(i18n.T(lang, "nav.dashboard"), "dashboard", lang, userName...) {
+		<!-- Stats -->
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+			@ui.StatCard(i18n.T(lang, "student.stats.gpa"), "3.92", "Top 5% of Cohort", true, "academic-cap", "indigo")
+			@ui.StatCard(i18n.T(lang, "student.stats.courses"), "6 Active", "18 Total Credits", true, "book-open", "blue")
+			@ui.StatCard(i18n.T(lang, "student.stats.assignmentsDue"), "3 Tasks", "Physics & History", false, "document-text", "amber")
+			@ui.StatCard(i18n.T(lang, "student.stats.attendance"), "99.1%", "1 excused absence", true, "clipboard-check", "emerald")
+		</div>
+
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+			<!-- Upcoming Assignments -->
+			<div class="lg:col-span-2">
+				@ui.Card("Assignments & Deadlines", "Pending deliverables for this academic week") {
+					<div class="space-y-3">
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
+							<div class="flex items-center gap-3.5">
+								<div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/20">
+									<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+								</div>
+								<div>
+									<h4 class="text-white font-semibold text-sm">Physics Lab Report #3</h4>
+									<p class="text-xs text-zinc-400 mt-0.5">Advanced Physics 101 • Due Oct 14</p>
+								</div>
+							</div>
+							@ui.Badge(i18n.T(lang, "common.pending"), "warning")
+						</div>
+
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
+							<div class="flex items-center gap-3.5">
+								<div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/20">
+									<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+								</div>
+								<div>
+									<h4 class="text-white font-semibold text-sm">Calculus Problem Set #4</h4>
+									<p class="text-xs text-zinc-400 mt-0.5">Calculus BC • Score: 98/100</p>
+								</div>
+							</div>
+							@ui.Badge(i18n.T(lang, "common.completed"), "success")
+						</div>
+					</div>
+				}
+			</div>
+
+			<!-- Quick Schedule -->
+			<div>
+				@ui.Card("Classes Today", "Your daily lecture timetable") {
+					<div class="space-y-3">
+						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
+							<div class="flex items-center justify-between text-xs">
+								<span class="font-bold text-white">Advanced Physics 101</span>
+								<span class="font-mono text-emerald-400">09:00 AM</span>
+							</div>
+							<p class="text-[11px] text-zinc-400 mt-1">Room 402 • Sarah Jenkins</p>
+						</div>
+						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
+							<div class="flex items-center justify-between text-xs">
+								<span class="font-bold text-white">Intro to Mechanics</span>
+								<span class="font-mono text-zinc-400">11:30 AM</span>
+							</div>
+							<p class="text-[11px] text-zinc-400 mt-1">Room 405 • Sarah Jenkins</p>
+						</div>
+						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
+							<div class="flex items-center justify-between text-xs">
+								<span class="font-bold text-white">Calculus BC</span>
+								<span class="font-mono text-zinc-400">02:00 PM</span>
+							</div>
+							<p class="text-[11px] text-zinc-400 mt-1">Room 205 • Michael Chen</p>
+						</div>
+					</div>
+				}
+			</div>
+		</div>
+	}
+}

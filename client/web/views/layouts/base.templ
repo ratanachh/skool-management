@@ -1,0 +1,30 @@
+package layouts
+
+templ Base(title string, tenantName string) {
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>{ title } | { tenantName }</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com" />
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+	<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+	<link href="/static/css/output.css" rel="stylesheet" />
+	<script type="module" src="/static/js/vendor/htmx.esm.min.js"></script>
+	<script defer src="/static/js/app.js"></script>
+	<script defer src="/static/js/vendor/alpine.min.js"></script>
+	<style>
+		body {
+			font-family: 'Plus Jakarta Sans', 'Kantumruy Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+		}
+	</style>
+</head>
+
+<body class="bg-gray-50 h-screen font-sans antialiased text-gray-900" hx-boost="true">
+	{ children... }
+</body>
+
+</html>
+}

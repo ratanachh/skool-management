@@ -1,0 +1,1048 @@
+basePath: /api/v1
+definitions:
+  domain.DiscountReason:
+    enum:
+    - MERIT
+    - SIBLING
+    - FINANCIAL_AID
+    - STAFF_WARD
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - DiscountReasonMerit
+    - DiscountReasonSibling
+    - DiscountReasonFinancialAid
+    - DiscountReasonStaffWard
+    - DiscountReasonOther
+  domain.DiscountType:
+    enum:
+    - PERCENTAGE
+    - FLAT
+    type: string
+    x-enum-varnames:
+    - DiscountTypePercentage
+    - DiscountTypeFlat
+  domain.FeeCycle:
+    enum:
+    - MONTHLY
+    - TERMLY
+    - ANNUAL
+    - ONE_TIME
+    type: string
+    x-enum-varnames:
+    - FeeCycleMonthly
+    - FeeCycleTermly
+    - FeeCycleAnnual
+    - FeeCycleOneTime
+  domain.FeeHeadType:
+    enum:
+    - TUITION
+    - ADMISSION
+    - EXAM
+    - LAB
+    - SPORTS
+    - TRANSPORT
+    - LIBRARY
+    - OTHER
+    type: string
+    x-enum-varnames:
+    - FeeHeadTuition
+    - FeeHeadAdmission
+    - FeeHeadExam
+    - FeeHeadLab
+    - FeeHeadSports
+    - FeeHeadTransport
+    - FeeHeadLibrary
+    - FeeHeadOther
+  domain.LateFineType:
+    enum:
+    - FLAT
+    - PERCENTAGE
+    type: string
+    x-enum-varnames:
+    - LateFineTypeFlat
+    - LateFineTypePercentage
+  domain.PaymentMode:
+    enum:
+    - CASH
+    - BANK_TRANSFER
+    - ABA_PAYWAY
+    - STRIPE
+    - PAYPAL
+    - BANK_QR
+    type: string
+    x-enum-varnames:
+    - PaymentModeCash
+    - PaymentModeBankTransfer
+    - PaymentModeABAPayway
+    - PaymentModeStripe
+    - PaymentModePayPal
+    - PaymentModeBankQR
+  domain.PaymentStatus:
+    enum:
+    - RECORDED
+    - CONFIRMED
+    - FAILED
+    - REFUNDED
+    type: string
+    x-enum-varnames:
+    - PaymentStatusRecorded
+    - PaymentStatusConfirmed
+    - PaymentStatusFailed
+    - PaymentStatusRefunded
+  domain.ReminderChannel:
+    enum:
+    - SMS
+    - EMAIL
+    type: string
+    x-enum-varnames:
+    - ReminderChannelSMS
+    - ReminderChannelEmail
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.CancelInvoiceDTO:
+    properties:
+      reason:
+        type: string
+    type: object
+  service.ConfirmOnlinePaymentDTO:
+    properties:
+      gateway_reference:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentStatus'
+        description: CONFIRMED or FAILED
+    type: object
+  service.CreateFeeStructureDTO:
+    properties:
+      academic_year_id:
+        type: string
+      amount:
+        type: number
+      class_id:
+        type: string
+      cycle:
+        $ref: '#/definitions/domain.FeeCycle'
+      due_day_offset:
+        type: integer
+      early_bird_discount_deadline_days:
+        type: integer
+      early_bird_discount_percentage:
+        type: number
+      fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      late_fine_grace_days:
+        type: integer
+      late_fine_type:
+        $ref: '#/definitions/domain.LateFineType'
+      late_fine_value:
+        type: number
+      name:
+        type: string
+    type: object
+  service.CreateStudentDiscountDTO:
+    properties:
+      academic_year_id:
+        type: string
+      applicable_fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      name:
+        type: string
+      reason:
+        $ref: '#/definitions/domain.DiscountReason'
+      student_id:
+        type: string
+      type:
+        $ref: '#/definitions/domain.DiscountType'
+      value:
+        type: number
+    type: object
+  service.GenerateBatchInvoicesDTO:
+    properties:
+      academic_year_id:
+        type: string
+      class_id:
+        type: string
+      due_date:
+        type: string
+      fee_structure_ids:
+        items:
+          type: string
+        type: array
+      issue_date:
+        type: string
+      period_label:
+        type: string
+      section_id:
+        type: string
+    type: object
+  service.InitiateOnlinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      gateway_reference:
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR
+    type: object
+  service.RecordOfflinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: CASH or BANK_TRANSFER
+      notes:
+        type: string
+      transaction_ref:
+        type: string
+    type: object
+  service.SendReminderDTO:
+    properties:
+      channel:
+        $ref: '#/definitions/domain.ReminderChannel'
+    type: object
+  service.UpdateFeeStructureDTO:
+    properties:
+      amount:
+        type: number
+      cycle:
+        $ref: '#/definitions/domain.FeeCycle'
+      due_day_offset:
+        type: integer
+      early_bird_discount_deadline_days:
+        type: integer
+      early_bird_discount_percentage:
+        type: number
+      fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      is_active:
+        type: boolean
+      late_fine_grace_days:
+        type: integer
+      late_fine_type:
+        $ref: '#/definitions/domain.LateFineType'
+      late_fine_value:
+        type: number
+      name:
+        type: string
+    type: object
+  service.UpdateStudentDiscountDTO:
+    properties:
+      academic_year_id:
+        type: string
+      applicable_fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      is_active:
+        type: boolean
+      name:
+        type: string
+      reason:
+        $ref: '#/definitions/domain.DiscountReason'
+      type:
+        $ref: '#/definitions/domain.DiscountType'
+      value:
+        type: number
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: School fee structures, automated invoicing, payment collection (offline
+    & online-gateway recording), discounts/scholarships, and financial reporting.
+  title: Skool Finance Service API
+  version: 1.0.0
+paths:
+  /discounts:
+    get:
+      parameters:
+      - description: Filter by student ID
+        in: query
+        name: student_id
+        type: string
+      - description: Only return active discounts
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List student discounts
+      tags:
+      - discounts
+    post:
+      consumes:
+      - application/json
+      description: Applies a percentage or flat-rate fee concession to a student for
+        merit, sibling, or financial-aid reasons
+      parameters:
+      - description: Discount payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateStudentDiscountDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Grant a student discount/scholarship
+      tags:
+      - discounts
+  /discounts/{id}:
+    delete:
+      parameters:
+      - description: Discount ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Revoke a student discount
+      tags:
+      - discounts
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Discount ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Discount payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateStudentDiscountDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a student discount
+      tags:
+      - discounts
+  /fee-structures:
+    get:
+      description: Lists fee structures, optionally filtered by academic year and
+        class
+      parameters:
+      - description: Academic Year ID
+        in: query
+        name: academic_year_id
+        type: string
+      - description: Class ID
+        in: query
+        name: class_id
+        type: string
+      - description: Only return active fee structures
+        in: query
+        name: active_only
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List fee structures
+      tags:
+      - fee-structures
+    post:
+      consumes:
+      - application/json
+      description: Creates a class-wise fee head (tuition, admission, exam, lab, sports,
+        ...) with a recurring cycle, late-fine, and early-bird-discount rules
+      parameters:
+      - description: Fee structure payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateFeeStructureDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Define a fee structure
+      tags:
+      - fee-structures
+  /fee-structures/{id}:
+    delete:
+      parameters:
+      - description: Fee Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete a fee structure
+      tags:
+      - fee-structures
+    get:
+      parameters:
+      - description: Fee Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a fee structure
+      tags:
+      - fee-structures
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Fee Structure ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fee structure payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdateFeeStructureDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a fee structure
+      tags:
+      - fee-structures
+  /finance-reports/collection-summary:
+    get:
+      description: Aggregates invoiced/collected/outstanding totals for a date range
+        (daily/monthly/termly dashboards)
+      parameters:
+      - description: Start date YYYY-MM-DD
+        in: query
+        name: start_date
+        type: string
+      - description: End date YYYY-MM-DD
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Real-time fee collection summary
+      tags:
+      - finance-reports
+  /finance-reports/defaulters:
+    get:
+      description: Lists overdue, unpaid invoices with guardian contact details, ready
+        for one-click reminders
+      parameters:
+      - description: Filter by class ID
+        in: query
+        name: class_id
+        type: string
+      - description: Minimum days overdue
+        in: query
+        name: min_days_overdue
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Outstanding fee defaulters list
+      tags:
+      - finance-reports
+  /finance-reports/refresh-overdue:
+    post:
+      description: Batch-recalculates overdue status and accrued late fines across
+        every invoice that could be overdue; invoices are also refreshed lazily whenever
+        viewed, so this is for on-demand full recalculation (e.g. after a fee structure's
+        late-fine rule changes)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Force-refresh overdue status & late fines
+      tags:
+      - finance-reports
+  /invoices:
+    get:
+      parameters:
+      - description: Filter by student ID
+        in: query
+        name: student_id
+        type: string
+      - description: Filter by class ID
+        in: query
+        name: class_id
+        type: string
+      - description: Filter by status (PENDING, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED)
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List invoices
+      tags:
+      - invoices
+  /invoices/{id}:
+    get:
+      description: Returns an invoice, auto-refreshing its overdue status and accrued
+        late fine as of now
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get an invoice
+      tags:
+      - invoices
+  /invoices/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancels an invoice that has not received any payments yet
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancellation reason
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.CancelInvoiceDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Cancel/void an invoice
+      tags:
+      - invoices
+  /invoices/{id}/payments:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List payments for an invoice
+      tags:
+      - payments
+  /invoices/{id}/payments/offline:
+    post:
+      consumes:
+      - application/json
+      description: Logs a payment collected in person and immediately applies it to
+        the invoice's balance
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Offline payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.RecordOfflinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Record an offline cash/bank-transfer payment
+      tags:
+      - payments
+  /invoices/{id}/payments/online:
+    post:
+      consumes:
+      - application/json
+      description: Records a pending payment gateway transaction (ABA Payway, Stripe,
+        PayPal, bank QR); it is not applied to the invoice balance until confirmed
+        via the callback endpoint
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Online payment payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.InitiateOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Initiate an online gateway payment
+      tags:
+      - payments
+  /invoices/{id}/reminders:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List reminder logs for an invoice
+      tags:
+      - invoices
+    post:
+      consumes:
+      - application/json
+      description: Logs a one-click reminder (SMS/Email) for an overdue invoice's
+        guardian contact
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Reminder payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SendReminderDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Trigger a fee defaulter reminder
+      tags:
+      - invoices
+  /invoices/batch-generate:
+    post:
+      consumes:
+      - application/json
+      description: Generates one combined invoice per enrolled student in a class/section
+        for a named billing period, applying discounts/scholarships and early-bird
+        rules; skips students who already have an invoice for that period
+      parameters:
+      - description: Batch generation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.GenerateBatchInvoicesDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Batch-generate invoices for a class
+      tags:
+      - invoices
+  /parent/children/{studentId}/invoices:
+    get:
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List a child's invoices
+      tags:
+      - parent-portal
+  /parent/children/{studentId}/invoices/{invoiceId}:
+    get:
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      - description: Invoice ID
+        in: path
+        name: invoiceId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a linked child's invoice
+      tags:
+      - parent-portal
+  /payments:
+    get:
+      parameters:
+      - description: Filter by student ID
+        in: query
+        name: student_id
+        type: string
+      - description: Start date YYYY-MM-DD
+        in: query
+        name: start_date
+        type: string
+      - description: End date YYYY-MM-DD
+        in: query
+        name: end_date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List payments
+      tags:
+      - payments
+  /payments/{id}:
+    get:
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a payment
+      tags:
+      - payments
+  /payments/{id}/confirm:
+    patch:
+      consumes:
+      - application/json
+      description: Applies a payment gateway callback result to a previously initiated
+        online payment
+      parameters:
+      - description: Payment ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Confirmation payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.ConfirmOnlinePaymentDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Confirm/fail an online gateway payment
+      tags:
+      - payments
+  /student/invoices:
+    get:
+      description: Lists the authenticated STUDENT's own fee invoices
+      parameters:
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my invoices
+      tags:
+      - student-portal
+  /student/invoices/{invoiceId}:
+    get:
+      parameters:
+      - description: Invoice ID
+        in: path
+        name: invoiceId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get one of my invoices
+      tags:
+      - student-portal
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

@@ -1,0 +1,70 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ Classes(lang string, userName ...string) {
+	@layouts.AdminLayout(i18n.T(lang, "nav.classes"), "classes", lang, userName...) {
+		@ui.PageHeader(i18n.T(lang, "admin.classes.title"), i18n.T(lang, "admin.classes.subtitle")) {
+			<button class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20 flex items-center gap-2">
+				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+				{ i18n.T(lang, "common.addNew") }
+			</button>
+		}
+
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+			@ui.StatCard(i18n.T(lang, "admin.stats.classes"), "142", "Active this term", true, "book-open", "amber")
+			@ui.StatCard("Classrooms Utilized", "38 / 42", "90% capacity", true, "library", "blue")
+			@ui.StatCard("Avg Class Size", "22", "Students per class", true, "users", "emerald")
+			@ui.StatCard("Semester Status", "Week 8", "Midterm period", true, "calendar", "indigo")
+		</div>
+
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+						<tr>
+							<th class="px-6 py-4">Class / Course</th>
+							<th class="px-6 py-4">Instructor</th>
+							<th class="px-6 py-4">Schedule</th>
+							<th class="px-6 py-4">Room</th>
+							<th class="px-6 py-4">Enrolled</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.status") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-semibold text-white">
+								<div>Advanced Physics 101</div>
+								<div class="text-xs text-zinc-500">PHY-301 • Section A</div>
+							</td>
+							<td class="px-6 py-4 text-zinc-300">Sarah Jenkins</td>
+							<td class="px-6 py-4 text-zinc-300">Mon, Wed, Fri (09:00 - 10:30)</td>
+							<td class="px-6 py-4 font-mono text-xs text-blue-400">Room 402</td>
+							<td class="px-6 py-4 text-zinc-300">24 / 28</td>
+							<td class="px-6 py-4 text-right">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+						</tr>
+						<tr class="hover:bg-white/[0.02] transition-colors">
+							<td class="px-6 py-4 font-semibold text-white">
+								<div>Calculus BC</div>
+								<div class="text-xs text-zinc-500">MTH-401 • Section B</div>
+							</td>
+							<td class="px-6 py-4 text-zinc-300">Michael Chen</td>
+							<td class="px-6 py-4 text-zinc-300">Tue, Thu (10:00 - 11:30)</td>
+							<td class="px-6 py-4 font-mono text-xs text-blue-400">Room 205</td>
+							<td class="px-6 py-4 text-zinc-300">26 / 30</td>
+							<td class="px-6 py-4 text-right">
+								@ui.Badge(i18n.T(lang, "common.active"), "success")
+							</td>
+						</tr>
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}

@@ -1,0 +1,31 @@
+package layouts
+
+import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+
+templ TeacherLayout(title string, activeID string, lang string, userName ...string) {
+	{{
+		name := "Teacher"
+		if len(userName) > 0 && userName[0] != "" {
+			name = userName[0]
+		}
+		school := "Skool Academy"
+		if len(userName) > 1 && userName[1] != "" {
+			school = userName[1]
+		}
+		brand := navigation.BrandInfo{
+			Title:       "Teacher Hub",
+			Subtitle:    school,
+			RoleSlug:    "teacher",
+			IconBg:      "bg-gradient-to-br from-emerald-500 to-teal-600 shadow-emerald-500/20",
+			IconSVGType: "briefcase",
+		}
+		user := navigation.UserInfo{
+			Name:     name,
+			RoleName: "Teacher",
+		}
+		navItems := navigation.GetTeacherNav(activeID, lang)
+	}}
+	@AppShell(title, lang, brand, navItems, user) {
+		{ children... }
+	}
+}

@@ -1,0 +1,309 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/tenant/domain"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
+)
+
+// TxRunner is satisfied by *infrastructure.PostgresTenantRepository.RunInTx. Declared here, not
+// in domain/, because pgx.Tx is an infrastructure concern and domain/ must stay framework-free.
+type TxRunner interface {
+	RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error) error
+}
+
+// OutboxAppender is satisfied by *outbox.Store.Append.
+type OutboxAppender interface {
+	Append(ctx context.Context, tx pgx.Tx, evt eventbus.Event) error
+}
+
+// RegisterTenantDTO contains payload to register a new school
+type RegisterTenantDTO struct {
+	SchoolName     string `json:"school_name"`
+	Subdomain      string `json:"subdomain"`
+	CustomDomain   string `json:"custom_domain,omitempty"`
+	RegistrationNo string `json:"registration_number,omitempty"`
+	AdminEmail     string `json:"admin_email"`
+	AdminName      string `json:"admin_name,omitempty"`
+	AdminPassword  string `json:"admin_password,omitempty"`
+	ContactPhone   string `json:"contact_phone,omitempty"`
+	Address        string `json:"address,omitempty"`
+	Country        string `json:"country,omitempty"`
+	PlanTier       string `json:"plan_tier,omitempty"`
+	PrimaryColor   string `json:"primary_color,omitempty"`
+	MaxStudents    int    `json:"max_students,omitempty"`
+	MaxTeachers    int    `json:"max_teachers,omitempty"`
+}
+
+// OnboardingProgressDTO contains step completion data
+type OnboardingProgressDTO struct {
+	Step        int            `json:"step"`
+	PayloadData map[string]any `json:"payload_data,omitempty"`
+}
+
+// TenantService handles the multi-tenant SaaS lifecycle of educational institutions
+type TenantService struct {
+	cfg    *config.Config
+	repo   domain.TenantRepository
+	txs    TxRunner
+	outbox OutboxAppender
+	source string
+}
+
+func NewTenantService(cfg *config.Config, repo domain.TenantRepository, txs TxRunner, outboxStore OutboxAppender) *TenantService {
+	return &TenantService{
+		cfg:    cfg,
+		repo:   repo,
+		txs:    txs,
+		outbox: outboxStore,
+		source: "tenant-service",
+	}
+}
+
+// publish builds an event and appends it to the outbox within tx.
+func (s *TenantService) publish(ctx context.Context, tx pgx.Tx, eventType string, tenantID string, payload any) error {
+	evt, err := eventbus.NewEvent(eventType, tenantID, s.source, payload)
+	if err != nil {
+		return fmt.Errorf("failed to build %s event: %w", eventType, err)
+	}
+	return s.outbox.Append(ctx, tx, evt)
+}
+
+// RegisterTenant initiates tenant onboarding with trial quotas
+func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDTO) (*domain.SchoolTenant, error) {
+	dto.SchoolName = strings.TrimSpace(dto.SchoolName)
+	dto.AdminEmail = strings.TrimSpace(dto.AdminEmail)
+	dto.Subdomain = strings.ToLower(strings.TrimSpace(dto.Subdomain))
+
+	exists, err := s.repo.ExistsBySubdomain(ctx, dto.Subdomain)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check subdomain availability: %w", err)
+	}
+	if exists {
+		return nil, domain.ErrSubdomainAlreadyTaken
+	}
+
+	primaryColor := dto.PrimaryColor
+	if primaryColor == "" {
+		primaryColor = "#2563EB"
+	}
+
+	planTier := strings.ToLower(strings.TrimSpace(dto.PlanTier))
+	if planTier == "" {
+		planTier = "starter"
+	}
+
+	// Default Starter Quota for 30-Day Trial
+	quota := domain.TenantQuota{
+		MaxStudents:  500,
+		MaxTeachers:  50,
+		MaxStorageMB: 10000,
+	}
+	if dto.MaxStudents > 0 {
+		quota.MaxStudents = dto.MaxStudents
+	}
+	if dto.MaxTeachers > 0 {
+		quota.MaxTeachers = dto.MaxTeachers
+	}
+	if planTier == "growth_monthly" || planTier == "growth" || planTier == "professional" {
+		if quota.MaxStudents < 1500 {
+			quota.MaxStudents = 1500
+		}
+		if quota.MaxTeachers < 100 {
+			quota.MaxTeachers = 100
+		}
+		quota.MaxStorageMB = 50000
+	} else if planTier == "enterprise_monthly" || planTier == "enterprise" {
+		if quota.MaxStudents < 5000 {
+			quota.MaxStudents = 5000
+		}
+		if quota.MaxTeachers < 300 {
+			quota.MaxTeachers = 300
+		}
+		quota.MaxStorageMB = 200000
+	}
+
+	tenant := &domain.SchoolTenant{
+		ID:             uuid.New().String(),
+		Name:           dto.SchoolName,
+		Subdomain:      dto.Subdomain,
+		CustomDomain:   dto.CustomDomain,
+		RegistrationNo: dto.RegistrationNo,
+		Email:          dto.AdminEmail,
+		Phone:          dto.ContactPhone,
+		Address:        dto.Address,
+		Status:         domain.StatusTrial,
+		PlanID:         planTier,
+		Quota:          quota,
+		Branding: domain.TenantBranding{
+			LogoURL:      "/branding/" + dto.Subdomain + "-logo.png",
+			PrimaryColor: primaryColor,
+			AccentColor:  "#3B82F6",
+		},
+		OnboardingStep: domain.StepBrandingAndInfo,
+		TrialEndsAt:    time.Now().Add(30 * 24 * time.Hour), // 30-Day Free Trial
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+	}
+
+	if err := tenant.Validate(); err != nil {
+		return nil, fmt.Errorf("validation failed: %w", err)
+	}
+
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		if err := txRepo.Save(ctx, tenant); err != nil {
+			return fmt.Errorf("failed to save school tenant: %w", err)
+		}
+		return s.publish(ctx, tx, domain.EventTenantRegistered, tenant.ID, domain.TenantRegisteredPayload{
+			TenantID: tenant.ID, Name: tenant.Name, Subdomain: tenant.Subdomain, PlanID: tenant.PlanID,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Info("School tenant registered successfully",
+		zap.String("tenant_id", tenant.ID),
+		zap.String("subdomain", tenant.Subdomain),
+		zap.String("status", string(tenant.Status)),
+	)
+
+	return tenant, nil
+}
+
+// CompleteOnboardingStep advances the school onboarding wizard
+func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID string, step domain.OnboardingStep) (*domain.SchoolTenant, error) {
+	if !step.IsValid() {
+		return nil, domain.ErrInvalidOnboardingStep
+	}
+
+	tenant, err := s.repo.FindByID(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+	}
+
+	tenant.OnboardingStep = step
+	if step >= domain.StepCompleted {
+		tenant.Status = domain.StatusActive
+	}
+
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		if err := txRepo.Update(ctx, tenant); err != nil {
+			return fmt.Errorf("failed to update onboarding step: %w", err)
+		}
+		return s.publish(ctx, tx, domain.EventTenantOnboardingSteps, tenant.ID, domain.TenantOnboardingStepPayload{
+			TenantID: tenant.ID, Step: int(step), Status: string(tenant.Status),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return tenant, nil
+}
+
+// UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED)
+func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string, newStatus domain.TenantStatus) (*domain.SchoolTenant, error) {
+	tenant, err := s.repo.FindByID(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+	}
+
+	if !tenant.CanTransitionTo(newStatus) {
+		return nil, fmt.Errorf("%w from %s to %s", domain.ErrInvalidStatusChange, tenant.Status, newStatus)
+	}
+
+	tenant.Status = newStatus
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		if err := txRepo.Update(ctx, tenant); err != nil {
+			return fmt.Errorf("failed to persist status transition: %w", err)
+		}
+		return s.publish(ctx, tx, domain.EventTenantStatusChanged, tenant.ID, domain.TenantStatusChangedPayload{
+			TenantID: tenant.ID, NewStatus: string(newStatus),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	logger.Info("Tenant status transitioned",
+		zap.String("tenant_id", tenant.ID),
+		zap.String("new_status", string(newStatus)),
+	)
+
+	return tenant, nil
+}
+
+// GetTenantBySubdomain resolves public branding and tenant metadata
+func (s *TenantService) GetTenantBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
+	return s.repo.FindBySubdomain(ctx, subdomain)
+}
+
+// GetTenantByID retrieves tenant by UUID
+func (s *TenantService) GetTenantByID(ctx context.Context, id string) (*domain.SchoolTenant, error) {
+	return s.repo.FindByID(ctx, id)
+}
+
+// ListTenants retrieves paginated tenants with optional status filter
+func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	offset := (page - 1) * pageSize
+	return s.repo.List(ctx, status, offset, pageSize)
+}
+
+// SyncInitialTenants synchronizes declarative seed tenants from provided JSON bytes
+func (s *TenantService) SyncInitialTenants(ctx context.Context, seedJSON ...[]byte) error {
+	var raw []byte
+	if len(seedJSON) > 0 && len(seedJSON[0]) > 0 {
+		raw = seedJSON[0]
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+
+	var seedTenants []domain.SchoolTenant
+	if err := json.Unmarshal(raw, &seedTenants); err != nil {
+		logger.Error("Failed to decode seed tenants JSON", zap.Error(err))
+		return fmt.Errorf("failed to decode seed tenants: %w", err)
+	}
+
+	for _, t := range seedTenants {
+		exists, err := s.repo.ExistsBySubdomain(ctx, t.Subdomain)
+		if err != nil {
+			logger.Warn("Failed to check tenant existence during seeding", zap.String("subdomain", t.Subdomain), zap.Error(err))
+			continue
+		}
+		if !exists {
+			if t.TrialEndsAt.IsZero() {
+				t.TrialEndsAt = time.Now().Add(30 * 24 * time.Hour)
+			}
+			if t.CreatedAt.IsZero() {
+				t.CreatedAt = time.Now()
+			}
+			if t.UpdatedAt.IsZero() {
+				t.UpdatedAt = time.Now()
+			}
+			if err := s.repo.Save(ctx, &t); err != nil {
+				logger.Error("Failed to save seed tenant", zap.String("subdomain", t.Subdomain), zap.Error(err))
+			} else {
+				logger.Info("Seeded school tenant successfully", zap.String("subdomain", t.Subdomain), zap.String("name", t.Name))
+			}
+		}
+	}
+	return nil
+}

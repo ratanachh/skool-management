@@ -1,0 +1,403 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/ratanachh/skool-management/pkg/storage"
+)
+
+// AssetServiceConfig holds service-level storage limits and configuration.
+type AssetServiceConfig struct {
+	PublicBucket       string
+	PrivateBucket      string
+	PresignedTTL       time.Duration
+	MaxSmallUploadSize int64
+	MaxLargeUploadSize int64
+}
+
+// AssetService manages tenant-isolated asset storage operations.
+type AssetService struct {
+	storage            storage.Client
+	publicBucket       string
+	privateBucket      string
+	presignedTTL       time.Duration
+	maxSmallUploadSize int64
+	maxLargeUploadSize int64
+}
+
+func NewAssetService(storageCli storage.Client, cfg AssetServiceConfig) *AssetService {
+	ttl := cfg.PresignedTTL
+	if ttl <= 0 {
+		ttl = 15 * time.Minute
+	}
+	smallLimit := cfg.MaxSmallUploadSize
+	if smallLimit <= 0 {
+		smallLimit = 32 * 1024 * 1024
+	}
+	largeLimit := cfg.MaxLargeUploadSize
+	if largeLimit <= 0 {
+		largeLimit = 5 * 1024 * 1024 * 1024
+	}
+
+	return &AssetService{
+		storage:            storageCli,
+		publicBucket:       cfg.PublicBucket,
+		privateBucket:      cfg.PrivateBucket,
+		presignedTTL:       ttl,
+		maxSmallUploadSize: smallLimit,
+		maxLargeUploadSize: largeLimit,
+	}
+}
+
+func (s *AssetService) PresignedTTL() time.Duration {
+	return s.presignedTTL
+}
+
+func (s *AssetService) MaxSmallUploadSize() int64 {
+	return s.maxSmallUploadSize
+}
+
+func (s *AssetService) MaxLargeUploadSize() int64 {
+	return s.maxLargeUploadSize
+}
+
+// UploadSmallAssetDTO contains parameters for direct small file uploads.
+type UploadSmallAssetDTO struct {
+	TenantID    string
+	Visibility  string
+	Category    string
+	EntityID    string
+	Filename    string
+	ContentType string
+	Size        int64
+	Body        io.Reader
+}
+
+// AssetMetadataDTO contains metadata of a created/retrieved asset.
+type AssetMetadataDTO struct {
+	ObjectKey    string    `json:"object_key"`
+	Bucket       string    `json:"bucket"`
+	URL          string    `json:"url"`
+	Size         int64     `json:"size"`
+	ETag         string    `json:"etag"`
+	ContentType  string    `json:"content_type"`
+	LastModified time.Time `json:"last_modified"`
+}
+
+// UploadSmallAsset processes a direct multipart file upload scoped to the tenant.
+func (s *AssetService) UploadSmallAsset(ctx context.Context, dto UploadSmallAssetDTO) (AssetMetadataDTO, error) {
+	if dto.TenantID == "" {
+		return AssetMetadataDTO{}, fmt.Errorf("tenant_id is required: %w", storage.ErrInvalidObjectKey)
+	}
+
+	if dto.Size > s.maxSmallUploadSize {
+		return AssetMetadataDTO{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.Size, s.maxSmallUploadSize)
+	}
+
+	var bucket string
+	var objectKey string
+	visibility := strings.ToLower(strings.TrimSpace(dto.Visibility))
+
+	if visibility == "public" {
+		bucket = s.publicBucket
+		objectKey = storage.BuildPublicKey(dto.TenantID, dto.Category, dto.Filename)
+	} else {
+		bucket = s.privateBucket
+		objectKey = storage.BuildPrivateKey(dto.TenantID, dto.Category, dto.EntityID, dto.Filename)
+	}
+
+	info, err := s.storage.UploadStream(ctx, bucket, objectKey, dto.Body, dto.Size, dto.ContentType)
+	if err != nil {
+		return AssetMetadataDTO{}, fmt.Errorf("failed to upload asset to storage: %w", err)
+	}
+
+	var accessURL string
+	if visibility == "public" {
+		accessURL = fmt.Sprintf("/api/v1/assets/public/%s/%s", dto.TenantID, strings.TrimPrefix(objectKey, dto.TenantID+"/"))
+	}
+
+	return AssetMetadataDTO{
+		ObjectKey:    info.Key,
+		Bucket:       info.Bucket,
+		URL:          accessURL,
+		Size:         info.Size,
+		ETag:         info.ETag,
+		ContentType:  info.ContentType,
+		LastModified: info.LastModified,
+	}, nil
+}
+
+// PresignUploadDTO input for generating pre-signed upload URL.
+type PresignUploadDTO struct {
+	TenantID    string `json:"-"`
+	FileName    string `json:"file_name"`
+	ContentType string `json:"content_type"`
+	FileSize    int64  `json:"file_size"`
+	Visibility  string `json:"visibility"`
+	Category    string `json:"category"`
+	EntityID    string `json:"entity_id"`
+}
+
+// PresignUploadResult contains the pre-signed URL and target object key.
+type PresignUploadResult struct {
+	ObjectKey string `json:"object_key"`
+	Bucket    string `json:"bucket"`
+	UploadURL string `json:"upload_url"`
+	ExpiresIn int    `json:"expires_in"`
+}
+
+// GeneratePresignedUploadURL issues a pre-signed PUT URL strictly scoped to the tenant.
+func (s *AssetService) GeneratePresignedUploadURL(ctx context.Context, dto PresignUploadDTO) (PresignUploadResult, error) {
+	if dto.TenantID == "" {
+		return PresignUploadResult{}, fmt.Errorf("tenant_id is required: %w", storage.ErrInvalidObjectKey)
+	}
+
+	if dto.FileSize > s.maxLargeUploadSize {
+		return PresignUploadResult{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.FileSize, s.maxLargeUploadSize)
+	}
+
+	var bucket string
+	var objectKey string
+	visibility := strings.ToLower(strings.TrimSpace(dto.Visibility))
+
+	if visibility == "public" {
+		bucket = s.publicBucket
+		objectKey = storage.BuildPublicKey(dto.TenantID, dto.Category, dto.FileName)
+	} else {
+		bucket = s.privateBucket
+		objectKey = storage.BuildPrivateKey(dto.TenantID, dto.Category, dto.EntityID, dto.FileName)
+	}
+
+	ttl := s.presignedTTL
+	uploadURL, err := s.storage.PresignPutURL(ctx, bucket, objectKey, dto.ContentType, ttl)
+	if err != nil {
+		return PresignUploadResult{}, fmt.Errorf("failed to generate presigned upload url: %w", err)
+	}
+
+	return PresignUploadResult{
+		ObjectKey: objectKey,
+		Bucket:    bucket,
+		UploadURL: uploadURL,
+		ExpiresIn: int(ttl.Seconds()),
+	}, nil
+}
+
+// PresignDownloadResult contains the temporary pre-signed download URL.
+type PresignDownloadResult struct {
+	DownloadURL string `json:"download_url"`
+	ExpiresIn   int    `json:"expires_in"`
+}
+
+// GeneratePresignedDownloadURL creates a time-limited download link with tenant verification.
+func (s *AssetService) GeneratePresignedDownloadURL(ctx context.Context, tenantID string, objectKey string) (PresignDownloadResult, error) {
+	cleanKey := strings.TrimPrefix(objectKey, "/")
+	extractedTenant, err := storage.ExtractTenantFromKey(cleanKey)
+	if err != nil {
+		return PresignDownloadResult{}, fmt.Errorf("invalid object key for download: %w", err)
+	}
+
+	if extractedTenant != tenantID {
+		return PresignDownloadResult{}, fmt.Errorf("%w: requested tenant %s does not match asset tenant %s", storage.ErrTenantMismatch, tenantID, extractedTenant)
+	}
+
+	bucket := s.privateBucket
+	if strings.HasPrefix(cleanKey, "public/") {
+		bucket = s.publicBucket
+	}
+
+	ttl := s.presignedTTL
+	downloadURL, err := s.storage.PresignGetURL(ctx, bucket, cleanKey, ttl)
+	if err != nil {
+		return PresignDownloadResult{}, fmt.Errorf("failed to generate presigned download url: %w", err)
+	}
+
+	return PresignDownloadResult{
+		DownloadURL: downloadURL,
+		ExpiresIn:   int(ttl.Seconds()),
+	}, nil
+}
+
+// GetPublicAssetStream streams a public asset without authentication.
+func (s *AssetService) GetPublicAssetStream(ctx context.Context, tenantID string, relativePath string) (io.ReadCloser, storage.ObjectInfo, error) {
+	cleanPath := strings.TrimPrefix(relativePath, "/")
+	cleanPath = strings.TrimPrefix(cleanPath, "public/")
+	cleanPath = strings.TrimPrefix(cleanPath, tenantID+"/")
+	objectKey := fmt.Sprintf("%s/%s", tenantID, cleanPath)
+
+	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, objectKey, 0, 0)
+	if err != nil {
+		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve public asset [%s]: %w", objectKey, err)
+	}
+
+	return reader, info, nil
+}
+
+// GetSharedPublicAssetStream streams a shared object stored at the root of the public bucket (for
+// example the platform fallback logo). Only a single file name is accepted, so it cannot address
+// a tenant prefix or traverse into one.
+func (s *AssetService) GetSharedPublicAssetStream(ctx context.Context, fileName string) (io.ReadCloser, storage.ObjectInfo, error) {
+	if fileName == "" || strings.Contains(fileName, "/") || strings.Contains(fileName, "..") {
+		return nil, storage.ObjectInfo{}, storage.ErrInvalidObjectKey
+	}
+	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, fileName, 0, 0)
+	if err != nil {
+		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve shared public asset [%s]: %w", fileName, err)
+	}
+	return reader, info, nil
+}
+
+// GetPrivateAssetStream streams a private asset enforcing tenant isolation and byte range.
+func (s *AssetService) GetPrivateAssetStream(ctx context.Context, tenantID string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+	cleanKey := strings.TrimPrefix(objectKey, "/")
+	cleanKey = strings.TrimPrefix(cleanKey, "private/")
+	extractedTenant, err := storage.ExtractTenantFromKey(cleanKey)
+	if err != nil {
+		return nil, storage.ObjectInfo{}, fmt.Errorf("invalid private object key: %w", err)
+	}
+
+	if extractedTenant != tenantID {
+		return nil, storage.ObjectInfo{}, fmt.Errorf("%w: access forbidden to tenant %s", storage.ErrTenantMismatch, extractedTenant)
+	}
+
+	reader, info, err := s.storage.GetObject(ctx, s.privateBucket, cleanKey, start, end)
+	if err != nil {
+		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve private asset [%s]: %w", cleanKey, err)
+	}
+
+	return reader, info, nil
+}
+
+// InitiateMultipartDTO input for initiating a chunked upload.
+type InitiateMultipartDTO struct {
+	TenantID    string
+	FileName    string
+	ContentType string
+	Visibility  string
+	Category    string
+	EntityID    string
+}
+
+// InitiateMultipartResult response with upload ID.
+type InitiateMultipartResult struct {
+	UploadID  string `json:"upload_id"`
+	ObjectKey string `json:"object_key"`
+	Bucket    string `json:"bucket"`
+}
+
+// InitiateMultipart begins a chunked multipart upload session.
+func (s *AssetService) InitiateMultipart(ctx context.Context, dto InitiateMultipartDTO) (InitiateMultipartResult, error) {
+	if dto.TenantID == "" {
+		return InitiateMultipartResult{}, fmt.Errorf("tenant_id is required: %w", storage.ErrInvalidObjectKey)
+	}
+
+	var bucket string
+	var objectKey string
+	visibility := strings.ToLower(strings.TrimSpace(dto.Visibility))
+
+	if visibility == "public" {
+		bucket = s.publicBucket
+		objectKey = storage.BuildPublicKey(dto.TenantID, dto.Category, dto.FileName)
+	} else {
+		bucket = s.privateBucket
+		objectKey = storage.BuildPrivateKey(dto.TenantID, dto.Category, dto.EntityID, dto.FileName)
+	}
+
+	uploadID, err := s.storage.InitiateMultipart(ctx, bucket, objectKey, dto.ContentType)
+	if err != nil {
+		return InitiateMultipartResult{}, fmt.Errorf("failed to initiate multipart upload: %w", err)
+	}
+
+	return InitiateMultipartResult{
+		UploadID:  uploadID,
+		ObjectKey: objectKey,
+		Bucket:    bucket,
+	}, nil
+}
+
+// PresignPartUpload generates a presigned URL for a chunk in a multipart session.
+func (s *AssetService) PresignPartUpload(ctx context.Context, tenantID string, bucket string, objectKey string, uploadID string, partNumber int) (string, error) {
+	extractedTenant, err := storage.ExtractTenantFromKey(objectKey)
+	if err != nil {
+		return "", fmt.Errorf("invalid object key: %w", err)
+	}
+	if extractedTenant != tenantID {
+		return "", fmt.Errorf("%w: tenant %s cannot access asset for tenant %s", storage.ErrTenantMismatch, tenantID, extractedTenant)
+	}
+
+	url, err := s.storage.PresignPartUpload(ctx, bucket, objectKey, uploadID, partNumber, s.presignedTTL)
+	if err != nil {
+		return "", fmt.Errorf("failed to presign part %d: %w", partNumber, err)
+	}
+
+	return url, nil
+}
+
+// CompleteMultipart finalizes an assembled multipart upload.
+func (s *AssetService) CompleteMultipart(ctx context.Context, tenantID string, bucket string, objectKey string, uploadID string, parts []storage.PartUploadResult) (AssetMetadataDTO, error) {
+	extractedTenant, err := storage.ExtractTenantFromKey(objectKey)
+	if err != nil {
+		return AssetMetadataDTO{}, fmt.Errorf("invalid object key: %w", err)
+	}
+	if extractedTenant != tenantID {
+		return AssetMetadataDTO{}, fmt.Errorf("%w: tenant %s cannot finalize asset for tenant %s", storage.ErrTenantMismatch, tenantID, extractedTenant)
+	}
+
+	info, err := s.storage.CompleteMultipart(ctx, bucket, objectKey, uploadID, parts)
+	if err != nil {
+		return AssetMetadataDTO{}, fmt.Errorf("failed to complete multipart upload: %w", err)
+	}
+
+	return AssetMetadataDTO{
+		ObjectKey:    info.Key,
+		Bucket:       info.Bucket,
+		Size:         info.Size,
+		ETag:         info.ETag,
+		LastModified: info.LastModified,
+	}, nil
+}
+
+// AbortMultipart cancels a multipart session.
+func (s *AssetService) AbortMultipart(ctx context.Context, tenantID string, bucket string, objectKey string, uploadID string) error {
+	extractedTenant, err := storage.ExtractTenantFromKey(objectKey)
+	if err != nil {
+		return fmt.Errorf("invalid object key: %w", err)
+	}
+	if extractedTenant != tenantID {
+		return fmt.Errorf("%w: unauthorized abort attempt", storage.ErrTenantMismatch)
+	}
+
+	if err := s.storage.AbortMultipart(ctx, bucket, objectKey, uploadID); err != nil {
+		return fmt.Errorf("failed to abort multipart upload: %w", err)
+	}
+	return nil
+}
+
+// DeleteAsset deletes an asset strictly checking tenant ownership.
+func (s *AssetService) DeleteAsset(ctx context.Context, tenantID string, objectKey string) error {
+	cleanKey := strings.TrimPrefix(objectKey, "/")
+	extractedTenant, err := storage.ExtractTenantFromKey(cleanKey)
+	if err != nil {
+		return fmt.Errorf("invalid object key for deletion: %w", err)
+	}
+
+	if extractedTenant != tenantID {
+		return fmt.Errorf("%w: tenant %s cannot delete asset of tenant %s", storage.ErrTenantMismatch, tenantID, extractedTenant)
+	}
+
+	bucket := s.privateBucket
+	if strings.HasPrefix(cleanKey, "public/") {
+		bucket = s.publicBucket
+		cleanKey = strings.TrimPrefix(cleanKey, "public/")
+	} else {
+		cleanKey = strings.TrimPrefix(cleanKey, "private/")
+	}
+
+	if err := s.storage.DeleteObject(ctx, bucket, cleanKey); err != nil {
+		return fmt.Errorf("failed to delete asset [%s]: %w", cleanKey, err)
+	}
+	return nil
+}

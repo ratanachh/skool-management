@@ -1,0 +1,184 @@
+package handler
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/assessment/service"
+	"github.com/ratanachh/skool-management/pkg/response"
+)
+
+type AttendanceHTTPHandler struct {
+	svc *service.AttendanceService
+}
+
+func NewAttendanceHTTPHandler(svc *service.AttendanceService) *AttendanceHTTPHandler {
+	return &AttendanceHTTPHandler{svc: svc}
+}
+
+func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
+	attendance := router.Group("/attendance")
+
+	// Fast Attendance Entry & Roster Grid
+	attendance.Post("/batch", h.RecordBatchAttendance)
+	attendance.Get("", h.ListAttendanceRecords)
+
+	// Analytics, Summaries & High-Risk Low Attendance Triggers
+	attendance.Get("/students/:studentId/stats", h.GetStudentAttendanceStats)
+	attendance.Get("/sections/:sectionId/summary", h.GetSectionAttendanceSummary)
+	attendance.Get("/alerts/low-attendance", h.GetLowAttendanceAlerts)
+}
+
+// RecordBatchAttendance godoc
+// @Summary      Record batch classroom/period attendance
+// @Description  Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts
+// @Tags         attendance
+// @Accept       json
+// @Produce      json
+// @Param        request body service.RecordBatchAttendanceDTO true "Batch attendance payload"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance/batch [post]
+func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	var dto service.RecordBatchAttendanceDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	result, err := h.svc.RecordBatchAttendance(ctx, schoolID, dto)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, result)
+}
+
+// ListAttendanceRecords godoc
+// @Summary      Query attendance roster records
+// @Description  Retrieve logged attendance records by class, section, date, or period
+// @Tags         attendance
+// @Produce      json
+// @Param        class_id query string false "Class ID filter"
+// @Param        section_id query string false "Section ID filter"
+// @Param        date query string false "Date filter (YYYY-MM-DD)"
+// @Param        period_id query string false "Period ID filter"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance [get]
+func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	classID := c.Query("class_id")
+	sectionID := c.Query("section_id")
+	date := c.Query("date")
+	periodID := c.Query("period_id")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	records, err := h.svc.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, records)
+}
+
+// GetStudentAttendanceStats godoc
+// @Summary      Get student attendance rate and history statistics
+// @Description  Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student
+// @Tags         attendance
+// @Produce      json
+// @Param        studentId path string true "Student ID"
+// @Param        start_date query string false "Start Date (YYYY-MM-DD)"
+// @Param        end_date query string false "End Date (YYYY-MM-DD)"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance/students/{studentId}/stats [get]
+func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	studentID := c.Params("studentId")
+	startDate := c.Query("start_date")
+	endDate := c.Query("end_date")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	stats, err := h.svc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
+	if err != nil {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	return response.Success(c, stats)
+}
+
+// GetSectionAttendanceSummary godoc
+// @Summary      Get class section daily attendance summary
+// @Description  Aggregate counts for present, absent, late, excused, and section percentage for a given date
+// @Tags         attendance
+// @Produce      json
+// @Param        sectionId path string true "Section ID"
+// @Param        class_id query string false "Class ID filter"
+// @Param        date query string false "Date (YYYY-MM-DD, defaults to today)"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance/sections/{sectionId}/summary [get]
+func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	sectionID := c.Params("sectionId")
+	classID := c.Query("class_id")
+	date := c.Query("date")
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	summary, err := h.svc.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, summary)
+}
+
+// GetLowAttendanceAlerts godoc
+// @Summary      List high-risk low attendance students
+// @Description  Detect students with attendance rates below risk threshold (default < 75%)
+// @Tags         attendance
+// @Produce      json
+// @Param        class_id query string false "Class ID filter"
+// @Param        section_id query string false "Section ID filter"
+// @Param        threshold query number false "Threshold percentage (default 75.0)"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance/alerts/low-attendance [get]
+func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	classID := c.Query("class_id")
+	sectionID := c.Query("section_id")
+	thresholdStr := c.Query("threshold")
+
+	threshold := 75.0
+	if thresholdStr != "" {
+		if val, err := strconv.ParseFloat(thresholdStr, 64); err == nil && val > 0 {
+			threshold = val
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	alerts, err := h.svc.GetLowAttendanceAlerts(ctx, schoolID, classID, sectionID, threshold)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, alerts)
+}

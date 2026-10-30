@@ -1,0 +1,608 @@
+package zitadel_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/zitadel"
+)
+
+// fakeTokenSource satisfies zitadel.TokenSource with a fixed token, standing in for
+// *zitadel.ServiceAccountTokenSource (which needs a real machine key file) in these tests.
+type fakeTokenSource struct{ token string }
+
+func (f fakeTokenSource) Token(context.Context) (string, error) { return f.token, nil }
+
+// fakeZitadel stands in for the handful of Zitadel v2 endpoints pkg/zitadel.Client calls,
+// implementing the documented request/response contract confirmed in this session's research
+// (session create/patch, auth-request finalize, token exchange, user create/metadata).
+type fakeZitadel struct {
+	mux *http.ServeMux
+
+	wantPassword      string              // "wrong" to simulate a failed password check
+	existingUsernames map[string]string   // username -> userId, for GetUserByUsername/EnsureUser
+	emails            map[string][]string // lower-cased email -> userIds, for the email search
+}
+
+func newFakeZitadel(t *testing.T) *httptest.Server {
+	t.Helper()
+	f := &fakeZitadel{mux: http.NewServeMux(), wantPassword: "correct-password", existingUsernames: map[string]string{}}
+	f.register()
+	return httptest.NewServer(f.mux)
+}
+
+// newFakeZitadelWithExistingUser is newFakeZitadel plus one pre-existing user, for exercising
+// EnsureUser/GetUserByUsername's "already exists, skip create" branch.
+func newFakeZitadelWithExistingUser(t *testing.T, username, userID string) *httptest.Server {
+	t.Helper()
+	f := &fakeZitadel{
+		mux:               http.NewServeMux(),
+		wantPassword:      "correct-password",
+		existingUsernames: map[string]string{username: userID},
+	}
+	f.register()
+	return httptest.NewServer(f.mux)
+}
+
+func (f *fakeZitadel) register() {
+	f.mux.HandleFunc("/oauth/v2/authorize", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://login.example.com/login?authRequest=V2_areq-1", http.StatusFound)
+	})
+
+	f.mux.HandleFunc("/v2/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		// Like Zitadel, a loginName check matches usernames only: an email is not found
+		// (QUERY-Dfbg2), and a userId check must name a known user.
+		var body struct {
+			Checks struct {
+				User struct {
+					LoginName string `json:"loginName"`
+					UserID    string `json:"userId"`
+				} `json:"user"`
+			} `json:"checks"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		known := body.Checks.User.UserID != "" || !strings.Contains(body.Checks.User.LoginName, "@")
+		if body.Checks.User.UserID != "" && !f.knownUserID(body.Checks.User.UserID) {
+			known = false
+		}
+		if !known {
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": 5, "message": "User could not be found (QUERY-Dfbg2)"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"sessionId":    "sess-1",
+			"sessionToken": "sess-token-1",
+		})
+	})
+
+	f.mux.HandleFunc("/v2/sessions/sess-1", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPatch {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Checks struct {
+				Password struct {
+					Password string `json:"password"`
+				} `json:"password"`
+			} `json:"checks"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Checks.Password.Password != f.wantPassword {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid credentials"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessionToken": "sess-token-2"})
+	})
+
+	f.mux.HandleFunc("/v2/oidc/auth_requests/V2_areq-1", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"callbackUrl": "https://callback.example.com/cb?code=auth-code-1&state=xyz",
+		})
+	})
+
+	f.mux.HandleFunc("/oauth/v2/token", func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		switch r.FormValue("grant_type") {
+		case "authorization_code":
+			if r.FormValue("code") != "auth-code-1" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
+				return
+			}
+		case "refresh_token":
+			if r.FormValue("refresh_token") != "refresh-1" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_grant"})
+				return
+			}
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unsupported_grant_type"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"access_token":  "access-1",
+			"refresh_token": "refresh-1",
+			"expires_in":    3600,
+			"token_type":    "Bearer",
+		})
+	})
+
+	// Path confirmed empirically against a live instance: ListUsers is POST /v2/users, not
+	// "/v2/users/_search" (that path 405s — see GetUserByUsername's doc comment). Keyed by a
+	// mutable f.existingUsernames set so tests can exercise both the "not found, create" and
+	// "found, skip create" branches of EnsureUser against the same fake server.
+	f.mux.HandleFunc("/v2/users", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Queries []struct {
+				UserNameQuery struct {
+					UserName string `json:"userName"`
+				} `json:"userNameQuery"`
+				EmailQuery struct {
+					EmailAddress string `json:"emailAddress"`
+					Method       string `json:"method"`
+				} `json:"emailQuery"`
+			} `json:"queries"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if len(body.Queries) > 0 && body.Queries[0].EmailQuery.EmailAddress != "" {
+			q := body.Queries[0].EmailQuery
+			if q.Method != "TEXT_QUERY_METHOD_EQUALS_IGNORE_CASE" {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"message": "unexpected method " + q.Method})
+				return
+			}
+			found := []map[string]any{}
+			for _, id := range f.emails[strings.ToLower(q.EmailAddress)] {
+				found = append(found, map[string]any{"userId": id})
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"result": found})
+			return
+		}
+		username := ""
+		if len(body.Queries) > 0 {
+			username = body.Queries[0].UserNameQuery.UserName
+		}
+		if existingID, ok := f.existingUsernames[username]; ok {
+			writeJSON(w, http.StatusOK, map[string]any{"result": []map[string]any{
+				{"userId": existingID, "username": username},
+			}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": []map[string]any{}})
+	})
+
+	f.mux.HandleFunc("/v2/users/human", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body["username"] == "" || body["username"] == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "username required"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"userId": "user-1"})
+	})
+
+	f.mux.HandleFunc("/v2/users/user-1/metadata", func(w http.ResponseWriter, r *http.Request) {
+		// Request body shape confirmed empirically against a live instance: a flat array of
+		// {key, value} entries — see setUserMetadata's doc comment.
+		var body struct {
+			Metadata []struct {
+				Key   string `json:"key"`
+				Value string `json:"value"`
+			} `json:"metadata"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var tenantIDValue string
+		for _, entry := range body.Metadata {
+			if entry.Key == "tenant_id" {
+				tenantIDValue = entry.Value
+			}
+		}
+		decoded, err := base64.StdEncoding.DecodeString(tenantIDValue)
+		if err != nil || string(decoded) != "tenant-1" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad metadata encoding"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"setDate": "2026-01-01T00:00:00Z"})
+	})
+
+	// EnsureUser grants the role on the project; grant_test.go covers the grant logic itself.
+	f.mux.HandleFunc("POST /management/v1/users/grants/_search", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{})
+	})
+	f.mux.HandleFunc("POST /management/v1/users/{userID}/grants", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"userGrantId": "grant-1"})
+	})
+
+	f.mux.HandleFunc("/v2/users/user-1/metadata/search", func(w http.ResponseWriter, r *http.Request) {
+		// Response shape confirmed empirically against a live instance: entries live under
+		// "metadata", not "result" — see GetUserMetadata's doc comment.
+		writeJSON(w, http.StatusOK, map[string]any{
+			"pagination": map[string]any{"totalResult": "2"},
+			"metadata": []map[string]string{
+				{"key": "tenant_id", "value": base64.StdEncoding.EncodeToString([]byte("tenant-1"))},
+				{"key": "tenant_subdomain", "value": base64.StdEncoding.EncodeToString([]byte("greenwood"))},
+			},
+		})
+	})
+}
+
+func (f *fakeZitadel) knownUserID(userID string) bool {
+	for _, ids := range f.emails {
+		if slices.Contains(ids, userID) {
+			return true
+		}
+	}
+	return false
+}
+
+func writeJSON(w http.ResponseWriter, status int, body map[string]any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func TestClient_LoginDirectGrant(t *testing.T) {
+	// Deliberately not parallel: both subtests share one httptest.Server closed via defer when
+	// this function returns, and a parallel subtest resumes only after its parent returns —
+	// making the server close before the subtest's request would land.
+	server := newFakeZitadel(t)
+	defer server.Close()
+
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	t.Run("happy path returns tokens", func(t *testing.T) {
+		resp, err := client.LoginDirectGrant(context.Background(), "ann", "correct-password")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.AccessToken != "access-1" || resp.RefreshToken != "refresh-1" {
+			t.Errorf("unexpected token response: %+v", resp)
+		}
+	})
+
+	t.Run("wrong password surfaces an error without a token", func(t *testing.T) {
+		_, err := client.LoginDirectGrant(context.Background(), "ann", "wrong-password")
+		if err == nil {
+			t.Fatal("expected error for wrong password, got nil")
+		}
+	})
+}
+
+// TestClient_LoginDirectGrant_ByEmail covers signing in with an email in the username field: Zitadel's
+// session API only resolves usernames, so the client looks the email up and signs in by user ID.
+func TestClient_LoginDirectGrant_ByEmail(t *testing.T) {
+	f := &fakeZitadel{
+		mux:               http.NewServeMux(),
+		wantPassword:      "correct-password",
+		existingUsernames: map[string]string{},
+		emails: map[string][]string{
+			"sarah.jenkins@greenwood.edu": {"user-sarah"},
+			"shared@family.com":           {"user-a", "user-b"},
+		},
+	}
+	f.register()
+	server := httptest.NewServer(f.mux)
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	tests := []struct {
+		name     string
+		login    string
+		password string
+		wantErr  bool
+	}{
+		{name: "username still signs in", login: "sarah.teacher", password: "correct-password"},
+		{name: "email signs in", login: "sarah.jenkins@greenwood.edu", password: "correct-password"},
+		{name: "email is matched ignoring case", login: "Sarah.Jenkins@Greenwood.edu", password: "correct-password"},
+		{name: "email with the wrong password fails", login: "sarah.jenkins@greenwood.edu", password: "wrong", wantErr: true},
+		{name: "unknown email fails", login: "nobody@greenwood.edu", password: "correct-password", wantErr: true},
+		{name: "email shared by two accounts fails rather than guessing", login: "shared@family.com", password: "correct-password", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := client.LoginDirectGrant(context.Background(), tt.login, tt.password)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && resp.AccessToken != "access-1" {
+				t.Errorf("unexpected token response: %+v", resp)
+			}
+		})
+	}
+}
+
+func TestClient_RefreshToken(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeZitadel(t)
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	resp, err := client.RefreshToken(context.Background(), "refresh-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.AccessToken != "access-1" {
+		t.Errorf("unexpected token response: %+v", resp)
+	}
+
+	if _, err := client.RefreshToken(context.Background(), "not-a-real-refresh-token"); err == nil {
+		t.Fatal("expected error for invalid refresh token, got nil")
+	}
+}
+
+func TestClient_EnsureUser(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeZitadel(t)
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	userID, err := client.EnsureUser(context.Background(), "ann", "ann@greenwood.edu", "Ann", "Teacher", "Secr3t!", "TEACHER", map[string]any{
+		"tenant_id":        "tenant-1",
+		"tenant_subdomain": "greenwood",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if userID != "user-1" {
+		t.Errorf("userID = %q, want %q", userID, "user-1")
+	}
+}
+
+// TestClient_EnsureUser_SkipsCreateWhenAlreadyExists guards the idempotency bug found this
+// session: GetUserByUsername's endpoint path was wrong ("/v2/users/_search" 405s on a real
+// instance; the correct path is "/v2/users"), so EnsureUser's pre-create existence check always
+// failed and every already-provisioned user hit a 409 on create instead of being found and
+// skipped. A fake server built with the same wrong assumption couldn't have caught this — it had
+// to be confirmed against a live instance (see client.go's doc comment) — but once the real path
+// is known, this test pins it down so a regression here fails loudly instead of as a swallowed
+// startup warning.
+func TestClient_EnsureUser_SkipsCreateWhenAlreadyExists(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeZitadelWithExistingUser(t, "ann", "existing-user-1")
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	userID, err := client.EnsureUser(context.Background(), "ann", "ann@greenwood.edu", "Ann", "Teacher", "Secr3t!", "TEACHER", map[string]any{
+		"tenant_id":        "tenant-1",
+		"tenant_subdomain": "greenwood",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if userID != "existing-user-1" {
+		t.Errorf("userID = %q, want %q (expected to find the existing user, not create a new one)", userID, "existing-user-1")
+	}
+}
+
+func TestClient_GetUserByUsername_NotFound(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeZitadel(t)
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+	if _, err := client.GetUserByUsername(context.Background(), "", "nobody"); err == nil {
+		t.Fatal("expected not-found error, got nil")
+	}
+}
+
+func TestJWTValidator_ValidateToken(t *testing.T) {
+	t.Parallel()
+
+	iss := newTestIssuer(t)
+	v := zitadel.NewJWTValidator(iss.verifier(), nil)
+	ctx := context.Background()
+
+	if _, err := v.ValidateToken(ctx, ""); err == nil {
+		t.Fatal("expected error for empty token, got nil")
+	}
+	if _, err := v.ValidateToken(ctx, "not-a-jwt"); err == nil {
+		t.Fatal("expected error for malformed token, got nil")
+	}
+	// A well-formed token that isn't signed by the issuer is rejected.
+	if _, err := v.ValidateToken(ctx, signHS256Token(t, iamclaims.TokenClaims{UserID: "user-1"})); err == nil {
+		t.Fatal("expected error for a token not signed by the issuer, got nil")
+	}
+	if _, err := zitadel.NewJWTValidator(nil, nil).ValidateToken(ctx, iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"})); err == nil {
+		t.Fatal("expected error without a verifier, got nil")
+	}
+	claims, err := v.ValidateToken(ctx, iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"}))
+	if err != nil || claims.UserID != "user-1" {
+		t.Fatalf("valid token: claims = %+v, err = %v", claims, err)
+	}
+}
+
+// fakeMetadataSource satisfies zitadel.MetadataSource without a real Zitadel instance, and
+// counts calls so tests can assert the cache actually avoids repeat lookups.
+type fakeMetadataSource struct {
+	mu       sync.Mutex
+	metadata map[string]string
+	err      error
+	calls    int
+}
+
+func (f *fakeMetadataSource) GetUserMetadata(context.Context, string) (map[string]string, error) {
+	f.mu.Lock()
+	f.calls++
+	f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.metadata, nil
+}
+
+func (f *fakeMetadataSource) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+// signHS256Token signs claims with a shared secret: a well-formed token Zitadel never issued.
+func signHS256Token(t *testing.T, claims iamclaims.TokenClaims) string {
+	t.Helper()
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString([]byte("test-signing-key-123456789012345"))
+	if err != nil {
+		t.Fatalf("failed to sign test token: %v", err)
+	}
+	return signed
+}
+
+func TestJWTValidator_ValidateToken_EnrichesClaimsFromMetadata(t *testing.T) {
+	t.Parallel()
+
+	source := &fakeMetadataSource{metadata: map[string]string{
+		"tenant_id":        "tenant-1",
+		"tenant_subdomain": "greenwood",
+		"role":             "TEACHER",
+	}}
+	iss := newTestIssuer(t)
+	v := zitadel.NewJWTValidator(iss.verifier(), source)
+	token := iss.sign(t, iamclaims.TokenClaims{UserID: "user-1", Username: "ann"})
+
+	claims, err := v.ValidateToken(context.Background(), token)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if claims.TenantID != "tenant-1" || claims.TenantSubdomain != "greenwood" {
+		t.Errorf("tenant claims not enriched: %+v", claims)
+	}
+	if len(claims.Roles) != 1 || claims.Roles[0] != "TEACHER" {
+		t.Errorf("role claim not enriched: %+v", claims.Roles)
+	}
+}
+
+func TestJWTValidator_ValidateToken_CachesMetadataLookups(t *testing.T) {
+	t.Parallel()
+
+	source := &fakeMetadataSource{metadata: map[string]string{"tenant_id": "tenant-1"}}
+	iss := newTestIssuer(t)
+	v := zitadel.NewJWTValidator(iss.verifier(), source)
+	token := iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"})
+
+	for i := range 3 {
+		if _, err := v.ValidateToken(context.Background(), token); err != nil {
+			t.Fatalf("unexpected error on call %d: %v", i, err)
+		}
+	}
+	if got := source.callCount(); got != 1 {
+		t.Errorf("GetUserMetadata called %d times, want 1 (cache should have served the rest)", got)
+	}
+}
+
+func TestJWTValidator_ValidateToken_FailsClosedOnMetadataError(t *testing.T) {
+	t.Parallel()
+
+	source := &fakeMetadataSource{err: errors.New("zitadel unreachable")}
+	iss := newTestIssuer(t)
+	v := zitadel.NewJWTValidator(iss.verifier(), source)
+	token := iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"})
+
+	if _, err := v.ValidateToken(context.Background(), token); err == nil {
+		t.Fatal("expected validation to fail closed when metadata lookup errors, got nil")
+	}
+}
+
+func TestClient_GetUserMetadata(t *testing.T) {
+	t.Parallel()
+
+	server := newFakeZitadel(t)
+	defer server.Close()
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "pat"}, "")
+
+	metadata, err := client.GetUserMetadata(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if metadata["tenant_id"] != "tenant-1" || metadata["tenant_subdomain"] != "greenwood" {
+		t.Errorf("unexpected metadata: %+v", metadata)
+	}
+}
+
+// ensure the httptest server's base URL round-trips without a trailing slash, matching
+// NewClient's TrimRight behavior (regression guard for a subtle double-slash bug class).
+func TestNewClient_TrimsTrailingSlash(t *testing.T) {
+	t.Parallel()
+	server := newFakeZitadel(t)
+	defer server.Close()
+
+	client := zitadel.NewClient(server.URL+"/", "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "pat"}, "")
+	if _, err := client.RefreshToken(context.Background(), "refresh-1"); err != nil {
+		t.Fatalf("unexpected error with trailing-slash base URL: %v", err)
+	}
+}
+
+// Regression guard for the "Instance not found" bug found this session: Zitadel resolves which
+// instance a request belongs to by matching the HTTP Host header against the instance's
+// registered ExternalDomain, not by whatever hostname the request URL actually dials — so a
+// non-empty hostHeader must override the Host header Go would otherwise send (which always
+// matches the request URL by default), on every outgoing request, not just some of them.
+func TestNewClient_HostHeaderOverride(t *testing.T) {
+	t.Parallel()
+
+	var gotHost string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/oauth/v2/token", func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		writeJSON(w, http.StatusOK, map[string]any{
+			"access_token": "access-1", "refresh_token": "refresh-1", "expires_in": 3600, "token_type": "Bearer",
+		})
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "pat"}, "localhost")
+	if _, err := client.RefreshToken(context.Background(), "refresh-1"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if gotHost != "localhost" {
+		t.Errorf("Host header = %q, want %q (hostHeader override was not applied)", gotHost, "localhost")
+	}
+}
+
+// Confirms ListUsers calls the correct Users v2 endpoint (POST /v2/users — same path
+// GetUserByUsername uses, just without a filtering query) and returns every item in the
+// response's "result" array unfiltered, including mixed human/machine users — callers (e.g.
+// internal/auth/service.SyncInitialUsers) are responsible for filtering, not this method.
+func TestClient_ListUsers(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/users", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result": []map[string]any{
+				{"userId": "u1", "username": "ann", "human": map[string]any{}},
+				{"userId": "u2", "username": "service-account", "machine": map[string]any{}},
+			},
+		})
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "pat"}, "")
+	users, err := client.ListUsers(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(users) != 2 {
+		t.Fatalf("got %d users, want 2", len(users))
+	}
+	if users[0]["username"] != "ann" || users[1]["username"] != "service-account" {
+		t.Errorf("unexpected users: %+v", users)
+	}
+}

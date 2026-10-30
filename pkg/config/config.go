@@ -1,0 +1,552 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/spf13/viper"
+	"github.com/subosito/gotenv"
+)
+
+type Config struct {
+	AppEnv   string         `mapstructure:"app_env"`
+	Port     int            `mapstructure:"port"`
+	Database DatabaseConfig `mapstructure:"database"`
+	Redis    RedisConfig    `mapstructure:"redis"`
+	NATS     NATSConfig     `mapstructure:"nats"`
+	Zitadel  ZitadelConfig  `mapstructure:"zitadel"`
+	Services ServicesConfig `mapstructure:"services"`
+	L1Cache  L1CacheConfig  `mapstructure:"l1_cache"`
+	Storage  StorageConfig  `mapstructure:"storage"`
+	Proxy    ProxyConfig    `mapstructure:"proxy"`
+	Auth     AuthConfig     `mapstructure:"auth"`
+	Web      WebConfig      `mapstructure:"web"`
+	SMTP     SMTPConfig     `mapstructure:"smtp"`
+	Internal InternalConfig `mapstructure:"internal"`
+}
+
+// InternalConfig configures authentication between internal services (see pkg/servicetoken).
+type InternalConfig struct {
+	// ServiceSecret signs and verifies the tokens services send each other and the gateway's
+	// identity assertions (env INTERNAL_SERVICE_SECRET). The gateway and every service must share
+	// the same value, at least servicetoken.MinSecretLength characters.
+	ServiceSecret string `mapstructure:"service_secret"`
+}
+
+// AuthConfig configures auth-service.
+type AuthConfig struct {
+	// LoginHintSecret signs the login-hint tokens in account emails' sign-in links (env
+	// AUTH_LOGIN_HINT_SECRET). If empty, a random per-process secret is used, so links stop
+	// pre-filling after a restart.
+	LoginHintSecret string `mapstructure:"login_hint_secret"`
+}
+
+// WebConfig locates the end-user web client, for links in emails (password reset, sign in).
+type WebConfig struct {
+	// BaseURL is the web client's origin, e.g. "http://localhost:3000" (env WEB_BASE_URL).
+	BaseURL string `mapstructure:"base_url"`
+}
+
+// SMTPConfig configures outgoing email (notification-service). An empty Host disables sending.
+type SMTPConfig struct {
+	Host        string `mapstructure:"host"`
+	Port        int    `mapstructure:"port"`
+	Username    string `mapstructure:"username"`
+	Password    string `mapstructure:"password"`
+	FromAddress string `mapstructure:"from_address"`
+	FromName    string `mapstructure:"from_name"`
+	// StartTLS requires upgrading the connection with STARTTLS before authenticating.
+	StartTLS bool `mapstructure:"starttls"`
+}
+
+// ProxyConfig tunes how api-gateway forwards to downstream services: a per-request timeout and a
+// per-service circuit breaker (see internal/gateway/service.ResilienceService). Zero values fall
+// back to the gateway's built-in defaults.
+type ProxyConfig struct {
+	Timeout                    time.Duration `mapstructure:"timeout"`
+	BreakerFailureThreshold    int           `mapstructure:"breaker_failure_threshold"`
+	BreakerOpenTimeout         time.Duration `mapstructure:"breaker_open_timeout"`
+	BreakerHalfOpenMaxRequests int           `mapstructure:"breaker_half_open_max_requests"`
+}
+
+type StorageConfig struct {
+	Provider           string        `mapstructure:"provider"`
+	Endpoint           string        `mapstructure:"endpoint"`
+	PublicEndpoint     string        `mapstructure:"public_endpoint"`
+	AccessKey          string        `mapstructure:"access_key"`
+	SecretKey          string        `mapstructure:"secret_key"`
+	UseSSL             bool          `mapstructure:"use_ssl"`
+	PublicBucket       string        `mapstructure:"public_bucket"`
+	PrivateBucket      string        `mapstructure:"private_bucket"`
+	PresignedTTL       time.Duration `mapstructure:"presigned_ttl"`
+	MaxSmallUploadSize int64         `mapstructure:"max_small_upload_size"`
+	MaxLargeUploadSize int64         `mapstructure:"max_large_upload_size"`
+}
+
+type DatabaseConfig struct {
+	URL             string        `mapstructure:"url"`
+	MaxConnections  int32         `mapstructure:"max_connections"`
+	MinConnections  int32         `mapstructure:"min_connections"`
+	MaxConnLifetime time.Duration `mapstructure:"max_conn_lifetime"`
+	MaxConnIdleTime time.Duration `mapstructure:"max_conn_idle_time"`
+}
+
+type RedisConfig struct {
+	Addr         string        `mapstructure:"addr"`
+	Password     string        `mapstructure:"password"`
+	DB           int           `mapstructure:"db"`
+	DialTimeout  time.Duration `mapstructure:"dial_timeout"`
+	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
+	WriteTimeout time.Duration `mapstructure:"write_timeout"`
+}
+
+type NATSConfig struct {
+	URL                string        `mapstructure:"url"`
+	ClusterID          string        `mapstructure:"cluster_id"`
+	OutboxPollInterval time.Duration `mapstructure:"outbox_poll_interval"`
+	OutboxBatchSize    int           `mapstructure:"outbox_batch_size"`
+}
+
+// ZitadelConfig configures the Zitadel IAM provider (see pkg/zitadel.Client/JWTValidator).
+// MachineKeyPath/ClientID/ProjectID are populated by
+// cmd/zitadel-bootstrap's output file (deployments/zitadel-bootstrap.env in local dev);
+// RedirectURI identifies the Application that bootstrap step creates. MachineKeyPath is required
+// by both auth-service (login/provisioning calls) and api-gateway (token-claim enrichment at
+// validation time, see pkg/zitadel/jwt.go) — each with its own service-account credentials.
+type ZitadelConfig struct {
+	URL            string `mapstructure:"url"`
+	OrgID          string `mapstructure:"org_id"`
+	ProjectID      string `mapstructure:"project_id"`
+	ClientID       string `mapstructure:"client_id"`
+	RedirectURI    string `mapstructure:"redirect_uri"`
+	MachineKeyPath string `mapstructure:"machine_key_path"`
+	// HostHeader, if set, overrides the HTTP Host header pkg/zitadel sends on every request to
+	// URL. Zitadel resolves which instance a request belongs to by matching the Host header
+	// against the instance's registered ExternalDomain — not by whatever docker-network hostname
+	// URL actually uses — so any internal (non-localhost) URL needs this set to the registered
+	// ExternalDomain value, or every call 404s with "Instance not found" (confirmed empirically
+	// this session). See pkg/zitadel/transport.go's doc comment for the full story.
+	HostHeader string `mapstructure:"host_header"`
+	// Issuer is the "iss" claim access tokens must carry. Empty derives it from URL (and
+	// HostHeader), which is right whenever URL is the instance's external address.
+	Issuer string `mapstructure:"issuer"`
+}
+
+type ServiceEndpoint struct {
+	Host string `mapstructure:"host"`
+	Port int    `mapstructure:"port"`
+	URL  string `mapstructure:"url"`
+}
+
+// TargetURL returns the configured base HTTP URL or constructs it from Host and Port
+func (e ServiceEndpoint) TargetURL(defaultHost string, defaultPort int) string {
+	if e.URL != "" {
+		return strings.TrimRight(e.URL, "/")
+	}
+	host := e.Host
+	if host == "" {
+		host = defaultHost
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	port := e.Port
+	if port == 0 {
+		port = defaultPort
+	}
+	return fmt.Sprintf("http://%s:%d", host, port)
+}
+
+type ServicesConfig struct {
+	APIGateway          ServiceEndpoint `mapstructure:"api_gateway"`
+	AuthService         ServiceEndpoint `mapstructure:"auth_service"`
+	TenantService       ServiceEndpoint `mapstructure:"tenant_service"`
+	AcademicService     ServiceEndpoint `mapstructure:"academic_service"`
+	MemberService       ServiceEndpoint `mapstructure:"member_service"`
+	PeopleService       ServiceEndpoint `mapstructure:"people_service"` // Backward compatibility alias
+	AssessmentService   ServiceEndpoint `mapstructure:"assessment_service"`
+	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
+	FinanceService      ServiceEndpoint `mapstructure:"finance_service"`
+}
+
+type L1CacheConfig struct {
+	Enabled    bool          `mapstructure:"enabled"`
+	DefaultTTL time.Duration `mapstructure:"default_ttl"`
+	MaxCost    int64         `mapstructure:"max_cost"`
+}
+
+// LoadDotEnv loads .env the same way LoadConfig does (see its own first step), without pulling
+// in the rest of LoadConfig's Config-struct/Validate machinery. For standalone tools that don't
+// run as one of the services LoadConfig's Validate switches on — e.g. cmd/zitadel-bootstrap,
+// whose own handful of ZITADEL_* env vars it reads directly — calling LoadConfig would either
+// fail validation outright (it requires fields this tool doesn't use, like a database URL) or
+// require inventing a fake service name just to satisfy it. This gives the same "pick up .env
+// whether the working directory is the repo root, one level down, or two" behavior on its own.
+func LoadDotEnv() {
+	loadFirstExisting(".env", "../.env", "../../.env")
+}
+
+// loadFirstExisting tries each candidate path in order and loads the first one that opens
+// successfully, then stops. gotenv.Load(filenames...) does NOT do this itself — confirmed by
+// reading its source this session: it opens each given filename in sequence and returns
+// immediately on the first one that fails to open, so a candidate list like
+// gotenv.Load(".env", "../.env", "../../.env") only ever works if ".env" exists directly in the
+// current working directory; every fallback after the first failure is silently never attempted.
+// That broke this exact fallback list in practice: an IDE run of a cmd/<service> binary with no
+// explicit working directory defaults to the package directory itself, two levels below the repo
+// root, where no ".env"/"zitadel-bootstrap.env" exists directly — so nothing ever loaded.
+func loadFirstExisting(candidates ...string) {
+	for _, candidate := range candidates {
+		if gotenv.Load(candidate) == nil {
+			return
+		}
+	}
+}
+
+// resolveExistingPath returns the first of path, "../"+path, "../../"+path that actually exists
+// on disk, or path unchanged if none do (an absolute path is returned as-is, since prefixing it
+// with ".." would never resolve to anything real). This mirrors loadFirstExisting's working-
+// directory fallback for any repo-root-relative path read directly by application code (not
+// through gotenv), rather than requiring every such path's consumer to know the caller's CWD.
+// ResolveExistingPath is used internally by LoadConfig (for ZitadelConfig.MachineKeyPath) and
+// exported for standalone tools outside LoadConfig's own flow (e.g. cmd/zitadel-bootstrap) that
+// read a repo-root-relative path directly and hit the identical working-directory ambiguity
+// LoadConfig's own fields do — see LoadDotEnv's doc comment for why those tools can't just call
+// LoadConfig itself.
+func ResolveExistingPath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	for _, candidate := range []string{path, filepath.Join("..", path), filepath.Join("../..", path)} {
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+	}
+	return path
+}
+
+// ResolveWritablePath is ResolveExistingPath's counterpart for a path that doesn't exist yet
+// because the caller is about to create it (e.g. cmd/zitadel-bootstrap writing its output env
+// file) — os.Stat-ing the path itself would never find anything, so this instead checks each
+// candidate's containing directory, since that's what has to already exist for the write to
+// succeed. Falls back to path unchanged if no candidate's directory exists either (the eventual
+// write error will then point at exactly the path the caller asked for, not a guessed one).
+func ResolveWritablePath(path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	for _, candidate := range []string{path, filepath.Join("..", path), filepath.Join("../..", path)} {
+		if info, err := os.Stat(filepath.Dir(candidate)); err == nil && info.IsDir() {
+			return candidate
+		}
+	}
+	return path
+}
+
+// LoadConfig loads configuration purely from environment variables and .env file (12-Factor standard)
+func LoadConfig(serviceName string) (*Config, error) {
+	// 1. Automatically load .env file if present in root or parent directories, plus
+	// cmd/zitadel-bootstrap's generated output (ZITADEL_CLIENT_ID/PROJECT_ID — dynamically
+	// created at bootstrap time, so they can't be hardcoded in docker-compose.yml). "/shared/..."
+	// is where it lands inside a container (deployments/docker-compose.yml bind-mounts
+	// ./zitadel-shared there); the "deployments/zitadel-shared/..." candidates are the same
+	// bind-mounted directory seen from the host, for a service run locally (e.g. via an IDE)
+	// outside docker-compose. All calls no-op gracefully when their paths don't exist, same as
+	// the existing .env candidates already do on a deployment that doesn't have them.
+	loadFirstExisting(".env", "../.env", "../../.env")
+	loadFirstExisting(
+		"/shared/bootstrap.env",
+		"deployments/zitadel-shared/bootstrap.env",
+		"../deployments/zitadel-shared/bootstrap.env",
+		"../../deployments/zitadel-shared/bootstrap.env",
+		"/shared/zitadel-bootstrap.env",
+		"deployments/zitadel-shared/zitadel-bootstrap.env",
+		"../deployments/zitadel-shared/zitadel-bootstrap.env",
+		// Two levels up: an IDE run config with no explicit working directory defaults to the
+		// package directory itself (e.g. cmd/auth-service), which is two levels below the repo
+		// root — confirmed empirically this session (GoLand run of auth-service hit this exact
+		// case; the one-level-up candidate above only covers a working directory of the repo
+		// root's immediate children, not cmd/<service>).
+		"../../deployments/zitadel-shared/zitadel-bootstrap.env",
+	)
+
+	v := viper.New()
+
+	env := os.Getenv("APP_ENV")
+	if env == "" {
+		env = "development"
+	}
+
+	// Support environment variable substitution
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+
+	// Explicit bindings for environment variables from .env
+	_ = v.BindEnv("app_env", "APP_ENV")
+	_ = v.BindEnv("port", "PORT")
+	_ = v.BindEnv("database.url", "DATABASE_URL")
+	_ = v.BindEnv("redis.addr", "REDIS_ADDR")
+	_ = v.BindEnv("redis.password", "REDIS_PASSWORD")
+	_ = v.BindEnv("nats.url", "NATS_URL")
+	_ = v.BindEnv("nats.cluster_id", "NATS_CLUSTER_ID")
+	_ = v.BindEnv("nats.outbox_poll_interval", "OUTBOX_POLL_INTERVAL")
+	_ = v.BindEnv("nats.outbox_batch_size", "OUTBOX_BATCH_SIZE")
+	_ = v.BindEnv("zitadel.url", "ZITADEL_URL")
+	_ = v.BindEnv("zitadel.org_id", "ZITADEL_ORG_ID")
+	_ = v.BindEnv("zitadel.project_id", "ZITADEL_PROJECT_ID")
+	_ = v.BindEnv("zitadel.client_id", "ZITADEL_CLIENT_ID")
+	_ = v.BindEnv("zitadel.redirect_uri", "ZITADEL_REDIRECT_URI")
+	_ = v.BindEnv("zitadel.machine_key_path", "ZITADEL_MACHINE_KEY_PATH")
+	_ = v.BindEnv("zitadel.host_header", "ZITADEL_HOST_HEADER")
+	_ = v.BindEnv("zitadel.issuer", "ZITADEL_ISSUER")
+	_ = v.BindEnv("internal.service_secret", "INTERNAL_SERVICE_SECRET")
+
+	// MinIO / S3 Storage bindings
+	_ = v.BindEnv("storage.provider", "STORAGE_PROVIDER")
+	_ = v.BindEnv("storage.endpoint", "MINIO_ENDPOINT")
+	_ = v.BindEnv("storage.public_endpoint", "MINIO_PUBLIC_ENDPOINT", "MINIO_SERVER_URL")
+	_ = v.BindEnv("storage.access_key", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER")
+	_ = v.BindEnv("storage.secret_key", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD")
+	_ = v.BindEnv("storage.use_ssl", "MINIO_USE_SSL")
+	_ = v.BindEnv("storage.public_bucket", "MINIO_PUBLIC_BUCKET")
+	_ = v.BindEnv("storage.private_bucket", "MINIO_PRIVATE_BUCKET")
+	_ = v.BindEnv("storage.presigned_ttl", "STORAGE_PRESIGNED_TTL", "MINIO_PRESIGNED_TTL")
+	_ = v.BindEnv("storage.max_small_upload_size", "STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE")
+	_ = v.BindEnv("storage.max_large_upload_size", "STORAGE_MAX_LARGE_UPLOAD_SIZE", "MAX_LARGE_UPLOAD_SIZE")
+	_ = v.BindEnv("services.auth_service.host", "AUTH_SERVICE_HOST", "SERVICES_AUTH_SERVICE_HOST")
+	_ = v.BindEnv("services.auth_service.url", "AUTH_SERVICE_URL", "SERVICES_AUTH_SERVICE_URL")
+	_ = v.BindEnv("services.auth_service.port", "AUTH_SERVICE_PORT")
+	_ = v.BindEnv("services.tenant_service.host", "TENANT_SERVICE_HOST", "SERVICES_TENANT_SERVICE_HOST")
+	_ = v.BindEnv("services.tenant_service.url", "TENANT_SERVICE_URL", "SERVICES_TENANT_SERVICE_URL")
+	_ = v.BindEnv("services.tenant_service.port", "TENANT_SERVICE_PORT")
+	_ = v.BindEnv("services.academic_service.host", "ACADEMIC_SERVICE_HOST", "SERVICES_ACADEMIC_SERVICE_HOST")
+	_ = v.BindEnv("services.academic_service.url", "ACADEMIC_SERVICE_URL", "SERVICES_ACADEMIC_SERVICE_URL")
+	_ = v.BindEnv("services.academic_service.port", "ACADEMIC_SERVICE_PORT")
+	_ = v.BindEnv("services.member_service.host", "MEMBER_SERVICE_HOST", "SERVICES_MEMBER_SERVICE_HOST")
+	_ = v.BindEnv("services.member_service.url", "MEMBER_SERVICE_URL", "SERVICES_MEMBER_SERVICE_URL")
+	_ = v.BindEnv("services.member_service.port", "MEMBER_SERVICE_PORT")
+	_ = v.BindEnv("services.people_service.host", "PEOPLE_SERVICE_HOST", "SERVICES_PEOPLE_SERVICE_HOST")
+	_ = v.BindEnv("services.people_service.url", "PEOPLE_SERVICE_URL", "SERVICES_PEOPLE_SERVICE_URL")
+	_ = v.BindEnv("services.people_service.port", "PEOPLE_SERVICE_PORT")
+	_ = v.BindEnv("services.assessment_service.host", "ASSESSMENT_SERVICE_HOST", "SERVICES_ASSESSMENT_SERVICE_HOST")
+	_ = v.BindEnv("services.assessment_service.url", "ASSESSMENT_SERVICE_URL", "SERVICES_ASSESSMENT_SERVICE_URL")
+	_ = v.BindEnv("services.assessment_service.port", "ASSESSMENT_SERVICE_PORT")
+	_ = v.BindEnv("services.notification_service.host", "NOTIFICATION_SERVICE_HOST", "SERVICES_NOTIFICATION_SERVICE_HOST")
+	_ = v.BindEnv("services.notification_service.url", "NOTIFICATION_SERVICE_URL", "SERVICES_NOTIFICATION_SERVICE_URL")
+	_ = v.BindEnv("services.notification_service.port", "NOTIFICATION_SERVICE_PORT")
+	_ = v.BindEnv("services.finance_service.host", "FINANCE_SERVICE_HOST", "SERVICES_FINANCE_SERVICE_HOST")
+	_ = v.BindEnv("services.finance_service.url", "FINANCE_SERVICE_URL", "SERVICES_FINANCE_SERVICE_URL")
+	_ = v.BindEnv("services.finance_service.port", "FINANCE_SERVICE_PORT")
+
+	// Operational Defaults (Pool limits & timeouts)
+	v.SetDefault("app_env", env)
+	v.SetDefault("port", 8000)
+	v.SetDefault("database.max_connections", 50)
+	v.SetDefault("database.min_connections", 5)
+	v.SetDefault("database.max_conn_lifetime", "1h")
+	v.SetDefault("database.max_conn_idle_time", "15m")
+
+	v.SetDefault("redis.dial_timeout", "5s")
+	v.SetDefault("redis.read_timeout", "3s")
+	v.SetDefault("redis.write_timeout", "3s")
+
+	v.SetDefault("l1_cache.enabled", true)
+	v.SetDefault("l1_cache.default_ttl", "24h")
+	v.SetDefault("l1_cache.max_cost", 1000000000)
+
+	// Storage Defaults
+	v.SetDefault("auth.login_hint_secret", "")
+	v.SetDefault("web.base_url", "http://localhost:3000")
+	v.SetDefault("smtp.host", "")
+	v.SetDefault("smtp.port", 1025)
+	v.SetDefault("smtp.username", "")
+	v.SetDefault("smtp.password", "")
+	v.SetDefault("smtp.from_address", "no-reply@skoolsaas.com")
+	v.SetDefault("smtp.from_name", "Skool")
+	v.SetDefault("smtp.starttls", false)
+
+	v.SetDefault("proxy.timeout", "12s")
+	v.SetDefault("proxy.breaker_failure_threshold", 5)
+	v.SetDefault("proxy.breaker_open_timeout", "30s")
+	v.SetDefault("proxy.breaker_half_open_max_requests", 1)
+
+	v.SetDefault("storage.provider", "minio")
+	v.SetDefault("storage.endpoint", "localhost:9000")
+	v.SetDefault("storage.public_endpoint", "http://localhost:9000")
+	v.SetDefault("storage.access_key", "minioadmin")
+	v.SetDefault("storage.secret_key", "minioadmin")
+	v.SetDefault("storage.use_ssl", false)
+	v.SetDefault("storage.public_bucket", "skool-public")
+	v.SetDefault("storage.private_bucket", "skool-private")
+	v.SetDefault("storage.presigned_ttl", "15m")
+	v.SetDefault("storage.max_small_upload_size", int64(32*1024*1024))
+	v.SetDefault("storage.max_large_upload_size", int64(5*1024*1024*1024))
+
+	// Microservice Host & Port Defaults (127.0.0.1 for local host, container names in Docker/K8s)
+	v.SetDefault("services.api_gateway.host", "127.0.0.1")
+	v.SetDefault("services.api_gateway.port", 8000)
+	v.SetDefault("services.auth_service.host", "127.0.0.1")
+	v.SetDefault("services.auth_service.port", 8081)
+	v.SetDefault("services.tenant_service.host", "127.0.0.1")
+	v.SetDefault("nats.url", "nats://localhost:4222")
+	v.SetDefault("nats.outbox_poll_interval", "2s")
+	v.SetDefault("nats.outbox_batch_size", 100)
+	v.SetDefault("services.tenant_service.port", 8082)
+	v.SetDefault("services.academic_service.host", "127.0.0.1")
+	v.SetDefault("services.academic_service.port", 8083)
+	v.SetDefault("services.member_service.host", "127.0.0.1")
+	v.SetDefault("services.member_service.port", 8084)
+	v.SetDefault("services.people_service.host", "127.0.0.1")
+	v.SetDefault("services.people_service.port", 8084)
+	v.SetDefault("services.assessment_service.host", "127.0.0.1")
+	v.SetDefault("services.assessment_service.port", 8085)
+	v.SetDefault("services.notification_service.host", "127.0.0.1")
+	v.SetDefault("services.notification_service.port", 8086)
+	v.SetDefault("services.finance_service.host", "127.0.0.1")
+	v.SetDefault("services.finance_service.port", 8087)
+
+	var cfg Config
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal configuration: %w", err)
+	}
+
+	// Service-specific port and database URL overrides helper
+	switch serviceName {
+	case "auth-service":
+		if cfg.Services.AuthService.Port != 0 {
+			cfg.Port = cfg.Services.AuthService.Port
+		}
+		if authDB := os.Getenv("AUTH_DATABASE_URL"); authDB != "" {
+			cfg.Database.URL = authDB
+		}
+	case "tenant-service":
+		if cfg.Services.TenantService.Port != 0 {
+			cfg.Port = cfg.Services.TenantService.Port
+		}
+		if tenantDB := os.Getenv("TENANT_DATABASE_URL"); tenantDB != "" {
+			cfg.Database.URL = tenantDB
+		}
+	case "academic-service":
+		if cfg.Services.AcademicService.Port != 0 {
+			cfg.Port = cfg.Services.AcademicService.Port
+		}
+		if academicDB := os.Getenv("ACADEMIC_DATABASE_URL"); academicDB != "" {
+			cfg.Database.URL = academicDB
+		}
+	case "member-service", "people-service":
+		if cfg.Services.MemberService.Port != 0 {
+			cfg.Port = cfg.Services.MemberService.Port
+		} else if cfg.Services.PeopleService.Port != 0 {
+			cfg.Port = cfg.Services.PeopleService.Port
+		}
+		if memberDB := os.Getenv("MEMBER_DATABASE_URL"); memberDB != "" {
+			cfg.Database.URL = memberDB
+		} else if peopleDB := os.Getenv("PEOPLE_DATABASE_URL"); peopleDB != "" {
+			cfg.Database.URL = peopleDB
+		}
+	case "assessment-service":
+		if cfg.Services.AssessmentService.Port != 0 {
+			cfg.Port = cfg.Services.AssessmentService.Port
+		}
+		if assessDB := os.Getenv("ASSESSMENT_DATABASE_URL"); assessDB != "" {
+			cfg.Database.URL = assessDB
+		}
+	case "notification-service":
+		if cfg.Services.NotificationService.Port != 0 {
+			cfg.Port = cfg.Services.NotificationService.Port
+		}
+		if notifDB := os.Getenv("NOTIFICATION_DATABASE_URL"); notifDB != "" {
+			cfg.Database.URL = notifDB
+		}
+	case "finance-service":
+		if cfg.Services.FinanceService.Port != 0 {
+			cfg.Port = cfg.Services.FinanceService.Port
+		}
+		if financeDB := os.Getenv("FINANCE_DATABASE_URL"); financeDB != "" {
+			cfg.Database.URL = financeDB
+		}
+	}
+
+	// ZITADEL_MACHINE_KEY_PATH is written relative to the repo root (deployments/zitadel-shared/...,
+	// the same convention as the zitadel-bootstrap.env candidates above), so it's subject to the
+	// exact same working-directory problem: a plain os.ReadFile of it later (pkg/zitadel's
+	// readMachineKeyFile) only succeeds if the process's CWD happens to be the repo root. Resolve
+	// it the same way here rather than leave that file read to fail downstream.
+	if cfg.Zitadel.MachineKeyPath != "" {
+		cfg.Zitadel.MachineKeyPath = ResolveExistingPath(cfg.Zitadel.MachineKeyPath)
+	}
+
+	// Fail Fast: Validate all required configuration properties
+	if err := cfg.Validate(serviceName); err != nil {
+		return nil, fmt.Errorf("config validation error for [%s]: %w", serviceName, err)
+	}
+
+	return &cfg, nil
+}
+
+// Validate checks that all required configuration settings are present and valid
+func (c *Config) Validate(serviceName ...string) error {
+	var missing []string
+
+	sName := ""
+	if len(serviceName) > 0 {
+		sName = serviceName[0]
+	}
+
+	if c.AppEnv == "" {
+		missing = append(missing, "app_env (APP_ENV) is required")
+	}
+	if c.Port <= 0 || c.Port > 65535 {
+		missing = append(missing, fmt.Sprintf("port %d is invalid (must be 1-65535)", c.Port))
+	}
+
+	// Database URL is required for stateful microservices
+	if sName != "api-gateway" && sName != "notification-service" {
+		if c.Database.URL == "" {
+			missing = append(missing, fmt.Sprintf("database URL is required for [%s]", sName))
+		}
+	}
+
+	// Every service verifies bearer-token signatures against Zitadel's published keys (see
+	// middleware.UserIdentityMiddleware), so all of them need its URL. Only api-gateway
+	// (metadata enrichment) and auth-service (admin API calls) need service-account credentials.
+	if sName != "" && c.Zitadel.URL == "" {
+		missing = append(missing, "zitadel.url (ZITADEL_URL) is required")
+	}
+	if sName == "api-gateway" || sName == "auth-service" {
+		if c.Zitadel.MachineKeyPath == "" {
+			missing = append(missing, "zitadel.machine_key_path (ZITADEL_MACHINE_KEY_PATH) is required")
+		}
+	}
+	if sName == "auth-service" {
+		if c.Zitadel.ProjectID == "" {
+			missing = append(missing, "zitadel.project_id (ZITADEL_PROJECT_ID) is required")
+		}
+		if c.Zitadel.ClientID == "" {
+			missing = append(missing, "zitadel.client_id (ZITADEL_CLIENT_ID) is required")
+		}
+		if c.Zitadel.RedirectURI == "" {
+			missing = append(missing, "zitadel.redirect_uri (ZITADEL_REDIRECT_URI) is required")
+		}
+	}
+
+	// The gateway signs an identity assertion for every request it proxies and each service
+	// verifies it (middleware.UserIdentityMiddleware); member-service's /internal routes and their
+	// callers use the same secret (pkg/memberclient). See pkg/servicetoken.
+	switch sName {
+	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
+		"assessment-service", "notification-service", "finance-service":
+		if len(c.Internal.ServiceSecret) < servicetoken.MinSecretLength {
+			missing = append(missing, fmt.Sprintf("internal.service_secret (INTERNAL_SERVICE_SECRET) is required and must be at least %d characters", servicetoken.MinSecretLength))
+		}
+	}
+
+	if len(missing) > 0 {
+		return fmt.Errorf("missing or invalid required properties:\n  • %s", strings.Join(missing, "\n  • "))
+	}
+	return nil
+}

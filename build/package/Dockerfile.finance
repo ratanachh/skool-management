@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for finance-service
+FROM golang:alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/finance-service ./cmd/finance-service
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/finance-service /app/finance-service
+EXPOSE 8087
+ENTRYPOINT ["/app/finance-service"]

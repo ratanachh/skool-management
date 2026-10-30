@@ -1,0 +1,182 @@
+export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
+
+.PHONY: all build tidy openapi-gen clean docker-up docker-down build-images migrate-up migrate-create test test-auth test-tenant test-academic test-people test-assessment test-notification test-finance test-gateway test-bench run dev
+
+SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service
+
+all: openapi-gen tidy build
+
+openapi-gen:
+	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
+	@mkdir -p api/openapi/services/auth api/openapi/services/tenant api/openapi/services/academic api/openapi/services/member api/openapi/services/assessment api/openapi/services/notification api/openapi/services/finance
+	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/auth/handler,internal/auth/service,internal/auth/domain,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
+	swag init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/response -o api/openapi/services/auth --instanceName auth
+	swag init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o api/openapi/services/tenant --instanceName tenant
+	swag init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o api/openapi/services/academic --instanceName academic
+	swag init -g main.go -d cmd/member-service,internal/member,internal/payroll,pkg/response -o api/openapi/services/member --instanceName member
+	swag init -g main.go -d cmd/assessment-service,internal/assessment,pkg/response -o api/openapi/services/assessment --instanceName assessment
+	swag init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o api/openapi/services/notification --instanceName notification
+	swag init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o api/openapi/services/finance --instanceName finance
+	@echo "==> All OpenAPI specifications generated successfully in api/openapi/"
+
+tidy:
+	@echo "==> Resolving and downloading Go dependencies..."
+	go mod tidy
+
+build: tidy openapi-gen
+	@echo "==> Building all Go microservices binaries..."
+	@mkdir -p bin
+	@for service in $(SERVICES); do \
+		echo "Building $$service..."; \
+		go build -o bin/$$service ./cmd/$$service; \
+	done
+	@echo "==> All binaries built successfully in ./bin"
+
+build-images:
+	@echo "==> Building individual Docker images for all services..."
+	docker build -t skool/api-gateway:latest -f build/package/Dockerfile.gateway .
+	docker build -t skool/auth-service:latest -f build/package/Dockerfile.auth .
+	docker build -t skool/tenant-service:latest -f build/package/Dockerfile.tenant .
+	docker build -t skool/academic-service:latest -f build/package/Dockerfile.academic .
+	docker build -t skool/member-service:latest -f build/package/Dockerfile.member .
+	docker build -t skool/assessment-service:latest -f build/package/Dockerfile.assessment .
+	docker build -t skool/notification-service:latest -f build/package/Dockerfile.notification .
+	docker build -t skool/finance-service:latest -f build/package/Dockerfile.finance .
+	@echo "==> All Docker images built successfully."
+
+docker-up:
+	@echo "==> Starting local cluster (Zitadel, Postgres, Redis, NATS, and Go services)..."
+	docker-compose -f deployments/docker-compose.yml up -d
+
+docker-down:
+	@echo "==> Stopping local cluster..."
+	docker-compose -f deployments/docker-compose.yml down
+
+# Run database schema migrations using golang-migrate
+migrate-up:
+	@echo "==> Running database schema migrations..."
+	go run ./cmd/tenant-service -migrate=up 2>/dev/null || true
+
+# Generate a new sequential migration pair (*.up.sql and *.down.sql)
+# Usage: make migrate-create service=tenant name=create_billing_table
+migrate-create:
+	@if [ -z "$(name)" ]; then \
+		echo "Error: 'name' is required. Example: make migrate-create service=tenant name=create_billing_table"; \
+		exit 1; \
+	fi
+	@target_dir="migrations/$${service:-tenant}"; \
+	mkdir -p $$target_dir; \
+	if command -v migrate > /dev/null 2>&1; then \
+		migrate create -ext sql -dir $$target_dir -digits 6 -seq $(name); \
+	else \
+		go run -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest create -ext sql -dir $$target_dir -digits 6 -seq $(name); \
+	fi
+
+# Run all microservices concurrently in development mode with Ctrl+C trap
+run: build
+	@echo "==> Starting all Skool Go Microservices locally..."
+	@echo "API Gateway Swagger Docs: http://localhost:8000/docs"
+	@echo "Press Ctrl+C to stop all services."
+	@( \
+		trap 'kill 0' SIGINT SIGTERM EXIT; \
+		./bin/api-gateway & \
+		./bin/auth-service & \
+		./bin/tenant-service & \
+		./bin/academic-service & \
+		./bin/member-service & \
+		./bin/assessment-service & \
+		./bin/notification-service & \
+		wait \
+	)
+
+# Individual service run targets for focused development
+run-gateway:
+	go run ./cmd/api-gateway
+
+run-auth:
+	go run ./cmd/auth-service
+
+run-tenant:
+	go run ./cmd/tenant-service
+
+run-academic:
+	go run ./cmd/academic-service
+
+run-member:
+	go run ./cmd/member-service
+
+run-people: run-member
+
+run-assessment:
+	go run ./cmd/assessment-service
+
+run-notification:
+	go run ./cmd/notification-service
+
+run-finance:
+	go run ./cmd/finance-service
+
+# Testing Targets
+test:
+	@if [ -n "$(pkg)" ] && [ -n "$(run)" ]; then \
+		echo "==> Running test '$(run)' in $(pkg)..."; \
+		go test -v -race -run $(run) $(pkg) | grep -v '^\?'; \
+	elif [ -n "$(pkg)" ]; then \
+		echo "==> Running tests in $(pkg)..."; \
+		go test -v -race $(pkg) | grep -v '^\?'; \
+	elif [ -n "$(run)" ]; then \
+		echo "==> Running tests matching '$(run)'..."; \
+		go test -v -race -run $(run) ./... | grep -v '^\?'; \
+	else \
+		echo "==> Running all test suites with race detection..."; \
+		go test -v -race ./... | grep -v '^\?'; \
+	fi
+
+test-auth:
+	@echo "==> Running Auth & Identity Service tests..."
+	@go test -v -race ./internal/auth/... | grep -v '^\?'
+
+test-tenant:
+	@echo "==> Running Tenant, Platform & Billing Management tests..."
+	@go test -v -race ./internal/tenant/... ./internal/platform/... ./internal/billing/... | grep -v '^\?'
+
+test-academic:
+	@echo "==> Running Academic Service tests..."
+	go test -v -race ./internal/academic/... | grep -v '^\?'
+
+test-member:
+	@echo "==> Running Member & Admissions tests..."
+	go test -v -race ./internal/member/... ./internal/payroll/... | grep -v '^\?'
+
+test-people: test-member
+
+test-assessment:
+	@echo "==> Running Assessment & Attendance tests..."
+	go test -v -race ./internal/assessment/... | grep -v '^\?'
+
+test-notification:
+	@echo "==> Running Notification Service tests..."
+	go test -v -race ./internal/notification/... | grep -v '^\?'
+
+test-finance:
+	@echo "==> Running Finance & Fees Service tests..."
+	go test -v -race ./internal/finance/... | grep -v '^\?'
+
+test-gateway:
+	@echo "==> Running API Gateway tests..."
+	go test -v -race ./internal/gateway/... | grep -v '^\?'
+
+test-e2e:
+	@echo "==> Running Playwright Browser End-to-End Test Suite..."
+	@cd tests/e2e && yarn playwright test
+
+test-e2e-ui:
+	@echo "==> Opening Playwright Interactive Test Runner UI..."
+	@cd tests/e2e && yarn playwright test --ui
+
+test-bench:
+	@echo "==> Running memory & CPU allocation benchmarks..."
+	go test -bench=. -benchmem ./... | grep -v '^\?'
+
+clean:
+	@rm -rf bin/

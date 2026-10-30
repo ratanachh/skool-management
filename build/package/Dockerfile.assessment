@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for assessment-service
+FROM golang:alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/assessment-service ./cmd/assessment-service
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/assessment-service /app/assessment-service
+EXPOSE 8085
+ENTRYPOINT ["/app/assessment-service"]

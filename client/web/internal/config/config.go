@@ -1,0 +1,121 @@
+package config
+
+import (
+	"bufio"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	GatewayURL    string
+	DebugMode     bool
+	DefaultTenant string
+	DefaultColor  string
+	DefaultLogo   string
+	MockMode      bool // Forces mock responses for all external API requests (MOCK_API=true)
+	MockFallback  bool // Automatically falls back to mock responses when API Gateway is offline (default: true)
+}
+
+// loadEnvFiles loads environment variables from .env files if not already set in the process environment.
+func loadEnvFiles(paths ...string) {
+	for _, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			line := strings.TrimSpace(scanner.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			parts := strings.SplitN(line, "=", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			key := strings.TrimSpace(parts[0])
+			val := parseEnvValue(parts[1])
+
+			// Only set if not already set in the process environment
+			if os.Getenv(key) == "" {
+				_ = os.Setenv(key, val)
+			}
+		}
+		_ = f.Close()
+	}
+}
+
+// parseEnvValue extracts clean environment variable values, handling single/double quotes,
+// hex color codes (e.g. #10ffab), and stripping inline comments (preceded by whitespace).
+func parseEnvValue(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) == 0 {
+		return ""
+	}
+
+	// Double-quoted value: e.g. "#10ffab" or "value # not comment"
+	if raw[0] == '"' {
+		if endIdx := strings.Index(raw[1:], "\""); endIdx != -1 {
+			return raw[1 : endIdx+1]
+		}
+		return strings.Trim(raw, "\"")
+	}
+
+	// Single-quoted value: e.g. '#10ffab'
+	if raw[0] == '\'' {
+		if endIdx := strings.Index(raw[1:], "'"); endIdx != -1 {
+			return raw[1 : endIdx+1]
+		}
+		return strings.Trim(raw, "'")
+	}
+
+	// Unquoted value: strip trailing inline comments (e.g. #10ffab # comment)
+	// Note: Must not strip leading '#' as hex colors begin with '#'
+	if idx := strings.Index(raw, " #"); idx != -1 {
+		raw = raw[:idx]
+	} else if idx := strings.Index(raw, "\t#"); idx != -1 {
+		raw = raw[:idx]
+	}
+
+	return strings.TrimSpace(raw)
+}
+
+func LoadConfig() *Config {
+	// Automatically load .env file from current or parent directories
+	loadEnvFiles(".env", "../.env", "../../.env")
+
+	gatewayURL := os.Getenv("GATEWAY_URL")
+	if gatewayURL == "" {
+		gatewayURL = "http://localhost:8000"
+	}
+
+	debugMode := os.Getenv("APP_ENV") != "production" && os.Getenv("DEBUG") != "false"
+
+	defaultTenant := os.Getenv("DEFAULT_TENANT")
+	if defaultTenant == "" {
+		defaultTenant = "skool.app"
+	}
+
+	defaultColor := os.Getenv("DEFAULT_COLOR")
+	if defaultColor == "" {
+		defaultColor = "#16c589"
+	}
+
+	defaultLogo := os.Getenv("DEFAULT_LOGO")
+	if defaultLogo == "" {
+		defaultLogo = "/api/v1/assets/public/school-logo.png"
+	}
+
+	mockMode := os.Getenv("MOCK_API") == "true" || os.Getenv("MOCK_MODE") == "true"
+	mockFallback := os.Getenv("MOCK_FALLBACK") != "false"
+
+	return &Config{
+		GatewayURL:    gatewayURL,
+		DebugMode:     debugMode,
+		DefaultTenant: defaultTenant,
+		DefaultColor:  defaultColor,
+		DefaultLogo:   defaultLogo,
+		MockMode:      mockMode,
+		MockFallback:  mockFallback,
+	}
+}

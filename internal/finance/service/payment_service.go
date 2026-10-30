@@ -1,0 +1,287 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/finance/domain"
+	"github.com/ratanachh/skool-management/pkg/config"
+)
+
+// -------------------------------------------------------------
+// DTOs
+// -------------------------------------------------------------
+
+// RecordOfflinePaymentDTO logs a cash or bank-transfer receipt collected in person. Offline
+// payments are trusted immediately (the staff member physically received the funds) and applied
+// to the invoice's balance the moment they're recorded.
+type RecordOfflinePaymentDTO struct {
+	Amount         float64            `json:"amount"`
+	Mode           domain.PaymentMode `json:"mode"` // CASH or BANK_TRANSFER
+	TransactionRef string             `json:"transaction_ref,omitempty"`
+	Notes          string             `json:"notes,omitempty"`
+}
+
+// InitiateOnlinePaymentDTO records the start of a gateway-processed payment (ABA Payway, Stripe,
+// PayPal, bank QR). It is NOT applied to the invoice balance until ConfirmOnlinePayment reports the
+// gateway confirmed it — see the scope note on domain.Payment for why this service does not call
+// out to any gateway SDK itself.
+type InitiateOnlinePaymentDTO struct {
+	Amount           float64            `json:"amount"`
+	Mode             domain.PaymentMode `json:"mode"` // ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR
+	GatewayReference string             `json:"gateway_reference,omitempty"`
+}
+
+// ConfirmOnlinePaymentDTO carries a payment gateway's callback/webhook result for a previously
+// initiated online payment.
+type ConfirmOnlinePaymentDTO struct {
+	Status           domain.PaymentStatus `json:"status"` // CONFIRMED or FAILED
+	GatewayReference string               `json:"gateway_reference,omitempty"`
+}
+
+// SendReminderDTO requests a defaulter reminder be logged for an invoice.
+//
+// NOTE ON SCOPE: see domain.FeeReminderLog — this records the intent/recipient, it does not
+// dispatch a real SMS/email (no provider is configured anywhere in this codebase).
+type SendReminderDTO struct {
+	Channel domain.ReminderChannel `json:"channel"`
+}
+
+// -------------------------------------------------------------
+// PaymentService
+// -------------------------------------------------------------
+
+type PaymentService struct {
+	cfg    *config.Config
+	repo   domain.FinanceRepository
+	txs    TxRunner
+	outbox OutboxAppender
+}
+
+func NewPaymentService(cfg *config.Config, repo domain.FinanceRepository, txs TxRunner, outboxStore OutboxAppender) *PaymentService {
+	return &PaymentService{cfg: cfg, repo: repo, txs: txs, outbox: outboxStore}
+}
+
+// RecordOfflinePayment logs a cash/bank-transfer receipt and immediately applies it to the
+// invoice's outstanding balance.
+func (s *PaymentService) RecordOfflinePayment(ctx context.Context, schoolID string, invoiceID string, receivedByUserID string, dto RecordOfflinePaymentDTO) (*domain.Payment, error) {
+	if !domain.IsOfflineMode(dto.Mode) {
+		return nil, domain.ErrInvalidPaymentMode
+	}
+	return s.recordPayment(ctx, schoolID, invoiceID, receivedByUserID, dto.Amount, dto.Mode, dto.TransactionRef, "", dto.Notes)
+}
+
+// InitiateOnlinePayment records a pending gateway transaction WITHOUT applying it to the invoice
+// balance yet; ConfirmOnlinePayment finalizes it once the gateway confirms.
+func (s *PaymentService) InitiateOnlinePayment(ctx context.Context, schoolID string, invoiceID string, dto InitiateOnlinePaymentDTO) (*domain.Payment, error) {
+	if domain.IsOfflineMode(dto.Mode) || !domain.IsValidPaymentMode(dto.Mode) {
+		return nil, domain.ErrInvalidPaymentMode
+	}
+
+	inv, err := s.repo.GetInvoice(ctx, schoolID, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	if inv.Status == domain.InvoiceStatusCancelled {
+		return nil, domain.ErrInvoiceNotPayable
+	}
+	if dto.Amount <= 0 || dto.Amount > inv.AmountDue {
+		return nil, domain.ErrPaymentExceedsDue
+	}
+
+	now := time.Now()
+	p := &domain.Payment{
+		ID:               uuid.New().String(),
+		SchoolID:         schoolID,
+		InvoiceID:        invoiceID,
+		StudentID:        inv.StudentID,
+		Amount:           dto.Amount,
+		Mode:             dto.Mode,
+		GatewayReference: dto.GatewayReference,
+		Status:           domain.PaymentStatusRecorded,
+		PaidAt:           now,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		if err := txRepo.CreatePayment(ctx, p); err != nil {
+			return fmt.Errorf("failed to record online payment: %w", err)
+		}
+		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventPaymentInitiated, schoolID, domain.PaymentChangedPayload{
+			PaymentID: p.ID, SchoolID: schoolID, InvoiceID: invoiceID, Amount: p.Amount, Mode: string(p.Mode),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetPayment(ctx, schoolID, p.ID)
+}
+
+// ConfirmOnlinePayment applies a gateway callback result to a previously initiated online payment.
+// Only on CONFIRMED does the amount get applied to the invoice's balance; FAILED leaves it unpaid.
+func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID string, paymentID string, dto ConfirmOnlinePaymentDTO) (*domain.Payment, error) {
+	if dto.Status != domain.PaymentStatusConfirmed && dto.Status != domain.PaymentStatusFailed {
+		return nil, domain.ErrInvalidPaymentStatus
+	}
+
+	p, err := s.repo.GetPayment(ctx, schoolID, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	if p.Status != domain.PaymentStatusRecorded {
+		return nil, fmt.Errorf("payment is already %s, cannot re-confirm: %w", p.Status, domain.ErrInvalidPaymentStatus)
+	}
+
+	eventType := domain.EventPaymentFailed
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		if err := txRepo.UpdatePaymentStatus(ctx, schoolID, paymentID, dto.Status); err != nil {
+			return err
+		}
+		if dto.Status == domain.PaymentStatusConfirmed {
+			eventType = domain.EventPaymentConfirmed
+			if err := applyPaymentToInvoice(ctx, txRepo, schoolID, p.InvoiceID, p.Amount); err != nil {
+				return err
+			}
+		}
+		return publishFinanceEvent(ctx, s.outbox, tx, eventType, schoolID, domain.PaymentChangedPayload{
+			PaymentID: paymentID, SchoolID: schoolID, InvoiceID: p.InvoiceID, Amount: p.Amount, Mode: string(p.Mode),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetPayment(ctx, schoolID, paymentID)
+}
+
+// recordPayment is the shared offline-payment path: validate against the invoice's remaining
+// balance, persist as CONFIRMED, and apply it to the invoice immediately.
+func (s *PaymentService) recordPayment(ctx context.Context, schoolID string, invoiceID string, receivedByUserID string, amount float64, mode domain.PaymentMode, transactionRef string, gatewayRef string, notes string) (*domain.Payment, error) {
+	inv, err := s.repo.GetInvoice(ctx, schoolID, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+	if inv.Status == domain.InvoiceStatusCancelled {
+		return nil, domain.ErrInvoiceNotPayable
+	}
+	if amount <= 0 || amount > inv.AmountDue {
+		return nil, domain.ErrPaymentExceedsDue
+	}
+
+	now := time.Now()
+	p := &domain.Payment{
+		ID:               uuid.New().String(),
+		SchoolID:         schoolID,
+		InvoiceID:        invoiceID,
+		StudentID:        inv.StudentID,
+		Amount:           amount,
+		Mode:             mode,
+		TransactionRef:   transactionRef,
+		GatewayReference: gatewayRef,
+		Status:           domain.PaymentStatusConfirmed,
+		ReceivedByUserID: receivedByUserID,
+		Notes:            notes,
+		PaidAt:           now,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		if err := txRepo.CreatePayment(ctx, p); err != nil {
+			return fmt.Errorf("failed to record payment: %w", err)
+		}
+		if err := applyPaymentToInvoice(ctx, txRepo, schoolID, invoiceID, amount); err != nil {
+			return err
+		}
+		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventPaymentRecorded, schoolID, domain.PaymentChangedPayload{
+			PaymentID: p.ID, SchoolID: schoolID, InvoiceID: invoiceID, Amount: amount, Mode: string(mode),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetPayment(ctx, schoolID, p.ID)
+}
+
+// applyPaymentToInvoice adds amount to the invoice's AmountPaid and recalculates its totals/status.
+// Takes repo explicitly (rather than a method on *PaymentService) so it can run against either the
+// plain repo or a transaction-bound txRepo.
+func applyPaymentToInvoice(ctx context.Context, repo domain.FinanceRepository, schoolID string, invoiceID string, amount float64) error {
+	inv, err := repo.GetInvoice(ctx, schoolID, invoiceID)
+	if err != nil {
+		return err
+	}
+	inv.AmountPaid += amount
+	inv.RecalculateTotals()
+	if err := repo.UpdateInvoice(ctx, inv); err != nil {
+		return fmt.Errorf("failed to apply payment to invoice: %w", err)
+	}
+	return nil
+}
+
+func (s *PaymentService) GetPayment(ctx context.Context, schoolID string, id string) (*domain.Payment, error) {
+	return s.repo.GetPayment(ctx, schoolID, id)
+}
+
+func (s *PaymentService) ListPaymentsByInvoice(ctx context.Context, schoolID string, invoiceID string) ([]*domain.Payment, error) {
+	return s.repo.ListPaymentsByInvoice(ctx, schoolID, invoiceID)
+}
+
+func (s *PaymentService) ListPayments(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*domain.Payment, error) {
+	return s.repo.ListPayments(ctx, schoolID, studentID, startDate, endDate)
+}
+
+// -------------------------------------------------------------
+// Fee Reminders
+// -------------------------------------------------------------
+
+func (s *PaymentService) SendReminder(ctx context.Context, schoolID string, invoiceID string, triggeredByUserID string, dto SendReminderDTO) (*domain.FeeReminderLog, error) {
+	if !domain.IsValidReminderChannel(dto.Channel) {
+		return nil, fmt.Errorf("invalid reminder channel: must be SMS or EMAIL")
+	}
+	inv, err := s.repo.GetInvoice(ctx, schoolID, invoiceID)
+	if err != nil {
+		return nil, err
+	}
+
+	contact := inv.GuardianEmail
+	if dto.Channel == domain.ReminderChannelSMS {
+		contact = inv.GuardianPhone
+	}
+	if contact == "" {
+		return nil, fmt.Errorf("no guardian %s contact on file for this invoice", dto.Channel)
+	}
+
+	log := &domain.FeeReminderLog{
+		ID:                uuid.New().String(),
+		SchoolID:          schoolID,
+		InvoiceID:         invoiceID,
+		Channel:           dto.Channel,
+		SentToContact:     contact,
+		TriggeredByUserID: triggeredByUserID,
+		CreatedAt:         time.Now(),
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		if err := txRepo.CreateReminderLog(ctx, log); err != nil {
+			return fmt.Errorf("failed to log fee reminder: %w", err)
+		}
+		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventReminderSent, schoolID, domain.ReminderSentPayload{
+			ReminderLogID: log.ID, SchoolID: schoolID, InvoiceID: invoiceID, Channel: string(dto.Channel),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return log, nil
+}
+
+func (s *PaymentService) ListReminderLogs(ctx context.Context, schoolID string, invoiceID string) ([]*domain.FeeReminderLog, error) {
+	return s.repo.ListReminderLogs(ctx, schoolID, invoiceID)
+}

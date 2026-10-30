@@ -1,0 +1,52 @@
+package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/ratanachh/skool-management/internal/gateway"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
+)
+
+// @title           Skool Management API
+// @version         1.0.0
+// @description     Microservices API Gateway for Web & Mobile Clients.
+// @termsOfService  https://skoolsaas.com/terms
+
+// @contact.name    Skool Platform Support
+// @contact.email   support@skoolsaas.com
+
+// @license.name    Apache 2.0
+// @license.url     http://www.apache.org/licenses/LICENSE-2.0.html
+
+// @host            localhost:8000
+// @BasePath        /api/v1
+// @schemes         http https
+
+// @securityDefinitions.apikey BearerAuth
+// @in header
+// @name Authorization
+// @description Type "Bearer" followed by a space and a valid JWT access token.
+
+func main() {
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		log.Fatalf("Failed to load gateway config: %v", err)
+	}
+
+	logger.InitLogger(cfg.AppEnv)
+	logger.Info("Starting Skool API Gateway",
+		zap.Int("port", cfg.Port),
+		zap.String("env", cfg.AppEnv),
+	)
+
+	server := gateway.NewGatewayServer(cfg)
+	app := server.SetupRoutes()
+
+	addr := fmt.Sprintf(":%d", cfg.Port)
+	if err := app.Listen(addr); err != nil {
+		log.Fatalf("API Gateway exited with error: %v", err)
+	}
+}

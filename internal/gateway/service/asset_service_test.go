@@ -1,0 +1,276 @@
+package service_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/pkg/storage"
+)
+
+type mockStorageClient struct {
+	uploadStreamFunc      func(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (storage.ObjectInfo, error)
+	getObjectFunc         func(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error)
+	deleteObjectFunc      func(ctx context.Context, bucket string, objectKey string) error
+	presignGetURLFunc     func(ctx context.Context, bucket string, objectKey string, expires time.Duration) (string, error)
+	presignPutURLFunc     func(ctx context.Context, bucket string, objectKey string, contentType string, expires time.Duration) (string, error)
+	initiateMultipartFunc func(ctx context.Context, bucket string, objectKey string, contentType string) (string, error)
+	presignPartUploadFunc func(ctx context.Context, bucket string, objectKey string, uploadID string, partNumber int, expires time.Duration) (string, error)
+	completeMultipartFunc func(ctx context.Context, bucket string, objectKey string, uploadID string, parts []storage.PartUploadResult) (storage.ObjectInfo, error)
+	abortMultipartFunc    func(ctx context.Context, bucket string, objectKey string, uploadID string) error
+	ensureBucketsFunc     func(ctx context.Context, buckets ...string) error
+}
+
+func (m *mockStorageClient) UploadStream(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {
+	if m.uploadStreamFunc != nil {
+		return m.uploadStreamFunc(ctx, bucket, objectKey, reader, size, contentType)
+	}
+	return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
+}
+
+func (m *mockStorageClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+	if m.getObjectFunc != nil {
+		return m.getObjectFunc(ctx, bucket, objectKey, start, end)
+	}
+	return io.NopCloser(bytes.NewReader([]byte("sample content"))), storage.ObjectInfo{Key: objectKey, Size: 14}, nil
+}
+
+func (m *mockStorageClient) DeleteObject(ctx context.Context, bucket string, objectKey string) error {
+	if m.deleteObjectFunc != nil {
+		return m.deleteObjectFunc(ctx, bucket, objectKey)
+	}
+	return nil
+}
+
+func (m *mockStorageClient) PresignGetURL(ctx context.Context, bucket string, objectKey string, expires time.Duration) (string, error) {
+	if m.presignGetURLFunc != nil {
+		return m.presignGetURLFunc(ctx, bucket, objectKey, expires)
+	}
+	return "http://localhost:9000/" + bucket + "/" + objectKey + "?token=sig", nil
+}
+
+func (m *mockStorageClient) PresignPutURL(ctx context.Context, bucket string, objectKey string, contentType string, expires time.Duration) (string, error) {
+	if m.presignPutURLFunc != nil {
+		return m.presignPutURLFunc(ctx, bucket, objectKey, contentType, expires)
+	}
+	return "http://localhost:9000/" + bucket + "/" + objectKey + "?upload=true", nil
+}
+
+func (m *mockStorageClient) InitiateMultipart(ctx context.Context, bucket string, objectKey string, contentType string) (string, error) {
+	if m.initiateMultipartFunc != nil {
+		return m.initiateMultipartFunc(ctx, bucket, objectKey, contentType)
+	}
+	return "upload-12345", nil
+}
+
+func (m *mockStorageClient) PresignPartUpload(ctx context.Context, bucket string, objectKey string, uploadID string, partNumber int, expires time.Duration) (string, error) {
+	if m.presignPartUploadFunc != nil {
+		return m.presignPartUploadFunc(ctx, bucket, objectKey, uploadID, partNumber, expires)
+	}
+	return "http://localhost:9000/" + bucket + "/" + objectKey + "?part=" + string(rune(partNumber)), nil
+}
+
+func (m *mockStorageClient) CompleteMultipart(ctx context.Context, bucket string, objectKey string, uploadID string, parts []storage.PartUploadResult) (storage.ObjectInfo, error) {
+	if m.completeMultipartFunc != nil {
+		return m.completeMultipartFunc(ctx, bucket, objectKey, uploadID, parts)
+	}
+	return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 1024}, nil
+}
+
+func (m *mockStorageClient) AbortMultipart(ctx context.Context, bucket string, objectKey string, uploadID string) error {
+	if m.abortMultipartFunc != nil {
+		return m.abortMultipartFunc(ctx, bucket, objectKey, uploadID)
+	}
+	return nil
+}
+
+func (m *mockStorageClient) EnsureBuckets(ctx context.Context, buckets ...string) error {
+	if m.ensureBucketsFunc != nil {
+		return m.ensureBucketsFunc(ctx, buckets...)
+	}
+	return nil
+}
+
+func defaultTestAssetConfig() service.AssetServiceConfig {
+	return service.AssetServiceConfig{
+		PublicBucket:       "skool-public",
+		PrivateBucket:      "skool-private",
+		PresignedTTL:       30 * time.Minute,
+		MaxSmallUploadSize: 10 * 1024 * 1024,  // 10 MB
+		MaxLargeUploadSize: 100 * 1024 * 1024, // 100 MB
+	}
+}
+
+func TestAssetService_UploadSmallAsset_Public(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	dto := service.UploadSmallAssetDTO{
+		TenantID:    "tenant_100",
+		Visibility:  "public",
+		Category:    "branding",
+		Filename:    "school_badge.png",
+		ContentType: "image/png",
+		Size:        512,
+		Body:        strings.NewReader("fake-png-data"),
+	}
+
+	res, err := svc.UploadSmallAsset(context.Background(), dto)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Bucket != "skool-public" {
+		t.Errorf("expected bucket skool-public, got %s", res.Bucket)
+	}
+	if !strings.HasPrefix(res.ObjectKey, "tenant_100/branding/") {
+		t.Errorf("unexpected object key: %s", res.ObjectKey)
+	}
+	if !strings.HasPrefix(res.URL, "/api/v1/assets/public/tenant_100/") {
+		t.Errorf("unexpected public URL: %s", res.URL)
+	}
+}
+
+func TestAssetService_UploadSmallAsset_ExceedsLimit(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	dto := service.UploadSmallAssetDTO{
+		TenantID:    "tenant_100",
+		Visibility:  "public",
+		Category:    "branding",
+		Filename:    "huge.png",
+		ContentType: "image/png",
+		Size:        20 * 1024 * 1024, // 20MB exceeds 10MB limit
+		Body:        strings.NewReader("oversized"),
+	}
+
+	_, err := svc.UploadSmallAsset(context.Background(), dto)
+	if err == nil {
+		t.Fatal("expected error for file exceeding limit, got nil")
+	}
+	if !errors.Is(err, storage.ErrFileTooLarge) {
+		t.Errorf("expected ErrFileTooLarge, got %v", err)
+	}
+}
+
+func TestAssetService_UploadSmallAsset_Private(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	dto := service.UploadSmallAssetDTO{
+		TenantID:    "tenant_100",
+		Visibility:  "private",
+		Category:    "grades",
+		EntityID:    "std_456",
+		Filename:    "report.pdf",
+		ContentType: "application/pdf",
+		Size:        1024,
+		Body:        strings.NewReader("fake-pdf-data"),
+	}
+
+	res, err := svc.UploadSmallAsset(context.Background(), dto)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Bucket != "skool-private" {
+		t.Errorf("expected bucket skool-private, got %s", res.Bucket)
+	}
+	if !strings.HasPrefix(res.ObjectKey, "tenant_100/grades/std_456/") {
+		t.Errorf("unexpected private object key: %s", res.ObjectKey)
+	}
+}
+
+func TestAssetService_GeneratePresignedUploadURL(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	dto := service.PresignUploadDTO{
+		TenantID:    "tenant_100",
+		FileName:    "lecture.mp4",
+		ContentType: "video/mp4",
+		FileSize:    50000000,
+		Visibility:  "private",
+		Category:    "lectures",
+		EntityID:    "crs_12",
+	}
+
+	res, err := svc.GeneratePresignedUploadURL(context.Background(), dto)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Bucket != "skool-private" {
+		t.Errorf("expected bucket skool-private, got %s", res.Bucket)
+	}
+	if res.ExpiresIn != int((30 * time.Minute).Seconds()) {
+		t.Errorf("expected configured TTL 1800s, got %d", res.ExpiresIn)
+	}
+	if !strings.Contains(res.UploadURL, "upload=true") {
+		t.Errorf("expected upload url with upload=true, got %s", res.UploadURL)
+	}
+}
+
+func TestAssetService_GeneratePresignedUploadURL_ExceedsLimit(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	dto := service.PresignUploadDTO{
+		TenantID:    "tenant_100",
+		FileName:    "huge_archive.zip",
+		ContentType: "application/zip",
+		FileSize:    200 * 1024 * 1024, // 200MB exceeds 100MB limit
+		Visibility:  "private",
+	}
+
+	_, err := svc.GeneratePresignedUploadURL(context.Background(), dto)
+	if err == nil {
+		t.Fatal("expected error for file exceeding limit, got nil")
+	}
+	if !errors.Is(err, storage.ErrFileTooLarge) {
+		t.Errorf("expected ErrFileTooLarge, got %v", err)
+	}
+}
+
+func TestAssetService_TenantIsolationOnDownload(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	// Attempt to download asset belonging to tenant_victim while authenticated as tenant_attacker
+	objectKey := "private/tenant_victim/grades/std_1/report.pdf"
+	_, err := svc.GeneratePresignedDownloadURL(context.Background(), "tenant_attacker", objectKey)
+	if err == nil {
+		t.Fatal("expected tenant mismatch error, got nil")
+	}
+	if !errors.Is(err, storage.ErrTenantMismatch) {
+		t.Errorf("expected ErrTenantMismatch, got %v", err)
+	}
+
+	// Legitimate tenant download
+	res, err := svc.GeneratePresignedDownloadURL(context.Background(), "tenant_victim", objectKey)
+	if err != nil {
+		t.Fatalf("expected success, got error: %v", err)
+	}
+	if res.ExpiresIn != int((30 * time.Minute).Seconds()) {
+		t.Errorf("expected configured TTL 1800s, got %d", res.ExpiresIn)
+	}
+	if !strings.Contains(res.DownloadURL, "token=sig") {
+		t.Errorf("expected presigned download url, got %s", res.DownloadURL)
+	}
+}
+
+func TestAssetService_PrivateStreamTenantMismatch(t *testing.T) {
+	mockCli := &mockStorageClient{}
+	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
+
+	_, _, err := svc.GetPrivateAssetStream(context.Background(), "tenant_attacker", "private/tenant_victim/docs/secret.pdf", 0, 0)
+	if err == nil {
+		t.Fatal("expected tenant mismatch error on streaming, got nil")
+	}
+	if !errors.Is(err, storage.ErrTenantMismatch) {
+		t.Errorf("expected ErrTenantMismatch, got %v", err)
+	}
+}

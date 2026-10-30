@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for tenant-service
+FROM golang:alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/tenant-service ./cmd/tenant-service
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/tenant-service /app/tenant-service
+EXPOSE 8082
+ENTRYPOINT ["/app/tenant-service"]

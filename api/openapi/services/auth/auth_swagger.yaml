@@ -1,0 +1,596 @@
+basePath: /api/v1
+definitions:
+  domain.AuditLog:
+    properties:
+      action:
+        description: e.g. "USER_LOGIN", "ROLE_ASSIGNED", "GRADE_OVERRIDE"
+        type: string
+      details:
+        additionalProperties: true
+        type: object
+      id:
+        type: string
+      ip_address:
+        type: string
+      resource:
+        description: e.g. "auth/direct-grant", "academics/grades"
+        type: string
+      tenant_id:
+        type: string
+      timestamp:
+        type: string
+      user_agent:
+        type: string
+      user_id:
+        type: string
+      username:
+        type: string
+    type: object
+  domain.Role:
+    enum:
+    - SUPER_ADMIN
+    - SCHOOL_ADMIN
+    - TEACHER
+    - STUDENT
+    - PARENT
+    type: string
+    x-enum-varnames:
+    - RoleSuperAdmin
+    - RoleSchoolAdmin
+    - RoleTeacher
+    - RoleStudent
+    - RoleParent
+  domain.UserAccount:
+    properties:
+      created_at:
+        type: string
+      custom_permissions:
+        items:
+          type: string
+        type: array
+      email:
+        type: string
+      external_id:
+        description: External IdP Subject UUID (sub claim)
+        type: string
+      failed_login_attempts:
+        type: integer
+      full_name:
+        type: string
+      id:
+        type: string
+      is_locked:
+        type: boolean
+      is_mfa_enabled:
+        type: boolean
+      last_login_at:
+        type: string
+      role:
+        $ref: '#/definitions/domain.Role'
+      subdomain:
+        type: string
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
+  response.APIResponse:
+    properties:
+      data: {}
+      error:
+        type: string
+      meta: {}
+      success:
+        type: boolean
+    type: object
+  service.AuthResponseDTO:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+      permissions:
+        items:
+          type: string
+        type: array
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+      user:
+        $ref: '#/definitions/domain.UserAccount'
+    type: object
+  service.ChangePasswordDTO:
+    properties:
+      current_password:
+        type: string
+      new_password:
+        type: string
+    type: object
+  service.CreateUserDTO:
+    properties:
+      email:
+        type: string
+      first_name:
+        type: string
+      last_name:
+        type: string
+      password:
+        type: string
+      permissions:
+        items:
+          type: string
+        type: array
+      role:
+        $ref: '#/definitions/domain.Role'
+      subdomain:
+        type: string
+      tenant_id:
+        type: string
+      username:
+        type: string
+    type: object
+  service.ForgotPasswordDTO:
+    properties:
+      email:
+        example: principal@greenwood.edu
+        type: string
+    type: object
+  service.GrantPermissionDTO:
+    properties:
+      permissions:
+        items:
+          type: string
+        type: array
+    type: object
+  service.LoginHintDTO:
+    properties:
+      email:
+        example: mary.morgan@gmail.com
+        type: string
+    type: object
+  service.LoginRequestDTO:
+    properties:
+      password:
+        type: string
+      subdomain:
+        type: string
+      tenant_id:
+        type: string
+      username:
+        type: string
+    type: object
+  service.RefreshTokenDTO:
+    properties:
+      refresh_token:
+        type: string
+    type: object
+  service.ResetPasswordDTO:
+    properties:
+      code:
+        example: 8K2QWE
+        type: string
+      new_password:
+        example: N3w-Passw0rd!
+        type: string
+      user_id:
+        example: "395210759778336774"
+        type: string
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Login, IdP user sync, token refresh, and RBAC permission provisioning.
+  title: Skool Auth & Identity Service API
+  version: 1.0.0
+paths:
+  /auth/audit-logs:
+    get:
+      description: Retrieves paginated audit logs for logins, role escalations, and
+        sensitive mutations
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        type: integer
+      - description: Page size
+        in: query
+        name: page_size
+        type: integer
+      - description: Tenant ID (Super Admin only)
+        in: query
+        name: tenant_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.AuditLog'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Query Security Audit Trails
+      tags:
+      - Audit & Security (Super Admin / School Admin)
+  /auth/forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Emails a reset link to the account with this email at the requesting
+        school (resolved from the subdomain / X-Tenant-ID). Always returns 202, whether
+        or not the account exists.
+      parameters:
+      - description: Account email
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ForgotPasswordDTO'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Request a Password Reset Email
+      tags:
+      - Authentication (Public)
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Authentication returning signed JWT with tenant claims and RBAC
+        roles
+      parameters:
+      - description: Login Credentials
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.LoginRequestDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.AuthResponseDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Password Login
+      tags:
+      - Authentication (Public)
+  /auth/login-hint:
+    get:
+      description: Turns the signed hint token from an account email's sign-in link
+        into the account's current email, so the sign-in form can be pre-filled. The
+        token expires after 7 days and must belong to the requesting school.
+      parameters:
+      - description: Login hint token from the email link
+        in: query
+        name: token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.LoginHintDTO'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Resolve a Sign-in Link's Login Hint
+      tags:
+      - Authentication (Public)
+  /auth/me:
+    get:
+      description: Returns the signed-in user's profile. A user created in the IdP
+        after auth-service started is synced into the local database on this first
+        call.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UserAccount'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get Current Authenticated User Profile & Effective Permissions
+      tags:
+      - Authentication
+  /auth/me/password:
+    post:
+      consumes:
+      - application/json
+      description: Changes the signed-in user's password after verifying the current
+        one
+      parameters:
+      - description: Current and new password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ChangePasswordDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Change Own Password
+      tags:
+      - Authentication
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges a Refresh Token for a new Access Token
+      parameters:
+      - description: Refresh Token Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.RefreshTokenDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.AuthResponseDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Refresh Access Token
+      tags:
+      - Authentication (Public)
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Sets a new password using the user_id and code from a reset email,
+        and unlocks the account if it was locked after failed logins
+      parameters:
+      - description: Reset code and new password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ResetPasswordDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Reset Password with Emailed Code
+      tags:
+      - Authentication (Public)
+  /auth/users:
+    post:
+      consumes:
+      - application/json
+      description: Creates user account with password credentials (Super Admin / School
+        Admin)
+      parameters:
+      - description: User Provisioning Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.CreateUserDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UserAccount'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Provision a new User
+      tags:
+      - User Management (School Admin)
+  /auth/users/{id}/password-reset:
+    post:
+      description: 'Emails a reset link to a user in the administrator''s school (Super
+        Admins: any school)'
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Send a Password Reset Email to a User
+      tags:
+      - User Management (School Admin)
+  /auth/users/{id}/permissions:
+    post:
+      consumes:
+      - application/json
+      description: Assigns custom permissions to a staff member overriding default
+        role template
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Permissions List
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.GrantPermissionDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.UserAccount'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Grant Granular Permissions to a User
+      tags:
+      - RBAC & User Management (School Admin)
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and a valid JWT access token.
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

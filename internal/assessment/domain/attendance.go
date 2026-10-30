@@ -1,0 +1,153 @@
+package domain
+
+import (
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	ErrAttendanceRecordNotFound   = errors.New("attendance record not found")
+	ErrInvalidAttendanceStatus    = errors.New("invalid attendance status: must be PRESENT, ABSENT, LATE, EXCUSED, or HALF_DAY")
+	ErrInvalidAttendanceMode      = errors.New("invalid attendance mode: must be DAILY or PERIOD")
+	ErrInvalidAttendanceDate      = errors.New("attendance date is required and must be YYYY-MM-DD")
+	ErrInvalidStudentID           = errors.New("student_id is required")
+	ErrInvalidClassOrSection      = errors.New("class_id and section_id are required")
+	ErrEmptyAttendanceBatch       = errors.New("attendance batch cannot be empty")
+)
+
+type AttendanceStatus string
+
+const (
+	StatusPresent AttendanceStatus = "PRESENT"
+	StatusAbsent  AttendanceStatus = "ABSENT"
+	StatusLate    AttendanceStatus = "LATE"
+	StatusExcused AttendanceStatus = "EXCUSED"
+	StatusHalfDay AttendanceStatus = "HALF_DAY"
+)
+
+func IsValidAttendanceStatus(s AttendanceStatus) bool {
+	switch strings.ToUpper(string(s)) {
+	case string(StatusPresent), string(StatusAbsent), string(StatusLate), string(StatusExcused), string(StatusHalfDay):
+		return true
+	default:
+		return false
+	}
+}
+
+type AttendanceMode string
+
+const (
+	ModeDaily  AttendanceMode = "DAILY"
+	ModePeriod AttendanceMode = "PERIOD"
+)
+
+func IsValidAttendanceMode(m AttendanceMode) bool {
+	switch strings.ToUpper(string(m)) {
+	case string(ModeDaily), string(ModePeriod):
+		return true
+	default:
+		return false
+	}
+}
+
+// AttendanceRecord represents an individual attendance log entry
+type AttendanceRecord struct {
+	ID               string           `json:"id"`
+	SchoolID         string           `json:"school_id"`
+	StudentID        string           `json:"student_id"`
+	StudentName      string           `json:"student_name,omitempty"`
+	RollNumber       string           `json:"roll_number,omitempty"`
+	ClassID          string           `json:"class_id"`
+	ClassName        string           `json:"class_name,omitempty"`
+	SectionID        string           `json:"section_id"`
+	SectionName      string           `json:"section_name,omitempty"`
+	Date             string           `json:"date"` // YYYY-MM-DD
+	AttendanceMode   AttendanceMode   `json:"attendance_mode"`
+	PeriodID         string           `json:"period_id,omitempty"`
+	PeriodName       string           `json:"period_name,omitempty"`
+	SubjectID        string           `json:"subject_id,omitempty"`
+	SubjectName      string           `json:"subject_name,omitempty"`
+	TakenByTeacherID string           `json:"taken_by_teacher_id,omitempty"`
+	Status           AttendanceStatus `json:"status"`
+	ArrivalTime      string           `json:"arrival_time,omitempty"` // e.g. "08:15"
+	ExcuseReason     string           `json:"excuse_reason,omitempty"`
+	Remarks          string           `json:"remarks,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
+	UpdatedAt        time.Time        `json:"updated_at"`
+}
+
+func (r *AttendanceRecord) Validate() error {
+	if strings.TrimSpace(r.SchoolID) == "" {
+		return errors.New("school_id is required")
+	}
+	if strings.TrimSpace(r.StudentID) == "" {
+		return ErrInvalidStudentID
+	}
+	if strings.TrimSpace(r.ClassID) == "" || strings.TrimSpace(r.SectionID) == "" {
+		return ErrInvalidClassOrSection
+	}
+	if strings.TrimSpace(r.Date) == "" {
+		return ErrInvalidAttendanceDate
+	}
+	if r.AttendanceMode == "" {
+		r.AttendanceMode = ModeDaily
+	}
+	if !IsValidAttendanceMode(r.AttendanceMode) {
+		return ErrInvalidAttendanceMode
+	}
+	if r.Status == "" {
+		r.Status = StatusPresent
+	}
+	if !IsValidAttendanceStatus(r.Status) {
+		return ErrInvalidAttendanceStatus
+	}
+	return nil
+}
+
+// AttendanceSummary aggregates attendance statistics for a section/class on a given date
+type AttendanceSummary struct {
+	SchoolID             string  `json:"school_id"`
+	ClassID              string  `json:"class_id"`
+	ClassName            string  `json:"class_name,omitempty"`
+	SectionID            string  `json:"section_id"`
+	SectionName          string  `json:"section_name,omitempty"`
+	Date                 string  `json:"date"`
+	AttendanceMode       string  `json:"attendance_mode"`
+	TotalStudents        int     `json:"total_students"`
+	PresentCount         int     `json:"present_count"`
+	AbsentCount          int     `json:"absent_count"`
+	LateCount            int     `json:"late_count"`
+	ExcusedCount         int     `json:"excused_count"`
+	HalfDayCount         int     `json:"half_day_count"`
+	AttendancePercentage float64 `json:"attendance_percentage"`
+}
+
+// StudentAttendanceStats provides individual historical attendance metrics
+type StudentAttendanceStats struct {
+	StudentID            string  `json:"student_id"`
+	StudentName          string  `json:"student_name,omitempty"`
+	TotalDaysRecorded    int     `json:"total_days_recorded"`
+	PresentDays          int     `json:"present_days"`
+	AbsentDays           int     `json:"absent_days"`
+	LateDays             int     `json:"late_days"`
+	ExcusedDays          int     `json:"excused_days"`
+	AttendancePercentage float64 `json:"attendance_percentage"`
+	IsHighRisk           bool    `json:"is_high_risk"` // Triggered if < Threshold (e.g. 75%)
+}
+
+// LowAttendanceAlert identifies students at risk of chronic absenteeism
+type LowAttendanceAlert struct {
+	StudentID            string  `json:"student_id"`
+	StudentName          string  `json:"student_name"`
+	ClassID              string  `json:"class_id"`
+	ClassName            string  `json:"class_name"`
+	SectionID            string  `json:"section_id"`
+	SectionName          string  `json:"section_name"`
+	ParentGuardianName   string  `json:"parent_guardian_name,omitempty"`
+	ParentGuardianPhone  string  `json:"parent_guardian_phone,omitempty"`
+	AttendancePercentage float64 `json:"attendance_percentage"`
+	AbsentDays           int     `json:"absent_days"`
+	TotalDays            int     `json:"total_days"`
+	AlertLevel           string  `json:"alert_level"` // "WARNING" (< 85%), "CRITICAL" (< 75%)
+}

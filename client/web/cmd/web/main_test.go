@@ -1,0 +1,73 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/adaptor"
+	"github.com/ratanachh/skool-management/client/web/internal/config"
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/mock"
+)
+
+func TestGatewayProxyKeepsOriginalPathAndQuery(t *testing.T) {
+	var gotPath, gotQuery string
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer gateway.Close()
+
+	app := fiber.New()
+	cfg := &config.Config{
+		GatewayURL:   gateway.URL,
+		MockFallback: false,
+	}
+	app.Use("/api/v1", gatewayProxy(cfg, nil))
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/assets/public/t1/branding/logo.png?v=2", nil), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if string(body) != "ok" {
+		t.Fatalf("status %d body %q", resp.StatusCode, body)
+	}
+	if gotPath != "/api/v1/assets/public/t1/branding/logo.png" || gotQuery != "v=2" {
+		t.Errorf("gateway received path=%q query=%q", gotPath, gotQuery)
+	}
+}
+
+func TestGatewayProxyFallsBackToMockWhenOffline(t *testing.T) {
+	app := fiber.New()
+	cfg := &config.Config{
+		GatewayURL:    "http://127.0.0.1:59999", // dead offline gateway
+		DefaultTenant: "skool.app",
+		DefaultLogo:   "/api/v1/assets/public/school-logo.png",
+		DefaultColor:  "#16c589",
+		MockFallback:  true,
+	}
+	mockHandler := mock.NewHandler(cfg)
+	mockFiber := adaptor.HTTPHandler(mockHandler)
+	app.Use("/api/v1", gatewayProxy(cfg, mockFiber))
+
+	// Test mock tenant lookup fallback
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/tenants/public/lookup?subdomain=greenwood", nil), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 OK from mock fallback, got %d", resp.StatusCode)
+	}
+	var lookupResp domain.TenantLookupResponse
+	if err := json.NewDecoder(resp.Body).Decode(&lookupResp); err != nil {
+		t.Fatal(err)
+	}
+	if lookupResp.Data == nil || lookupResp.Data.SchoolName != "Greenwood International School" {
+		t.Errorf("expected Greenwood International School, got %+v", lookupResp.Data)
+	}
+}
