@@ -64,7 +64,7 @@ func (r *PostgresPayrollRepository) scanPayslip(row pgx.Row) (*domain.Payslip, e
 }
 
 func (r *PostgresPayrollRepository) GetPayslip(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE id = $1 AND school_id = $2`
 	p, err := r.scanPayslip(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -76,7 +76,7 @@ func (r *PostgresPayrollRepository) GetPayslip(ctx context.Context, schoolID str
 }
 
 func (r *PostgresPayrollRepository) GetPayslipByRunAndStaff(ctx context.Context, schoolID string, runID string, staffID string) (*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE (school_id = $1 OR $1 = '') AND payroll_run_id = $2 AND staff_id = $3`
+	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE school_id = $1 AND payroll_run_id = $2 AND staff_id = $3`
 	p, err := r.scanPayslip(r.db.QueryRow(ctx, query, schoolID, runID, staffID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -88,7 +88,7 @@ func (r *PostgresPayrollRepository) GetPayslipByRunAndStaff(ctx context.Context,
 }
 
 func (r *PostgresPayrollRepository) ListPayslipsByRun(ctx context.Context, schoolID string, runID string) ([]*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE (school_id = $1 OR $1 = '') AND payroll_run_id = $2 ORDER BY staff_name ASC`
+	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE school_id = $1 AND payroll_run_id = $2 ORDER BY staff_name ASC`
 	rows, err := r.db.Query(ctx, query, schoolID, runID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list payslips for run: %w", err)
@@ -98,7 +98,7 @@ func (r *PostgresPayrollRepository) ListPayslipsByRun(ctx context.Context, schoo
 }
 
 func (r *PostgresPayrollRepository) ListPayslipsByStaff(ctx context.Context, schoolID string, staffID string) ([]*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE (school_id = $1 OR $1 = '') AND staff_id = $2 ORDER BY period_label DESC`
+	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE school_id = $1 AND staff_id = $2 ORDER BY period_label DESC`
 	rows, err := r.db.Query(ctx, query, schoolID, staffID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list payslips for staff: %w", err)
@@ -138,7 +138,7 @@ func (r *PostgresPayrollRepository) UpdatePayslip(ctx context.Context, p *domain
 		UPDATE payslips
 		SET line_items = $2, unpaid_leave_days = $3, gross_amount = $4, total_deductions = $5,
 		    total_additions = $6, net_amount = $7, status = $8, disbursed_at = $9, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $10 OR $10 = '')
+		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		p.ID, lineItemsJSON, p.UnpaidLeaveDays, p.GrossAmount, p.TotalDeductions,

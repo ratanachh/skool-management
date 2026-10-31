@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
 // AuthCallResult is the gateway's answer to a public auth call: its HTTP status and, on failure,
@@ -83,6 +85,40 @@ func (c *GatewayClient) postPublicAuth(ctx context.Context, path string, tenantI
 		result.Error = apiResp.Error
 	}
 	return result, nil
+}
+
+// CompleteMFALogin finishes a sign-in with an authenticator code via POST /api/v1/auth/login/mfa.
+func (c *GatewayClient) CompleteMFALogin(ctx context.Context, challenge string, code string) (*domain.AuthData, error) {
+	var data domain.AuthData
+	body := map[string]string{"challenge": challenge, "code": code}
+	if err := c.callJSON(ctx, "", http.MethodPost, "/api/v1/auth/login/mfa", body, &data, nil); err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
+// StartMFAEnrollment gets the authenticator setup details via POST /api/v1/auth/login/mfa/enroll.
+func (c *GatewayClient) StartMFAEnrollment(ctx context.Context, challenge string) (*domain.MFAEnrollment, error) {
+	var enrollment domain.MFAEnrollment
+	body := map[string]string{"challenge": challenge}
+	if err := c.callJSON(ctx, "", http.MethodPost, "/api/v1/auth/login/mfa/enroll", body, &enrollment, nil); err != nil {
+		return nil, err
+	}
+	return &enrollment, nil
+}
+
+// RequestParentRegistration asks for a registration link via POST /api/v1/auth/parent-registration.
+func (c *GatewayClient) RequestParentRegistration(ctx context.Context, tenantID string, subdomain string, admissionNumber string, dateOfBirth string, email string) (*AuthCallResult, error) {
+	return c.postPublicAuth(ctx, "/api/v1/auth/parent-registration", tenantID, subdomain, map[string]string{
+		"admission_number": admissionNumber, "date_of_birth": dateOfBirth, "email": email,
+	})
+}
+
+// ConfirmParentRegistration creates the account via POST /api/v1/auth/parent-registration/confirm.
+func (c *GatewayClient) ConfirmParentRegistration(ctx context.Context, tenantID string, subdomain string, token string, firstName string, lastName string, password string) (*AuthCallResult, error) {
+	return c.postPublicAuth(ctx, "/api/v1/auth/parent-registration/confirm", tenantID, subdomain, map[string]string{
+		"token": token, "first_name": firstName, "last_name": lastName, "password": password,
+	})
 }
 
 // ResolveLoginHint turns the signed hint token from an account email's sign-in link into the

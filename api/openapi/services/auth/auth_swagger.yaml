@@ -89,8 +89,16 @@ definitions:
     properties:
       access_token:
         type: string
+      enrollment_required:
+        type: boolean
       expires_in:
         type: integer
+      mfa_challenge:
+        type: string
+      mfa_required:
+        description: Set instead of the fields above when the user must still pass
+          2FA (see POST /auth/login/mfa).
+        type: boolean
       permissions:
         items:
           type: string
@@ -107,6 +115,17 @@ definitions:
       current_password:
         type: string
       new_password:
+        type: string
+    type: object
+  service.ConfirmParentRegistrationDTO:
+    properties:
+      first_name:
+        type: string
+      last_name:
+        type: string
+      password:
+        type: string
+      token:
         type: string
     type: object
   service.CreateUserDTO:
@@ -162,9 +181,38 @@ definitions:
       username:
         type: string
     type: object
+  service.MFAEnrollDTO:
+    properties:
+      challenge:
+        type: string
+    type: object
+  service.MFAEnrollment:
+    properties:
+      secret:
+        type: string
+      uri:
+        type: string
+    type: object
+  service.MFALoginDTO:
+    properties:
+      challenge:
+        type: string
+      code:
+        type: string
+    type: object
   service.RefreshTokenDTO:
     properties:
       refresh_token:
+        type: string
+    type: object
+  service.RequestParentRegistrationDTO:
+    properties:
+      admission_number:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD
+        type: string
+      email:
         type: string
     type: object
   service.ResetPasswordDTO:
@@ -295,6 +343,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       summary: Password Login
       tags:
       - Authentication (Public)
@@ -326,6 +378,92 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Resolve a Sign-in Link's Login Hint
+      tags:
+      - Authentication (Public)
+  /auth/login/mfa:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges the challenge from POST /auth/login and a code from the
+        user's authenticator app for their tokens. A user still enrolling activates
+        their authenticator with the same code. Wrong codes count towards account
+        lockout.
+      parameters:
+      - description: Challenge and code
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.MFALoginDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.AuthResponseDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Finish signing in with an authenticator code
+      tags:
+      - Authentication (Public)
+  /auth/login/mfa/enroll:
+    post:
+      consumes:
+      - application/json
+      description: Returns the otpauth URI and secret for a user who passed their
+        password but has no authenticator yet. Refused once one is set up.
+      parameters:
+      - description: Challenge from POST /auth/login
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.MFAEnrollDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.MFAEnrollment'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Start adding an authenticator app during sign-in
       tags:
       - Authentication (Public)
   /auth/me:
@@ -391,6 +529,81 @@ paths:
       summary: Change Own Password
       tags:
       - Authentication
+  /auth/parent-registration:
+    post:
+      consumes:
+      - application/json
+      description: Emails a registration link when the admission number, date of birth
+        and guardian email match a student of the school. The answer is the same whether
+        or not they match. Only for schools with parent self-registration on.
+      parameters:
+      - description: Child's details and guardian email
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.RequestParentRegistrationDTO'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Request a parent account
+      tags:
+      - Authentication (Public)
+  /auth/parent-registration/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Creates the account and links it to the child named in the emailed
+        link. The link can't be reused.
+      parameters:
+      - description: Link token, name and password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ConfirmParentRegistrationDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Create a parent account from a registration link
+      tags:
+      - Authentication (Public)
   /auth/refresh:
     post:
       consumes:
@@ -497,6 +710,44 @@ paths:
       security:
       - BearerAuth: []
       summary: Provision a new User
+      tags:
+      - User Management (School Admin)
+  /auth/users/{id}/mfa:
+    delete:
+      description: Removes the user's authenticator so they enroll a new one at next
+        sign-in, for someone who lost theirs
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Reset a user's authenticator app
       tags:
       - User Management (School Admin)
   /auth/users/{id}/password-reset:

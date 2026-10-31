@@ -91,3 +91,39 @@ document.addEventListener('htmx:configRequest', (event) => {
     // Add custom headers to HTMX requests if needed (e.g., CSRF token)
     // event.detail.headers['X-CSRF-Token'] = ...
 });
+
+// ==========================================================================
+// Toastify Global Helper Functions
+// ==========================================================================
+function getToastManager() {
+    if (typeof toastify !== 'undefined' && toastify.ToastifyManager) {
+        if (!window.toastManager) {
+            window.toastManager = new toastify.ToastifyManager('top-center', {
+                closeButton: true,
+                duration: 2000,
+                withProgressBar: true,
+                newestOnTop: true,
+            });
+        }
+        return window.toastManager;
+    }
+    return null;
+}
+
+window.showToast = function(isSuccess, message) {
+    const mgr = getToastManager();
+    if (mgr) {
+        if (isSuccess) {
+            mgr.success('', message);
+        } else {
+            mgr.error('', message);
+        }
+    }
+};
+
+window.clearToasts = function() {
+    document.querySelectorAll('.noap-toastify-container').forEach(function(el) {
+        el.remove();
+    });
+    window.toastManager = null;
+};

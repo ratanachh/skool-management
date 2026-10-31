@@ -111,6 +111,7 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (cache.TenantCach
 				LogoURL      string `json:"logo_url"`
 				PrimaryColor string `json:"primary_color"`
 			} `json:"branding"`
+			ParentSelfRegistration bool `json:"parent_self_registration"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
@@ -123,6 +124,7 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (cache.TenantCach
 	item := cache.TenantCacheItem{
 		TenantID: body.Data.ID, Subdomain: subdomain, Name: body.Data.Name, Status: body.Data.Status,
 		LogoURL: body.Data.Branding.LogoURL, PrimaryColor: body.Data.Branding.PrimaryColor,
+		ParentSelfRegistration: body.Data.ParentSelfRegistration,
 	}
 	r.cache.SetItem(item, r.ttl)
 	return item, nil

@@ -9,9 +9,12 @@ package layouts
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
-import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
+)
 
-func SuperAdminLayout(title string, activeID string, lang string, userName ...string) templ.Component {
+func SuperAdminLayout(title string, activeID string, lang string, user navigation.UserInfo, schoolName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -29,25 +32,20 @@ func SuperAdminLayout(title string, activeID string, lang string, userName ...st
 		ctx = templ.InitializeContext(ctx)
 		templ_7745c5c3_Var1 := templ.GetChildren(ctx)
 		ctx = templ.ClearChildren(ctx)
-		name := "Global Administrator"
-		if len(userName) > 0 && userName[0] != "" {
-			name = userName[0]
-		}
 		cloud := "Skool Cloud"
-		if len(userName) > 1 && userName[1] != "" {
-			cloud = userName[1]
+		if len(schoolName) > 0 && schoolName[0] != "" {
+			cloud = schoolName[0]
 		}
-		brand := navigation.BrandInfo{
-			Title:       "Super Admin",
-			Subtitle:    cloud,
-			RoleSlug:    "superadmin",
-			IconBg:      "bg-gradient-to-br from-rose-500 to-red-600 shadow-rose-500/20",
-			IconSVGType: "server",
+		if user.RoleName == "" {
+			user.RoleName = i18n.T(lang, "role.superadmin")
+			if user.RoleName == "" || user.RoleName == "role.superadmin" {
+				user.RoleName = "Super Administrator"
+			}
 		}
-		user := navigation.UserInfo{
-			Name:     name,
-			RoleName: "Super Admin",
+		if user.Name == "" {
+			user.Name = user.RoleName
 		}
+		brand := navigation.NewSuperAdminBrand(cloud)
 		navItems := navigation.GetSuperAdminNav(activeID, lang)
 		templ_7745c5c3_Var2 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -61,6 +59,10 @@ func SuperAdminLayout(title string, activeID string, lang string, userName ...st
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script src=\"/static/js/vendor/toastify.min.js\"></script> ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Err = templ_7745c5c3_Var1.Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

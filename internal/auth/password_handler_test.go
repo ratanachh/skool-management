@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/handler"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 )
@@ -139,4 +141,67 @@ func getJSON(t *testing.T, app *fiber.App, path string, headers map[string]strin
 	var decoded map[string]any
 	_ = json.Unmarshal(raw, &decoded)
 	return resp.StatusCode, decoded
+}
+
+func TestProvisionUser_ScopedToOperator(t *testing.T) {
+	const schoolA = "tenant-school-a"
+	admin := map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": schoolA, "X-Tenant-Subdomain": "school-a"}
+
+	tests := []struct {
+		name       string
+		headers    map[string]string
+		body       string
+		wantStatus int
+		wantTenant string
+	}{
+		{name: "school admin can't create a super admin", headers: admin, body: `{"username":"evil","email":"evil@x.edu","role":"SUPER_ADMIN"}`, wantStatus: 403},
+		{name: "another tenant in the body is ignored", headers: admin, body: `{"username":"t1","email":"t1@x.edu","first_name":"T","last_name":"One","role":"TEACHER","tenant_id":"tenant-school-b","subdomain":"school-b"}`, wantStatus: 201, wantTenant: schoolA},
+		{name: "admin without a tenant is rejected", headers: map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN"}, body: `{"username":"t2","email":"t2@x.edu","role":"TEACHER"}`, wantStatus: 403},
+		{name: "teacher can't provision", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"username":"t3","email":"t3@x.edu","role":"TEACHER"}`, wantStatus: 403},
+		{name: "super admin chooses the tenant", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"username":"t4","email":"t4@x.edu","first_name":"T","last_name":"Four","password":"Str0ng!Passw0rd","role":"SCHOOL_ADMIN","tenant_id":"tenant-school-b"}`, wantStatus: 201, wantTenant: "tenant-school-b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, _ := newPasswordApp(t)
+			status, body := doJSON(t, app, "/api/v1/auth/users", tt.body, tt.headers)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body: %v)", status, tt.wantStatus, body)
+			}
+			if tt.wantTenant != "" {
+				data, _ := body["data"].(map[string]any)
+				if data["tenant_id"] != tt.wantTenant {
+					t.Errorf("tenant = %v, want %s", data["tenant_id"], tt.wantTenant)
+				}
+			}
+		})
+	}
+}
+
+func TestGrantPermissions_ScopedToOperator(t *testing.T) {
+	const schoolA = "tenant-greenwood-uuid-001"
+	admin := map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": schoolA}
+	other := map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": "tenant-other"}
+
+	tests := []struct {
+		name       string
+		headers    map[string]string
+		body       string
+		wantStatus int
+	}{
+		{name: "permission a school admin holds", headers: admin, body: `{"permissions":["grades:write"]}`, wantStatus: 200},
+		{name: "platform permission is refused", headers: admin, body: `{"permissions":["tenant:delete"]}`, wantStatus: 403},
+		{name: "user of another school is not found", headers: other, body: `{"permissions":["grades:write"]}`, wantStatus: 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, f := newPasswordApp(t)
+			if err := f.users.Save(context.Background(), &domain.UserAccount{ID: "usr-target", TenantID: schoolA, Username: "target", Email: "target@school.edu", Role: domain.RoleTeacher}); err != nil {
+				t.Fatalf("Save failed: %v", err)
+			}
+			status, body := doJSON(t, app, "/api/v1/auth/users/usr-target/permissions", tt.body, tt.headers)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body: %v)", status, tt.wantStatus, body)
+			}
+		})
+	}
 }

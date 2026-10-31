@@ -129,6 +129,9 @@ func main() {
 
 	api := app.Group("/api/v1")
 
+	// Everything below is tenant data: a request without a school stops here.
+	api.Use(middleware.RequireTenant())
+
 	// Register Attendance & Assessment Route Handlers
 	attendanceHandler := handler.NewAttendanceHTTPHandler(attendanceSvc)
 	attendanceHandler.RegisterRoutes(api)

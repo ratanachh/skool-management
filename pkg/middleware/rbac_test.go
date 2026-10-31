@@ -259,3 +259,37 @@ func TestPublicRoutesBypass_UnhappyAndHappyFlows(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireTenant(t *testing.T) {
+	tests := []struct {
+		name   string
+		path   string
+		tenant string
+		want   int
+	}{
+		{name: "request with a tenant passes", path: "/api/v1/students", tenant: "tenant-a", want: http.StatusOK},
+		{name: "request without a tenant is rejected", path: "/api/v1/students", want: http.StatusForbidden},
+		{name: "public route without a tenant passes", path: "/api/v1/bulletins/public", want: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			app.Use(func(c *fiber.Ctx) error {
+				if tt.tenant != "" {
+					c.Locals("tenant_id", tt.tenant)
+				}
+				return c.Next()
+			})
+			app.Use(middleware.RequireTenant())
+			app.Get(tt.path, func(c *fiber.Ctx) error { return c.SendStatus(http.StatusOK) })
+
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			if resp.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}

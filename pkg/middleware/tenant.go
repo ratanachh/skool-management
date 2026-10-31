@@ -18,6 +18,7 @@ var PublicRoutes = []string{
 	"/api/v1/auth/forgot-password",
 	"/api/v1/auth/reset-password",
 	"/api/v1/auth/login-hint",
+	"/api/v1/auth/parent-registration",
 	"/api/v1/tenants/public",
 	"/api/v1/admissions/public",
 	"/api/v1/bulletins/public",
@@ -191,6 +192,22 @@ func UserIdentityMiddleware(verifier TokenVerifier, gateway GatewayIdentityVerif
 			c.Locals("user_name", name)
 		}
 		setTenantLocals(c, tenantID, subdomain)
+		return c.Next()
+	}
+}
+
+// RequireTenant rejects requests with no resolved tenant on tenant-scoped services, so a valid token
+// without a school can't reach their data. That includes a super admin who hasn't named a school
+// (X-Tenant-ID or subdomain at the gateway). Public routes pass through: an anonymous caller without
+// a tenant simply finds nothing.
+func RequireTenant() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if IsPublicRoute(c.Path()) {
+			return c.Next()
+		}
+		if tenantID, _ := c.Locals("tenant_id").(string); tenantID == "" {
+			return response.Error(c, fiber.StatusForbidden, "Tenant context is required")
+		}
 		return c.Next()
 	}
 }

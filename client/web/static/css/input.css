@@ -1,5 +1,7 @@
 @import "tailwindcss";
+@import "./vendor/toastify.css";
 @source "../../views/**/*.templ";
+
 @theme {
   --color-brand-50: var(--brand-50, #f0fdf4);
   --color-brand-500: var(--brand-500, #22c55e);
@@ -11,5 +13,66 @@
 @layer base {
   body {
     @apply bg-gray-50 text-gray-900 antialiased;
+  }
+}
+
+/* =============================
+   Toastify Custom Styling
+   ============================= */
+.noap-toastify-top-center {
+  @apply !top-5 !z-[99999];
+}
+
+.noap-toastify-toast {
+  @apply !bg-zinc-900/95 !backdrop-blur-md !border !border-white/10 !rounded-2xl !px-3.5 !py-2.5 !shadow-2xl !min-w-[260px] !max-w-[420px] !w-auto !flex !items-center !gap-2;
+}
+
+.noap-toastify-toast.noap-toastify-success {
+  @apply !border-emerald-500/30;
+}
+
+.noap-toastify-toast.noap-toastify-error {
+  @apply !border-rose-500/30;
+}
+
+.noap-toastify-icon {
+  @apply !bg-transparent !p-0 !w-5 !h-5 !mr-1 !inline-flex !items-center !justify-center;
+}
+
+.noap-toastify-icon svg {
+  @apply !w-5 !h-5;
+}
+
+.noap-toastify-message {
+  @apply !text-[13px] !font-medium !text-zinc-100 !leading-snug;
+}
+
+.noap-toastify-close {
+  @apply !p-1 !text-zinc-400 !opacity-70 transition-opacity;
+}
+
+.noap-toastify-close:hover {
+  @apply !opacity-100 !bg-transparent !text-white;
+}
+
+.noap-toastify-progress-bar {
+  @apply !h-0.5 !opacity-80;
+}
+
+.noap-toastify-success .noap-toastify-progress-bar {
+  @apply !bg-emerald-500;
+}
+
+.noap-toastify-error .noap-toastify-progress-bar {
+  @apply !bg-rose-500;
+}
+
+@media (max-width: 640px) {
+  .noap-toastify-top-center {
+    @apply !top-4 !items-center !p-0;
+  }
+
+  .noap-toastify-toast {
+    @apply !w-[calc(100vw-32px)] !max-w-[calc(100vw-32px)] !mx-auto !rounded-2xl !my-0;
   }
 }

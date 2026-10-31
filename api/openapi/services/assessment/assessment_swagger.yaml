@@ -32,6 +32,37 @@ definitions:
     - StatusLate
     - StatusExcused
     - StatusHalfDay
+  domain.AttendanceSummary:
+    properties:
+      absent_count:
+        type: integer
+      attendance_mode:
+        type: string
+      attendance_percentage:
+        type: number
+      class_id:
+        type: string
+      class_name:
+        type: string
+      date:
+        type: string
+      excused_count:
+        type: integer
+      half_day_count:
+        type: integer
+      late_count:
+        type: integer
+      present_count:
+        type: integer
+      school_id:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      total_students:
+        type: integer
+    type: object
   domain.ExamType:
     enum:
     - MID_TERM
@@ -77,6 +108,17 @@ definitions:
     - ScaleTypeLetter
     - ScaleTypeGPA
     - ScaleTypePercentage
+  domain.SchoolAttendanceSummary:
+    properties:
+      date:
+        type: string
+      sections:
+        items:
+          $ref: '#/definitions/domain.AttendanceSummary'
+        type: array
+      total:
+        $ref: '#/definitions/domain.AttendanceSummary'
+    type: object
   response.APIResponse:
     properties:
       data: {}
@@ -671,6 +713,50 @@ paths:
       security:
       - BearerAuth: []
       summary: Get student attendance rate and history statistics
+      tags:
+      - attendance
+  /attendance/summary:
+    get:
+      description: Attendance counts per class section and in total for one date.
+        Sections with no records that day are left out. Each student counts once a
+        day.
+      parameters:
+      - description: Date (YYYY-MM-DD), in the school's timezone
+        in: query
+        name: date
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolAttendanceSummary'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get school-wide attendance for a day
       tags:
       - attendance
   /exams:

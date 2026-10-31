@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -24,6 +25,12 @@ func setupTestAssessmentApp(attRepo domain.AttendanceRepository, assessRepo doma
 			tenantID = "tenant-greenwood-uuid-001"
 		}
 		c.Locals("tenant_id", tenantID)
+		c.Locals("user_id", "usr-admin")
+		role := c.Get("X-Test-Role")
+		if role == "" {
+			role = "SCHOOL_ADMIN"
+		}
+		c.Locals("user_role", role)
 		return c.Next()
 	})
 
@@ -115,5 +122,75 @@ func TestAssessmentHTTPHandler_AssignmentsAndExamsFlow(t *testing.T) {
 	eResp, err := app.Test(eReq)
 	if err != nil || eResp.StatusCode != fiber.StatusCreated {
 		t.Fatalf("POST /exams failed with status %d (err: %v)", eResp.StatusCode, err)
+	}
+}
+
+func TestAssessmentRoutes_RoleChecks(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		role   string
+		want   int
+	}{
+		{name: "student can't write attendance", method: "POST", path: "/api/v1/attendance/batch", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "parent can't read school-wide attendance", method: "GET", path: "/api/v1/attendance", role: "PARENT", want: fiber.StatusForbidden},
+		{name: "student can't read low-attendance alerts", method: "GET", path: "/api/v1/attendance/alerts/low-attendance", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "student can't create an assignment", method: "POST", path: "/api/v1/assignments", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "student can't record marks", method: "POST", path: "/api/v1/exams/ex-1/marksheet", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "teacher reads attendance", method: "GET", path: "/api/v1/attendance", role: "TEACHER", want: fiber.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestAssessmentApp(newMockAttendanceRepository(), newMockAssessmentRepository())
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("X-Test-Role", tt.role)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			if resp.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}
+
+func TestGetSchoolAttendanceSummary(t *testing.T) {
+	tests := []struct {
+		name string
+		date string
+		want int
+	}{
+		{name: "valid date", date: "2026-10-31", want: fiber.StatusOK},
+		{name: "missing date", date: "", want: fiber.StatusBadRequest},
+		{name: "malformed date", date: "31-10-2026", want: fiber.StatusBadRequest},
+		{name: "injection attempt", date: "2026-10-31'--", want: fiber.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestAssessmentApp(newMockAttendanceRepository(), newMockAssessmentRepository())
+			resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/attendance/summary?date="+url.QueryEscape(tt.date), nil))
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+			if tt.want != fiber.StatusOK {
+				return
+			}
+			var body struct {
+				Data domain.SchoolAttendanceSummary `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			total := body.Data.Total
+			// (8 present + 5 present + 2 late + 2 half days * 0.5) / 20 students
+			if total.TotalStudents != 20 || total.PresentCount != 13 || total.AbsentCount != 2 || total.AttendancePercentage != 80 || len(body.Data.Sections) != 2 {
+				t.Errorf("unexpected summary: %+v", body.Data)
+			}
+		})
 	}
 }

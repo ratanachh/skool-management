@@ -31,6 +31,10 @@ type AuthData struct {
 	TokenType    string      `json:"token_type"`
 	User         UserAccount `json:"user"`
 	Permissions  []string    `json:"permissions"`
+	// Set instead of the tokens when the user must still pass 2FA.
+	MFARequired        bool   `json:"mfa_required,omitempty"`
+	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
+	MFAChallenge       string `json:"mfa_challenge,omitempty"`
 }
 
 // AuthResponse represents the API gateway response wrapper.

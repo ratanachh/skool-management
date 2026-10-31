@@ -241,6 +241,34 @@ func (s *AttendanceService) GetStudentAttendanceStats(ctx context.Context, schoo
 	}, nil
 }
 
+// GetSchoolAttendanceSummary returns a school's attendance for date (YYYY-MM-DD), per section and in
+// total. The caller names the date because "today" depends on the school's timezone.
+func (s *AttendanceService) GetSchoolAttendanceSummary(ctx context.Context, schoolID string, date string) (*domain.SchoolAttendanceSummary, error) {
+	if _, err := time.Parse("2006-01-02", date); err != nil {
+		return nil, domain.ErrInvalidAttendanceDate
+	}
+	sections, err := s.repo.ListSectionAttendanceSummaries(ctx, schoolID, date)
+	if err != nil {
+		return nil, err
+	}
+
+	summary := &domain.SchoolAttendanceSummary{
+		Date:     date,
+		Total:    domain.AttendanceSummary{SchoolID: schoolID, Date: date},
+		Sections: sections,
+	}
+	for _, section := range sections {
+		summary.Total.TotalStudents += section.TotalStudents
+		summary.Total.PresentCount += section.PresentCount
+		summary.Total.AbsentCount += section.AbsentCount
+		summary.Total.LateCount += section.LateCount
+		summary.Total.ExcusedCount += section.ExcusedCount
+		summary.Total.HalfDayCount += section.HalfDayCount
+	}
+	summary.Total.CalculatePercentage()
+	return summary, nil
+}
+
 func (s *AttendanceService) GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*domain.AttendanceSummary, error) {
 	if date == "" {
 		date = time.Now().Format("2006-01-02")

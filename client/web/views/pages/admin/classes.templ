@@ -1,70 +1,130 @@
 package admin
 
 import (
+	"fmt"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Classes(lang string, userName ...string) {
-	@layouts.AdminLayout(i18n.T(lang, "nav.classes"), "classes", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "admin.classes.title"), i18n.T(lang, "admin.classes.subtitle")) {
-			<button class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20 flex items-center gap-2">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
-				{ i18n.T(lang, "common.addNew") }
-			</button>
-		}
+templ Classes(page layouts.AdminContext, data ClassesData) {
+	{{ lang := page.Lang }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.classes"), "classes", page) {
+		<div x-data="{ showAddClass: false, showAddSection: false }" class="space-y-6 sm:space-y-8">
+			@ui.PageHeader(i18n.T(lang, "admin.classes.title"), i18n.T(lang, "admin.classes.subtitle")) {
+				<div class="flex items-center gap-2">
+					<button type="button" @click="showAddSection = true" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">{ i18n.T(lang, "admin.classes.addSection") }</button>
+					<button type="button" @click="showAddClass = true" class={ primaryButtonClass }>{ i18n.T(lang, "admin.classes.addClass") }</button>
+				</div>
+			}
 
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-			@ui.StatCard(i18n.T(lang, "admin.stats.classes"), "142", "Active this term", true, "book-open", "amber")
-			@ui.StatCard("Classrooms Utilized", "38 / 42", "90% capacity", true, "library", "blue")
-			@ui.StatCard("Avg Class Size", "22", "Students per class", true, "users", "emerald")
-			@ui.StatCard("Semester Status", "Week 8", "Midterm period", true, "calendar", "indigo")
-		</div>
-
-		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm text-zinc-300">
-					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
-						<tr>
-							<th class="px-6 py-4">Class / Course</th>
-							<th class="px-6 py-4">Instructor</th>
-							<th class="px-6 py-4">Schedule</th>
-							<th class="px-6 py-4">Room</th>
-							<th class="px-6 py-4">Enrolled</th>
-							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.status") }</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-white/5">
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">
-								<div>Advanced Physics 101</div>
-								<div class="text-xs text-zinc-500">PHY-301 • Section A</div>
-							</td>
-							<td class="px-6 py-4 text-zinc-300">Sarah Jenkins</td>
-							<td class="px-6 py-4 text-zinc-300">Mon, Wed, Fri (09:00 - 10:30)</td>
-							<td class="px-6 py-4 font-mono text-xs text-blue-400">Room 402</td>
-							<td class="px-6 py-4 text-zinc-300">24 / 28</td>
-							<td class="px-6 py-4 text-right">
-								@ui.Badge(i18n.T(lang, "common.active"), "success")
-							</td>
-						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">
-								<div>Calculus BC</div>
-								<div class="text-xs text-zinc-500">MTH-401 • Section B</div>
-							</td>
-							<td class="px-6 py-4 text-zinc-300">Michael Chen</td>
-							<td class="px-6 py-4 text-zinc-300">Tue, Thu (10:00 - 11:30)</td>
-							<td class="px-6 py-4 font-mono text-xs text-blue-400">Room 205</td>
-							<td class="px-6 py-4 text-zinc-300">26 / 30</td>
-							<td class="px-6 py-4 text-right">
-								@ui.Badge(i18n.T(lang, "common.active"), "success")
-							</td>
-						</tr>
-					</tbody>
-				</table>
+			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+				if data.Loaded {
+					@ui.StatCard(i18n.T(lang, "admin.stats.classes"), formatCount(len(data.Classes)), "", true, "book-open", "amber")
+					@ui.StatCard(i18n.T(lang, "admin.classes.statSections"), formatCount(len(data.Sections)), "", true, "library", "blue")
+				} else {
+					@ui.StatCard(i18n.T(lang, "admin.stats.classes"), "—", i18n.T(lang, "admin.unavailableShort"), false, "book-open", "amber")
+					@ui.StatCard(i18n.T(lang, "admin.classes.statSections"), "—", i18n.T(lang, "admin.unavailableShort"), false, "library", "blue")
+				}
+				if data.Stats != nil {
+					@ui.StatCard(i18n.T(lang, "admin.classes.statEnrolled"), formatCount(data.Stats.Active), "", true, "users", "emerald")
+				} else {
+					@ui.StatCard(i18n.T(lang, "admin.classes.statEnrolled"), "—", i18n.T(lang, "admin.unavailableShort"), false, "users", "emerald")
+				}
 			</div>
+
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+				if !data.Loaded {
+					@unavailableNotice(lang)
+				} else if len(data.Classes) == 0 {
+					@emptyNotice(i18n.T(lang, "admin.classes.empty"))
+				} else {
+					<div class="overflow-x-auto">
+						<table class="w-full text-left text-sm text-zinc-300">
+							<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+								<tr>
+									<th class="px-6 py-4">{ i18n.T(lang, "admin.classes.classSection") }</th>
+									<th class="px-6 py-4">{ i18n.T(lang, "admin.classes.homeroomTeacher") }</th>
+									<th class="px-6 py-4">{ i18n.T(lang, "common.room") }</th>
+									<th class="px-6 py-4 text-right">{ i18n.T(lang, "admin.classes.enrolled") }</th>
+								</tr>
+							</thead>
+							<tbody class="divide-y divide-white/5">
+								for _, row := range sectionRows(data) {
+									<tr class="hover:bg-white/[0.02] transition-colors">
+										<td class="px-6 py-4 font-semibold text-white">
+											<div>{ row.ClassName }</div>
+											<div class="text-xs text-zinc-500">
+												{ row.ClassCode }
+												if row.HasSection {
+													• { row.SectionName }
+												} else {
+													• { i18n.T(lang, "admin.classes.noSections") }
+												}
+											</div>
+										</td>
+										<td class="px-6 py-4">{ orDash(row.Teacher) }</td>
+										<td class="px-6 py-4 font-mono text-xs">{ orDash(row.Room) }</td>
+										<td class="px-6 py-4 text-right">
+											if row.HasSection {
+												if data.Stats != nil {
+													{ fmt.Sprintf("%d / %d", row.Enrolled, row.Capacity) }
+												} else {
+													{ fmt.Sprintf("— / %d", row.Capacity) }
+												}
+											} else {
+												—
+											}
+										</td>
+									</tr>
+								}
+							</tbody>
+						</table>
+					</div>
+				}
+			</div>
+
+			@modal("showAddClass", i18n.T(lang, "admin.classes.addClass")) {
+				<form hx-post="/admin/classes" hx-target="#add-class-error" class="space-y-4">
+					<div id="add-class-error"></div>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+						@textField(i18n.T(lang, "common.name"), "name", "text", "", true)
+						@textField(i18n.T(lang, "admin.classes.code"), "code", "text", "", true)
+						@textField(i18n.T(lang, "admin.classes.gradeLevel"), "grade_level", "number", "", true)
+						@textField(i18n.T(lang, "admin.classes.description"), "description", "text", "", false)
+					</div>
+					@formActions(lang, "showAddClass")
+				</form>
+			}
+
+			@modal("showAddSection", i18n.T(lang, "admin.classes.addSection")) {
+				<form hx-post="/admin/sections" hx-target="#add-section-error" class="space-y-4">
+					<div id="add-section-error"></div>
+					<div>
+						<label for="field-class_id" class={ labelClass }>{ i18n.T(lang, "admin.students.class") }</label>
+						<select id="field-class_id" name="class_id" required class={ inputClass }>
+							for _, class := range data.Classes {
+								<option value={ class.ID }>{ class.Name }</option>
+							}
+						</select>
+					</div>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+						@textField(i18n.T(lang, "common.name"), "name", "text", "", true)
+						@textField(i18n.T(lang, "admin.classes.capacity"), "capacity", "number", "", true)
+						@textField(i18n.T(lang, "common.room"), "room_number", "text", "", false)
+						<div>
+							<label for="field-head_teacher_id" class={ labelClass }>{ i18n.T(lang, "admin.classes.homeroomTeacher") }</label>
+							<select id="field-head_teacher_id" name="head_teacher_id" class={ inputClass }>
+								<option value="">{ i18n.T(lang, "admin.form.notAssigned") }</option>
+								for _, teacher := range data.Teachers {
+									<option value={ homeroomTeacherRef(teacher) }>{ teacher.FullName() }</option>
+								}
+							</select>
+						</div>
+					</div>
+					@formActions(lang, "showAddSection")
+				</form>
+			}
 		</div>
 	}
 }

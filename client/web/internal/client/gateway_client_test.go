@@ -381,6 +381,76 @@ func TestGatewayClient_ToggleMaintenance(t *testing.T) {
 			t.Fatalf("unexpected maintenance config: %+v", res)
 		}
 	})
+
+	t.Run("GetClusterHealth with MockMode returns all healthy services", func(t *testing.T) {
+		gc := client.NewGatewayClient(&config.Config{MockMode: true}, nil)
+		health, err := gc.GetClusterHealth(context.Background())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(health) != 10 {
+			t.Fatalf("expected 10 cluster services, got %d", len(health))
+		}
+		for _, svc := range health {
+			if svc.Status != "Healthy" {
+				t.Errorf("expected service %s to be Healthy in mock mode, got %s", svc.Name, svc.Status)
+			}
+		}
+	})
+
+	t.Run("GetClusterHealth live probing marks unreachable services as Offline", func(t *testing.T) {
+		// Start a fake server acting as auth-service only
+		authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":  "ready",
+				"service": "auth-service",
+				"checks": map[string]any{
+					"postgres": map[string]any{"status": "up", "latency_ms": 1},
+					"nats":     map[string]any{"status": "up", "latency_ms": 2},
+				},
+			})
+		}))
+		defer authServer.Close()
+
+		t.Setenv("AUTH_SERVICE_URL", authServer.URL)
+		t.Setenv("GATEWAY_URL", "http://127.0.0.1:59998") // non-listening port -> offline
+		t.Setenv("TENANT_SERVICE_URL", "http://127.0.0.1:59997")
+		t.Setenv("ACADEMIC_SERVICE_URL", "http://127.0.0.1:59996")
+		t.Setenv("MEMBER_SERVICE_URL", "http://127.0.0.1:59995")
+		t.Setenv("ASSESSMENT_SERVICE_URL", "http://127.0.0.1:59994")
+		t.Setenv("NOTIFICATION_SERVICE_URL", "http://127.0.0.1:59993")
+		t.Setenv("FINANCE_SERVICE_URL", "http://127.0.0.1:59992")
+
+		gc := client.NewGatewayClient(&config.Config{MockMode: false}, nil)
+		health, err := gc.GetClusterHealth(context.Background())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+
+		var authStatus, gatewayStatus, postgresStatus string
+		for _, svc := range health {
+			if svc.Name == "Authentication & Identity Service" {
+				authStatus = svc.Status
+			}
+			if svc.Name == "API Gateway & Auth Proxy" {
+				gatewayStatus = svc.Status
+			}
+			if svc.Name == "PostgreSQL Multi-Tenant Shards" {
+				postgresStatus = svc.Status
+			}
+		}
+
+		if authStatus != "Healthy" {
+			t.Errorf("expected Auth Service to be Healthy, got %s", authStatus)
+		}
+		if gatewayStatus != "Offline" {
+			t.Errorf("expected unreachable Gateway to be Offline, got %s", gatewayStatus)
+		}
+		if postgresStatus != "Healthy" {
+			t.Errorf("expected Postgres to be Healthy from auth report, got %s", postgresStatus)
+		}
+	})
 }
 
 

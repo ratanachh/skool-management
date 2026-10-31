@@ -129,12 +129,12 @@ func (c *Client) LoginDirectGrant(ctx context.Context, username, password string
 
 	sessionID, sessionToken, err := c.createSession(ctx, username)
 	if err != nil {
-		return nil, fmt.Errorf("zitadel authentication failed: %w", err)
+		return nil, fmt.Errorf("zitadel authentication failed: %w", classifyLoginError(err))
 	}
 
 	sessionToken, err = c.checkPassword(ctx, sessionID, sessionToken, password)
 	if err != nil {
-		return nil, fmt.Errorf("zitadel authentication failed: %w", err)
+		return nil, fmt.Errorf("zitadel authentication failed: %w", classifyLoginError(err))
 	}
 
 	code, err := c.finalizeAuthRequest(ctx, authRequestID, sessionID, sessionToken)
@@ -143,6 +143,18 @@ func (c *Client) LoginDirectGrant(ctx context.Context, username, password string
 	}
 
 	return c.exchangeCode(ctx, code, p.verifier)
+}
+
+// classifyLoginError marks the failures that mean the credentials themselves were rejected, by
+// Zitadel's error IDs (confirmed against a live v4.19.4 instance). Anything else stays unmarked,
+// so an outage or a misconfiguration is never mistaken for a wrong password.
+func classifyLoginError(err error) error {
+	var apiErr *APIError
+	if errors.Is(err, ErrUserNotFoundByEmail) || (errors.As(err, &apiErr) && (apiErr.ID == "COMMAND-3M0fs" || apiErr.ID == "QUERY-Dfbg2")) {
+		// COMMAND-3M0fs: wrong password; QUERY-Dfbg2: no user with this login name.
+		return fmt.Errorf("%w: %w", iamclaims.ErrInvalidCredentials, err)
+	}
+	return err
 }
 
 // beginAuthRequest starts a standard OIDC authorization_code+PKCE request and returns the
@@ -218,7 +230,8 @@ func (c *Client) createSession(ctx context.Context, loginName string) (sessionID
 	}
 	userID, lookupErr := c.findUserIDByEmail(ctx, loginName)
 	if lookupErr != nil {
-		return "", "", fmt.Errorf("%w (email lookup: %v)", err, lookupErr)
+		// Only the lookup's error: if it failed, the "not found" above proves nothing about the email.
+		return "", "", fmt.Errorf("email lookup: %w", lookupErr)
 	}
 	return c.createSessionFor(ctx, map[string]any{"userId": userID})
 }
@@ -271,7 +284,7 @@ func (c *Client) checkPassword(ctx context.Context, sessionID, sessionToken, pas
 	var result sessionCheckResponse
 	path := fmt.Sprintf("/v2/sessions/%s", url.PathEscape(sessionID))
 	if err := c.doJSON(ctx, http.MethodPatch, path, body, &result); err != nil {
-		return "", fmt.Errorf("invalid username or password: %w", err)
+		return "", fmt.Errorf("password check failed: %w", err)
 	}
 	_ = sessionToken // the latest token (from this response) always supersedes the one passed in.
 	return result.SessionToken, nil

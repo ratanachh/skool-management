@@ -7,11 +7,11 @@ import (
 )
 
 var (
-	ErrLessonPlanNotFound           = errors.New("lesson plan not found")
-	ErrInvalidLessonPlanTitle       = errors.New("lesson plan title, teacher, subject, class, and academic year are required")
-	ErrInvalidCompletionPercentage  = errors.New("completion percentage must be between 0 and 100")
-	ErrMaterialNotFound             = errors.New("study material not found")
-	ErrInvalidMaterialTitle         = errors.New("study material title, file URL, subject, and teacher are required")
+	ErrLessonPlanNotFound          = errors.New("lesson plan not found")
+	ErrInvalidLessonPlanTitle      = errors.New("lesson plan title, teacher, subject, class, and academic year are required")
+	ErrInvalidCompletionPercentage = errors.New("completion percentage must be between 0 and 100")
+	ErrMaterialNotFound            = errors.New("study material not found")
+	ErrInvalidMaterialTitle        = errors.New("study material title, file URL, subject, and teacher are required")
 )
 
 type LessonPlanStatus string
@@ -88,30 +88,30 @@ func (l *LessonPlan) Validate() error {
 
 // StudyMaterial represents a published or scheduled educational digital resource
 type StudyMaterial struct {
-	ID             string         `json:"id"`
-	SchoolID       string         `json:"school_id"`
-	TeacherID      string         `json:"teacher_id"`
-	TeacherName    string         `json:"teacher_name,omitempty"`
-	ClassID        string         `json:"class_id,omitempty"`
-	ClassName      string         `json:"class_name,omitempty"`
-	SectionID      string         `json:"section_id,omitempty"`
-	SectionName    string         `json:"section_name,omitempty"`
-	SubjectID      string         `json:"subject_id"`
-	SubjectName    string         `json:"subject_name,omitempty"`
-	LessonPlanID   string         `json:"lesson_plan_id,omitempty"`
-	Title          string         `json:"title"`
-	Description    string         `json:"description,omitempty"`
-	MaterialType   MaterialType   `json:"material_type"`
-	FileURL        string         `json:"file_url"`
-	FileSizeBytes  int64          `json:"file_size_bytes"`
-	MimeType       string         `json:"mime_type,omitempty"`
-	UnitChapter    string         `json:"unit_chapter,omitempty"`
-	Topic          string         `json:"topic,omitempty"`
-	Status         MaterialStatus `json:"status"`
-	PublishAt      *time.Time     `json:"publish_at,omitempty"`
-	DownloadCount  int            `json:"download_count"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
+	ID            string         `json:"id"`
+	SchoolID      string         `json:"school_id"`
+	TeacherID     string         `json:"teacher_id"`
+	TeacherName   string         `json:"teacher_name,omitempty"`
+	ClassID       string         `json:"class_id,omitempty"`
+	ClassName     string         `json:"class_name,omitempty"`
+	SectionID     string         `json:"section_id,omitempty"`
+	SectionName   string         `json:"section_name,omitempty"`
+	SubjectID     string         `json:"subject_id"`
+	SubjectName   string         `json:"subject_name,omitempty"`
+	LessonPlanID  string         `json:"lesson_plan_id,omitempty"`
+	Title         string         `json:"title"`
+	Description   string         `json:"description,omitempty"`
+	MaterialType  MaterialType   `json:"material_type"`
+	FileURL       string         `json:"file_url"`
+	FileSizeBytes int64          `json:"file_size_bytes"`
+	MimeType      string         `json:"mime_type,omitempty"`
+	UnitChapter   string         `json:"unit_chapter,omitempty"`
+	Topic         string         `json:"topic,omitempty"`
+	Status        MaterialStatus `json:"status"`
+	PublishAt     *time.Time     `json:"publish_at,omitempty"`
+	DownloadCount int            `json:"download_count"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 func (m *StudyMaterial) Validate() error {

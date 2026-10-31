@@ -22,13 +22,14 @@ type TenantResolver interface {
 
 // TenantLookupDTO is the public school-discovery payload (branding for the login screen).
 type TenantLookupDTO struct {
-	TenantID      string `json:"tenant_id"`
-	Subdomain     string `json:"subdomain"`
-	SchoolName    string `json:"school_name"`
-	Status        string `json:"status"`
-	PrimaryColor  string `json:"primary_color"`
-	LogoURL       string `json:"logo_url"`
-	IsCachedInRAM bool   `json:"is_cached_in_ram"`
+	TenantID               string `json:"tenant_id"`
+	Subdomain              string `json:"subdomain"`
+	SchoolName             string `json:"school_name"`
+	Status                 string `json:"status"`
+	PrimaryColor           string `json:"primary_color"`
+	LogoURL                string `json:"logo_url"`
+	ParentSelfRegistration bool   `json:"parent_self_registration"`
+	IsCachedInRAM          bool   `json:"is_cached_in_ram"`
 }
 
 // TenantLookupService resolves school subdomains from the tenant database (cached with a TTL).
@@ -54,6 +55,7 @@ func (s *TenantLookupService) Lookup(ctx context.Context, subdomain string) (*Te
 	return &TenantLookupDTO{
 		TenantID: tenant.TenantID, Subdomain: tenant.Subdomain, SchoolName: tenant.Name,
 		Status: tenant.Status, PrimaryColor: tenant.PrimaryColor, LogoURL: tenant.LogoURL,
-		IsCachedInRAM: fromCache,
+		ParentSelfRegistration: tenant.ParentSelfRegistration,
+		IsCachedInRAM:          fromCache,
 	}, nil
 }

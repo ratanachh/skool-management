@@ -25,16 +25,21 @@ tailwind:
 	npx @tailwindcss/cli -i ./static/css/input.css -o ./static/css/output.css --minify
 
 vendor:
-	@if [ ! -d "node_modules" ]; then npm install; fi
+	@if [ ! -d "node_modules" ]; then yarn install; fi
 	@mkdir -p ./static/js/vendor
+	@mkdir -p ./static/css/vendor
 	@cp ./node_modules/htmx.org/dist/htmx.esm.min.js ./static/js/vendor/
 	@cp ./node_modules/alpinejs/dist/cdn.min.js ./static/js/vendor/alpine.min.js
+	@cp ./node_modules/@andreasnicolaou/toastify/dist/index.umd.min.js ./static/js/vendor/toastify.min.js
+	@cp ./node_modules/@andreasnicolaou/toastify/dist/styles.css ./static/css/vendor/toastify.css 
 
 clean:
 	rm -rf bin/
 	rm -f static/css/output.css
+	rm -rf static/css/vendor/
 	rm -rf static/js/vendor/
 	rm -rf tmp/
+	rm -rf node_modules
 
 kill-dev:
 	@echo "Stopping running dev processes..."

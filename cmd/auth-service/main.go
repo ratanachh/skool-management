@@ -20,9 +20,12 @@ import (
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/health"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -97,6 +100,16 @@ func main() {
 	go relay.Run(appCtx)
 
 	authSvc := service.NewAuthService(cfg, userRepo, auditRepo, userRepo, outboxStore)
+	serviceSigner := servicetoken.NewSigner(cfg.Internal.ServiceSecret, "auth-service")
+	registrationMailer := mailer.NewSMTPMailer(cfg.SMTP)
+	if !registrationMailer.Enabled() {
+		pkgLogger.Warn("No SMTP host configured: parent registration links won't be emailed")
+	}
+	authSvc.UseAccessPolicies(
+		tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner),
+		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),
+		registrationMailer,
+	)
 	// Own timeout, not the setup ctx above: by this point DB connect + migrations + NATS stream
 	// setup may have already consumed most of that budget, and provisioning several demo users
 	// against a remote IAM (especially Zitadel's multi-step session/user-creation calls) needs

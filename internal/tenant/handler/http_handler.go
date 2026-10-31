@@ -1,7 +1,10 @@
 package handler
 
 import (
+	"context"
+	"errors"
 	"strconv"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
@@ -19,6 +22,16 @@ func NewTenantHandler(svc *service.TenantService) *TenantHandler {
 	return &TenantHandler{svc: svc}
 }
 
+// canAccessTenant reports whether the caller may act on tenantID: their own school, or any school
+// for a super admin. Others get a 404 so a tenant's existence isn't revealed.
+func canAccessTenant(c *fiber.Ctx, tenantID string) bool {
+	if role, _ := c.Locals("user_role").(string); authDomain.Role(role) == authDomain.RoleSuperAdmin {
+		return true
+	}
+	callerTenant, _ := c.Locals("tenant_id").(string)
+	return callerTenant != "" && callerTenant == tenantID
+}
+
 func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 	tenants := router.Group("/tenants")
 
@@ -30,9 +43,110 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 	tenants.Get("/", middleware.RequireRole(authDomain.RoleSuperAdmin), h.ListTenants)
 	tenants.Patch("/:id/status", middleware.RequireRole(authDomain.RoleSuperAdmin), h.UpdateStatus)
 
+	// A school admin's own school. Registered before "/:id" so "me" isn't read as a tenant ID.
+	tenants.Get("/me", middleware.RequirePermission(authDomain.PermTenantRead), h.GetMyTenant)
+	tenants.Patch("/me", middleware.RequirePermission(authDomain.PermSettingsWrite), h.UpdateMyTenant)
+
 	// School Admin & Staff Tenant Operations
 	tenants.Get("/:id", middleware.RequirePermission(authDomain.PermTenantRead), h.GetTenantByID)
 	tenants.Post("/:id/onboarding", middleware.RequirePermission(authDomain.PermTenantWrite), h.CompleteOnboarding)
+}
+
+// RegisterInternalRoutes mounts the reads other services make with a service token. router must
+// already require one (middleware.RequireServiceToken), which also supplies the tenant.
+func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/tenant/policies", h.GetTenantPolicies)
+}
+
+// GetMyTenant godoc
+// @Summary      Get the caller's school
+// @Description  Returns the profile, branding, regional defaults and policies of the school the caller belongs to, taken from their verified identity
+// @Tags         Tenants
+// @Security     BearerAuth
+// @Produce      json
+// @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Router       /tenants/me [get]
+func (h *TenantHandler) GetMyTenant(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	tenantID, _ := c.Locals("tenant_id").(string)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusForbidden, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	return response.Success(c, tenant)
+}
+
+// UpdateMyTenant godoc
+// @Summary      Update the caller's school settings
+// @Description  Partially updates profile, branding, regional defaults and policies of the caller's own school. Subdomain, status, plan and quotas can't be changed here.
+// @Tags         Tenants
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        payload body domain.TenantSettingsUpdate true "Fields to change"
+// @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /tenants/me [patch]
+func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	tenantID, _ := c.Locals("tenant_id").(string)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusForbidden, "Tenant context is required")
+	}
+	var update domain.TenantSettingsUpdate
+	if err := c.BodyParser(&update); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	tenant, err := h.svc.UpdateSettings(ctx, tenantID, update)
+	switch {
+	case err == nil:
+		return response.Success(c, tenant)
+	case errors.Is(err, domain.ErrTenantNotFound):
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	case isSettingsValidationError(err):
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	default:
+		return response.Error(c, fiber.StatusInternalServerError, "Failed to update school settings")
+	}
+}
+
+// isSettingsValidationError separates a bad request from a storage failure, whose message shouldn't
+// reach the client.
+func isSettingsValidationError(err error) bool {
+	var validation *domain.ValidationError
+	return errors.As(err, &validation)
+}
+
+// GetTenantPolicies returns the access policies of the tenant named by the service token. Internal
+// only: never routed by the gateway.
+func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	defer cancel()
+
+	tenantID, _ := c.Locals("tenant_id").(string)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if err != nil {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	return response.Success(c, tenant.Policies)
 }
 
 // RegisterTenant godoc
@@ -105,6 +219,9 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 // @Router       /tenants/{id} [get]
 func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
 	id := c.Params("id")
+	if !canAccessTenant(c, id) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
 	tenant, err := h.svc.GetTenantByID(c.Context(), id)
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
@@ -118,7 +235,7 @@ func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
 // @Tags         Tenant Discovery (Public)
 // @Produce      json
 // @Param        subdomain path string true "School subdomain"
-// @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
+// @Success      200 {object} response.APIResponse{data=domain.PublicTenant}
 // @Failure      404 {object} response.APIResponse
 // @Router       /tenants/public/{subdomain} [get]
 func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
@@ -127,7 +244,7 @@ func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "School subdomain not found")
 	}
-	return response.Success(c, tenant)
+	return response.Success(c, tenant.Public())
 }
 
 // UpdateStatus godoc
@@ -170,9 +287,13 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Router       /tenants/{id}/onboarding [post]
 func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 	id := c.Params("id")
+	if !canAccessTenant(c, id) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
 	var dto service.OnboardingProgressDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid payload")

@@ -51,7 +51,7 @@ func (r *PostgresFinanceRepository) CreatePayment(ctx context.Context, p *domain
 }
 
 func (r *PostgresFinanceRepository) GetPayment(ctx context.Context, schoolID string, id string) (*domain.Payment, error) {
-	query := `SELECT ` + paymentColumns + ` FROM payments WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + paymentColumns + ` FROM payments WHERE id = $1 AND school_id = $2`
 	p, err := r.scanPayment(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -66,7 +66,7 @@ func (r *PostgresFinanceRepository) ListPaymentsByInvoice(ctx context.Context, s
 	query := `
 		SELECT ` + paymentColumns + `
 		FROM payments
-		WHERE (school_id = $1 OR $1 = '') AND invoice_id = $2
+		WHERE school_id = $1 AND invoice_id = $2
 		ORDER BY paid_at DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, invoiceID)
@@ -81,7 +81,7 @@ func (r *PostgresFinanceRepository) ListPayments(ctx context.Context, schoolID s
 	query := `
 		SELECT ` + paymentColumns + `
 		FROM payments
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (student_id = $2 OR $2 = '')
 		  AND ($3 = '' OR paid_at >= $3::date)
 		  AND ($4 = '' OR paid_at < ($4::date + INTERVAL '1 day'))
@@ -116,7 +116,7 @@ func scanPaymentRows(rows pgx.Rows) ([]*domain.Payment, error) {
 
 func (r *PostgresFinanceRepository) UpdatePaymentStatus(ctx context.Context, schoolID string, id string, status domain.PaymentStatus) error {
 	tag, err := r.db.Exec(ctx, `
-		UPDATE payments SET status = $2, updated_at = NOW() WHERE id = $1 AND (school_id = $3 OR $3 = '')
+		UPDATE payments SET status = $2, updated_at = NOW() WHERE id = $1 AND school_id = $3
 	`, id, string(status), schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to update payment status: %w", err)
@@ -146,7 +146,7 @@ func (r *PostgresFinanceRepository) ListReminderLogs(ctx context.Context, school
 	rows, err := r.db.Query(ctx, `
 		SELECT id, school_id, invoice_id, channel, COALESCE(sent_to_contact, ''), COALESCE(triggered_by_user_id, ''), created_at
 		FROM fee_reminder_logs
-		WHERE (school_id = $1 OR $1 = '') AND invoice_id = $2
+		WHERE school_id = $1 AND invoice_id = $2
 		ORDER BY created_at DESC
 	`, schoolID, invoiceID)
 	if err != nil {

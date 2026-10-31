@@ -124,7 +124,7 @@ func insertLineItems(ctx context.Context, tx pgx.Tx, schoolID string, invoiceID 
 }
 
 func (r *PostgresFinanceRepository) GetInvoice(ctx context.Context, schoolID string, id string) (*domain.Invoice, error) {
-	query := `SELECT ` + invoiceColumns + ` FROM invoices WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + invoiceColumns + ` FROM invoices WHERE id = $1 AND school_id = $2`
 	inv, err := r.scanInvoice(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -144,7 +144,7 @@ func (r *PostgresFinanceRepository) ListInvoices(ctx context.Context, schoolID s
 	query := `
 		SELECT ` + invoiceColumns + `
 		FROM invoices
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (student_id = $2 OR $2 = '')
 		  AND (class_id = $3 OR $3 = '')
 		  AND (status = $4 OR $4 = '')
@@ -210,7 +210,7 @@ func updateInvoiceTx(ctx context.Context, tx pgx.Tx, inv *domain.Invoice) error 
 		SET sub_total = $2, discount_total = $3, late_fine_total = $4, total_amount = $5,
 		    amount_paid = $6, amount_due = $7, status = $8, cancelled_reason = $9, cancelled_at = $10,
 		    updated_at = NOW()
-		WHERE id = $1 AND (school_id = $11 OR $11 = '')
+		WHERE id = $1 AND school_id = $11
 	`,
 		inv.ID, inv.SubTotal, inv.DiscountTotal, inv.LateFineTotal, inv.TotalAmount,
 		inv.AmountPaid, inv.AmountDue, string(inv.Status), nullIfEmpty(inv.CancelledReason), inv.CancelledAt, inv.SchoolID,
@@ -253,7 +253,7 @@ func (r *PostgresFinanceRepository) ListOverdueCandidates(ctx context.Context, s
 	query := `
 		SELECT ` + invoiceColumns + `
 		FROM invoices
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND status IN ('PENDING', 'PARTIALLY_PAID', 'OVERDUE')
 		  AND amount_due > 0
 	`
@@ -281,7 +281,7 @@ func (r *PostgresFinanceRepository) ListDefaulters(ctx context.Context, schoolID
 			period_label, due_date, amount_due,
 			COALESCE(guardian_name, ''), COALESCE(guardian_phone, ''), COALESCE(guardian_email, '')
 		FROM invoices
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (class_id = $2 OR $2 = '')
 		  AND status IN ('PENDING', 'PARTIALLY_PAID', 'OVERDUE')
 		  AND amount_due > 0
@@ -322,7 +322,7 @@ func (r *PostgresFinanceRepository) GetCollectionSummary(ctx context.Context, sc
 			COALESCE(SUM(late_fine_total), 0), COUNT(*),
 			COUNT(*) FILTER (WHERE status = 'PAID')
 		FROM invoices
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND ($2 = '' OR issue_date >= $2::date)
 		  AND ($3 = '' OR issue_date <= $3::date)
 	`, schoolID, startDate, endDate).Scan(
@@ -336,7 +336,7 @@ func (r *PostgresFinanceRepository) GetCollectionSummary(ctx context.Context, sc
 	err = r.db.QueryRow(ctx, `
 		SELECT COALESCE(SUM(amount), 0), COUNT(*)
 		FROM payments
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND status = 'CONFIRMED'
 		  AND ($2 = '' OR paid_at >= $2::date)
 		  AND ($3 = '' OR paid_at < ($3::date + INTERVAL '1 day'))

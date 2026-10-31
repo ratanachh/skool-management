@@ -139,6 +139,15 @@ definitions:
     - LineItemBonus
     - LineItemOvertime
     - LineItemAdjustment
+  domain.SectionEnrollment:
+    properties:
+      class_id:
+        type: string
+      count:
+        type: integer
+      section_id:
+        type: string
+    type: object
   domain.StaffRole:
     enum:
     - TEACHER
@@ -153,6 +162,21 @@ definitions:
     - StaffRoleAccountant
     - StaffRoleStaff
     - StaffRoleCounselor
+  domain.StaffStats:
+    properties:
+      by_role:
+        additionalProperties:
+          type: integer
+        type: object
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      department_count:
+        type: integer
+      total:
+        type: integer
+    type: object
   domain.StaffStatus:
     enum:
     - ACTIVE
@@ -163,6 +187,21 @@ definitions:
     - StaffStatusActive
     - StaffStatusOnLeave
     - StaffStatusTerminated
+  domain.StudentStats:
+    properties:
+      active:
+        type: integer
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      sections:
+        items:
+          $ref: '#/definitions/domain.SectionEnrollment'
+        type: array
+      total:
+        type: integer
+    type: object
   domain.StudentStatus:
     enum:
     - ENROLLED
@@ -537,6 +576,8 @@ definitions:
         items:
           type: string
         type: array
+      user_id:
+        type: string
     type: object
   service.UpdateStudentDTO:
     properties:
@@ -1434,6 +1475,19 @@ paths:
         in: query
         name: status
         type: string
+      - description: Search name, email or employee code
+        in: query
+        name: q
+        type: string
+      - description: Page number. Sending page, page_size or q returns a paginated
+          response
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -1807,6 +1861,39 @@ paths:
       summary: List PTM appointments addressed to me
       tags:
       - academic-operations
+  /staff/stats:
+    get:
+      description: Staff totals by status and role, plus the number of departments,
+        without loading the directory
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.StaffStats'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get staff directory statistics
+      tags:
+      - staff
   /student/leave-requests:
     get:
       description: Lists the authenticated STUDENT's own submitted leave/absence excuse
@@ -2157,6 +2244,39 @@ paths:
       security:
       - BearerAuth: []
       summary: Batch promote entire class or section
+      tags:
+      - students
+  /students/stats:
+    get:
+      description: Student totals by status and active enrollment per class section,
+        without loading the directory
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.StudentStats'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student directory statistics
       tags:
       - students
 schemes:

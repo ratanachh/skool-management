@@ -8,7 +8,12 @@ type TenantRepository interface {
 	FindByID(ctx context.Context, id string) (*SchoolTenant, error)
 	FindBySubdomain(ctx context.Context, subdomain string) (*SchoolTenant, error)
 	List(ctx context.Context, status TenantStatus, offset, limit int) ([]*SchoolTenant, int64, error)
+	// FindByIDForUpdate reads a tenant and locks its row until the surrounding transaction ends.
+	FindByIDForUpdate(ctx context.Context, id string) (*SchoolTenant, error)
 	Update(ctx context.Context, tenant *SchoolTenant) error
+	// UpdateSettings writes only the fields a school manages itself, so it can't overwrite a
+	// concurrent platform change to status, plan or quota.
+	UpdateSettings(ctx context.Context, tenant *SchoolTenant) error
 	Delete(ctx context.Context, id string) error
 	ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error)
 }

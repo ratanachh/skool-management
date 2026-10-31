@@ -1,92 +1,146 @@
 package admin
 
 import (
+	"fmt"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Settings(lang string, userName ...string) {
-	@layouts.AdminLayout(i18n.T(lang, "nav.settings"), "settings", lang, userName...) {
+templ Settings(page layouts.AdminContext, data SettingsData) {
+	{{
+		lang := page.Lang
+		school := data.School
+	}}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.settings"), "settings", page) {
 		@ui.PageHeader(i18n.T(lang, "admin.settings.title"), i18n.T(lang, "admin.settings.subtitle"))
+		<div id="settings-result" class="empty:hidden"></div>
 
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-			<!-- Institution Profile Card -->
 			<div class="lg:col-span-2 space-y-6">
-				@ui.Card("Institution Information", "Primary school profile and public subdomain details") {
-					<div class="space-y-4">
+				@ui.Card(i18n.T(lang, "admin.settings.profileTitle"), i18n.T(lang, "admin.settings.profileSubtitle")) {
+					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+						<input type="hidden" name="section" value="profile"/>
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-							<div>
-								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">School Name</label>
-								<input type="text" value="Greenwood High School" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
-							</div>
-							<div>
-								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Domain Subdomain</label>
-								<div class="flex items-center">
-									<input type="text" value="greenwood" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-l-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
-									<span class="px-3.5 py-2.5 bg-zinc-800 border border-l-0 border-white/10 rounded-r-xl text-sm text-zinc-400 font-mono">.skool.app</span>
-								</div>
-							</div>
+							@textField(i18n.T(lang, "admin.settings.schoolName"), "name", "text", school.Name, true)
+							@textField(i18n.T(lang, "admin.settings.registrationNumber"), "registration_number", "text", school.RegistrationNo, false)
+							@textField(i18n.T(lang, "admin.settings.contactEmail"), "email", "email", school.Email, true)
+							@textField(i18n.T(lang, "common.phone"), "phone", "tel", school.Phone, false)
 						</div>
-						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-							<div>
-								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Contact Email</label>
-								<input type="email" value="principal@greenwood.edu" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+						@textField(i18n.T(lang, "admin.form.address"), "address", "text", school.Address, false)
+						@saveButton(lang)
+					</form>
+				}
+
+				@ui.Card(i18n.T(lang, "admin.settings.brandingTitle"), i18n.T(lang, "admin.settings.brandingSubtitle")) {
+					<div class="space-y-6">
+						<form hx-post="/admin/settings/logo" hx-encoding="multipart/form-data" hx-target="#settings-result" class="flex flex-col sm:flex-row sm:items-end gap-4">
+							if logo := page.SafeLogoURL(); logo != "" {
+								<img src={ logo } alt="" class="w-16 h-16 rounded-xl object-contain bg-white/5"/>
+							}
+							<div class="flex-1">
+								<label for="field-logo" class={ labelClass }>{ i18n.T(lang, "admin.settings.logo") }</label>
+								<input id="field-logo" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required class={ inputClass }/>
+								<p class="text-xs text-zinc-500 mt-1">{ i18n.T(lang, "admin.settings.logoHint") }</p>
 							</div>
-							<div>
-								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">Phone Number</label>
-								<input type="text" value="+1 (555) 234-5678" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+							<button type="submit" class="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">{ i18n.T(lang, "admin.settings.upload") }</button>
+						</form>
+						<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+							<input type="hidden" name="section" value="branding"/>
+							<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+								@colorField(i18n.T(lang, "admin.settings.primaryColor"), "primary_color", colorOrDefault(school.Branding.PrimaryColor, "#2563EB"))
+								@colorField(i18n.T(lang, "admin.settings.accentColor"), "accent_color", colorOrDefault(school.Branding.AccentColor, "#3B82F6"))
 							</div>
-						</div>
-						<div class="pt-2 flex justify-end">
-							<button class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20">
-								{ i18n.T(lang, "common.save") }
-							</button>
-						</div>
+							@textField(i18n.T(lang, "admin.settings.motto"), "school_motto", "text", school.Branding.SchoolMotto, false)
+							@saveButton(lang)
+						</form>
 					</div>
 				}
 
-				@ui.Card("Academic Terms & Grading System", "Define active academic calendars, terms, and GPA scale") {
-					<div class="space-y-4">
-						<div class="flex items-center justify-between p-3.5 rounded-xl bg-zinc-900/60 border border-white/5">
-							<div>
-								<div class="font-semibold text-white text-sm">Fall Semester 2026 (Active)</div>
-								<div class="text-xs text-zinc-400 mt-0.5">Aug 20, 2026 - Dec 18, 2026</div>
-							</div>
-							@ui.Badge(i18n.T(lang, "common.active"), "success")
+				@ui.Card(i18n.T(lang, "admin.settings.regionalTitle"), i18n.T(lang, "admin.settings.regionalSubtitle")) {
+					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+						<input type="hidden" name="section" value="regional"/>
+						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+							@selectField(i18n.T(lang, "admin.settings.country"), "country", countryOptions, school.Regional.Country)
+							@selectField(i18n.T(lang, "admin.settings.currency"), "currency", currencyOptions, school.Regional.Currency)
+							@selectField(i18n.T(lang, "admin.settings.timezone"), "timezone", timezoneOptions, school.Regional.Timezone)
+							@selectField(i18n.T(lang, "admin.settings.language"), "default_language", languageOptions, school.Regional.DefaultLanguage)
 						</div>
-						<div class="flex items-center justify-between p-3.5 rounded-xl bg-zinc-900/60 border border-white/5">
-							<div>
-								<div class="font-semibold text-white text-sm">Spring Semester 2027 (Upcoming)</div>
-								<div class="text-xs text-zinc-400 mt-0.5">Jan 12, 2027 - May 28, 2027</div>
-							</div>
-							@ui.Badge(i18n.T(lang, "common.pending"), "neutral")
+						@saveButton(lang)
+					</form>
+				}
+
+				@ui.Card(i18n.T(lang, "admin.settings.termsTitle"), i18n.T(lang, "admin.settings.termsSubtitle")) {
+					if !data.TermsLoaded {
+						@unavailableNotice(lang)
+					} else if data.Year == nil {
+						@emptyNotice(i18n.T(lang, "admin.settings.noActiveYear"))
+					} else {
+						<div class="space-y-3">
+							<p class="text-sm font-semibold text-white">{ data.Year.Name }</p>
+							if len(data.Terms) == 0 {
+								@emptyNotice(i18n.T(lang, "admin.settings.noTerms"))
+							}
+							for _, term := range data.Terms {
+								<div class="flex items-center justify-between p-3.5 rounded-xl bg-zinc-900/60 border border-white/5">
+									<div>
+										<div class="font-semibold text-white text-sm">{ term.Name }</div>
+										<div class="text-xs text-zinc-400 mt-0.5">{ formatDate(&term.StartDate) } – { formatDate(&term.EndDate) }</div>
+									</div>
+									if term.IsCurrent {
+										@ui.Badge(i18n.T(lang, "common.active"), "success")
+									}
+								</div>
+							}
 						</div>
-					</div>
+					}
 				}
 			</div>
 
-			<!-- Security & Policies Side -->
 			<div class="space-y-6">
-				@ui.Card("Security & Permissions", "Tenant role enforcement and multi-factor auth") {
-					<div class="space-y-4">
-						<div class="flex items-center justify-between">
-							<div>
-								<div class="text-sm font-medium text-white">Require 2FA for Staff</div>
-								<div class="text-xs text-zinc-500">Enforce OTP on teacher sign-ins</div>
-							</div>
-							<input type="checkbox" checked class="w-4 h-4 accent-blue-600 rounded" />
-						</div>
-						<div class="flex items-center justify-between">
-							<div>
-								<div class="text-sm font-medium text-white">Parent Portal Self-Register</div>
-								<div class="text-xs text-zinc-500">Allow parents to link via Student ID</div>
-							</div>
-							<input type="checkbox" checked class="w-4 h-4 accent-blue-600 rounded" />
-						</div>
-					</div>
+				@ui.Card(i18n.T(lang, "admin.settings.policiesTitle"), i18n.T(lang, "admin.settings.policiesSubtitle")) {
+					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+						<input type="hidden" name="section" value="policies"/>
+						@policyToggle("require_staff_2fa", i18n.T(lang, "admin.settings.require2FA"), i18n.T(lang, "admin.settings.require2FAHint"), school.Policies.RequireStaff2FA)
+						@policyToggle("parent_self_registration", i18n.T(lang, "admin.settings.parentSignup"), i18n.T(lang, "admin.settings.parentSignupHint"), school.Policies.ParentSelfRegistration)
+						@saveButton(lang)
+					</form>
+				}
+
+				@ui.Card(i18n.T(lang, "admin.settings.planTitle"), i18n.T(lang, "admin.settings.planSubtitle")) {
+					<dl>
+						@detailRow(i18n.T(lang, "admin.settings.subdomain"), school.Subdomain)
+						@detailRow(i18n.T(lang, "admin.settings.plan"), orDash(school.PlanID))
+						@detailRow(i18n.T(lang, "common.status"), statusLabel(lang, school.Status))
+						@detailRow(i18n.T(lang, "admin.settings.maxStudents"), formatCount(school.Quota.MaxStudents))
+						@detailRow(i18n.T(lang, "admin.settings.maxTeachers"), formatCount(school.Quota.MaxTeachers))
+						@detailRow(i18n.T(lang, "admin.settings.storage"), fmt.Sprintf("%s MB", formatCount(int(school.Quota.MaxStorageMB))))
+					</dl>
 				}
 			</div>
 		</div>
 	}
+}
+
+templ saveButton(lang string) {
+	<div class="pt-2 flex justify-end">
+		<button type="submit" class={ primaryButtonClass }>{ i18n.T(lang, "common.save") }</button>
+	</div>
+}
+
+templ colorField(label string, name string, value string) {
+	<div>
+		<label for={ "field-" + name } class={ labelClass }>{ label }</label>
+		<input id={ "field-" + name } type="color" name={ name } value={ value } class="w-full h-11 p-1 bg-zinc-900 border border-white/10 rounded-xl cursor-pointer"/>
+	</div>
+}
+
+templ policyToggle(name string, label string, hint string, checked bool) {
+	<label class="flex items-start justify-between gap-4 cursor-pointer">
+		<span>
+			<span class="block text-sm font-medium text-white">{ label }</span>
+			<span class="block text-xs text-zinc-500 mt-0.5">{ hint }</span>
+		</span>
+		<input type="checkbox" name={ name } value="true" checked?={ checked } class="mt-0.5 w-4 h-4 accent-blue-600 rounded shrink-0"/>
+	</label>
 }

@@ -94,12 +94,26 @@ func (r *PostgresTenantRepository) Save(ctx context.Context, tenant *domain.Scho
 	return nil
 }
 
+const tenantColumns = `id, name, subdomain, custom_domain, registration_no, email, phone, address,
+	       status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at,
+	       COALESCE(country, 'US'), COALESCE(currency, 'USD'), COALESCE(timezone, 'UTC'), default_language,
+	       require_staff_2fa, parent_self_registration`
+
 func (r *PostgresTenantRepository) FindByID(ctx context.Context, id string) (*domain.SchoolTenant, error) {
 	query := `
-	SELECT id, name, subdomain, custom_domain, registration_no, email, phone, address,
-	       status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at
+	SELECT ` + tenantColumns + `
 	FROM tenants
 	WHERE id = $1;
+	`
+	return r.scanTenant(r.db.QueryRow(ctx, query, id))
+}
+
+func (r *PostgresTenantRepository) FindByIDForUpdate(ctx context.Context, id string) (*domain.SchoolTenant, error) {
+	query := `
+	SELECT ` + tenantColumns + `
+	FROM tenants
+	WHERE id = $1
+	FOR UPDATE;
 	`
 	return r.scanTenant(r.db.QueryRow(ctx, query, id))
 }
@@ -107,8 +121,7 @@ func (r *PostgresTenantRepository) FindByID(ctx context.Context, id string) (*do
 func (r *PostgresTenantRepository) FindBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
 	subdomain = strings.ToLower(strings.TrimSpace(subdomain))
 	query := `
-	SELECT id, name, subdomain, custom_domain, registration_no, email, phone, address,
-	       status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at
+	SELECT ` + tenantColumns + `
 	FROM tenants
 	WHERE subdomain = $1 or custom_domain = $1;
 	`
@@ -123,8 +136,7 @@ func (r *PostgresTenantRepository) List(ctx context.Context, status domain.Tenan
 	}
 
 	query := `
-	SELECT id, name, subdomain, custom_domain, registration_no, email, phone, address,
-	       status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at
+	SELECT ` + tenantColumns + `
 	FROM tenants
 	WHERE ($1 = '' OR status = $1)
 	ORDER BY created_at DESC
@@ -152,6 +164,33 @@ func (r *PostgresTenantRepository) List(ctx context.Context, status domain.Tenan
 
 func (r *PostgresTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
 	return r.Save(ctx, tenant)
+}
+
+func (r *PostgresTenantRepository) UpdateSettings(ctx context.Context, tenant *domain.SchoolTenant) error {
+	brandingBytes, err := json.Marshal(tenant.Branding)
+	if err != nil {
+		return fmt.Errorf("failed to encode tenant branding: %w", err)
+	}
+
+	query := `
+	UPDATE tenants SET
+		name = $2, email = $3, phone = $4, address = $5, registration_no = $6, branding_json = $7,
+		country = $8, currency = $9, timezone = $10, default_language = $11,
+		require_staff_2fa = $12, parent_self_registration = $13, updated_at = NOW()
+	WHERE id = $1;
+	`
+	tag, err := r.db.Exec(ctx, query,
+		tenant.ID, tenant.Name, tenant.Email, tenant.Phone, tenant.Address, tenant.RegistrationNo, brandingBytes,
+		tenant.Regional.Country, tenant.Regional.Currency, tenant.Regional.Timezone, tenant.Regional.DefaultLanguage,
+		tenant.Policies.RequireStaff2FA, tenant.Policies.ParentSelfRegistration,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update tenant settings: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrTenantNotFound
+	}
+	return nil
 }
 
 func (r *PostgresTenantRepository) Delete(ctx context.Context, id string) error {
@@ -189,6 +228,8 @@ func (r *PostgresTenantRepository) scanTenant(row rowScanner) (*domain.SchoolTen
 	err := row.Scan(
 		&t.ID, &t.Name, &t.Subdomain, &customDomain, &regNo, &t.Email, &phone, &addr,
 		&statusStr, &planID, &quotaBytes, &brandingBytes, &onboardingStep, &t.TrialEndsAt, &t.CreatedAt, &t.UpdatedAt,
+		&t.Regional.Country, &t.Regional.Currency, &t.Regional.Timezone, &t.Regional.DefaultLanguage,
+		&t.Policies.RequireStaff2FA, &t.Policies.ParentSelfRegistration,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

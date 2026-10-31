@@ -155,6 +155,11 @@ func main() {
 
 	// Register Domain API Routes
 	api := app.Group("/api/v1")
+	// Internal routes for other services. They need a service token, not a user token, and are never
+	// routed by the API gateway.
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(cfg.Internal.ServiceSecret, "tenant-service")))
+	tenantHandler.RegisterInternalRoutes(internal)
+
 	tenantHandler.RegisterRoutes(api)
 	platformHandler.RegisterRoutes(api)
 	planHandler.RegisterRoutes(api)

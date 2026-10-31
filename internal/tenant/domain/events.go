@@ -5,6 +5,7 @@ const (
 	EventTenantRegistered      = "tenant.school.registered.v1"
 	EventTenantOnboardingSteps = "tenant.school.onboarding_step_completed.v1"
 	EventTenantStatusChanged   = "tenant.school.status_changed.v1"
+	EventTenantSettingsUpdated = "tenant.school.settings_updated.v1"
 )
 
 // TenantRegisteredPayload backs EventTenantRegistered.
@@ -26,4 +27,11 @@ type TenantOnboardingStepPayload struct {
 type TenantStatusChangedPayload struct {
 	TenantID  string `json:"tenant_id"`
 	NewStatus string `json:"new_status"`
+}
+
+// TenantSettingsUpdatedPayload backs EventTenantSettingsUpdated.
+type TenantSettingsUpdatedPayload struct {
+	TenantID  string `json:"tenant_id"`
+	Name      string `json:"name"`
+	Subdomain string `json:"subdomain"`
 }

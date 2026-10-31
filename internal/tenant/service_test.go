@@ -89,6 +89,14 @@ func (m *mockTenantRepository) FindByID(ctx context.Context, id string) (*domain
 	return t, nil
 }
 
+func (m *mockTenantRepository) FindByIDForUpdate(ctx context.Context, id string) (*domain.SchoolTenant, error) {
+	return m.FindByID(ctx, id)
+}
+
+func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *domain.SchoolTenant) error {
+	return m.Update(ctx, tenant)
+}
+
 func (m *mockTenantRepository) FindBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

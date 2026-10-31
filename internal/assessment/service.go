@@ -15,17 +15,17 @@ type AttendanceRecord struct {
 	StudentID string    `json:"student_id"`
 	ClassID   string    `json:"class_id"`
 	SectionID string    `json:"section_id"`
-	Date      string    `json:"date"` // YYYY-MM-DD
+	Date      string    `json:"date"`   // YYYY-MM-DD
 	Status    string    `json:"status"` // PRESENT, ABSENT, LATE, EXCUSED
 	Remarks   string    `json:"remarks,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 type BatchAttendanceDTO struct {
-	SchoolID  string            `json:"school_id"`
-	ClassID   string            `json:"class_id"`
-	SectionID string            `json:"section_id"`
-	Date      string            `json:"date"`
+	SchoolID  string             `json:"school_id"`
+	ClassID   string             `json:"class_id"`
+	SectionID string             `json:"section_id"`
+	Date      string             `json:"date"`
 	Records   []StudentStatusDTO `json:"records"`
 }
 
@@ -50,11 +50,11 @@ type Assignment struct {
 }
 
 type ExamGrade struct {
-	StudentID     string  `json:"student_id"`
-	SubjectName   string  `json:"subject_name"`
-	Score         float64 `json:"score"`
-	MaxScore      float64 `json:"max_score"`
-	GradeLetter   string  `json:"grade_letter"`
+	StudentID   string  `json:"student_id"`
+	SubjectName string  `json:"subject_name"`
+	Score       float64 `json:"score"`
+	MaxScore    float64 `json:"max_score"`
+	GradeLetter string  `json:"grade_letter"`
 }
 
 type AssessmentService struct {

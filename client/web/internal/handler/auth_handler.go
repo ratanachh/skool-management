@@ -47,6 +47,7 @@ func (h *AuthHandler) SetupRoutes(router fiber.Router) {
 	router.Get("/login", h.GetLogin)
 	router.Post("/login", h.PostLogin)
 	router.Post("/logout", h.PostLogout)
+	h.setupAccessPolicyRoutes(router)
 	router.Get("/forgot-password", h.GetForgotPassword)
 	router.Post("/forgot-password", h.PostForgotPassword)
 	router.Get("/reset-password", h.GetResetPassword)
@@ -214,7 +215,13 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	}
 
 	var authResp domain.AuthResponse
-	if err := json.NewDecoder(resp.Body).Decode(&authResp); err != nil || !authResp.Success || authResp.Data == nil || authResp.Data.AccessToken == "" {
+	if err := json.NewDecoder(resp.Body).Decode(&authResp); err != nil || !authResp.Success || authResp.Data == nil {
+		return Render(c, auth.Login(h.cfg, tenantData, 2, i18n.T(lang, "invalidCredentials"), lang, username))
+	}
+	if authResp.Data.MFARequired && authResp.Data.MFAChallenge != "" {
+		return h.beginTwoFactor(c, authResp.Data, tenantSubdomain)
+	}
+	if authResp.Data.AccessToken == "" {
 		return Render(c, auth.Login(h.cfg, tenantData, 2, i18n.T(lang, "invalidCredentials"), lang, username))
 	}
 

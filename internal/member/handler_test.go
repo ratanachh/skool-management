@@ -2,9 +2,11 @@ package member_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -149,4 +151,90 @@ func TestMemberHTTPHandler_StudentAdmissionsAndPromotions(t *testing.T) {
 	if err != nil || progResp.StatusCode != fiber.StatusOK {
 		t.Fatalf("GET /students/:id/progressions failed with status %d", progResp.StatusCode)
 	}
+}
+
+func TestStaffBankDetails_OnlyForMemberWrite(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		role       string
+		wantSecret bool
+	}{
+		{name: "teacher list hides bank details", path: "/api/v1/staff", role: "TEACHER"},
+		{name: "admin list hides bank details", path: "/api/v1/staff", role: "SCHOOL_ADMIN"},
+		{name: "teacher profile hides bank details", path: "/api/v1/staff/st-1", role: "TEACHER"},
+		{name: "admin profile shows bank details", path: "/api/v1/staff/st-1", role: "SCHOOL_ADMIN", wantSecret: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// A fresh repository each time: the mock returns shared pointers, the real one fresh rows.
+			repo := newMockMemberRepository()
+			if err := repo.CreateStaff(context.Background(), &domain.StaffMember{
+				ID: "st-1", SchoolID: "tenant-greenwood-uuid-001", EmployeeCode: "E1", FirstName: "A", LastName: "B", Email: "a@b.edu",
+				BankAccountNumber: "000-SECRET-111", BankName: "ABA", BankAccountHolderName: "A B",
+			}); err != nil {
+				t.Fatalf("CreateStaff failed: %v", err)
+			}
+			app := setupTestMemberApp(repo)
+
+			req := httptest.NewRequest("GET", tt.path, nil)
+			req.Header.Set("X-User-Role", tt.role)
+			resp, err := app.Test(req)
+			if err != nil || resp.StatusCode != 200 {
+				t.Fatalf("status = %v, err = %v", resp.StatusCode, err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if got := strings.Contains(string(body), "000-SECRET-111"); got != tt.wantSecret {
+				t.Errorf("bank number present = %v, want %v", got, tt.wantSecret)
+			}
+		})
+	}
+}
+
+func TestStudentRoutes_StatsAndPaging(t *testing.T) {
+	repo := newMockMemberRepository()
+	app := setupTestMemberApp(repo)
+
+	t.Run("stats is not read as a student ID", func(t *testing.T) {
+		resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/students/stats", nil))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("status = %v, err = %v", resp.StatusCode, err)
+		}
+	})
+	t.Run("staff stats is not read as a staff ID", func(t *testing.T) {
+		resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/staff/stats", nil))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("status = %v, err = %v", resp.StatusCode, err)
+		}
+	})
+
+	decodeMeta := func(t *testing.T, path string) map[string]any {
+		t.Helper()
+		resp, err := app.Test(httptest.NewRequest("GET", path, nil))
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("status = %v, err = %v", resp.StatusCode, err)
+		}
+		var body struct {
+			Meta map[string]any `json:"meta"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return body.Meta
+	}
+	t.Run("plain list stays unpaged for memberclient", func(t *testing.T) {
+		if meta := decodeMeta(t, "/api/v1/students"); meta != nil {
+			t.Errorf("meta = %v, want none", meta)
+		}
+	})
+	t.Run("page parameter returns metadata", func(t *testing.T) {
+		if meta := decodeMeta(t, "/api/v1/students?page=2&page_size=500"); meta["page"] != float64(2) || meta["page_size"] != float64(20) {
+			t.Errorf("meta = %v, want page 2 and the oversized page_size bounded to 20", meta)
+		}
+	})
+	t.Run("search returns metadata", func(t *testing.T) {
+		if meta := decodeMeta(t, "/api/v1/staff?q=ann"); meta["page"] != float64(1) {
+			t.Errorf("meta = %v", meta)
+		}
+	})
 }

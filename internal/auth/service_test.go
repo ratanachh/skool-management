@@ -58,10 +58,14 @@ func newAuthServiceForTest(cfg *config.Config, identityClient service.IdentityCl
 	return service.NewAuthServiceWithClient(cfg, identityClient, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, &mockOutboxAppender{})
 }
 
+// mockTOTPCode is the only authenticator code mockIdentityClient accepts.
+const mockTOTPCode = "123456"
+
 // mockIdentityClient mocks the IAM provider client for isolated unit testing
 type mockIdentityClient struct {
-	mu    sync.RWMutex
-	users map[string]string // username -> externalID
+	totpEnrolled map[string]bool
+	mu           sync.RWMutex
+	users        map[string]string // username -> externalID
 
 	// Password flows (see password_test.go).
 	resetRequests     []resetRequest
@@ -73,6 +77,7 @@ type mockIdentityClient struct {
 
 func newMockIdentityClient() *mockIdentityClient {
 	return &mockIdentityClient{
+		totpEnrolled: map[string]bool{},
 		users: map[string]string{
 			"sarah.teacher":   "kc-teacher-uuid-003",
 			"alex.student":    "kc-student-uuid-004",
@@ -85,7 +90,7 @@ func newMockIdentityClient() *mockIdentityClient {
 
 func (m *mockIdentityClient) LoginDirectGrant(ctx context.Context, username, password string) (*iamclaims.TokenResponse, error) {
 	if username == "" || password == "" || strings.Contains(password, "Wrong") {
-		return nil, errors.New("invalid credentials")
+		return nil, iamclaims.ErrInvalidCredentials
 	}
 
 	role := "STUDENT"
@@ -116,6 +121,40 @@ func (m *mockIdentityClient) LoginDirectGrant(ctx context.Context, username, pas
 		RefreshExpiresIn: 86400,
 		TokenType:        "Bearer",
 	}, nil
+}
+
+func (m *mockIdentityClient) HasTOTP(ctx context.Context, userID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.totpEnrolled[userID], nil
+}
+
+func (m *mockIdentityClient) RegisterTOTP(ctx context.Context, userID string) (string, string, error) {
+	return "otpauth://totp/Skool:" + userID + "?secret=MOCKSECRET", "MOCKSECRET", nil
+}
+
+func (m *mockIdentityClient) VerifyTOTPRegistration(ctx context.Context, userID string, code string) error {
+	if code != mockTOTPCode {
+		return iamclaims.ErrInvalidOTP
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.totpEnrolled[userID] = true
+	return nil
+}
+
+func (m *mockIdentityClient) CheckTOTP(ctx context.Context, userID string, code string) error {
+	if code != mockTOTPCode {
+		return iamclaims.ErrInvalidOTP
+	}
+	return nil
+}
+
+func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.totpEnrolled, userID)
+	return nil
 }
 
 func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
@@ -923,10 +962,10 @@ type realisticIdentityClient struct {
 
 func (m *realisticIdentityClient) LoginDirectGrant(ctx context.Context, identifier, password string) (*iamclaims.TokenResponse, error) {
 	if identifier != m.username && identifier != m.email {
-		return nil, errors.New("invalid credentials")
+		return nil, iamclaims.ErrInvalidCredentials
 	}
 	if password == "" || strings.Contains(password, "Wrong") {
-		return nil, errors.New("invalid credentials")
+		return nil, iamclaims.ErrInvalidCredentials
 	}
 	claims := iamclaims.TokenClaims{
 		UserID:          m.externalID,
@@ -1055,4 +1094,24 @@ func TestAuthService_EventsAppendedForEveryWiredAction(t *testing.T) {
 			t.Errorf("unexpected payload: %+v", payload)
 		}
 	})
+}
+
+func (f *fakeListUsersClient) HasTOTP(ctx context.Context, userID string) (bool, error) {
+	return false, nil
+}
+
+func (f *fakeListUsersClient) RegisterTOTP(ctx context.Context, userID string) (string, string, error) {
+	return "", "", nil
+}
+
+func (f *fakeListUsersClient) VerifyTOTPRegistration(ctx context.Context, userID string, code string) error {
+	return nil
+}
+
+func (f *fakeListUsersClient) CheckTOTP(ctx context.Context, userID string, code string) error {
+	return nil
+}
+
+func (f *fakeListUsersClient) RemoveTOTP(ctx context.Context, userID string) error {
+	return nil
 }

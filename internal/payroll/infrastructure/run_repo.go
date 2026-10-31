@@ -51,7 +51,7 @@ func (r *PostgresPayrollRepository) scanPayrollRun(row pgx.Row) (*domain.Payroll
 }
 
 func (r *PostgresPayrollRepository) GetPayrollRun(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
-	query := `SELECT ` + payrollRunColumns + ` FROM payroll_runs WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + payrollRunColumns + ` FROM payroll_runs WHERE id = $1 AND school_id = $2`
 	run, err := r.scanPayrollRun(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -66,7 +66,7 @@ func (r *PostgresPayrollRepository) ListPayrollRuns(ctx context.Context, schoolI
 	query := `
 		SELECT ` + payrollRunColumns + `
 		FROM payroll_runs
-		WHERE (school_id = $1 OR $1 = '') AND (status = $2 OR $2 = '')
+		WHERE school_id = $1 AND (status = $2 OR $2 = '')
 		ORDER BY period_start DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, status)
@@ -91,7 +91,7 @@ func (r *PostgresPayrollRepository) UpdatePayrollRun(ctx context.Context, run *d
 		UPDATE payroll_runs
 		SET status = $2, approved_by_user_id = $3, approved_at = $4, paid_at = $5,
 		    total_gross_amount = $6, total_deductions = $7, total_net_amount = $8, staff_count = $9, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $10 OR $10 = '')
+		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		run.ID, string(run.Status), nullIfEmpty(run.ApprovedByUserID), run.ApprovedAt, run.PaidAt,

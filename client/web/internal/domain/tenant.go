@@ -9,6 +9,8 @@ type TenantData struct {
 	Status        string `json:"status"`
 	Subdomain     string `json:"subdomain"`
 	TenantID      string `json:"tenant_id"`
+	// ParentSelfRegistration lets the login page offer the sign-up link.
+	ParentSelfRegistration bool `json:"parent_self_registration"`
 }
 
 // TenantLookupResponse represents the API gateway response format.
@@ -45,6 +47,8 @@ type SchoolTenant struct {
 	PlanID         string         `json:"plan_id"`
 	Quota          TenantQuota    `json:"quota"`
 	Branding       TenantBranding `json:"branding"`
+	Regional       TenantRegional `json:"regional"`
+	Policies       TenantPolicies `json:"policies"`
 	OnboardingStep int            `json:"onboarding_step"`
 	TrialEndsAt    string         `json:"trial_ends_at,omitempty"`
 	CreatedAt      string         `json:"created_at,omitempty"`

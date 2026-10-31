@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -74,6 +75,7 @@ type CreateStaffDTO struct {
 }
 
 type UpdateStaffDTO struct {
+	UserID            string                   `json:"user_id,omitempty"`
 	FirstName         string                   `json:"first_name,omitempty"`
 	LastName          string                   `json:"last_name,omitempty"`
 	Email             string                   `json:"email,omitempty"`
@@ -283,6 +285,16 @@ func (s *MemberService) ListStaff(ctx context.Context, schoolID string, departme
 	return s.repo.ListStaff(ctx, schoolID, department, designation, role, status)
 }
 
+// SearchStaff returns one page of the staff directory and the total matching it.
+func (s *MemberService) SearchStaff(ctx context.Context, schoolID string, filter domain.StaffFilter) ([]*domain.StaffMember, int64, error) {
+	return s.repo.SearchStaff(ctx, schoolID, filter)
+}
+
+// GetStaffStats summarizes the school's staff directory.
+func (s *MemberService) GetStaffStats(ctx context.Context, schoolID string) (*domain.StaffStats, error) {
+	return s.repo.GetStaffStats(ctx, schoolID)
+}
+
 func (s *MemberService) UpdateStaff(ctx context.Context, schoolID string, id string, dto UpdateStaffDTO) (*domain.StaffMember, error) {
 	existing, err := s.repo.GetStaff(ctx, schoolID, id)
 	if err != nil {
@@ -336,6 +348,9 @@ func (s *MemberService) UpdateStaff(ctx context.Context, schoolID string, id str
 	}
 	if dto.HomeroomSectionID != "" {
 		existing.HomeroomSectionID = dto.HomeroomSectionID
+	}
+	if dto.UserID != "" {
+		existing.UserID = dto.UserID
 	}
 	existing.UpdatedAt = time.Now()
 
@@ -601,6 +616,81 @@ func (s *MemberService) LinkGuardianToStudent(ctx context.Context, schoolID stri
 	})
 }
 
+// VerifyGuardianClaim checks a would-be parent's details against the school's records: the admission
+// number and date of birth must identify one student still at the school, and the email must already
+// be on file as that student's guardian. It returns the student on a match.
+func (s *MemberService) VerifyGuardianClaim(ctx context.Context, schoolID string, admissionNumber string, dateOfBirth string, email string) (string, bool, error) {
+	birthDate, err := time.Parse("2006-01-02", dateOfBirth)
+	if err != nil {
+		return "", false, nil
+	}
+	candidates, _, err := s.repo.SearchStudents(ctx, schoolID, domain.StudentFilter{Query: admissionNumber, Limit: 5})
+	if err != nil {
+		return "", false, fmt.Errorf("failed to look up admission number: %w", err)
+	}
+	for _, student := range candidates {
+		if !strings.EqualFold(student.AdmissionNumber, admissionNumber) || student.Status == domain.StudentStatusWithdrawn {
+			continue
+		}
+		if student.DateOfBirth == nil || student.DateOfBirth.Format("2006-01-02") != birthDate.Format("2006-01-02") {
+			return "", false, nil
+		}
+		if strings.EqualFold(student.GuardianEmail, email) {
+			return student.ID, true, nil
+		}
+		guardians, err := s.repo.ListStudentGuardians(ctx, schoolID, student.ID)
+		if err != nil {
+			return "", false, fmt.Errorf("failed to read guardians of student %s: %w", student.ID, err)
+		}
+		for _, guardian := range guardians {
+			if strings.EqualFold(guardian.Email, email) {
+				return student.ID, true, nil
+			}
+		}
+		return "", false, nil
+	}
+	return "", false, nil
+}
+
+// LinkGuardianUser connects a new parent account to their guardian record, creating and linking the
+// record if the student only had guardian details on the student record itself.
+func (s *MemberService) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
+	student, err := s.repo.GetStudent(ctx, schoolID, studentID)
+	if err != nil {
+		return fmt.Errorf("failed to find student %s: %w", studentID, err)
+	}
+	linked, err := s.repo.ListStudentGuardians(ctx, schoolID, studentID)
+	if err != nil {
+		return fmt.Errorf("failed to read guardians of student %s: %w", studentID, err)
+	}
+	for _, guardian := range linked {
+		if strings.EqualFold(guardian.Email, email) {
+			if guardian.UserID != "" && guardian.UserID != userID {
+				return fmt.Errorf("guardian %s already has an account", guardian.ID)
+			}
+			guardian.UserID = userID
+			guardian.UpdatedAt = time.Now()
+			return s.repo.UpdateGuardian(ctx, guardian)
+		}
+	}
+
+	relationship := student.GuardianRelation
+	if relationship == "" {
+		relationship = "LEGAL_GUARDIAN"
+	}
+	guardian, err := s.CreateGuardian(ctx, schoolID, CreateGuardianDTO{
+		FirstName: firstName, LastName: lastName, Relationship: relationship, Email: email, Phone: student.GuardianPhone, IsPrimary: true,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to create guardian: %w", err)
+	}
+	guardian.UserID = userID
+	if err := s.repo.UpdateGuardian(ctx, guardian); err != nil {
+		return fmt.Errorf("failed to link guardian account: %w", err)
+	}
+	return s.LinkGuardianToStudent(ctx, schoolID, studentID, LinkGuardianDTO{GuardianID: guardian.ID, Relationship: relationship, IsPrimary: true})
+}
+
 func (s *MemberService) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
 	return s.repo.ListStudentGuardians(ctx, schoolID, studentID)
 }
@@ -731,6 +821,16 @@ func (s *MemberService) GetStudent(ctx context.Context, schoolID string, id stri
 
 func (s *MemberService) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]*domain.Student, error) {
 	return s.repo.ListStudents(ctx, schoolID, classID, sectionID, status)
+}
+
+// SearchStudents returns one page of the student directory and the total matching it.
+func (s *MemberService) SearchStudents(ctx context.Context, schoolID string, filter domain.StudentFilter) ([]*domain.Student, int64, error) {
+	return s.repo.SearchStudents(ctx, schoolID, filter)
+}
+
+// GetStudentStats summarizes the school's student directory.
+func (s *MemberService) GetStudentStats(ctx context.Context, schoolID string) (*domain.StudentStats, error) {
+	return s.repo.GetStudentStats(ctx, schoolID)
 }
 
 func (s *MemberService) UpdateStudent(ctx context.Context, schoolID string, id string, dto UpdateStudentDTO) (*domain.Student, error) {

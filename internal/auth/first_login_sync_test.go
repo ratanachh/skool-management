@@ -65,7 +65,7 @@ func (z *zitadelLikeIdP) LoginDirectGrant(ctx context.Context, username string, 
 			return z.tokenFor(id), nil
 		}
 	}
-	return nil, errors.New("invalid credentials")
+	return nil, iamclaims.ErrInvalidCredentials
 }
 
 // RefreshToken expects tokens of the form "refresh-<userId>".

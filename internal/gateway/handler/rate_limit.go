@@ -12,8 +12,10 @@ import (
 const PasswordResetWindow = 15 * time.Minute
 
 const (
-	ForgotPasswordMaxPerWindow = 5
-	ResetPasswordMaxPerWindow  = 10
+	ForgotPasswordMaxPerWindow     = 5
+	ResetPasswordMaxPerWindow      = 10
+	MFACodeMaxPerWindow            = 20
+	ParentRegistrationMaxPerWindow = 5
 )
 
 // RegisterPasswordResetRateLimits throttles the public password-reset routes per client IP before
@@ -22,6 +24,9 @@ const (
 func RegisterPasswordResetRateLimits(router fiber.Router) {
 	router.Post("/auth/forgot-password", perIPLimiter(ForgotPasswordMaxPerWindow, "Too many password reset requests, please try again later"))
 	router.Post("/auth/reset-password", perIPLimiter(ResetPasswordMaxPerWindow, "Too many password reset attempts, please try again later"))
+	router.Post("/auth/login/mfa", perIPLimiter(MFACodeMaxPerWindow, "Too many sign-in attempts, please try again later"))
+	router.Post("/auth/parent-registration", perIPLimiter(ParentRegistrationMaxPerWindow, "Too many registration requests, please try again later"))
+	router.Post("/auth/parent-registration/confirm", perIPLimiter(ResetPasswordMaxPerWindow, "Too many registration attempts, please try again later"))
 }
 
 func perIPLimiter(max int, message string) fiber.Handler {

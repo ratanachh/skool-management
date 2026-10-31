@@ -6,11 +6,12 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Tenants(lang string, tenants []domain.SchoolTenant, totalCount int, userName ...string) {
+templ Tenants(lang string, tenants []domain.SchoolTenant, totalCount int, user navigation.UserInfo, schoolName ...string) {
 	{{
 		activeCount := 0
 		totalStudents := 0
@@ -37,7 +38,7 @@ templ Tenants(lang string, tenants []domain.SchoolTenant, totalCount int, userNa
 			customDomainsStr = "0"
 		}
 	}}
-	@layouts.SuperAdminLayout(i18n.T(lang, "nav.tenants"), "tenants", lang, userName...) {
+	@layouts.SuperAdminLayout(i18n.T(lang, "nav.tenants"), "tenants", lang, user, schoolName...) {
 		<div x-data="{ showProvisionModal: false, activePlan: 'all' }">
 			<!-- Page Header with Provision Action -->
 			@ui.PageHeader(i18n.T(lang, "superadmin.tenants.title"), i18n.T(lang, "superadmin.tenants.subtitle")) {

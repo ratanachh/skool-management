@@ -94,7 +94,7 @@ func (r *PostgresCommunicationRepository) GetAnnouncement(ctx context.Context, s
 			class_ids, attachment_urls, published_by_user_id, COALESCE(publisher_name, ''),
 			is_pinned, expires_at, published_at, created_at, updated_at
 		FROM announcements
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var a domain.Announcement
 	var prioStr, audStr string
@@ -125,7 +125,7 @@ func (r *PostgresCommunicationRepository) ListAnnouncements(ctx context.Context,
 			class_ids, attachment_urls, published_by_user_id, COALESCE(publisher_name, ''),
 			is_pinned, expires_at, published_at, created_at, updated_at
 		FROM announcements
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND ($2 = '' OR target_audience = 'ALL' OR target_audience = $2)
 		  AND ($3 = '' OR target_audience = 'ALL' OR class_ids @> to_jsonb($3::text))
 		  AND ($4 = '' OR priority = $4)
@@ -167,7 +167,7 @@ func (r *PostgresCommunicationRepository) UpdateAnnouncement(ctx context.Context
 		SET title = $2, content = $3, priority = $4, target_audience = $5,
 		    class_ids = $6, attachment_urls = $7, is_pinned = $8, expires_at = $9,
 		    updated_at = NOW()
-		WHERE id = $1 AND (school_id = $10 OR $10 = '')
+		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		ann.ID, ann.Title, ann.Content, string(ann.Priority), string(ann.TargetAudience),
@@ -183,7 +183,7 @@ func (r *PostgresCommunicationRepository) UpdateAnnouncement(ctx context.Context
 }
 
 func (r *PostgresCommunicationRepository) DeleteAnnouncement(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM announcements WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM announcements WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed deleting announcement: %w", err)
 	}
@@ -224,7 +224,7 @@ func (r *PostgresCommunicationRepository) GetCalendarEvent(ctx context.Context, 
 			start_datetime, end_datetime, COALESCE(location, ''), is_all_day,
 			target_audience, created_by_user_id, created_at, updated_at
 		FROM calendar_events
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var e domain.CalendarEvent
 	var typeStr, audStr string
@@ -252,7 +252,7 @@ func (r *PostgresCommunicationRepository) ListCalendarEvents(ctx context.Context
 			start_datetime, end_datetime, COALESCE(location, ''), is_all_day,
 			target_audience, created_by_user_id, created_at, updated_at
 		FROM calendar_events
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND ($2 = '' OR event_type = $2)
 		  AND ($3 = '' OR end_datetime >= $3::timestamptz)
 		  AND ($4 = '' OR start_datetime <= $4::timestamptz)
@@ -288,7 +288,7 @@ func (r *PostgresCommunicationRepository) UpdateCalendarEvent(ctx context.Contex
 		SET title = $2, description = $3, event_type = $4, start_datetime = $5,
 		    end_datetime = $6, location = $7, is_all_day = $8, target_audience = $9,
 		    updated_at = NOW()
-		WHERE id = $1 AND (school_id = $10 OR $10 = '')
+		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		event.ID, event.Title, event.Description, string(event.EventType), event.StartDateTime,
@@ -305,7 +305,7 @@ func (r *PostgresCommunicationRepository) UpdateCalendarEvent(ctx context.Contex
 }
 
 func (r *PostgresCommunicationRepository) DeleteCalendarEvent(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM calendar_events WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM calendar_events WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed deleting calendar event: %w", err)
 	}
@@ -347,7 +347,7 @@ func (r *PostgresCommunicationRepository) GetMessage(ctx context.Context, school
 			COALESCE(subject, ''), content, COALESCE(attachment_url, ''),
 			is_read, read_at, created_at
 		FROM direct_messages
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var m domain.DirectMessage
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -373,7 +373,7 @@ func (r *PostgresCommunicationRepository) ListConversation(ctx context.Context, 
 			COALESCE(subject, ''), content, COALESCE(attachment_url, ''),
 			is_read, read_at, created_at
 		FROM direct_messages
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND ((sender_id = $2 AND recipient_id = $3) OR (sender_id = $3 AND recipient_id = $2))
 		ORDER BY created_at ASC
 	`
@@ -407,7 +407,7 @@ func (r *PostgresCommunicationRepository) ListUserInbox(ctx context.Context, sch
 			COALESCE(subject, ''), content, COALESCE(attachment_url, ''),
 			is_read, read_at, created_at
 		FROM direct_messages
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (recipient_id = $2 OR sender_id = $2)
 		ORDER BY created_at DESC
 	`
@@ -437,7 +437,7 @@ func (r *PostgresCommunicationRepository) MarkMessageAsRead(ctx context.Context,
 	query := `
 		UPDATE direct_messages
 		SET is_read = TRUE, read_at = NOW()
-		WHERE id = $1 AND (school_id = $2 OR $2 = '') AND recipient_id = $3
+		WHERE id = $1 AND school_id = $2 AND recipient_id = $3
 	`
 	tag, err := r.db.Exec(ctx, query, id, schoolID, recipientID)
 	if err != nil {
@@ -486,7 +486,7 @@ func (r *PostgresCommunicationRepository) GetStreamPost(ctx context.Context, sch
 			COALESCE(teacher_name, ''), title, content, attachment_urls, is_pinned,
 			created_at, updated_at
 		FROM class_stream_posts
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var p domain.ClassStreamPost
 	var attachJSON []byte
@@ -512,7 +512,7 @@ func (r *PostgresCommunicationRepository) ListStreamPosts(ctx context.Context, s
 			COALESCE(teacher_name, ''), title, content, attachment_urls, is_pinned,
 			created_at, updated_at
 		FROM class_stream_posts
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND class_id = $2
 		  AND (section_id = $3 OR $3 = '' OR section_id IS NULL)
 		ORDER BY is_pinned DESC, created_at DESC
@@ -541,7 +541,7 @@ func (r *PostgresCommunicationRepository) ListStreamPosts(ctx context.Context, s
 }
 
 func (r *PostgresCommunicationRepository) DeleteStreamPost(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM class_stream_posts WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM class_stream_posts WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed deleting class stream post: %w", err)
 	}

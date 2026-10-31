@@ -97,6 +97,13 @@ type StaffMember struct {
 	UpdatedAt             time.Time `json:"updated_at"`
 }
 
+// RedactBankDetails clears the staff member's bank disbursement details from a response.
+func (s *StaffMember) RedactBankDetails() {
+	s.BankAccountHolderName = ""
+	s.BankAccountNumber = ""
+	s.BankName = ""
+}
+
 func (s *StaffMember) Validate() error {
 	if strings.TrimSpace(s.FirstName) == "" || strings.TrimSpace(s.LastName) == "" || strings.TrimSpace(s.Email) == "" {
 		return ErrInvalidStaffName

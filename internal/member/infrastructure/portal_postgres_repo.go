@@ -16,7 +16,7 @@ import (
 func (r *PostgresMemberRepository) GetStudentByUserID(ctx context.Context, schoolID string, userID string) (*domain.Student, error) {
 	query := `
 		SELECT id FROM students
-		WHERE user_id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE user_id = $1 AND school_id = $2
 		LIMIT 1
 	`
 	var id string
@@ -37,7 +37,7 @@ func (r *PostgresMemberRepository) UpdateGuardian(ctx context.Context, guardian 
 		SET user_id = $2, first_name = $3, last_name = $4, relationship = $5, email = $6,
 		    phone = $7, occupation = $8, address = $9, is_primary = $10, emergency_contact = $11,
 		    updated_at = NOW()
-		WHERE id = $1 AND (school_id = $12 OR $12 = '')
+		WHERE id = $1 AND school_id = $12
 	`
 	var userID *string
 	if guardian.UserID != "" {
@@ -60,7 +60,7 @@ func (r *PostgresMemberRepository) UpdateGuardian(ctx context.Context, guardian 
 func (r *PostgresMemberRepository) GetStaffByUserID(ctx context.Context, schoolID string, userID string) (*domain.StaffMember, error) {
 	query := `
 		SELECT id FROM staff_members
-		WHERE user_id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE user_id = $1 AND school_id = $2
 		LIMIT 1
 	`
 	var id string
@@ -76,7 +76,7 @@ func (r *PostgresMemberRepository) GetStaffByUserID(ctx context.Context, schoolI
 func (r *PostgresMemberRepository) GetGuardianByUserID(ctx context.Context, schoolID string, userID string) (*domain.Guardian, error) {
 	query := `
 		SELECT id FROM guardians
-		WHERE user_id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE user_id = $1 AND school_id = $2
 		LIMIT 1
 	`
 	var id string
@@ -121,7 +121,7 @@ func (r *PostgresMemberRepository) GetStudentLeaveRequest(ctx context.Context, s
 			l.created_at, l.updated_at
 		FROM student_leave_requests l
 		INNER JOIN students s ON l.student_id = s.id
-		WHERE l.id = $1 AND (l.school_id = $2 OR $2 = '')
+		WHERE l.id = $1 AND l.school_id = $2
 	`
 	var l domain.StudentLeaveRequest
 	var statusStr string
@@ -150,7 +150,7 @@ func (r *PostgresMemberRepository) ListStudentLeaveRequests(ctx context.Context,
 			l.created_at, l.updated_at
 		FROM student_leave_requests l
 		INNER JOIN students s ON l.student_id = s.id
-		WHERE (l.school_id = $1 OR $1 = '')
+		WHERE l.school_id = $1
 		  AND (l.student_id = $2 OR $2 = '')
 		  AND (l.status = $3 OR $3 = '')
 		ORDER BY l.created_at DESC
@@ -183,7 +183,7 @@ func (r *PostgresMemberRepository) UpdateStudentLeaveRequestStatus(ctx context.C
 	query := `
 		UPDATE student_leave_requests
 		SET status = $2, reviewed_by_user_id = $3, rejection_reason = $4, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $5 OR $5 = '')
+		WHERE id = $1 AND school_id = $5
 	`
 	tag, err := r.db.Exec(ctx, query, id, string(status), reviewedByUserID, rejectionReason, schoolID)
 	if err != nil {
@@ -230,7 +230,7 @@ func (r *PostgresMemberRepository) GetPTMAppointment(ctx context.Context, school
 		INNER JOIN students st ON p.student_id = st.id
 		INNER JOIN guardians g ON p.guardian_id = g.id
 		INNER JOIN staff_members sf ON p.staff_id = sf.id
-		WHERE p.id = $1 AND (p.school_id = $2 OR $2 = '')
+		WHERE p.id = $1 AND p.school_id = $2
 	`
 	var p domain.PTMAppointment
 	var statusStr string
@@ -263,7 +263,7 @@ func (r *PostgresMemberRepository) ListPTMAppointments(ctx context.Context, scho
 		INNER JOIN students st ON p.student_id = st.id
 		INNER JOIN guardians g ON p.guardian_id = g.id
 		INNER JOIN staff_members sf ON p.staff_id = sf.id
-		WHERE (p.school_id = $1 OR $1 = '')
+		WHERE p.school_id = $1
 		  AND (p.guardian_id = $2 OR $2 = '')
 		  AND (p.staff_id = $3 OR $3 = '')
 		  AND (p.status = $4 OR $4 = '')
@@ -298,7 +298,7 @@ func (r *PostgresMemberRepository) UpdatePTMAppointmentStatus(ctx context.Contex
 	query := `
 		UPDATE ptm_appointments
 		SET status = $2, teacher_notes = $3, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $4 OR $4 = '')
+		WHERE id = $1 AND school_id = $4
 	`
 	tag, err := r.db.Exec(ctx, query, id, string(status), teacherNotes, schoolID)
 	if err != nil {

@@ -20,8 +20,8 @@ var (
 type GradeClass struct {
 	ID          string    `json:"id"`
 	SchoolID    string    `json:"school_id"`
-	Name        string    `json:"name"` // e.g. "Grade 10"
-	Code        string    `json:"code"` // e.g. "G10"
+	Name        string    `json:"name"`        // e.g. "Grade 10"
+	Code        string    `json:"code"`        // e.g. "G10"
 	GradeLevel  int       `json:"grade_level"` // e.g. 10
 	Description string    `json:"description,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -33,7 +33,7 @@ type Section struct {
 	ID            string    `json:"id"`
 	SchoolID      string    `json:"school_id"`
 	ClassID       string    `json:"class_id"`
-	Name          string    `json:"name"` // e.g. "Section A"
+	Name          string    `json:"name"`     // e.g. "Section A"
 	Capacity      int       `json:"capacity"` // e.g. 35
 	RoomNumber    string    `json:"room_number,omitempty"`
 	HeadTeacherID string    `json:"head_teacher_id,omitempty"` // Homeroom Teacher User ID

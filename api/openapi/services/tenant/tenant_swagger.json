@@ -1588,6 +1588,140 @@
                 }
             }
         },
+        "/tenants/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the profile, branding, regional defaults and policies of the school the caller belongs to, taken from their verified identity",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Get the caller's school",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.SchoolTenant"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Partially updates profile, branding, regional defaults and policies of the caller's own school. Subdomain, status, plan and quotas can't be changed here.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Update the caller's school settings",
+                "parameters": [
+                    {
+                        "description": "Fields to change",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.TenantSettingsUpdate"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.SchoolTenant"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/tenants/public/{subdomain}": {
             "get": {
                 "description": "Resolves school logo, name, and primary branding without authentication",
@@ -1619,7 +1753,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/domain.SchoolTenant"
+                                            "$ref": "#/definitions/domain.PublicTenant"
                                         }
                                     }
                                 }
@@ -1754,6 +1888,12 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2128,6 +2268,30 @@
                 "PricingModelFlatFee"
             ]
         },
+        "domain.PublicTenant": {
+            "type": "object",
+            "properties": {
+                "branding": {
+                    "$ref": "#/definitions/domain.TenantBranding"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "parent_self_registration": {
+                    "description": "ParentSelfRegistration lets the login page offer the sign-up link.",
+                    "type": "boolean"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.TenantStatus"
+                },
+                "subdomain": {
+                    "type": "string"
+                }
+            }
+        },
         "domain.SMSConfig": {
             "type": "object",
             "properties": {
@@ -2216,8 +2380,14 @@
                 "plan_id": {
                     "type": "string"
                 },
+                "policies": {
+                    "$ref": "#/definitions/domain.TenantPolicies"
+                },
                 "quota": {
                     "$ref": "#/definitions/domain.TenantQuota"
+                },
+                "regional": {
+                    "$ref": "#/definitions/domain.TenantRegional"
                 },
                 "registration_number": {
                     "type": "string"
@@ -2373,6 +2543,17 @@
                 }
             }
         },
+        "domain.TenantPolicies": {
+            "type": "object",
+            "properties": {
+                "parent_self_registration": {
+                    "type": "boolean"
+                },
+                "require_staff_2fa": {
+                    "type": "boolean"
+                }
+            }
+        },
         "domain.TenantQuota": {
             "type": "object",
             "properties": {
@@ -2384,6 +2565,73 @@
                 },
                 "max_teachers": {
                     "type": "integer"
+                }
+            }
+        },
+        "domain.TenantRegional": {
+            "type": "object",
+            "properties": {
+                "country": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "default_language": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.TenantSettingsUpdate": {
+            "type": "object",
+            "properties": {
+                "accent_color": {
+                    "type": "string"
+                },
+                "address": {
+                    "type": "string"
+                },
+                "country": {
+                    "type": "string"
+                },
+                "currency": {
+                    "type": "string"
+                },
+                "default_language": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "logo_url": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "parent_self_registration": {
+                    "type": "boolean"
+                },
+                "phone": {
+                    "type": "string"
+                },
+                "primary_color": {
+                    "type": "string"
+                },
+                "registration_number": {
+                    "type": "string"
+                },
+                "require_staff_2fa": {
+                    "type": "boolean"
+                },
+                "school_motto": {
+                    "type": "string"
+                },
+                "timezone": {
+                    "type": "string"
                 }
             }
         },

@@ -2,6 +2,7 @@ package tenant_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
@@ -93,5 +94,82 @@ func TestPostgresTenantIntegration_WithTestcontainers(t *testing.T) {
 	suspended, err := svc.UpdateTenantStatus(ctx, tenant.ID, domain.StatusSuspended)
 	if err != nil || suspended.Status != domain.StatusSuspended {
 		t.Errorf("Expected status SUSPENDED on real postgres: %v", err)
+	}
+}
+
+func TestPostgresTenantSettings_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresTenantRepository(ctx, pool)
+	if err != nil {
+		t.Fatalf("Failed to initialize PostgresTenantRepository: %v", err)
+	}
+	svc := service.NewTenantService(&config.Config{}, repo, repo, outbox.NewStore())
+
+	schoolA, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "School A", Subdomain: "school-a", AdminEmail: "a@school.edu", PlanTier: "growth"})
+	if err != nil {
+		t.Fatalf("RegisterTenant(A) failed: %v", err)
+	}
+	schoolB, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "School B", Subdomain: "school-b", AdminEmail: "b@school.edu"})
+	if err != nil {
+		t.Fatalf("RegisterTenant(B) failed: %v", err)
+	}
+
+	// Migration defaults come back for a school that never saved settings.
+	if schoolA, err = svc.GetTenantByID(ctx, schoolA.ID); err != nil {
+		t.Fatalf("GetTenantByID failed: %v", err)
+	}
+	if schoolA.Regional.DefaultLanguage != "en" || schoolA.Regional.Timezone != "UTC" || schoolA.Policies.RequireStaff2FA {
+		t.Errorf("unexpected defaults: %+v %+v", schoolA.Regional, schoolA.Policies)
+	}
+
+	// A platform change made after this request read the row must survive the settings save.
+	if _, err := svc.UpdateTenantStatus(ctx, schoolA.ID, domain.StatusSuspended); err != nil {
+		t.Fatalf("UpdateTenantStatus failed: %v", err)
+	}
+
+	name, phone, color, zone, currency, enabled := "School A Renamed", "+855 12 000 000", "#112233", "Asia/Phnom_Penh", "KHR", true
+	if _, err := svc.UpdateSettings(ctx, schoolA.ID, domain.TenantSettingsUpdate{
+		Name: &name, Phone: &phone, PrimaryColor: &color, Timezone: &zone, Currency: &currency, RequireStaff2FA: &enabled,
+	}); err != nil {
+		t.Fatalf("UpdateSettings failed: %v", err)
+	}
+
+	got, err := svc.GetTenantByID(ctx, schoolA.ID)
+	if err != nil {
+		t.Fatalf("GetTenantByID failed: %v", err)
+	}
+	if got.Name != name || got.Phone != phone || got.Branding.PrimaryColor != color || got.Regional.Timezone != zone || got.Regional.Currency != currency || !got.Policies.RequireStaff2FA {
+		t.Errorf("settings weren't persisted: %+v", got)
+	}
+	if got.Status != domain.StatusSuspended || got.PlanID != "growth" || got.Subdomain != "school-a" || got.Quota.MaxStudents != schoolA.Quota.MaxStudents {
+		t.Errorf("platform fields changed by a settings save: %+v", got)
+	}
+	if got.Branding.AccentColor != schoolA.Branding.AccentColor {
+		t.Errorf("partial update lost the accent color: %q", got.Branding.AccentColor)
+	}
+
+	// The other school is untouched.
+	other, err := svc.GetTenantByID(ctx, schoolB.ID)
+	if err != nil {
+		t.Fatalf("GetTenantByID(B) failed: %v", err)
+	}
+	if other.Name != "School B" || other.Policies.RequireStaff2FA {
+		t.Errorf("another school changed: %+v", other)
+	}
+
+	// A rejected change writes nothing.
+	bad := "not-a-color"
+	if _, err := svc.UpdateSettings(ctx, schoolA.ID, domain.TenantSettingsUpdate{Name: &bad, AccentColor: &bad}); !errors.Is(err, domain.ErrInvalidColor) {
+		t.Fatalf("error = %v, want ErrInvalidColor", err)
+	}
+	if got, _ := svc.GetTenantByID(ctx, schoolA.ID); got.Name != name {
+		t.Errorf("rejected change was written: %q", got.Name)
 	}
 }

@@ -77,7 +77,7 @@ func (r *PostgresAcademicRepository) GetAcademicYear(ctx context.Context, school
 	query := `
 		SELECT id, school_id, name, start_date, end_date, is_current, created_at, updated_at
 		FROM academic_years
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var y domain.AcademicYear
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -116,7 +116,7 @@ func (r *PostgresAcademicRepository) ListAcademicYears(ctx context.Context, scho
 	query := `
 		SELECT id, school_id, name, start_date, end_date, is_current, created_at, updated_at
 		FROM academic_years
-		WHERE school_id = $1 OR $1 = ''
+		WHERE school_id = $1
 		ORDER BY start_date DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID)
@@ -140,7 +140,7 @@ func (r *PostgresAcademicRepository) UpdateAcademicYear(ctx context.Context, yea
 	query := `
 		UPDATE academic_years
 		SET name = $2, start_date = $3, end_date = $4, is_current = $5, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $6 OR $6 = '')
+		WHERE id = $1 AND school_id = $6
 	`
 	tag, err := r.db.Exec(ctx, query, year.ID, year.Name, year.StartDate, year.EndDate, year.IsCurrent, year.SchoolID)
 	if err != nil {
@@ -162,7 +162,7 @@ func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, 
 		return fmt.Errorf("failed to clear previous active academic year: %w", err)
 	}
 
-	tag, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = TRUE, updated_at = NOW() WHERE id = $1 AND (school_id = $2 OR $2 = '')`, yearID, schoolID)
+	tag, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = TRUE, updated_at = NOW() WHERE id = $1 AND school_id = $2`, yearID, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to set active academic year: %w", err)
 	}
@@ -195,7 +195,7 @@ func (r *PostgresAcademicRepository) GetAcademicTerm(ctx context.Context, school
 	query := `
 		SELECT id, school_id, academic_year_id, name, start_date, end_date, exam_start_date, exam_end_date, is_current, created_at, updated_at
 		FROM academic_terms
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var t domain.AcademicTerm
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -215,7 +215,7 @@ func (r *PostgresAcademicRepository) ListAcademicTerms(ctx context.Context, scho
 	query := `
 		SELECT id, school_id, academic_year_id, name, start_date, end_date, exam_start_date, exam_end_date, is_current, created_at, updated_at
 		FROM academic_terms
-		WHERE (school_id = $1 OR $1 = '') AND (academic_year_id = $2 OR $2 = '')
+		WHERE school_id = $1 AND (academic_year_id = $2 OR $2 = '')
 		ORDER BY start_date ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, academicYearID)
@@ -242,7 +242,7 @@ func (r *PostgresAcademicRepository) UpdateAcademicTerm(ctx context.Context, ter
 	query := `
 		UPDATE academic_terms
 		SET name = $2, start_date = $3, end_date = $4, exam_start_date = $5, exam_end_date = $6, is_current = $7, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+		WHERE id = $1 AND school_id = $8
 	`
 	tag, err := r.db.Exec(ctx, query, term.ID, term.Name, term.StartDate, term.EndDate, term.ExamStartDate, term.ExamEndDate, term.IsCurrent, term.SchoolID)
 	if err != nil {
@@ -276,7 +276,7 @@ func (r *PostgresAcademicRepository) GetClass(ctx context.Context, schoolID stri
 	query := `
 		SELECT id, school_id, name, code, grade_level, COALESCE(description, ''), created_at, updated_at
 		FROM classes
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var c domain.GradeClass
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -295,7 +295,7 @@ func (r *PostgresAcademicRepository) ListClasses(ctx context.Context, schoolID s
 	query := `
 		SELECT id, school_id, name, code, grade_level, COALESCE(description, ''), created_at, updated_at
 		FROM classes
-		WHERE school_id = $1 OR $1 = ''
+		WHERE school_id = $1
 		ORDER BY grade_level ASC, name ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID)
@@ -319,7 +319,7 @@ func (r *PostgresAcademicRepository) UpdateClass(ctx context.Context, class *dom
 	query := `
 		UPDATE classes
 		SET name = $2, code = $3, grade_level = $4, description = $5, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $6 OR $6 = '')
+		WHERE id = $1 AND school_id = $6
 	`
 	tag, err := r.db.Exec(ctx, query, class.ID, class.Name, class.Code, class.GradeLevel, class.Description, class.SchoolID)
 	if err != nil {
@@ -354,7 +354,7 @@ func (r *PostgresAcademicRepository) GetSection(ctx context.Context, schoolID st
 	query := `
 		SELECT id, school_id, class_id, name, capacity, COALESCE(room_number, ''), COALESCE(head_teacher_id, ''), created_at, updated_at
 		FROM sections
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var s domain.Section
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -373,7 +373,7 @@ func (r *PostgresAcademicRepository) ListSections(ctx context.Context, schoolID,
 	query := `
 		SELECT id, school_id, class_id, name, capacity, COALESCE(room_number, ''), COALESCE(head_teacher_id, ''), created_at, updated_at
 		FROM sections
-		WHERE (school_id = $1 OR $1 = '') AND (class_id = $2 OR $2 = '')
+		WHERE school_id = $1 AND (class_id = $2 OR $2 = '')
 		ORDER BY name ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, classID)
@@ -397,7 +397,7 @@ func (r *PostgresAcademicRepository) UpdateSection(ctx context.Context, section 
 	query := `
 		UPDATE sections
 		SET name = $2, capacity = $3, room_number = $4, head_teacher_id = $5, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $6 OR $6 = '')
+		WHERE id = $1 AND school_id = $6
 	`
 	tag, err := r.db.Exec(ctx, query, section.ID, section.Name, section.Capacity, section.RoomNumber, section.HeadTeacherID, section.SchoolID)
 	if err != nil {
@@ -433,7 +433,7 @@ func (r *PostgresAcademicRepository) GetSubject(ctx context.Context, schoolID st
 	query := `
 		SELECT id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
 		FROM subjects
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var s domain.Subject
 	var subType string
@@ -455,7 +455,7 @@ func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID 
 	query := `
 		SELECT id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
 		FROM subjects
-		WHERE school_id = $1 OR $1 = ''
+		WHERE school_id = $1
 		ORDER BY code ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID)
@@ -484,7 +484,7 @@ func (r *PostgresAcademicRepository) UpdateSubject(ctx context.Context, subject 
 	query := `
 		UPDATE subjects
 		SET name = $2, code = $3, type = $4, credit_hours = $5, weekly_periods = $6, pass_marks = $7, max_marks = $8, description = $9, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $10 OR $10 = '')
+		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		subject.ID, subject.Name, subject.Code, string(subject.Type),
@@ -527,7 +527,7 @@ func (r *PostgresAcademicRepository) ListClassSubjectMappings(ctx context.Contex
 		INNER JOIN classes c ON m.class_id = c.id
 		LEFT JOIN sections sec ON m.section_id = sec.id
 		INNER JOIN subjects s ON m.subject_id = s.id
-		WHERE (m.school_id = $1 OR $1 = '')
+		WHERE m.school_id = $1
 		  AND (m.class_id = $2 OR $2 = '')
 		  AND (m.section_id = $3 OR $3 = '' OR m.section_id IS NULL)
 		ORDER BY c.grade_level ASC, s.code ASC
@@ -554,7 +554,7 @@ func (r *PostgresAcademicRepository) ListClassSubjectMappings(ctx context.Contex
 }
 
 func (r *PostgresAcademicRepository) DeleteMapping(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM class_subject_mappings WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM class_subject_mappings WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return err
 	}
@@ -588,7 +588,7 @@ func (r *PostgresAcademicRepository) GetPeriod(ctx context.Context, schoolID str
 	query := `
 		SELECT id, school_id, name, period_number, start_time, end_time, type, day_of_week, created_at, updated_at
 		FROM timetable_periods
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var p domain.TimetablePeriod
 	var pType, pDay string
@@ -611,7 +611,7 @@ func (r *PostgresAcademicRepository) ListPeriods(ctx context.Context, schoolID s
 	query := `
 		SELECT id, school_id, name, period_number, start_time, end_time, type, day_of_week, created_at, updated_at
 		FROM timetable_periods
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (day_of_week = $2 OR day_of_week = 'ALL' OR $2 = '' OR $2 = 'ALL')
 		ORDER BY period_number ASC, start_time ASC
 	`
@@ -642,7 +642,7 @@ func (r *PostgresAcademicRepository) UpdatePeriod(ctx context.Context, period *d
 	query := `
 		UPDATE timetable_periods
 		SET name = $2, period_number = $3, start_time = $4, end_time = $5, type = $6, day_of_week = $7, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+		WHERE id = $1 AND school_id = $8
 	`
 	tag, err := r.db.Exec(ctx, query,
 		period.ID, period.Name, period.PeriodNumber, period.StartTime, period.EndTime,
@@ -658,7 +658,7 @@ func (r *PostgresAcademicRepository) UpdatePeriod(ctx context.Context, period *d
 }
 
 func (r *PostgresAcademicRepository) DeletePeriod(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM timetable_periods WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM timetable_periods WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete timetable period: %w", err)
 	}
@@ -719,7 +719,7 @@ func (r *PostgresAcademicRepository) GetSlot(ctx context.Context, schoolID strin
 		LEFT JOIN sections sec ON ts.section_id = sec.id
 		INNER JOIN subjects sub ON ts.subject_id = sub.id
 		INNER JOIN timetable_periods p ON ts.period_id = p.id
-		WHERE ts.id = $1 AND (ts.school_id = $2 OR $2 = '')
+		WHERE ts.id = $1 AND ts.school_id = $2
 	`
 	var s domain.TimetableSlot
 	var dayStr string
@@ -753,7 +753,7 @@ func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID str
 		LEFT JOIN sections sec ON ts.section_id = sec.id
 		INNER JOIN subjects sub ON ts.subject_id = sub.id
 		INNER JOIN timetable_periods p ON ts.period_id = p.id
-		WHERE (ts.school_id = $1 OR $1 = '')
+		WHERE ts.school_id = $1
 		  AND (ts.class_id = $2 OR $2 = '')
 		  AND (ts.section_id = $3 OR $3 = '' OR ts.section_id IS NULL)
 		  AND (ts.teacher_id = $4 OR $4 = '')
@@ -786,7 +786,7 @@ func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID str
 }
 
 func (r *PostgresAcademicRepository) DeleteSlot(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM timetable_slots WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM timetable_slots WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete timetable slot: %w", err)
 	}
@@ -910,7 +910,7 @@ func (r *PostgresAcademicRepository) GetLessonPlan(ctx context.Context, schoolID
 		INNER JOIN classes c ON lp.class_id = c.id
 		LEFT JOIN sections sec ON lp.section_id = sec.id
 		INNER JOIN subjects sub ON lp.subject_id = sub.id
-		WHERE lp.id = $1 AND (lp.school_id = $2 OR $2 = '')
+		WHERE lp.id = $1 AND lp.school_id = $2
 	`
 	var lp domain.LessonPlan
 	var statusStr string
@@ -948,7 +948,7 @@ func (r *PostgresAcademicRepository) ListLessonPlans(ctx context.Context, school
 		INNER JOIN classes c ON lp.class_id = c.id
 		LEFT JOIN sections sec ON lp.section_id = sec.id
 		INNER JOIN subjects sub ON lp.subject_id = sub.id
-		WHERE (lp.school_id = $1 OR $1 = '')
+		WHERE lp.school_id = $1
 		  AND (lp.teacher_id = $2 OR $2 = '')
 		  AND (lp.class_id = $3 OR $3 = '')
 		  AND (lp.subject_id = $4 OR $4 = '')
@@ -989,7 +989,7 @@ func (r *PostgresAcademicRepository) UpdateLessonPlan(ctx context.Context, plan 
 		    planned_activities = $6, resources_needed = $7, duration_periods = $8,
 		    target_date = $9, completed_date = $10, status = $11,
 		    completion_percentage = $12, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $13 OR $13 = '')
+		WHERE id = $1 AND school_id = $13
 	`
 	tag, err := r.db.Exec(ctx, query,
 		plan.ID, plan.Title, plan.UnitChapter, plan.Topic, plan.LearningObjectives,
@@ -1007,7 +1007,7 @@ func (r *PostgresAcademicRepository) UpdateLessonPlan(ctx context.Context, plan 
 }
 
 func (r *PostgresAcademicRepository) DeleteLessonPlan(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM lesson_plans WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM lesson_plans WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete lesson plan: %w", err)
 	}
@@ -1068,7 +1068,7 @@ func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoo
 		LEFT JOIN classes c ON sm.class_id = c.id
 		LEFT JOIN sections sec ON sm.section_id = sec.id
 		INNER JOIN subjects sub ON sm.subject_id = sub.id
-		WHERE sm.id = $1 AND (sm.school_id = $2 OR $2 = '')
+		WHERE sm.id = $1 AND sm.school_id = $2
 	`
 	var sm domain.StudyMaterial
 	var matTypeStr, statusStr string
@@ -1107,7 +1107,7 @@ func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, sch
 		LEFT JOIN classes c ON sm.class_id = c.id
 		LEFT JOIN sections sec ON sm.section_id = sec.id
 		INNER JOIN subjects sub ON sm.subject_id = sub.id
-		WHERE (sm.school_id = $1 OR $1 = '')
+		WHERE sm.school_id = $1
 		  AND (sm.teacher_id = $2 OR $2 = '')
 		  AND (sm.class_id = $3 OR $3 = '' OR sm.class_id IS NULL)
 		  AND (sm.subject_id = $4 OR $4 = '')
@@ -1148,7 +1148,7 @@ func (r *PostgresAcademicRepository) UpdateStudyMaterial(ctx context.Context, ma
 		SET title = $2, description = $3, material_type = $4, file_url = $5,
 		    file_size_bytes = $6, mime_type = $7, unit_chapter = $8, topic = $9,
 		    status = $10, publish_at = $11, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $12 OR $12 = '')
+		WHERE id = $1 AND school_id = $12
 	`
 	tag, err := r.db.Exec(ctx, query,
 		material.ID, material.Title, material.Description, string(material.MaterialType), material.FileURL,
@@ -1165,7 +1165,7 @@ func (r *PostgresAcademicRepository) UpdateStudyMaterial(ctx context.Context, ma
 }
 
 func (r *PostgresAcademicRepository) DeleteStudyMaterial(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM study_materials WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM study_materials WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete study material: %w", err)
 	}
@@ -1179,7 +1179,7 @@ func (r *PostgresAcademicRepository) IncrementMaterialDownloadCount(ctx context.
 	query := `
 		UPDATE study_materials
 		SET download_count = download_count + 1, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	_, err := r.db.Exec(ctx, query, id, schoolID)
 	if err != nil {

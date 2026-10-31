@@ -6,6 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/service"
+	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -18,66 +20,73 @@ func NewAcademicHTTPHandler(svc *service.AcademicService) *AcademicHTTPHandler {
 }
 
 func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
+	// Every role can read the academic structure (academic:read). Changing it is school-admin only
+	// (academic:write). Teachers additionally author lesson plans and study materials, and read
+	// their own schedule and dashboard.
+	read := middleware.RequirePermission(authDomain.PermAcademicRead)
+	write := middleware.RequirePermission(authDomain.PermAcademicWrite)
+	staff := middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin)
+
 	academic := router.Group("/academic")
 
 	// Academic Years & Terms
-	academic.Get("/years", h.ListAcademicYears)
-	academic.Get("/years/active", h.GetActiveAcademicYear)
-	academic.Get("/years/:id", h.GetAcademicYear)
-	academic.Post("/years", h.CreateAcademicYear)
-	academic.Post("/years/:id/set-active", h.SetActiveAcademicYear)
-	academic.Get("/terms", h.ListAcademicTerms)
-	academic.Post("/terms", h.CreateAcademicTerm)
+	academic.Get("/years", read, h.ListAcademicYears)
+	academic.Get("/years/active", read, h.GetActiveAcademicYear)
+	academic.Get("/years/:id", read, h.GetAcademicYear)
+	academic.Post("/years", write, h.CreateAcademicYear)
+	academic.Post("/years/:id/set-active", write, h.SetActiveAcademicYear)
+	academic.Get("/terms", read, h.ListAcademicTerms)
+	academic.Post("/terms", write, h.CreateAcademicTerm)
 
 	// Classes & Sections
-	academic.Get("/classes", h.ListClasses)
-	academic.Get("/classes/:id", h.GetClass)
-	academic.Post("/classes", h.CreateClass)
-	academic.Get("/sections", h.ListSections)
-	academic.Get("/sections/:id", h.GetSection)
-	academic.Post("/sections", h.CreateSection)
+	academic.Get("/classes", read, h.ListClasses)
+	academic.Get("/classes/:id", read, h.GetClass)
+	academic.Post("/classes", write, h.CreateClass)
+	academic.Get("/sections", read, h.ListSections)
+	academic.Get("/sections/:id", read, h.GetSection)
+	academic.Post("/sections", write, h.CreateSection)
 
 	// Subjects Catalog
-	academic.Get("/subjects", h.ListSubjects)
-	academic.Get("/subjects/:id", h.GetSubject)
-	academic.Post("/subjects", h.CreateSubject)
+	academic.Get("/subjects", read, h.ListSubjects)
+	academic.Get("/subjects/:id", read, h.GetSubject)
+	academic.Post("/subjects", write, h.CreateSubject)
 
 	// Curriculum / Class-Subject Mappings
-	academic.Get("/curriculum/mappings", h.ListClassSubjectMappings)
-	academic.Post("/curriculum/mappings", h.AssignClassSubject)
-	academic.Delete("/curriculum/mappings/:id", h.DeleteClassSubjectMapping)
+	academic.Get("/curriculum/mappings", read, h.ListClassSubjectMappings)
+	academic.Post("/curriculum/mappings", write, h.AssignClassSubject)
+	academic.Delete("/curriculum/mappings/:id", write, h.DeleteClassSubjectMapping)
 
 	// Timetable & Scheduling
-	academic.Get("/timetable/periods", h.ListPeriods)
-	academic.Get("/timetable/periods/:id", h.GetPeriod)
-	academic.Post("/timetable/periods", h.CreatePeriod)
-	academic.Put("/timetable/periods/:id", h.UpdatePeriod)
-	academic.Delete("/timetable/periods/:id", h.DeletePeriod)
+	academic.Get("/timetable/periods", read, h.ListPeriods)
+	academic.Get("/timetable/periods/:id", read, h.GetPeriod)
+	academic.Post("/timetable/periods", write, h.CreatePeriod)
+	academic.Put("/timetable/periods/:id", write, h.UpdatePeriod)
+	academic.Delete("/timetable/periods/:id", write, h.DeletePeriod)
 
-	academic.Get("/timetable/slots", h.ListSlots)
-	academic.Get("/timetable/slots/:id", h.GetSlot)
-	academic.Post("/timetable/slots", h.AssignSlot)
-	academic.Delete("/timetable/slots/:id", h.DeleteSlot)
+	academic.Get("/timetable/slots", read, h.ListSlots)
+	academic.Get("/timetable/slots/:id", read, h.GetSlot)
+	academic.Post("/timetable/slots", write, h.AssignSlot)
+	academic.Delete("/timetable/slots/:id", write, h.DeleteSlot)
 
-	academic.Get("/timetable/grid", h.GetClassTimetableGrid)
-	academic.Get("/timetable/teachers/:teacherId", h.GetTeacherSchedule)
+	academic.Get("/timetable/grid", read, h.GetClassTimetableGrid)
+	academic.Get("/timetable/teachers/:teacherId", staff, h.GetTeacherSchedule)
 
 	// Lesson Plans & Curriculum Tracking
-	academic.Get("/lesson-plans", h.ListLessonPlans)
-	academic.Get("/lesson-plans/:id", h.GetLessonPlan)
-	academic.Post("/lesson-plans", h.CreateLessonPlan)
-	academic.Put("/lesson-plans/:id", h.UpdateLessonPlan)
-	academic.Delete("/lesson-plans/:id", h.DeleteLessonPlan)
+	academic.Get("/lesson-plans", staff, h.ListLessonPlans)
+	academic.Get("/lesson-plans/:id", staff, h.GetLessonPlan)
+	academic.Post("/lesson-plans", staff, h.CreateLessonPlan)
+	academic.Put("/lesson-plans/:id", staff, h.UpdateLessonPlan)
+	academic.Delete("/lesson-plans/:id", staff, h.DeleteLessonPlan)
 
 	// Study Materials & Digital Content
-	academic.Get("/materials", h.ListStudyMaterials)
-	academic.Get("/materials/:id", h.GetStudyMaterial)
-	academic.Post("/materials", h.CreateStudyMaterial)
-	academic.Put("/materials/:id", h.UpdateStudyMaterial)
-	academic.Delete("/materials/:id", h.DeleteStudyMaterial)
+	academic.Get("/materials", read, h.ListStudyMaterials)
+	academic.Get("/materials/:id", read, h.GetStudyMaterial)
+	academic.Post("/materials", staff, h.CreateStudyMaterial)
+	academic.Put("/materials/:id", staff, h.UpdateStudyMaterial)
+	academic.Delete("/materials/:id", staff, h.DeleteStudyMaterial)
 
 	// Teacher Academic Dashboard
-	academic.Get("/teachers/:teacherId/dashboard", h.GetTeacherDashboard)
+	academic.Get("/teachers/:teacherId/dashboard", staff, h.GetTeacherDashboard)
 }
 
 // -------------------------------------------------------------
@@ -194,7 +203,7 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 	schoolID, _ := c.Locals("tenant_id").(string)
 	yearID := c.Params("id")
-	
+
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -216,7 +225,7 @@ func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
 	schoolID, _ := c.Locals("tenant_id").(string)
 	yearID := c.Query("year_id")
-	
+
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -344,7 +353,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
 	schoolID, _ := c.Locals("tenant_id").(string)
 	classID := c.Query("class_id")
-	
+
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -554,7 +563,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 func (h *AcademicHTTPHandler) DeleteClassSubjectMapping(c *fiber.Ctx) error {
 	schoolID, _ := c.Locals("tenant_id").(string)
 	id := c.Params("id")
-	
+
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 

@@ -130,7 +130,7 @@ func (r *PostgresAttendanceRepository) GetAttendanceRecord(ctx context.Context, 
 			status, COALESCE(arrival_time, ''), COALESCE(excuse_reason, ''), COALESCE(remarks, ''),
 			created_at, updated_at
 		FROM attendance_records
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var rec domain.AttendanceRecord
 	var modeStr, statusStr string
@@ -162,7 +162,7 @@ func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context
 			ar.status, COALESCE(ar.arrival_time, ''), COALESCE(ar.excuse_reason, ''), COALESCE(ar.remarks, ''),
 			ar.created_at, ar.updated_at
 		FROM attendance_records ar
-		WHERE (ar.school_id = $1 OR $1 = '')
+		WHERE ar.school_id = $1
 		  AND (ar.class_id = $2 OR $2 = '')
 		  AND (ar.section_id = $3 OR $3 = '')
 		  AND (TO_CHAR(ar.date, 'YYYY-MM-DD') = $4 OR $4 = '')
@@ -204,7 +204,7 @@ func (r *PostgresAttendanceRepository) GetStudentAttendanceHistory(ctx context.C
 			status, COALESCE(arrival_time, ''), COALESCE(excuse_reason, ''), COALESCE(remarks, ''),
 			created_at, updated_at
 		FROM attendance_records
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND student_id = $2
 		  AND (TO_CHAR(date, 'YYYY-MM-DD') >= $3 OR $3 = '')
 		  AND (TO_CHAR(date, 'YYYY-MM-DD') <= $4 OR $4 = '')
@@ -246,7 +246,7 @@ func (r *PostgresAttendanceRepository) GetSectionAttendanceSummary(ctx context.C
 			COUNT(*) FILTER (WHERE status = 'EXCUSED') AS excused_count,
 			COUNT(*) FILTER (WHERE status = 'HALF_DAY') AS half_day_count
 		FROM attendance_records
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (class_id = $2 OR $2 = '')
 		  AND (section_id = $3 OR $3 = '')
 		  AND TO_CHAR(date, 'YYYY-MM-DD') = $4
@@ -269,12 +269,55 @@ func (r *PostgresAttendanceRepository) GetSectionAttendanceSummary(ctx context.C
 		return nil, fmt.Errorf("failed to aggregate attendance summary: %w", err)
 	}
 
-	if summary.TotalStudents > 0 {
-		effectivePresent := float64(summary.PresentCount) + float64(summary.LateCount) + (float64(summary.HalfDayCount) * 0.5)
-		summary.AttendancePercentage = (effectivePresent / float64(summary.TotalStudents)) * 100.0
-	}
+	summary.CalculatePercentage()
 
 	return &summary, nil
+}
+
+// ListSectionAttendanceSummaries aggregates one day's attendance per section, in one query. A school
+// taking attendance per period has several records per student a day, so each student counts once:
+// their daily record if there is one, otherwise their first period's.
+func (r *PostgresAttendanceRepository) ListSectionAttendanceSummaries(ctx context.Context, schoolID string, date string) ([]*domain.AttendanceSummary, error) {
+	query := `
+		WITH day_records AS (
+			SELECT DISTINCT ON (class_id, section_id, student_id) class_id, section_id, status
+			FROM attendance_records
+			WHERE school_id = $1 AND date = $2::date
+			ORDER BY class_id, section_id, student_id, (attendance_mode = 'DAILY') DESC, created_at ASC, id ASC
+		)
+		SELECT
+			class_id,
+			section_id,
+			COUNT(*),
+			COUNT(*) FILTER (WHERE status = 'PRESENT'),
+			COUNT(*) FILTER (WHERE status = 'ABSENT'),
+			COUNT(*) FILTER (WHERE status = 'LATE'),
+			COUNT(*) FILTER (WHERE status = 'EXCUSED'),
+			COUNT(*) FILTER (WHERE status = 'HALF_DAY')
+		FROM day_records
+		GROUP BY class_id, section_id
+		ORDER BY class_id, section_id
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, date)
+	if err != nil {
+		return nil, fmt.Errorf("failed to aggregate school attendance: %w", err)
+	}
+	defer rows.Close()
+
+	list := []*domain.AttendanceSummary{}
+	for rows.Next() {
+		summary := domain.AttendanceSummary{SchoolID: schoolID, Date: date}
+		if err := rows.Scan(&summary.ClassID, &summary.SectionID, &summary.TotalStudents, &summary.PresentCount,
+			&summary.AbsentCount, &summary.LateCount, &summary.ExcusedCount, &summary.HalfDayCount); err != nil {
+			return nil, fmt.Errorf("failed to read school attendance: %w", err)
+		}
+		summary.CalculatePercentage()
+		list = append(list, &summary)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read school attendance: %w", err)
+	}
+	return list, nil
 }
 
 func (r *PostgresAttendanceRepository) GetLowAttendanceStudents(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*domain.LowAttendanceAlert, error) {
@@ -288,7 +331,7 @@ func (r *PostgresAttendanceRepository) GetLowAttendanceStudents(ctx context.Cont
 			COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE')) AS present_days,
 			ROUND((COUNT(*) FILTER (WHERE status IN ('PRESENT', 'LATE'))::NUMERIC / NULLIF(COUNT(*), 0)::NUMERIC) * 100, 2) AS attendance_pct
 		FROM attendance_records
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (class_id = $2 OR $2 = '')
 		  AND (section_id = $3 OR $3 = '')
 		GROUP BY student_id, class_id, section_id
@@ -323,7 +366,7 @@ func (r *PostgresAttendanceRepository) GetLowAttendanceStudents(ctx context.Cont
 }
 
 func (r *PostgresAttendanceRepository) DeleteAttendanceRecord(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM attendance_records WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM attendance_records WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete attendance record: %w", err)
 	}

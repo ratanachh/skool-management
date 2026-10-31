@@ -125,6 +125,9 @@ func main() {
 
 	api := app.Group("/api/v1")
 
+	// Everything below is tenant data: a request without a school stops here.
+	api.Use(middleware.RequireTenant())
+
 	// Register HTTP Route Handlers
 	httpHandler := handler.NewAcademicHTTPHandler(acadSvc)
 	httpHandler.RegisterRoutes(api)

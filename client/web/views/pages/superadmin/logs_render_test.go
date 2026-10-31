@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
 func TestLogs_Render(t *testing.T) {
 	var buf bytes.Buffer
-	err := superadmin.Logs("en", "Super Admin").Render(context.Background(), &buf)
+	user := navigation.NewSuperAdminUser("Super Admin", "en")
+	err := superadmin.Logs("en", user, "Skool Cloud").Render(context.Background(), &buf)
 	if err != nil {
 		t.Fatalf("failed to render superadmin Logs: %v", err)
 	}

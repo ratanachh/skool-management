@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -26,6 +27,10 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 
 	// Public discovery routes
 	authGroup.Post("/login", h.Login)
+	authGroup.Post("/login/mfa", h.CompleteMFALogin)
+	authGroup.Post("/login/mfa/enroll", h.StartMFAEnrollment)
+	authGroup.Post("/parent-registration", h.RequestParentRegistration)
+	authGroup.Post("/parent-registration/confirm", h.ConfirmParentRegistration)
 	authGroup.Post("/refresh", h.RefreshToken)
 	authGroup.Post("/forgot-password", h.ForgotPassword)
 	authGroup.Post("/reset-password", h.ResetPassword)
@@ -39,6 +44,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 	authGroup.Post("/users", middleware.RequirePermission(domain.PermPeopleWrite), h.ProvisionUser)
 	authGroup.Post("/users/:id/permissions", middleware.RequirePermission(domain.PermSettingsWrite), h.GrantPermissions)
 	authGroup.Post("/users/:id/password-reset", middleware.RequirePermission(domain.PermPeopleWrite), h.AdminRequestPasswordReset)
+	authGroup.Delete("/users/:id/mfa", middleware.RequirePermission(domain.PermPeopleWrite), h.ResetUserMFA)
 	authGroup.Get("/audit-logs", middleware.RequirePermission(domain.PermAuditRead), h.GetAuditLogs)
 }
 
@@ -52,6 +58,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	var req service.LoginRequestDTO
@@ -63,11 +70,21 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	userAgent := c.Get("User-Agent")
 
 	resp, err := h.svc.LoginWithDirectGrant(c.Context(), req, ipAddress, userAgent)
-	if err != nil {
-		return response.Error(c, fiber.StatusUnauthorized, err.Error())
+	switch {
+	case err == nil:
+		return response.Success(c, resp)
+	case errors.Is(err, domain.ErrInvalidInput):
+		return response.Error(c, fiber.StatusBadRequest, "Username and password are required")
+	case errors.Is(err, domain.ErrInvalidCredentials):
+		return response.Error(c, fiber.StatusUnauthorized, domain.ErrInvalidCredentials.Error())
+	case errors.Is(err, domain.ErrAccountLocked):
+		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
+	default:
+		// Not 502/503: the web client's gateway transport answers those from its mock API, which
+		// would sign someone in with a mock session during a real login failure.
+		return response.Error(c, fiber.StatusInternalServerError, "Sign-in is temporarily unavailable. Please try again shortly.")
 	}
 
-	return response.Success(c, resp)
 }
 
 // RefreshToken godoc
@@ -116,6 +133,18 @@ func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
 	var dto service.CreateUserDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	// Only a super admin chooses the tenant, a platform role or custom permissions. A school admin
+	// creates ordinary users in their own school, whatever the request body says.
+	if domain.Role(localString(c, "user_role")) != domain.RoleSuperAdmin {
+		tenantID := localString(c, "tenant_id")
+		if tenantID == "" || dto.Role == domain.RoleSuperAdmin {
+			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to provision users")
+		}
+		dto.TenantID = tenantID
+		dto.Subdomain = localString(c, "tenant_subdomain")
+		dto.Permissions = nil
 	}
 
 	user, err := h.svc.ProvisionUser(c.Context(), dto, operatorID)
@@ -180,6 +209,19 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 	var dto service.GrantPermissionDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid payload")
+	}
+
+	// A school admin may only grant what a school admin holds, to users of their own school.
+	if domain.Role(localString(c, "user_role")) != domain.RoleSuperAdmin {
+		target, err := h.svc.GetUserByID(c.Context(), id)
+		if err != nil || target.TenantID == "" || target.TenantID != localString(c, "tenant_id") {
+			return response.Error(c, fiber.StatusNotFound, "User not found")
+		}
+		for _, permission := range dto.Permissions {
+			if !slices.Contains(domain.DefaultRolePermissions[domain.RoleSchoolAdmin], permission) {
+				return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to grant custom permissions")
+			}
+		}
 	}
 
 	updated, err := h.svc.GrantCustomPermissions(c.Context(), id, dto.Permissions, operatorID)
@@ -375,6 +417,177 @@ func (h *AuthHandler) AdminRequestPasswordReset(c *fiber.Ctx) error {
 		Success: true,
 		Data:    fiber.Map{"message": "A password reset link has been emailed to the user."},
 	})
+}
+
+// CompleteMFALogin godoc
+// @Summary      Finish signing in with an authenticator code
+// @Description  Exchanges the challenge from POST /auth/login and a code from the user's authenticator app for their tokens. A user still enrolling activates their authenticator with the same code. Wrong codes count towards account lockout.
+// @Tags         Authentication (Public)
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.MFALoginDTO true "Challenge and code"
+// @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /auth/login/mfa [post]
+func (h *AuthHandler) CompleteMFALogin(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.MFALoginDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+	resp, err := h.svc.CompleteMFALogin(ctx, dto, c.IP(), c.Get("User-Agent"))
+	if err != nil {
+		return mfaErrorResponse(c, err)
+	}
+	return response.Success(c, resp)
+}
+
+// StartMFAEnrollment godoc
+// @Summary      Start adding an authenticator app during sign-in
+// @Description  Returns the otpauth URI and secret for a user who passed their password but has no authenticator yet. Refused once one is set up.
+// @Tags         Authentication (Public)
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.MFAEnrollDTO true "Challenge from POST /auth/login"
+// @Success      200 {object} response.APIResponse{data=service.MFAEnrollment}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /auth/login/mfa/enroll [post]
+func (h *AuthHandler) StartMFAEnrollment(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.MFAEnrollDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+	enrollment, err := h.svc.StartMFAEnrollment(ctx, dto)
+	if err != nil {
+		return mfaErrorResponse(c, err)
+	}
+	return response.Success(c, enrollment)
+}
+
+func mfaErrorResponse(c *fiber.Ctx, err error) error {
+	switch {
+	case errors.Is(err, domain.ErrInvalidMFACode):
+		return response.Error(c, fiber.StatusUnauthorized, domain.ErrInvalidMFACode.Error())
+	case errors.Is(err, domain.ErrMFAChallengeInvalid):
+		return response.Error(c, fiber.StatusUnauthorized, domain.ErrMFAChallengeInvalid.Error())
+	case errors.Is(err, domain.ErrAccountLocked):
+		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
+	case errors.Is(err, domain.ErrMFAAlreadyEnrolled):
+		return response.Error(c, fiber.StatusConflict, domain.ErrMFAAlreadyEnrolled.Error())
+	default:
+		// Not 502/503, for the same reason as Login.
+		return response.Error(c, fiber.StatusInternalServerError, "Sign-in is temporarily unavailable. Please try again shortly.")
+	}
+}
+
+// ResetUserMFA godoc
+// @Summary      Reset a user's authenticator app
+// @Description  Removes the user's authenticator so they enroll a new one at next sign-in, for someone who lost theirs
+// @Tags         User Management (School Admin)
+// @Security     BearerAuth
+// @Produce      json
+// @Param        id path string true "User ID"
+// @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /auth/users/{id}/mfa [delete]
+func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	err := h.svc.ResetUserMFA(ctx, localString(c, "user_id"), localString(c, "tenant_id"), domain.Role(localString(c, "user_role")), c.Params("id"), c.IP(), c.Get("User-Agent"))
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "User not found")
+	}
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, "Could not reset the authenticator, please try again later")
+	}
+	return response.Success(c, fiber.Map{"message": "The user will set up a new authenticator at next sign-in."})
+}
+
+// RequestParentRegistration godoc
+// @Summary      Request a parent account
+// @Description  Emails a registration link when the admission number, date of birth and guardian email match a student of the school. The answer is the same whether or not they match. Only for schools with parent self-registration on.
+// @Tags         Authentication (Public)
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.RequestParentRegistrationDTO true "Child's details and guardian email"
+// @Success      202 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      429 {object} response.APIResponse
+// @Router       /auth/parent-registration [post]
+func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	var dto service.RequestParentRegistrationDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+	err := h.svc.RequestParentRegistration(ctx, localString(c, "tenant_id"), localString(c, "tenant_subdomain"), dto)
+	switch {
+	case err == nil:
+		return c.Status(fiber.StatusAccepted).JSON(response.APIResponse{Success: true, Data: fiber.Map{"message": "If these details match our records, a registration link has been emailed."}})
+	case errors.Is(err, domain.ErrRegistrationDisabled):
+		return response.Error(c, fiber.StatusNotFound, domain.ErrRegistrationDisabled.Error())
+	case errors.Is(err, domain.ErrInvalidInput):
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	default:
+		return response.Error(c, fiber.StatusInternalServerError, "Could not process the request, please try again later")
+	}
+}
+
+// ConfirmParentRegistration godoc
+// @Summary      Create a parent account from a registration link
+// @Description  Creates the account and links it to the child named in the emailed link. The link can't be reused.
+// @Tags         Authentication (Public)
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.ConfirmParentRegistrationDTO true "Link token, name and password"
+// @Success      201 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      429 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /auth/parent-registration/confirm [post]
+func (h *AuthHandler) ConfirmParentRegistration(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
+	defer cancel()
+
+	var dto service.ConfirmParentRegistrationDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+	err := h.svc.ConfirmParentRegistration(ctx, localString(c, "tenant_id"), dto)
+	switch {
+	case err == nil:
+		return response.Created(c, fiber.Map{"message": "Your account has been created."})
+	case errors.Is(err, domain.ErrRegistrationDisabled):
+		return response.Error(c, fiber.StatusNotFound, domain.ErrRegistrationDisabled.Error())
+	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidRegistrationLink), errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrGuardianLinkFailed):
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	default:
+		return response.Error(c, fiber.StatusInternalServerError, "Could not create the account, please try again later")
+	}
+}
+
+// localString reads a verified identity value put in the request context by the identity middleware.
+func localString(c *fiber.Ctx, key string) string {
+	value, _ := c.Locals(key).(string)
+	return value
 }
 
 func passwordErrorResponse(c *fiber.Ctx, err error) error {

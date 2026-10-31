@@ -168,6 +168,8 @@ func main() {
 	).RegisterRoutes(app)
 
 	api := app.Group("/api/v1")
+	// Everything below is tenant data: a request without a school stops here.
+	api.Use(middleware.RequireTenant())
 
 	// Register Communication Route Handlers
 	commHandler := handler.NewCommunicationHTTPHandler(commSvc)

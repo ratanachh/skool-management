@@ -7,12 +7,12 @@ import (
 )
 
 var (
-	ErrSubjectNotFound          = errors.New("subject not found")
-	ErrDuplicateSubjectCode     = errors.New("subject code already exists for this school")
-	ErrInvalidSubjectCode       = errors.New("subject code and name are required")
-	ErrInvalidMarksThreshold    = errors.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
-	ErrInvalidCreditHours       = errors.New("credit hours and weekly periods must be positive")
-	ErrMappingNotFound          = errors.New("curriculum mapping not found")
+	ErrSubjectNotFound       = errors.New("subject not found")
+	ErrDuplicateSubjectCode  = errors.New("subject code already exists for this school")
+	ErrInvalidSubjectCode    = errors.New("subject code and name are required")
+	ErrInvalidMarksThreshold = errors.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
+	ErrInvalidCreditHours    = errors.New("credit hours and weekly periods must be positive")
+	ErrMappingNotFound       = errors.New("curriculum mapping not found")
 )
 
 type SubjectType string

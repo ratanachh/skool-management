@@ -321,3 +321,75 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 		}
 	})
 }
+
+// TestLoadConfig_ZitadelIDsPrecedence pins where the generated Zitadel IDs come from: bootstrap's
+// output describes the instance that actually exists, so a stale or blank copy in .env must not
+// shadow it (that fails every login with Errors.App.NotFound), while a real environment variable
+// is still an explicit override.
+func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
+	const required = "DATABASE_URL=postgres://u:p@localhost:5432/db\n" +
+		"INTERNAL_SERVICE_SECRET=" + validServiceSecret + "\n" +
+		"ZITADEL_URL=http://localhost:8090\n" +
+		"ZITADEL_REDIRECT_URI=http://auth-service:8081/internal/zitadel/callback\n" +
+		"ZITADEL_MACHINE_KEY_PATH=deployments/zitadel-shared/zitadel-admin-sa.json\n"
+	const generated = "ZITADEL_CLIENT_ID=generated-client\nZITADEL_PROJECT_ID=generated-project\n"
+
+	tests := []struct {
+		name          string
+		dotEnv        string
+		generatedFile string
+		realEnvClient string
+		wantClient    string
+		wantProject   string
+	}{
+		{name: "generated file beats a stale .env", dotEnv: "ZITADEL_CLIENT_ID=stale-client\nZITADEL_PROJECT_ID=stale-project\n",
+			generatedFile: generated, wantClient: "generated-client", wantProject: "generated-project"},
+		{name: "generated file beats blank .env lines", dotEnv: "ZITADEL_CLIENT_ID=\nZITADEL_PROJECT_ID=\n",
+			generatedFile: generated, wantClient: "generated-client", wantProject: "generated-project"},
+		{name: "generated file is enough on its own", generatedFile: generated, wantClient: "generated-client", wantProject: "generated-project"},
+		{name: ".env still works when bootstrap hasn't run", dotEnv: "ZITADEL_CLIENT_ID=env-client\nZITADEL_PROJECT_ID=env-project\n",
+			wantClient: "env-client", wantProject: "env-project"},
+		{name: "a real environment variable overrides both", dotEnv: "ZITADEL_CLIENT_ID=stale-client\n", generatedFile: generated,
+			realEnvClient: "real-client", wantClient: "real-client", wantProject: "generated-project"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// gotenv writes to the process environment, so clear these first (t.Setenv restores them).
+			for _, key := range []string{
+				"APP_ENV", "DATABASE_URL", "INTERNAL_SERVICE_SECRET", "ZITADEL_CLIENT_ID", "ZITADEL_PROJECT_ID",
+				"ZITADEL_URL", "ZITADEL_REDIRECT_URI", "ZITADEL_MACHINE_KEY_PATH",
+			} {
+				t.Setenv(key, "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.realEnvClient != "" {
+				t.Setenv("ZITADEL_CLIENT_ID", tt.realEnvClient)
+			}
+
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, ".env"), []byte(required+tt.dotEnv), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tt.generatedFile != "" {
+				dir := filepath.Join(root, "deployments", "zitadel-shared")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "zitadel-bootstrap.env"), []byte(tt.generatedFile), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(root)
+
+			cfg, err := config.LoadConfig("auth-service")
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.Zitadel.ClientID != tt.wantClient || cfg.Zitadel.ProjectID != tt.wantProject {
+				t.Errorf("client/project = %q/%q, want %q/%q", cfg.Zitadel.ClientID, cfg.Zitadel.ProjectID, tt.wantClient, tt.wantProject)
+			}
+		})
+	}
+}

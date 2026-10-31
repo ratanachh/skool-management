@@ -8,6 +8,8 @@ type MemberRepository interface {
 	GetStaff(ctx context.Context, schoolID string, id string) (*StaffMember, error)
 	GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*StaffMember, error)
 	ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*StaffMember, error)
+	SearchStaff(ctx context.Context, schoolID string, filter StaffFilter) ([]*StaffMember, int64, error)
+	GetStaffStats(ctx context.Context, schoolID string) (*StaffStats, error)
 	UpdateStaff(ctx context.Context, staff *StaffMember) error
 	DeleteStaff(ctx context.Context, schoolID string, id string) error
 
@@ -25,6 +27,8 @@ type MemberRepository interface {
 	CreateStudent(ctx context.Context, student *Student) error
 	GetStudent(ctx context.Context, schoolID string, id string) (*Student, error)
 	ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]*Student, error)
+	SearchStudents(ctx context.Context, schoolID string, filter StudentFilter) ([]*Student, int64, error)
+	GetStudentStats(ctx context.Context, schoolID string) (*StudentStats, error)
 	UpdateStudent(ctx context.Context, student *Student) error
 	BatchUpdateClassSection(ctx context.Context, schoolID string, studentIDs []string, targetAcademicYearID string, targetClassID string, targetSectionID string, status StudentStatus) error
 

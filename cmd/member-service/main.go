@@ -152,6 +152,9 @@ func main() {
 	portalHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterInternalRoutes(internal)
 
+	// Everything below is tenant data: a request without a school stops here.
+	api.Use(middleware.RequireTenant())
+
 	// Register HTTP Route Handlers
 	httpHandler.RegisterRoutes(api)
 

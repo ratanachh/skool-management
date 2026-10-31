@@ -2,10 +2,12 @@ package handler
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -30,6 +32,7 @@ func (h *MemberHTTPHandler) RegisterRoutes(router fiber.Router) {
 
 	// Staff Management
 	router.Get("/staff", read, h.ListStaff)
+	router.Get("/staff/stats", read, h.GetStaffStats)
 	router.Get("/staff/:id", read, h.GetStaff)
 	router.Post("/staff", write, h.CreateStaff)
 	router.Put("/staff/:id", write, h.UpdateStaff)
@@ -47,6 +50,7 @@ func (h *MemberHTTPHandler) RegisterRoutes(router fiber.Router) {
 
 	// Student Admissions & Directory
 	router.Get("/students", read, h.ListStudents)
+	router.Get("/students/stats", read, h.GetStudentStats)
 	router.Get("/students/:id", read, h.GetStudent)
 	router.Put("/students/:id", write, h.UpdateStudent)
 	router.Post("/admissions", write, h.AdmitStudent)
@@ -73,6 +77,53 @@ func (h *MemberHTTPHandler) RegisterRoutes(router fiber.Router) {
 func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/students", h.ListStudents)
 	router.Get("/students/:id", h.GetStudent)
+	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
+	router.Post("/guardians/link-user", h.LinkGuardianUser)
+}
+
+// VerifyGuardianClaim answers auth-service's parent registration check. Internal only.
+func (h *MemberHTTPHandler) VerifyGuardianClaim(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	var body struct {
+		AdmissionNumber string `json:"admission_number"`
+		DateOfBirth     string `json:"date_of_birth"`
+		Email           string `json:"email"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	studentID, matched, err := h.svc.VerifyGuardianClaim(ctx, schoolID, body.AdmissionNumber, body.DateOfBirth, body.Email)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, fiber.Map{"matched": matched, "student_id": studentID})
+}
+
+// LinkGuardianUser records a new parent account on their guardian record. Internal only.
+func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+	var body struct {
+		StudentID string `json:"student_id"`
+		Email     string `json:"email"`
+		UserID    string `json:"user_id"`
+		FirstName string `json:"first_name"`
+		LastName  string `json:"last_name"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	if err := h.svc.LinkGuardianUser(ctx, schoolID, body.StudentID, body.Email, body.UserID, body.FirstName, body.LastName); err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, fiber.Map{"linked": true})
 }
 
 // -------------------------------------------------------------
@@ -88,6 +139,9 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 // @Param        designation query string false "Designation filter (e.g. Head of Department, Senior Teacher)"
 // @Param        role query string false "Role filter (e.g. TEACHER, SCHOOL_ADMIN)"
 // @Param        status query string false "Status filter (e.g. ACTIVE, ON_LEAVE, TERMINATED)"
+// @Param        q query string false "Search name, email or employee code"
+// @Param        page query int false "Page number. Sending page, page_size or q returns a paginated response"
+// @Param        page_size query int false "Page size (default 20, max 100)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
@@ -103,11 +157,56 @@ func (h *MemberHTTPHandler) ListStaff(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
+	if wantsPage(c) {
+		page, pageSize, offset := pageParams(c)
+		list, total, err := h.svc.SearchStaff(ctx, schoolID, domain.StaffFilter{
+			Department: dept, Designation: desig, Role: role, Status: status, Query: c.Query("q"), Offset: offset, Limit: pageSize,
+		})
+		if err != nil {
+			return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		}
+		for _, member := range list {
+			member.RedactBankDetails()
+		}
+		if list == nil {
+			list = []*domain.StaffMember{}
+		}
+		return response.Paginated(c, list, total, page, pageSize)
+	}
+
 	list, err := h.svc.ListStaff(ctx, schoolID, dept, desig, role, status)
 	if err != nil {
 		return response.Error(c, fiber.StatusInternalServerError, err.Error())
 	}
+	// The directory is open to teachers (member:read) and has no use for bank details.
+	for _, member := range list {
+		member.RedactBankDetails()
+	}
 	return response.Success(c, list)
+}
+
+// GetStaffStats godoc
+// @Summary      Get staff directory statistics
+// @Description  Staff totals by status and role, plus the number of departments, without loading the directory
+// @Tags         staff
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.StaffStats}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /staff/stats [get]
+func (h *MemberHTTPHandler) GetStaffStats(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	stats, err := h.svc.GetStaffStats(ctx, schoolID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, stats)
 }
 
 // GetStaff godoc
@@ -131,7 +230,34 @@ func (h *MemberHTTPHandler) GetStaff(c *fiber.Ctx) error {
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, err.Error())
 	}
+	// Bank details are for payroll administrators, not everyone who can read the directory.
+	if role, _ := c.Locals("user_role").(string); !hasPermission(role, authDomain.PermMemberWrite) {
+		staff.RedactBankDetails()
+	}
 	return response.Success(c, staff)
+}
+
+// wantsPage reports whether the caller asked for a page of a directory. Without any of these
+// parameters the list stays complete and unpaged, which pkg/memberclient relies on.
+func wantsPage(c *fiber.Ctx) bool {
+	return c.Query("page") != "" || c.Query("page_size") != "" || c.Query("q") != ""
+}
+
+// pageParams reads and bounds the pagination parameters.
+func pageParams(c *fiber.Ctx) (page int, pageSize int, offset int) {
+	page, pageSize = c.QueryInt("page", 1), c.QueryInt("page_size", 20)
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+	return page, pageSize, (page - 1) * pageSize
+}
+
+// hasPermission reports whether the role's default permissions include permission.
+func hasPermission(role string, permission string) bool {
+	return slices.Contains(authDomain.DefaultRolePermissions[authDomain.Role(role)], permission)
 }
 
 // CreateStaff godoc
@@ -411,11 +537,49 @@ func (h *MemberHTTPHandler) ListStudents(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
+	if wantsPage(c) {
+		page, pageSize, offset := pageParams(c)
+		students, total, err := h.svc.SearchStudents(ctx, schoolID, domain.StudentFilter{
+			ClassID: classID, SectionID: sectionID, Status: status, Query: c.Query("q"), Offset: offset, Limit: pageSize,
+		})
+		if err != nil {
+			return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		}
+		if students == nil {
+			students = []*domain.Student{}
+		}
+		return response.Paginated(c, students, total, page, pageSize)
+	}
+
 	students, err := h.svc.ListStudents(ctx, schoolID, classID, sectionID, status)
 	if err != nil {
 		return response.Error(c, fiber.StatusInternalServerError, err.Error())
 	}
 	return response.Success(c, students)
+}
+
+// GetStudentStats godoc
+// @Summary      Get student directory statistics
+// @Description  Student totals by status and active enrollment per class section, without loading the directory
+// @Tags         students
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.StudentStats}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /students/stats [get]
+func (h *MemberHTTPHandler) GetStudentStats(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	stats, err := h.svc.GetStudentStats(ctx, schoolID)
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, stats)
 }
 
 // GetStudent godoc

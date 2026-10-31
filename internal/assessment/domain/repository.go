@@ -9,6 +9,7 @@ type AttendanceRepository interface {
 	ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*AttendanceRecord, error)
 	GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*AttendanceRecord, error)
 	GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*AttendanceSummary, error)
+	ListSectionAttendanceSummaries(ctx context.Context, schoolID string, date string) ([]*AttendanceSummary, error)
 	GetLowAttendanceStudents(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*LowAttendanceAlert, error)
 	DeleteAttendanceRecord(ctx context.Context, schoolID string, id string) error
 }

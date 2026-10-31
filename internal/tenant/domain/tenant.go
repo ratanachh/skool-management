@@ -74,10 +74,32 @@ type SchoolTenant struct {
 	PlanID         string         `json:"plan_id"`
 	Quota          TenantQuota    `json:"quota"`
 	Branding       TenantBranding `json:"branding"`
+	Regional       TenantRegional `json:"regional"`
+	Policies       TenantPolicies `json:"policies"`
 	OnboardingStep OnboardingStep `json:"onboarding_step"`
 	TrialEndsAt    time.Time      `json:"trial_ends_at"`
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+// PublicTenant is the subset of a tenant safe to expose without authentication: what the login page
+// and the gateway's tenant resolver need. Contact details, plan and quotas stay out of it.
+type PublicTenant struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Subdomain string         `json:"subdomain"`
+	Status    TenantStatus   `json:"status"`
+	Branding  TenantBranding `json:"branding"`
+	// ParentSelfRegistration lets the login page offer the sign-up link.
+	ParentSelfRegistration bool `json:"parent_self_registration"`
+}
+
+// Public returns the unauthenticated view of the tenant.
+func (t *SchoolTenant) Public() PublicTenant {
+	return PublicTenant{
+		ID: t.ID, Name: t.Name, Subdomain: t.Subdomain, Status: t.Status, Branding: t.Branding,
+		ParentSelfRegistration: t.Policies.ParentSelfRegistration,
+	}
 }
 
 // Validate performs structural domain validation on a tenant

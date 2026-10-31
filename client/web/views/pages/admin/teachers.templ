@@ -1,84 +1,151 @@
 package admin
 
 import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Teachers(lang string, userName ...string) {
-	@layouts.AdminLayout(i18n.T(lang, "nav.teachers"), "teachers", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "admin.teachers.title"), i18n.T(lang, "admin.teachers.subtitle")) {
-			<button class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-purple-500/20 flex items-center gap-2">
-				<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
-				{ i18n.T(lang, "common.addNew") }
-			</button>
-		}
+const teachersTableBase = "/admin/teachers/table"
 
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-			@ui.StatCard(i18n.T(lang, "admin.stats.teachers"), "84", "+2 this quarter", true, "briefcase", "purple")
-			@ui.StatCard("Departments", "12", "STEM, Arts, Languages", true, "library", "blue")
-			@ui.StatCard("On Campus Today", "79", "94% present", true, "clipboard-check", "emerald")
-			@ui.StatCard("Open Positions", "4", "Math & Robotics", false, "users", "amber")
+var staffStatuses = []string{"ACTIVE", "ON_LEAVE", "RESIGNED", "TERMINATED"}
+
+templ Teachers(page layouts.AdminContext, data TeachersData) {
+	{{ lang := page.Lang }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.teachers"), "teachers", page) {
+		<div x-data="{ showAdd: false }" class="space-y-6 sm:space-y-8">
+			@ui.PageHeader(i18n.T(lang, "admin.teachers.title"), i18n.T(lang, "admin.teachers.subtitle")) {
+				@addButton(lang, "showAdd")
+			}
+
+			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+				if data.Stats != nil {
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statTeachers"), formatCount(data.Stats.ByRole["TEACHER"]), "", true, "briefcase", "purple")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statActive"), formatCount(data.Stats.ByStatus["ACTIVE"]), "", true, "clipboard-check", "emerald")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statOnLeave"), formatCount(data.Stats.ByStatus["ON_LEAVE"]), "", true, "users", "amber")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statDepartments"), formatCount(data.Stats.DepartmentCount), "", true, "library", "blue")
+				} else {
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statTeachers"), "—", i18n.T(lang, "admin.unavailableShort"), false, "briefcase", "purple")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statActive"), "—", i18n.T(lang, "admin.unavailableShort"), false, "clipboard-check", "emerald")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statOnLeave"), "—", i18n.T(lang, "admin.unavailableShort"), false, "users", "amber")
+					@ui.StatCard(i18n.T(lang, "admin.teachers.statDepartments"), "—", i18n.T(lang, "admin.unavailableShort"), false, "library", "blue")
+				}
+			</div>
+
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+				<form hx-get={ teachersTableBase } hx-trigger="input delay:300ms, submit" hx-target="#teachers-table" class="p-4 sm:p-6 border-b border-white/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+					<input type="search" name="q" value={ data.Filter.Query } aria-label={ i18n.T(lang, "common.search") } placeholder={ i18n.T(lang, "common.search") } class={ inputClass + " sm:max-w-md" }/>
+					<select name="status" aria-label={ i18n.T(lang, "common.status") } class={ inputClass + " sm:w-48" }>
+						<option value="">{ i18n.T(lang, "admin.filter.allStatuses") }</option>
+						for _, status := range staffStatuses {
+							<option value={ status } selected?={ data.Filter.Status == status }>{ statusLabel(lang, status) }</option>
+						}
+					</select>
+				</form>
+				<div id="teachers-table">
+					@TeachersTable(lang, data.Page, data.Filter, data.Subjects)
+				</div>
+			</div>
+
+			@modal("showAdd", i18n.T(lang, "admin.teachers.addTitle")) {
+				<form hx-post="/admin/teachers" hx-target="#add-teacher-error" class="space-y-4">
+					<div id="add-teacher-error"></div>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+						@textField(i18n.T(lang, "admin.form.firstName"), "first_name", "text", "", true)
+						@textField(i18n.T(lang, "admin.form.lastName"), "last_name", "text", "", true)
+						@textField(i18n.T(lang, "common.email"), "email", "email", "", true)
+						@textField(i18n.T(lang, "common.phone"), "phone", "tel", "", false)
+						@textField(i18n.T(lang, "admin.teachers.department"), "department", "text", "", false)
+						@textField(i18n.T(lang, "admin.teachers.designation"), "designation", "text", "", false)
+					</div>
+					<label class="flex items-start gap-3 text-sm text-zinc-300">
+						<input type="checkbox" name="invite" value="true" checked class="mt-0.5 w-4 h-4 accent-blue-600 rounded"/>
+						<span>{ i18n.T(lang, "admin.teachers.invite") }</span>
+					</label>
+					@formActions(lang, "showAdd")
+				</form>
+			}
 		</div>
+	}
+}
 
-		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm text-zinc-300">
-					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
-						<tr>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.name") }</th>
-							<th class="px-6 py-4">Staff ID</th>
-							<th class="px-6 py-4">Department</th>
-							<th class="px-6 py-4">Assigned Subjects</th>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
-							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-white/5">
+// TeachersTable is the directory's result area, swapped on search, filter and paging.
+templ TeachersTable(lang string, page *domain.StaffPage, filter domain.StaffFilter, subjects map[string]string) {
+	if page == nil {
+		@unavailableNotice(lang)
+	} else if len(page.Staff) == 0 {
+		@emptyNotice(i18n.T(lang, "admin.teachers.empty"))
+	} else {
+		<div class="overflow-x-auto">
+			<table class="w-full text-left text-sm text-zinc-300">
+				<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+					<tr>
+						<th class="px-6 py-4">{ i18n.T(lang, "common.name") }</th>
+						<th class="px-6 py-4">{ i18n.T(lang, "admin.teachers.employeeCode") }</th>
+						<th class="px-6 py-4">{ i18n.T(lang, "admin.teachers.department") }</th>
+						<th class="px-6 py-4">{ i18n.T(lang, "admin.teachers.subjects") }</th>
+						<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
+						<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-white/5">
+					for _, member := range page.Staff {
 						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
-								<div class="w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-xs shrink-0">
-									SJ
-								</div>
-								<div>
-									<div class="font-semibold text-white">Sarah Jenkins</div>
-									<div class="text-xs text-zinc-500">sarah.jenkins@greenwood.edu</div>
+							<td class="px-6 py-4 font-medium text-white">
+								<div class="flex items-center gap-3">
+									<div class="w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-xs shrink-0">{ initials(member.FirstName, member.LastName) }</div>
+									<div>
+										<div class="font-semibold text-white">{ member.FullName() }</div>
+										<div class="text-xs text-zinc-500">{ member.Email }</div>
+									</div>
 								</div>
 							</td>
-							<td class="px-6 py-4 font-mono text-xs text-zinc-400">FAC-2024-012</td>
-							<td class="px-6 py-4">Physics & Science</td>
-							<td class="px-6 py-4">Advanced Physics, Mechanics</td>
+							<td class="px-6 py-4 font-mono text-xs text-zinc-400">{ member.EmployeeCode }</td>
+							<td class="px-6 py-4">{ orDash(member.Department) }</td>
+							<td class="px-6 py-4">{ subjectList(member.SubjectIDs, subjects) }</td>
 							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.active"), "success")
+								@statusBadge(lang, member.Status)
 							</td>
 							<td class="px-6 py-4 text-right">
-								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
+								<a href={ templ.SafeURL("/admin/teachers/" + member.ID) } class="school-accent text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</a>
 							</td>
 						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-medium text-white flex items-center gap-3">
-								<div class="w-8 h-8 rounded-full bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold text-xs shrink-0">
-									MC
-								</div>
-								<div>
-									<div class="font-semibold text-white">Michael Chen</div>
-									<div class="text-xs text-zinc-500">michael.c@greenwood.edu</div>
-								</div>
-							</td>
-							<td class="px-6 py-4 font-mono text-xs text-zinc-400">FAC-2023-088</td>
-							<td class="px-6 py-4">Mathematics</td>
-							<td class="px-6 py-4">Calculus BC, Linear Algebra</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.active"), "success")
-							</td>
-							<td class="px-6 py-4 text-right">
-								<button class="text-blue-400 hover:text-blue-300 text-xs font-semibold">{ i18n.T(lang, "common.viewDetails") }</button>
-							</td>
-						</tr>
-					</tbody>
-				</table>
+					}
+				</tbody>
+			</table>
+		</div>
+		@pagination(lang, teachersTableBase, "#teachers-table", filter.Query, filter.Status, "", page.Meta.Page, page.Meta.TotalPages, page.Meta.Total)
+	}
+}
+
+templ TeacherDetail(page layouts.AdminContext, staff domain.StaffMember, subjects map[string]string, loginFailed bool) {
+	{{ lang := page.Lang }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.teachers"), "teachers", page) {
+		@backLink(lang, "/admin/teachers")
+		if loginFailed {
+			<div role="alert" class="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-sm text-amber-200">{ i18n.T(lang, "admin.teachers.inviteFailed") }</div>
+		}
+		<div class="flex items-center gap-4">
+			<div class="w-14 h-14 rounded-full bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold text-lg shrink-0">{ initials(staff.FirstName, staff.LastName) }</div>
+			<div>
+				<h2 class="text-2xl font-bold text-white">{ staff.FullName() }</h2>
+				<div class="mt-1">
+					@statusBadge(lang, staff.Status)
+				</div>
 			</div>
 		</div>
+		@ui.Card(i18n.T(lang, "admin.teachers.profile"), "") {
+			<dl>
+				@detailRow(i18n.T(lang, "admin.teachers.employeeCode"), staff.EmployeeCode)
+				@detailRow(i18n.T(lang, "common.email"), staff.Email)
+				@detailRow(i18n.T(lang, "common.phone"), orDash(staff.Phone))
+				@detailRow(i18n.T(lang, "admin.teachers.department"), orDash(staff.Department))
+				@detailRow(i18n.T(lang, "admin.teachers.designation"), orDash(staff.Designation))
+				@detailRow(i18n.T(lang, "admin.teachers.subjects"), subjectList(staff.SubjectIDs, subjects))
+				@detailRow(i18n.T(lang, "admin.teachers.joiningDate"), formatDate(staff.JoiningDate))
+				@detailRow(i18n.T(lang, "admin.teachers.qualification"), orDash(staff.Qualification))
+			</dl>
+		}
 	}
 }

@@ -151,3 +151,81 @@ type MaintenanceAPIResponse struct {
 	Data    *MaintenanceConfig `json:"data,omitempty"`
 }
 
+// PlatformAnalyticsKPIs contains high-level KPIs aggregated across all schools.
+type PlatformAnalyticsKPIs struct {
+	TotalSchools        int       `json:"total_schools"`
+	ActiveSchools       int       `json:"active_schools"`
+	TrialSchools        int       `json:"trial_schools"`
+	SuspendedSchools    int       `json:"suspended_schools"`
+	DeactivatedSchools  int       `json:"deactivated_schools"`
+	TotalStudents       int       `json:"total_students"`
+	TotalTeachers       int       `json:"total_teachers"`
+	TotalParents        int       `json:"total_parents"`
+	TotalAdmins         int       `json:"total_admins"`
+	DailyActiveUsers    int       `json:"daily_active_users"`
+	MonthlyNewSchools   int       `json:"monthly_new_schools"`
+	MonthlyNewStudents  int       `json:"monthly_new_students"`
+	EnrollmentGrowthPct float64   `json:"enrollment_growth_pct"`
+	CalculatedAt        time.Time `json:"calculated_at"`
+}
+
+// SystemActivityEvent represents a live audit/activity item on the platform.
+type SystemActivityEvent struct {
+	ID          string         `json:"id"`
+	EventType   string         `json:"event_type"`
+	Description string         `json:"description"`
+	TenantID    string         `json:"tenant_id,omitempty"`
+	ActorID     string         `json:"actor_id,omitempty"`
+	ActorName   string         `json:"actor_name,omitempty"`
+	Metadata    map[string]any `json:"metadata,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+}
+
+// PlatformDashboardData combines analytics KPIs with recent activity feed.
+type PlatformDashboardData struct {
+	KPIs             *PlatformAnalyticsKPIs `json:"kpis"`
+	RecentActivities []*SystemActivityEvent `json:"recent_activities"`
+	TotalActivities  int64                  `json:"total_activities"`
+}
+
+// PlatformAnalyticsAPIResponse represents envelope for GET /platform/analytics
+type PlatformAnalyticsAPIResponse struct {
+	Success bool                   `json:"success"`
+	Message string                 `json:"message,omitempty"`
+	Data    *PlatformDashboardData `json:"data,omitempty"`
+}
+
+// PaginationMeta represents pagination metadata from API responses.
+type PaginationMeta struct {
+	Total      int64 `json:"total"`
+	Page       int   `json:"page"`
+	PageSize   int   `json:"page_size"`
+	TotalPages int   `json:"total_pages"`
+}
+
+// PlatformActivitiesAPIResponse represents envelope for GET /platform/activities.
+type PlatformActivitiesAPIResponse struct {
+	Success bool                   `json:"success"`
+	Data    []*SystemActivityEvent `json:"data"`
+	Meta    *PaginationMeta        `json:"meta,omitempty"`
+	Message string                 `json:"message,omitempty"`
+}
+
+// PlatformActivitiesData represents paginated activities for view rendering.
+type PlatformActivitiesData struct {
+	Events     []*SystemActivityEvent
+	Page       int
+	PageSize   int
+	Total      int64
+	TotalPages int
+}
+
+// ClusterServiceStatus represents the health/latency probe status of an infrastructure component.
+type ClusterServiceStatus struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Status      string `json:"status"` // "Healthy", "Degraded", "Offline"
+	Latency     string `json:"latency"`
+	BadgeType   string `json:"badge_type"` // "success", "warning", "danger"
+}
+

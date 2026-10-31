@@ -436,3 +436,129 @@ func GetMockPlatformSettings() domain.PlatformSettings {
 		UpdatedAt: time.Now().UTC(),
 	}
 }
+
+// GetMockPlatformDashboardData provides default analytics and KPIs for offline dev and tests.
+func GetMockPlatformDashboardData() domain.PlatformDashboardData {
+	return domain.PlatformDashboardData{
+		KPIs: &domain.PlatformAnalyticsKPIs{
+			TotalSchools:        3,
+			ActiveSchools:       3,
+			TrialSchools:        0,
+			SuspendedSchools:    0,
+			DeactivatedSchools:  0,
+			TotalStudents:       4250,
+			TotalTeachers:       195,
+			TotalParents:        3800,
+			TotalAdmins:         8,
+			DailyActiveUsers:    2840,
+			MonthlyNewSchools:   1,
+			MonthlyNewStudents:  320,
+			EnrollmentGrowthPct: 8.5,
+			CalculatedAt:        time.Now(),
+		},
+		RecentActivities: allMockActivityEvents[:3],
+		TotalActivities:  int64(len(allMockActivityEvents)),
+	}
+}
+
+var allMockActivityEvents = []*domain.SystemActivityEvent{
+	{
+		ID:          "act-1",
+		EventType:   "SCHOOL_PROVISIONED",
+		Description: "Greenwood International School successfully deployed to cluster",
+		TenantID:    "tenant-greenwood-uuid-001",
+		ActorName:   "Global Administrator",
+		CreatedAt:   time.Now().Add(-10 * time.Minute),
+	},
+	{
+		ID:          "act-2",
+		EventType:   "SETTINGS_UPDATED",
+		Description: "Global security policy updated: MFA enforced for School Administrators",
+		ActorName:   "Global Administrator",
+		CreatedAt:   time.Now().Add(-45 * time.Minute),
+	},
+	{
+		ID:          "act-3",
+		EventType:   "BACKUP_COMPLETED",
+		Description: "Automated snapshot backup verified across all tenant shards",
+		ActorName:   "System Worker",
+		CreatedAt:   time.Now().Add(-2 * time.Hour),
+	},
+	{
+		ID:          "act-4",
+		EventType:   "PLAN_UPGRADED",
+		Description: "Oakridge High School upgraded subscription tier to Enterprise",
+		TenantID:    "tenant-oakridge-uuid-002",
+		ActorName:   "Finance Director",
+		CreatedAt:   time.Now().Add(-3 * time.Hour),
+	},
+	{
+		ID:          "act-5",
+		EventType:   "MEMBER_ADMISSION_BATCH",
+		Description: "Bulk student registration completed: 140 new enrollments",
+		TenantID:    "tenant-greenwood-uuid-001",
+		ActorName:   "Registrar Office",
+		CreatedAt:   time.Now().Add(-5 * time.Hour),
+	},
+	{
+		ID:          "act-6",
+		EventType:   "STORAGE_QUOTA_ALERT",
+		Description: "Object storage cluster capacity expanded with 2TB NVMe pool",
+		ActorName:   "DevOps Engineer",
+		CreatedAt:   time.Now().Add(-8 * time.Hour),
+	},
+	{
+		ID:          "act-7",
+		EventType:   "MAINTENANCE_TOGGLED",
+		Description: "Scheduled platform maintenance window concluded ahead of schedule",
+		ActorName:   "Site Reliability Team",
+		CreatedAt:   time.Now().Add(-12 * time.Hour),
+	},
+	{
+		ID:          "act-8",
+		EventType:   "SECURITY_AUDIT",
+		Description: "Quarterly SOC2 access control credentials rotation verified",
+		ActorName:   "Security Auditor",
+		CreatedAt:   time.Now().Add(-24 * time.Hour),
+	},
+}
+
+// GetMockPlatformActivities returns a paginated subset of mock activity events.
+func GetMockPlatformActivities(page int, pageSize int) domain.PlatformActivitiesData {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 5
+	}
+
+	total := int64(len(allMockActivityEvents))
+	totalPages := int((total + int64(pageSize) - 1) / int64(pageSize))
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	start := (page - 1) * pageSize
+	if start >= len(allMockActivityEvents) {
+		return domain.PlatformActivitiesData{
+			Events:     []*domain.SystemActivityEvent{},
+			Page:       page,
+			PageSize:   pageSize,
+			Total:      total,
+			TotalPages: totalPages,
+		}
+	}
+
+	end := start + pageSize
+	if end > len(allMockActivityEvents) {
+		end = len(allMockActivityEvents)
+	}
+
+	return domain.PlatformActivitiesData{
+		Events:     allMockActivityEvents[start:end],
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+	}
+}

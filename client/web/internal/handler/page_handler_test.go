@@ -256,7 +256,8 @@ func TestPageHandler_PlaintextCookieWithoutTokenIsRejected(t *testing.T) {
 }
 
 func TestAdminLayout_TokenClaimsExtraction(t *testing.T) {
-	app := setupTestApp()
+	// The token only names the school when the API can't: its current name would win otherwise.
+	app := adminApp(t, failingGateway(http.StatusInternalServerError))
 
 	token := makeHandlerTestJWT("admin", "clara.oswald", "Clara Oswald", "Coal Hill Academy")
 

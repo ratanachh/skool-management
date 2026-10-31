@@ -7,17 +7,17 @@ import (
 )
 
 var (
-	ErrAssignmentNotFound       = errors.New("assignment not found")
-	ErrSubmissionNotFound       = errors.New("assignment submission not found")
-	ErrGradingScaleNotFound     = errors.New("grading scale not found")
-	ErrExamNotFound             = errors.New("exam not found")
-	ErrExamScheduleNotFound     = errors.New("exam schedule not found")
-	ErrExamResultNotFound       = errors.New("exam result record not found")
-	ErrInvalidAssignmentTitle   = errors.New("assignment title is required")
-	ErrInvalidExamName          = errors.New("exam name is required")
-	ErrInvalidMarks             = errors.New("marks must be greater than or equal to 0")
-	ErrDuplicateSubmission      = errors.New("student has already submitted this assignment")
-	ErrDuplicateExamResult      = errors.New("marks for this student and exam paper already entered")
+	ErrAssignmentNotFound     = errors.New("assignment not found")
+	ErrSubmissionNotFound     = errors.New("assignment submission not found")
+	ErrGradingScaleNotFound   = errors.New("grading scale not found")
+	ErrExamNotFound           = errors.New("exam not found")
+	ErrExamScheduleNotFound   = errors.New("exam schedule not found")
+	ErrExamResultNotFound     = errors.New("exam result record not found")
+	ErrInvalidAssignmentTitle = errors.New("assignment title is required")
+	ErrInvalidExamName        = errors.New("exam name is required")
+	ErrInvalidMarks           = errors.New("marks must be greater than or equal to 0")
+	ErrDuplicateSubmission    = errors.New("student has already submitted this assignment")
+	ErrDuplicateExamResult    = errors.New("marks for this student and exam paper already entered")
 )
 
 type AssignmentStatus string
@@ -66,7 +66,7 @@ const (
 type GradeRule struct {
 	MinScore    float64 `json:"min_score"`
 	MaxScore    float64 `json:"max_score"`
-	Grade       string  `json:"grade"` // e.g. "A+", "A", "B", "F"
+	Grade       string  `json:"grade"`     // e.g. "A+", "A", "B", "F"
 	GPAPoint    float64 `json:"gpa_point"` // e.g. 4.0, 3.7
 	Description string  `json:"description,omitempty"`
 }
@@ -98,25 +98,25 @@ func (s *GradingScale) CalculateGrade(percentage float64) (string, float64) {
 
 // Assignment represents a teacher-assigned coursework task
 type Assignment struct {
-	ID             string           `json:"id"`
-	SchoolID       string           `json:"school_id"`
-	ClassID        string           `json:"class_id"`
-	ClassName      string           `json:"class_name,omitempty"`
-	SectionID      string           `json:"section_id,omitempty"`
-	SectionName    string           `json:"section_name,omitempty"`
-	SubjectID      string           `json:"subject_id"`
-	SubjectName    string           `json:"subject_name,omitempty"`
-	TeacherID      string           `json:"teacher_id"`
-	TeacherName    string           `json:"teacher_name,omitempty"`
-	Title          string           `json:"title"`
-	Description    string           `json:"description,omitempty"`
-	DueDate        time.Time        `json:"due_date"`
-	MaxMarks       float64          `json:"max_marks"`
-	AttachmentURL  string           `json:"attachment_url,omitempty"`
-	Status         AssignmentStatus `json:"status"`
-	SubmissionCount int             `json:"submission_count,omitempty"`
-	CreatedAt      time.Time        `json:"created_at"`
-	UpdatedAt      time.Time        `json:"updated_at"`
+	ID              string           `json:"id"`
+	SchoolID        string           `json:"school_id"`
+	ClassID         string           `json:"class_id"`
+	ClassName       string           `json:"class_name,omitempty"`
+	SectionID       string           `json:"section_id,omitempty"`
+	SectionName     string           `json:"section_name,omitempty"`
+	SubjectID       string           `json:"subject_id"`
+	SubjectName     string           `json:"subject_name,omitempty"`
+	TeacherID       string           `json:"teacher_id"`
+	TeacherName     string           `json:"teacher_name,omitempty"`
+	Title           string           `json:"title"`
+	Description     string           `json:"description,omitempty"`
+	DueDate         time.Time        `json:"due_date"`
+	MaxMarks        float64          `json:"max_marks"`
+	AttachmentURL   string           `json:"attachment_url,omitempty"`
+	Status          AssignmentStatus `json:"status"`
+	SubmissionCount int              `json:"submission_count,omitempty"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 func (a *Assignment) Validate() error {
@@ -204,7 +204,7 @@ type ExamSchedule struct {
 	ClassName           string    `json:"class_name,omitempty"`
 	SubjectID           string    `json:"subject_id"`
 	SubjectName         string    `json:"subject_name,omitempty"`
-	ExamDate            string    `json:"exam_date"` // YYYY-MM-DD
+	ExamDate            string    `json:"exam_date"`  // YYYY-MM-DD
 	StartTime           string    `json:"start_time"` // "09:00"
 	EndTime             string    `json:"end_time"`   // "12:00"
 	MaxMarks            float64   `json:"max_marks"`

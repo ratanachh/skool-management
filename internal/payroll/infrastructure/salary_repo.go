@@ -53,7 +53,7 @@ func (r *PostgresPayrollRepository) scanSalaryStructure(row pgx.Row) (*domain.Sa
 }
 
 func (r *PostgresPayrollRepository) GetSalaryStructure(ctx context.Context, schoolID string, id string) (*domain.SalaryStructure, error) {
-	query := `SELECT ` + salaryStructureColumns + ` FROM salary_structures WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + salaryStructureColumns + ` FROM salary_structures WHERE id = $1 AND school_id = $2`
 	ss, err := r.scanSalaryStructure(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -68,7 +68,7 @@ func (r *PostgresPayrollRepository) GetActiveSalaryStructureByStaff(ctx context.
 	query := `
 		SELECT ` + salaryStructureColumns + `
 		FROM salary_structures
-		WHERE (school_id = $1 OR $1 = '') AND staff_id = $2 AND is_active = TRUE
+		WHERE school_id = $1 AND staff_id = $2 AND is_active = TRUE
 		ORDER BY effective_from DESC
 		LIMIT 1
 	`
@@ -86,7 +86,7 @@ func (r *PostgresPayrollRepository) ListSalaryStructures(ctx context.Context, sc
 	query := `
 		SELECT ` + salaryStructureColumns + `
 		FROM salary_structures
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (staff_id = $2 OR $2 = '')
 		  AND (is_active = TRUE OR $3 = FALSE)
 		ORDER BY effective_from DESC
@@ -120,7 +120,7 @@ func (r *PostgresPayrollRepository) UpdateSalaryStructure(ctx context.Context, s
 	query := `
 		UPDATE salary_structures
 		SET base_salary = $2, allowances = $3, deductions = $4, effective_from = $5, is_active = $6, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $7 OR $7 = '')
+		WHERE id = $1 AND school_id = $7
 	`
 	tag, err := r.db.Exec(ctx, query, ss.ID, ss.BaseSalary, allowancesJSON, deductionsJSON, ss.EffectiveFrom, ss.IsActive, ss.SchoolID)
 	if err != nil {
@@ -133,7 +133,7 @@ func (r *PostgresPayrollRepository) UpdateSalaryStructure(ctx context.Context, s
 }
 
 func (r *PostgresPayrollRepository) DeleteSalaryStructure(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM salary_structures WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM salary_structures WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete salary structure: %w", err)
 	}

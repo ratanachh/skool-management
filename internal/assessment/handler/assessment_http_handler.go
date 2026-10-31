@@ -6,6 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -18,8 +20,12 @@ func NewAssessmentHTTPHandler(svc *service.AssessmentService) *AssessmentHTTPHan
 }
 
 func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
+	// Coursework and exam administration is staff only. Students and parents read and submit through
+	// the portal routes, which verify the student is theirs (see PortalHTTPHandler).
+	staff := middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin)
+
 	// 1. Homework Assignments
-	assignments := router.Group("/assignments")
+	assignments := router.Group("/assignments", staff)
 	assignments.Post("", h.CreateAssignment)
 	assignments.Get("", h.ListAssignments)
 	assignments.Get("/:id", h.GetAssignment)
@@ -32,7 +38,7 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 	assignments.Put("/submissions/:submissionId/grade", h.GradeSubmission)
 
 	// 2. Exams & Grading Schemes
-	exams := router.Group("/exams")
+	exams := router.Group("/exams", staff)
 	exams.Post("/grading-scales", h.CreateGradingScale)
 	exams.Get("/grading-scales", h.ListGradingScales)
 	exams.Get("/grading-scales/:id", h.GetGradingScale)

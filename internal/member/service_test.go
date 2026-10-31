@@ -241,6 +241,30 @@ func (m *mockMemberRepository) ListStudents(ctx context.Context, schoolID string
 	return list, nil
 }
 
+func (m *mockMemberRepository) SearchStudents(ctx context.Context, schoolID string, filter domain.StudentFilter) ([]*domain.Student, int64, error) {
+	all, err := m.ListStudents(ctx, schoolID, filter.ClassID, filter.SectionID, filter.Status)
+	if err != nil {
+		return nil, 0, err
+	}
+	return all, int64(len(all)), nil
+}
+
+func (m *mockMemberRepository) GetStudentStats(ctx context.Context, schoolID string) (*domain.StudentStats, error) {
+	return &domain.StudentStats{ByStatus: map[string]int{}}, nil
+}
+
+func (m *mockMemberRepository) SearchStaff(ctx context.Context, schoolID string, filter domain.StaffFilter) ([]*domain.StaffMember, int64, error) {
+	all, err := m.ListStaff(ctx, schoolID, filter.Department, filter.Designation, filter.Role, filter.Status)
+	if err != nil {
+		return nil, 0, err
+	}
+	return all, int64(len(all)), nil
+}
+
+func (m *mockMemberRepository) GetStaffStats(ctx context.Context, schoolID string) (*domain.StaffStats, error) {
+	return &domain.StaffStats{ByStatus: map[string]int{}, ByRole: map[string]int{}}, nil
+}
+
 func (m *mockMemberRepository) UpdateStudent(ctx context.Context, student *domain.Student) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

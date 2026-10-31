@@ -11,7 +11,8 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
 
-func AdminLayout(title string, activeID string, lang string, userName ...string) templ.Component {
+// SchoolAdminLayout is the shell of every school admin page, branded for that school.
+func SchoolAdminLayout(title string, activeID string, page AdminContext) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
@@ -30,12 +31,12 @@ func AdminLayout(title string, activeID string, lang string, userName ...string)
 		templ_7745c5c3_Var1 := templ.GetChildren(ctx)
 		ctx = templ.ClearChildren(ctx)
 		name := "Administrator"
-		if len(userName) > 0 && userName[0] != "" {
-			name = userName[0]
+		if page.UserName != "" {
+			name = page.UserName
 		}
 		school := "Skool Academy"
-		if len(userName) > 1 && userName[1] != "" {
-			school = userName[1]
+		if page.SchoolName != "" {
+			school = page.SchoolName
 		}
 		brand := navigation.BrandInfo{
 			Title:       "Skool Admin",
@@ -43,12 +44,13 @@ func AdminLayout(title string, activeID string, lang string, userName ...string)
 			RoleSlug:    "admin",
 			IconBg:      "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20",
 			IconSVGType: "book-open",
+			LogoURL:     page.SafeLogoURL(),
 		}
 		user := navigation.UserInfo{
 			Name:     name,
 			RoleName: "School Admin",
 		}
-		navItems := navigation.GetAdminNav(activeID, lang)
+		navItems := navigation.GetAdminNav(activeID, page.Lang)
 		templ_7745c5c3_Var2 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
 			templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
@@ -61,13 +63,23 @@ func AdminLayout(title string, activeID string, lang string, userName ...string)
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
+			if css := page.BrandingCSS(); css != "" {
+				templ_7745c5c3_Err = templ.Raw("<style>"+css+"</style>").Render(ctx, templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, " ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 			templ_7745c5c3_Err = templ_7745c5c3_Var1.Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = AppShell(title, lang, brand, navItems, user).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = AppShell(title, page.Lang, brand, navItems, user).Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

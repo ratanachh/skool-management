@@ -1,0 +1,36 @@
+package layouts
+
+import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+
+// SchoolAdminLayout is the shell of every school admin page, branded for that school.
+templ SchoolAdminLayout(title string, activeID string, page AdminContext) {
+	{{
+		name := "Administrator"
+		if page.UserName != "" {
+			name = page.UserName
+		}
+		school := "Skool Academy"
+		if page.SchoolName != "" {
+			school = page.SchoolName
+		}
+		brand := navigation.BrandInfo{
+			Title:       "Skool Admin",
+			Subtitle:    school,
+			RoleSlug:    "admin",
+			IconBg:      "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20",
+			IconSVGType: "book-open",
+			LogoURL:     page.SafeLogoURL(),
+		}
+		user := navigation.UserInfo{
+			Name:     name,
+			RoleName: "School Admin",
+		}
+		navItems := navigation.GetAdminNav(activeID, page.Lang)
+	}}
+	@AppShell(title, page.Lang, brand, navItems, user) {
+		if css := page.BrandingCSS(); css != "" {
+			@templ.Raw("<style>" + css + "</style>")
+		}
+		{ children... }
+	}
+}

@@ -2,11 +2,15 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -19,13 +23,16 @@ func NewAttendanceHTTPHandler(svc *service.AttendanceService) *AttendanceHTTPHan
 }
 
 func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
-	attendance := router.Group("/attendance")
+	// School-wide attendance is staff only, even though students and parents hold attendance:read:
+	// they see their own records through the portal routes instead (see PortalHTTPHandler).
+	attendance := router.Group("/attendance", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin))
 
 	// Fast Attendance Entry & Roster Grid
-	attendance.Post("/batch", h.RecordBatchAttendance)
+	attendance.Post("/batch", middleware.RequirePermission(authDomain.PermAttendanceWrite), h.RecordBatchAttendance)
 	attendance.Get("", h.ListAttendanceRecords)
 
 	// Analytics, Summaries & High-Risk Low Attendance Triggers
+	attendance.Get("/summary", h.GetSchoolAttendanceSummary)
 	attendance.Get("/students/:studentId/stats", h.GetStudentAttendanceStats)
 	attendance.Get("/sections/:sectionId/summary", h.GetSectionAttendanceSummary)
 	attendance.Get("/alerts/low-attendance", h.GetLowAttendanceAlerts)
@@ -118,6 +125,35 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, err.Error())
 	}
 	return response.Success(c, stats)
+}
+
+// GetSchoolAttendanceSummary godoc
+// @Summary      Get school-wide attendance for a day
+// @Description  Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.
+// @Tags         attendance
+// @Produce      json
+// @Param        date query string true "Date (YYYY-MM-DD), in the school's timezone"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.SchoolAttendanceSummary}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /attendance/summary [get]
+func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
+	schoolID, _ := c.Locals("tenant_id").(string)
+
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	summary, err := h.svc.GetSchoolAttendanceSummary(ctx, schoolID, c.Query("date"))
+	if errors.Is(err, domain.ErrInvalidAttendanceDate) {
+		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	}
+	if err != nil {
+		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+	}
+	return response.Success(c, summary)
 }
 
 // GetSectionAttendanceSummary godoc

@@ -206,6 +206,23 @@ definitions:
     x-enum-varnames:
     - PricingModelPerStudent
     - PricingModelFlatFee
+  domain.PublicTenant:
+    properties:
+      branding:
+        $ref: '#/definitions/domain.TenantBranding'
+      id:
+        type: string
+      name:
+        type: string
+      parent_self_registration:
+        description: ParentSelfRegistration lets the login page offer the sign-up
+          link.
+        type: boolean
+      status:
+        $ref: '#/definitions/domain.TenantStatus'
+      subdomain:
+        type: string
+    type: object
   domain.SMSConfig:
     properties:
       account_sid:
@@ -265,8 +282,12 @@ definitions:
         type: string
       plan_id:
         type: string
+      policies:
+        $ref: '#/definitions/domain.TenantPolicies'
       quota:
         $ref: '#/definitions/domain.TenantQuota'
+      regional:
+        $ref: '#/definitions/domain.TenantRegional'
       registration_number:
         type: string
       status:
@@ -369,6 +390,13 @@ definitions:
       school_motto:
         type: string
     type: object
+  domain.TenantPolicies:
+    properties:
+      parent_self_registration:
+        type: boolean
+      require_staff_2fa:
+        type: boolean
+    type: object
   domain.TenantQuota:
     properties:
       max_storage_mb:
@@ -377,6 +405,50 @@ definitions:
         type: integer
       max_teachers:
         type: integer
+    type: object
+  domain.TenantRegional:
+    properties:
+      country:
+        type: string
+      currency:
+        type: string
+      default_language:
+        type: string
+      timezone:
+        type: string
+    type: object
+  domain.TenantSettingsUpdate:
+    properties:
+      accent_color:
+        type: string
+      address:
+        type: string
+      country:
+        type: string
+      currency:
+        type: string
+      default_language:
+        type: string
+      email:
+        type: string
+      logo_url:
+        type: string
+      name:
+        type: string
+      parent_self_registration:
+        type: boolean
+      phone:
+        type: string
+      primary_color:
+        type: string
+      registration_number:
+        type: string
+      require_staff_2fa:
+        type: boolean
+      school_motto:
+        type: string
+      timezone:
+        type: string
     type: object
   domain.TenantStatus:
     enum:
@@ -1683,6 +1755,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Advance Onboarding Wizard Step
@@ -1732,6 +1808,89 @@ paths:
       summary: Update Tenant Status
       tags:
       - Tenants (Super Admin)
+  /tenants/me:
+    get:
+      description: Returns the profile, branding, regional defaults and policies of
+        the school the caller belongs to, taken from their verified identity
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the caller's school
+      tags:
+      - Tenants
+    patch:
+      consumes:
+      - application/json
+      description: Partially updates profile, branding, regional defaults and policies
+        of the caller's own school. Subdomain, status, plan and quotas can't be changed
+        here.
+      parameters:
+      - description: Fields to change
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TenantSettingsUpdate'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update the caller's school settings
+      tags:
+      - Tenants
   /tenants/public/{subdomain}:
     get:
       description: Resolves school logo, name, and primary branding without authentication
@@ -1751,7 +1910,7 @@ paths:
             - $ref: '#/definitions/response.APIResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/domain.SchoolTenant'
+                  $ref: '#/definitions/domain.PublicTenant'
               type: object
         "404":
           description: Not Found

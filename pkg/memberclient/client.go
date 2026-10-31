@@ -10,6 +10,7 @@
 package memberclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -311,4 +312,67 @@ func (c *Client) GetStudent(ctx context.Context, schoolID string, studentID stri
 		return nil, fmt.Errorf("member-service get-student lookup failed: %s", body.Error)
 	}
 	return &body.Data, nil
+}
+
+// post sends an authenticated POST to member-service's internal path for schoolID. Unlike get it
+// doesn't retry, because the call changes data, and decodes the response's data into out.
+func (c *Client) post(ctx context.Context, schoolID string, path string, body any, out any) error {
+	token, err := c.signer.Sign(memberServiceAudience, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to authenticate call to member-service: %w", err)
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("failed to encode request to %s: %w", path, err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/v1/internal"+path, bytes.NewReader(encoded))
+	if err != nil {
+		return fmt.Errorf("failed to build request to %s: %w", path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(servicetoken.Header, token)
+
+	done, err := c.breaker.Allow()
+	if err != nil {
+		return fmt.Errorf("%w: not calling %s: %w", ErrUnavailable, path, err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		done(ctx.Err() != nil)
+		return fmt.Errorf("%w: call to %s failed: %w", ErrUnavailable, path, err)
+	}
+	defer resp.Body.Close()
+	done(!isRetryableStatus(resp.StatusCode))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("member-service %s returned status %d", path, resp.StatusCode)
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("failed to decode response of %s: %w", path, err)
+	}
+	return nil
+}
+
+// VerifyGuardianClaim asks member-service whether the details identify a student whose guardian email
+// on file is email, returning that student.
+func (c *Client) VerifyGuardianClaim(ctx context.Context, schoolID string, admissionNumber string, dateOfBirth string, email string) (string, bool, error) {
+	var body struct {
+		Data struct {
+			Matched   bool   `json:"matched"`
+			StudentID string `json:"student_id"`
+		} `json:"data"`
+	}
+	request := map[string]string{"admission_number": admissionNumber, "date_of_birth": dateOfBirth, "email": email}
+	if err := c.post(ctx, schoolID, "/guardians/verify-claim", request, &body); err != nil {
+		return "", false, err
+	}
+	return body.Data.StudentID, body.Data.Matched, nil
+}
+
+// LinkGuardianUser records a new parent account on the student's guardian record.
+func (c *Client) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
+	request := map[string]string{"student_id": studentID, "email": email, "user_id": userID, "first_name": firstName, "last_name": lastName}
+	return c.post(ctx, schoolID, "/guardians/link-user", request, nil)
 }

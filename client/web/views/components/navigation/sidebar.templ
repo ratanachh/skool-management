@@ -25,9 +25,13 @@ templ Sidebar(brand BrandInfo, items []NavItem, lang string) {
 		<!-- Brand Header -->
 		<div class="h-20 flex items-center px-6 border-b border-white/5 shrink-0">
 			<a href={ templ.SafeURL(items[0].Href) } class="flex items-center gap-3 group">
-				<div class={ "w-10 h-10 rounded-xl flex items-center justify-center shadow-lg transition-transform group-hover:scale-105", brand.IconBg }>
-					@NavIcon(brand.IconSVGType, "w-5 h-5 text-white")
-				</div>
+				if brand.LogoURL != "" {
+					<img src={ brand.LogoURL } alt="" class="w-10 h-10 rounded-xl object-contain bg-white/5 shadow-lg transition-transform group-hover:scale-105"/>
+				} else {
+					<div class={ "w-10 h-10 rounded-xl flex items-center justify-center shadow-lg transition-transform group-hover:scale-105", brand.IconBg }>
+						@NavIcon(brand.IconSVGType, "w-5 h-5 text-white")
+					</div>
+				}
 				<div class="flex flex-col">
 					<span class="text-base font-bold tracking-tight text-white leading-tight group-hover:text-blue-400 transition-colors">{ brand.Title }</span>
 					if brand.Subtitle != "" {

@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/handler"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
@@ -294,5 +296,39 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 				t.Errorf("body = %s, must not contain %q", buf, tt.notInBody)
 			}
 		})
+	}
+}
+
+func TestInternalGuardianRoutes_ThroughMemberClient(t *testing.T) {
+	repo := newMockMemberRepository()
+	birth := time.Date(2012, 5, 1, 0, 0, 0, 0, time.UTC)
+	if err := repo.CreateStudent(context.Background(), &domain.Student{
+		ID: "kid-1", SchoolID: testSchoolID, AdmissionNumber: "ADM-1", FirstName: "Kid", LastName: "One", DateOfBirth: &birth,
+		GuardianEmail: "mary@example.com", Status: domain.StudentStatusEnrolled,
+	}); err != nil {
+		t.Fatalf("CreateStudent failed: %v", err)
+	}
+	url := serveApp(t, setupMemberServiceApp(t, repo))
+	ctx := context.Background()
+
+	client := memberclient.NewClient(url, servicetoken.NewSigner(testServiceSecret, "auth-service"))
+
+	studentID, matched, err := client.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2012-05-01", "MARY@example.com")
+	if err != nil || !matched || studentID != "kid-1" {
+		t.Errorf("match: student %q, matched %v, err %v", studentID, matched, err)
+	}
+	if _, matched, err := client.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2012-05-01", "attacker@example.com"); err != nil || matched {
+		t.Errorf("wrong email: matched %v, err %v", matched, err)
+	}
+	if _, matched, err := client.VerifyGuardianClaim(ctx, "tenant-other", "ADM-1", "2012-05-01", "mary@example.com"); err != nil || matched {
+		t.Errorf("another school: matched %v, err %v", matched, err)
+	}
+
+	bad := memberclient.NewClient(url, servicetoken.NewSigner("a-different-secret-0123456789012345", "auth-service"))
+	if _, _, err := bad.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2012-05-01", "mary@example.com"); err == nil {
+		t.Error("a call with a bad service token was accepted")
+	}
+	if err := bad.LinkGuardianUser(ctx, testSchoolID, "kid-1", "mary@example.com", "idp-x", "A", "B"); err == nil {
+		t.Error("a link with a bad service token was accepted")
 	}
 }

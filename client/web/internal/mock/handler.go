@@ -3,6 +3,7 @@ package mock
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,18 @@ func NewHandler(cfg *config.Config) http.Handler {
 
 func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+
+	// Falling back to the mock must not fake a save: during a real gateway outage, a school's change
+	// would appear to succeed and be lost. Only explicit mock mode accepts writes here.
+	if r.Method != http.MethodGet && !h.cfg.MockMode && isSchoolAdminPath(path) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "The service is temporarily unavailable"})
+		return
+	}
+	if serveSchoolAdmin(w, r) {
+		return
+	}
 
 	switch {
 	// Tenant Lookup: GET /api/v1/tenants/public/lookup
@@ -78,6 +91,18 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Maintenance Status: GET /api/v1/platform/maintenance/status
 	case strings.HasSuffix(path, "/platform/maintenance/status") && r.Method == http.MethodGet:
 		h.handleGetMaintenanceStatus(w, r)
+
+	// Platform Analytics: GET /api/v1/platform/analytics
+	case strings.HasSuffix(path, "/platform/analytics") && r.Method == http.MethodGet:
+		h.handleGetPlatformAnalytics(w, r)
+
+	// Platform Activities: GET /api/v1/platform/activities
+	case strings.HasSuffix(path, "/platform/activities") && r.Method == http.MethodGet:
+		h.handleGetPlatformActivities(w, r)
+
+	// Health and Readiness: GET /ready, GET /health
+	case (strings.HasSuffix(path, "/ready") || strings.HasSuffix(path, "/health")) && r.Method == http.MethodGet:
+		h.handleGetClusterReadiness(w, r)
 
 	// Generic fallback for any other microservice endpoint during offline UI dev
 	default:
@@ -406,7 +431,61 @@ func (h *MockHandler) handleGetMaintenanceStatus(w http.ResponseWriter, r *http.
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(domain.MaintenanceAPIResponse{
 		Success: true,
-		Message: "Maintenance status check",
 		Data:    &res,
 	})
 }
+
+func (h *MockHandler) handleGetPlatformAnalytics(w http.ResponseWriter, r *http.Request) {
+	data := GetMockPlatformDashboardData()
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.PlatformAnalyticsAPIResponse{
+		Success: true,
+		Data:    &data,
+	})
+}
+
+func (h *MockHandler) handleGetClusterReadiness(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":  "ready",
+		"service": "api-gateway",
+		"checks": map[string]any{
+			"postgres": map[string]any{
+				"status":     "up",
+				"latency_ms": 2,
+			},
+			"nats": map[string]any{
+				"status":     "up",
+				"latency_ms": 1,
+			},
+		},
+	})
+}
+
+func (h *MockHandler) handleGetPlatformActivities(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	pageSize, _ := strconv.Atoi(r.URL.Query().Get("page_size"))
+	if pageSize < 1 {
+		pageSize = 5
+	}
+	data := GetMockPlatformActivities(page, pageSize)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(domain.PlatformActivitiesAPIResponse{
+		Success: true,
+		Data:    data.Events,
+		Meta: &domain.PaginationMeta{
+			Total:      data.Total,
+			Page:       data.Page,
+			PageSize:   data.PageSize,
+			TotalPages: data.TotalPages,
+		},
+	})
+}
+
+

@@ -26,6 +26,12 @@ func setupTestAcademicApp(repo domain.AcademicRepository) *fiber.App {
 			tenantID = "tenant-greenwood-uuid-001"
 		}
 		c.Locals("tenant_id", tenantID)
+		c.Locals("user_id", "usr-admin")
+		role := c.Get("X-Test-Role")
+		if role == "" {
+			role = "SCHOOL_ADMIN"
+		}
+		c.Locals("user_role", role)
 		return c.Next()
 	})
 
@@ -176,5 +182,36 @@ func TestTeacherAcademicTools_HTTPHandler(t *testing.T) {
 	dashResp, err := app.Test(dashReq)
 	if err != nil || dashResp.StatusCode != fiber.StatusOK {
 		t.Fatalf("GET /academic/teachers/:teacherId/dashboard failed with status %d (err: %v)", dashResp.StatusCode, err)
+	}
+}
+
+func TestAcademicRoutes_RoleChecks(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		role   string
+		want   int
+	}{
+		{name: "student can't create a class", method: "POST", path: "/api/v1/academic/classes", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "parent can't create a section", method: "POST", path: "/api/v1/academic/sections", role: "PARENT", want: fiber.StatusForbidden},
+		{name: "teacher can't change the timetable", method: "POST", path: "/api/v1/academic/timetable/periods", role: "TEACHER", want: fiber.StatusForbidden},
+		{name: "student can't author a lesson plan", method: "POST", path: "/api/v1/academic/lesson-plans", role: "STUDENT", want: fiber.StatusForbidden},
+		{name: "student reads classes", method: "GET", path: "/api/v1/academic/classes", role: "STUDENT", want: fiber.StatusOK},
+		{name: "unknown role reads nothing", method: "GET", path: "/api/v1/academic/classes", role: "VISITOR", want: fiber.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := setupTestAcademicApp(newMockAcademicRepository())
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.Header.Set("X-Test-Role", tt.role)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			if resp.StatusCode != tt.want {
+				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
 	}
 }

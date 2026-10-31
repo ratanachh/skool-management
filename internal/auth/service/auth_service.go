@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
@@ -67,6 +69,10 @@ type AuthResponseDTO struct {
 	TokenType    string             `json:"token_type"`
 	User         domain.UserAccount `json:"user"`
 	Permissions  []string           `json:"permissions"`
+	// Set instead of the fields above when the user must still pass 2FA (see POST /auth/login/mfa).
+	MFARequired        bool   `json:"mfa_required,omitempty"`
+	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
+	MFAChallenge       string `json:"mfa_challenge,omitempty"`
 }
 
 // IdentityClient abstracts the external IAM provider's operations for loose coupling &
@@ -91,6 +97,13 @@ type IdentityClient interface {
 	// ErrPasswordPolicyViolation so callers can map them without knowing the provider.
 	SetPasswordWithCode(ctx context.Context, userID string, code string, newPassword string) error
 	ChangePassword(ctx context.Context, userID string, currentPassword string, newPassword string) error
+	// HasTOTP, RegisterTOTP, VerifyTOTPRegistration, CheckTOTP and RemoveTOTP manage the user's
+	// authenticator app. A wrong code is an error wrapping iamclaims.ErrInvalidOTP.
+	HasTOTP(ctx context.Context, userID string) (bool, error)
+	RegisterTOTP(ctx context.Context, userID string) (uri string, secret string, err error)
+	VerifyTOTPRegistration(ctx context.Context, userID string, code string) error
+	CheckTOTP(ctx context.Context, userID string, code string) error
+	RemoveTOTP(ctx context.Context, userID string) error
 }
 
 type AuthService struct {
@@ -102,6 +115,19 @@ type AuthService struct {
 	outbox         OutboxAppender
 	throttle       *resetThrottle
 	hints          *LoginHintSigner
+	sealer         *tokenSealer
+	// Set by UseAccessPolicies. Without policies, no school policy is enforced.
+	policies         TenantPolicySource
+	guardians        GuardianDirectory
+	registrationMail RegistrationMailer
+}
+
+// UseAccessPolicies connects the service to what enforcing school policies needs: 2FA for staff and
+// parent self-registration. cmd/auth-service always calls it.
+func (s *AuthService) UseAccessPolicies(policies TenantPolicySource, guardians GuardianDirectory, registrationMail RegistrationMailer) {
+	s.policies = policies
+	s.guardians = guardians
+	s.registrationMail = registrationMail
 }
 
 func NewAuthService(
@@ -130,6 +156,7 @@ func NewAuthService(
 		outbox:         outboxStore,
 		throttle:       newResetThrottle(DefaultResetEmailCooldown),
 		hints:          newLoginHintSignerFromConfig(cfg),
+		sealer:         mustNewTokenSealer(cfg),
 	}
 }
 
@@ -151,6 +178,7 @@ func NewAuthServiceWithClient(
 		outbox:         outboxStore,
 		throttle:       newResetThrottle(DefaultResetEmailCooldown),
 		hints:          newLoginHintSignerFromConfig(cfg),
+		sealer:         mustNewTokenSealer(cfg),
 	}
 }
 
@@ -175,7 +203,7 @@ func (s *AuthService) findUserByIdentifier(ctx context.Context, identifier strin
 
 func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequestDTO, ipAddress, userAgent string) (*AuthResponseDTO, error) {
 	if req.Username == "" || req.Password == "" {
-		return nil, fmt.Errorf("username and password are required")
+		return nil, fmt.Errorf("%w: username and password are required", domain.ErrInvalidInput)
 	}
 
 	// 1. Upfront Account Lockout Guard
@@ -188,34 +216,18 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 	// 2. Authenticate with the IdP (headless login flow)
 	tokenResp, err := s.identityClient.LoginDirectGrant(ctx, req.Username, req.Password)
 	if err != nil {
+		// Only a rejected login counts towards lockout: an IdP outage or misconfiguration must not
+		// lock out everyone who tries to sign in while it lasts.
+		if !errors.Is(err, iamclaims.ErrInvalidCredentials) {
+			logger.Error("Login failed: identity provider request failed", zap.Error(err))
+			return nil, fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
+		}
+
 		// Track failed login attempts and trigger lockout at threshold (>= 5)
 		if existingUser, findErr := s.findUserByIdentifier(ctx, req.Username); findErr == nil && existingUser != nil {
-			existingUser.FailedLoginAttempts++
-			if existingUser.FailedLoginAttempts >= 5 {
-				existingUser.IsLocked = true
-				_ = s.auditRepo.Record(ctx, &domain.AuditLog{
-					ID:        uuid.New().String(),
-					TenantID:  existingUser.TenantID,
-					UserID:    existingUser.ID,
-					Username:  existingUser.Username,
-					Action:    "USER_ACCOUNT_LOCKED",
-					Resource:  "auth/login",
-					IPAddress: ipAddress,
-					UserAgent: userAgent,
-					Details: map[string]any{
-						"failed_attempts": existingUser.FailedLoginAttempts,
-						"reason":          "exceeded_consecutive_failed_logins",
-					},
-					Timestamp: time.Now(),
-				})
-				logger.Warn("User account locked due to consecutive failed attempts",
-					zap.String("username", existingUser.Username),
-					zap.Int("failed_attempts", existingUser.FailedLoginAttempts),
-				)
-			}
-			_ = s.userRepo.Update(ctx, existingUser)
+			s.recordFailedLogin(ctx, existingUser, ipAddress, userAgent)
 		}
-		return nil, fmt.Errorf("identity provider authentication failed: %w", err)
+		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidCredentials, err)
 	}
 
 	// 3. Parse real claims from the IdP's JWT Access Token
@@ -244,12 +256,27 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 		return nil, domain.ErrAccountLocked
 	}
 
-	// 5. Reset Failed Attempts and Update Last Login
+	// 5. A school requiring 2FA gets a challenge instead of the tokens, which stay sealed until the
+	// user's code is verified.
+	mfaRequired, err := s.requiresMFA(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	if mfaRequired {
+		return s.beginMFAChallenge(ctx, user, tokenResp)
+	}
+
+	return s.finishLogin(ctx, user, tokenResp, ipAddress, userAgent), nil
+}
+
+// finishLogin records a completed sign-in and builds the response carrying the user's tokens.
+func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount, tokenResp *iamclaims.TokenResponse, ipAddress string, userAgent string) *AuthResponseDTO {
+	// Reset Failed Attempts and Update Last Login
 	user.FailedLoginAttempts = 0
 	user.LastLoginAt = time.Now()
 	_ = s.userRepo.Update(ctx, user)
 
-	// 5. Emit Security Audit Trail
+	// Emit Security Audit Trail
 	_ = s.auditRepo.Record(ctx, &domain.AuditLog{
 		ID:        uuid.New().String(),
 		TenantID:  user.TenantID,
@@ -281,7 +308,7 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 		TokenType:    tokenResp.TokenType,
 		User:         *user,
 		Permissions:  effectivePerms,
-	}, nil
+	}
 }
 
 // ProvisionUser provisions user identity with the IdP and saves database reference
@@ -293,6 +320,15 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	}
 	if !dto.Role.IsValid() {
 		return nil, fmt.Errorf("invalid role: %s", dto.Role)
+	}
+
+	// A user invited without a password gets an unguessable one, replaced through a reset email.
+	if dto.Password == "" {
+		generated, err := generateInitialPassword()
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate an initial password: %w", err)
+		}
+		dto.Password = generated
 	}
 
 	// 1. Pre-flight Validation: Check for existing username or email in database before calling the IdP
@@ -375,6 +411,16 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	})
 
 	return user, nil
+}
+
+// generateInitialPassword returns a random password nobody is told, satisfying the IdP's complexity
+// policy with its fixed suffix.
+func generateInitialPassword() (string, error) {
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(random) + "aA1!", nil
 }
 
 // SyncInitialUsers discovers application users directly from Zitadel (no local list to maintain)
@@ -688,6 +734,16 @@ func (s *AuthService) GetUserProfile(ctx context.Context, identifier string) (*d
 		return user, nil
 	}
 	return nil, domain.ErrUserNotFound
+}
+
+// mustNewTokenSealer keys sealed tokens with the internal service secret, which replicas share. It only
+// fails if the OS RNG does, in which case nothing else here would be safe either.
+func mustNewTokenSealer(cfg *config.Config) *tokenSealer {
+	sealer, err := newTokenSealer(cfg.Internal.ServiceSecret)
+	if err != nil {
+		panic(err)
+	}
+	return sealer
 }
 
 // newLoginHintSignerFromConfig builds the signer for account-email sign-in links. A nil result

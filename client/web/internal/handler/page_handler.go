@@ -8,8 +8,9 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/config"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
-	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
 	"github.com/ratanachh/skool-management/client/web/views/pages/student"
@@ -42,13 +43,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	router.Get("/", authMw, h.GetDashboard)
 
 	// Admin Subpages
-	adminGroup := router.Group("/admin", authMw, middleware.RequireRole("admin", "school_admin"))
-	adminGroup.Get("/", h.AdminOverview)
-	adminGroup.Get("/students", h.AdminStudents)
-	adminGroup.Get("/teachers", h.AdminTeachers)
-	adminGroup.Get("/classes", h.AdminClasses)
-	adminGroup.Get("/attendance", h.AdminAttendance)
-	adminGroup.Get("/settings", h.AdminSettings)
+	h.setupAdminRoutes(router.Group("/admin", authMw, middleware.RequireRole("admin", "school_admin")))
 
 	// Teacher Subpages
 	teacherGroup := router.Group("/teacher", authMw, middleware.RequireRole("teacher"))
@@ -77,6 +72,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
 	superGroup.Get("/", h.SuperAdminOverview)
+	superGroup.Get("/activities", h.SuperAdminActivities)
 	superGroup.Get("/tenants", h.SuperAdminTenants)
 	superGroup.Get("/tenants/table", h.SuperAdminTenantsTable)
 	superGroup.Post("/tenants", h.SuperAdminCreateTenant)
@@ -113,6 +109,25 @@ func (h *PageHandler) getLangAndUser(c *fiber.Ctx) (string, string, string) {
 	return lang, userName, schoolName
 }
 
+func (h *PageHandler) getAuthenticatedUser(c *fiber.Ctx, defaultRoleKey string) (string, navigation.UserInfo, string) {
+	lang, userName, schoolName := h.getLangAndUser(c)
+	roleName := i18n.T(lang, defaultRoleKey)
+	if roleName == "" || roleName == defaultRoleKey {
+		roleName = "Super Administrator"
+	}
+	if userName == "" {
+		userName = roleName
+	}
+	if schoolName == "" {
+		schoolName = "Skool Cloud"
+	}
+	user := navigation.UserInfo{
+		Name:     userName,
+		RoleName: roleName,
+	}
+	return lang, user, schoolName
+}
+
 // GetDashboard @Description Renders the appropriate role dashboard based on authenticated user claims
 // @Router / [get]
 func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
@@ -125,7 +140,7 @@ func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
 
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "admin", "school_admin":
-		return Render(c, admin.Dashboard(lang, userName, schoolName))
+		return h.AdminOverview(c)
 	case "teacher":
 		return Render(c, teacher.Dashboard(lang, userName, schoolName))
 	case "student":

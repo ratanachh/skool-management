@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -125,7 +126,7 @@ func (r *PostgresMemberRepository) GetStaff(ctx context.Context, schoolID string
 			COALESCE(bank_account_holder_name, ''), COALESCE(bank_account_number, ''), COALESCE(bank_name, ''),
 			created_at, updated_at
 		FROM staff_members
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var s domain.StaffMember
 	var roleStr, statusStr string
@@ -165,7 +166,7 @@ func (r *PostgresMemberRepository) GetStaffByEmployeeCode(ctx context.Context, s
 			COALESCE(bank_account_holder_name, ''), COALESCE(bank_account_number, ''), COALESCE(bank_name, ''),
 			created_at, updated_at
 		FROM staff_members
-		WHERE employee_code = $1 AND (school_id = $2 OR $2 = '')
+		WHERE employee_code = $1 AND school_id = $2
 	`
 	var s domain.StaffMember
 	var roleStr, statusStr string
@@ -195,29 +196,15 @@ func (r *PostgresMemberRepository) GetStaffByEmployeeCode(ctx context.Context, s
 	return &s, nil
 }
 
-func (r *PostgresMemberRepository) ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*domain.StaffMember, error) {
-	query := `
-		SELECT
-			id, school_id, COALESCE(user_id, ''), employee_code, first_name, last_name, email, COALESCE(phone, ''),
+const staffColumns = `id, school_id, COALESCE(user_id, ''), employee_code, first_name, last_name, email, COALESCE(phone, ''),
 			COALESCE(gender, ''), date_of_birth, COALESCE(blood_group, ''), COALESCE(department, ''), COALESCE(designation, ''), role,
 			joining_date, COALESCE(qualification, ''), COALESCE(emergency_contact, '{}'::jsonb), COALESCE(kyc_documents, '[]'::jsonb), status,
 			COALESCE(subject_ids, '[]'::jsonb), COALESCE(homeroom_section_id, ''),
 			COALESCE(bank_account_holder_name, ''), COALESCE(bank_account_number, ''), COALESCE(bank_name, ''),
-			created_at, updated_at
-		FROM staff_members
-		WHERE (school_id = $1 OR $1 = '')
-		  AND (department = $2 OR $2 = '')
-		  AND (designation = $3 OR $3 = '')
-		  AND (role = $4 OR $4 = '')
-		  AND (status = $5 OR $5 = '')
-		ORDER BY first_name ASC, last_name ASC
-	`
-	rows, err := r.db.Query(ctx, query, schoolID, department, designation, role, status)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query staff members: %w", err)
-	}
-	defer rows.Close()
+			created_at, updated_at`
 
+// scanStaffRows reads every row of a query selecting staffColumns.
+func scanStaffRows(rows pgx.Rows) ([]*domain.StaffMember, error) {
 	var list []*domain.StaffMember
 	for rows.Next() {
 		var s domain.StaffMember
@@ -243,7 +230,83 @@ func (r *PostgresMemberRepository) ListStaff(ctx context.Context, schoolID strin
 
 		list = append(list, &s)
 	}
-	return list, nil
+	return list, rows.Err()
+}
+
+func (r *PostgresMemberRepository) ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*domain.StaffMember, error) {
+	query := `
+		SELECT ` + staffColumns + `
+		FROM staff_members
+		WHERE school_id = $1
+		  AND (department = $2 OR $2 = '')
+		  AND (designation = $3 OR $3 = '')
+		  AND (role = $4 OR $4 = '')
+		  AND (status = $5 OR $5 = '')
+		ORDER BY first_name ASC, last_name ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, department, designation, role, status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query staff members: %w", err)
+	}
+	defer rows.Close()
+	return scanStaffRows(rows)
+}
+
+func (r *PostgresMemberRepository) SearchStaff(ctx context.Context, schoolID string, filter domain.StaffFilter) ([]*domain.StaffMember, int64, error) {
+	where := `
+		WHERE school_id = $1
+		  AND (department = $2 OR $2 = '')
+		  AND (designation = $3 OR $3 = '')
+		  AND (role = $4 OR $4 = '')
+		  AND (status = $5 OR $5 = '')
+		  AND ($6 = '' OR first_name || ' ' || last_name ILIKE $6 ESCAPE '\' OR email ILIKE $6 ESCAPE '\' OR employee_code ILIKE $6 ESCAPE '\')
+	`
+	args := []any{schoolID, filter.Department, filter.Designation, filter.Role, filter.Status, likePattern(filter.Query)}
+
+	var total int64
+	if err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM staff_members`+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("failed to count staff members: %w", err)
+	}
+
+	query := `SELECT ` + staffColumns + ` FROM staff_members` + where + ` ORDER BY first_name ASC, last_name ASC, id ASC LIMIT $7 OFFSET $8`
+	rows, err := r.db.Query(ctx, query, append(args, filter.Limit, filter.Offset)...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to search staff members: %w", err)
+	}
+	defer rows.Close()
+	list, err := scanStaffRows(rows)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to read staff members: %w", err)
+	}
+	return list, total, nil
+}
+
+func (r *PostgresMemberRepository) GetStaffStats(ctx context.Context, schoolID string) (*domain.StaffStats, error) {
+	stats := &domain.StaffStats{ByStatus: map[string]int{}, ByRole: map[string]int{}}
+	rows, err := r.db.Query(ctx, `SELECT status, role, COUNT(*) FROM staff_members WHERE school_id = $1 GROUP BY status, role`, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to aggregate staff members: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var status, role string
+		var count int
+		if err := rows.Scan(&status, &role, &count); err != nil {
+			return nil, fmt.Errorf("failed to read staff aggregate: %w", err)
+		}
+		stats.Total += count
+		stats.ByStatus[status] += count
+		stats.ByRole[role] += count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read staff aggregate: %w", err)
+	}
+
+	query := `SELECT COUNT(DISTINCT department) FROM staff_members WHERE school_id = $1 AND COALESCE(department, '') <> ''`
+	if err := r.db.QueryRow(ctx, query, schoolID).Scan(&stats.DepartmentCount); err != nil {
+		return nil, fmt.Errorf("failed to count departments: %w", err)
+	}
+	return stats, nil
 }
 
 func (r *PostgresMemberRepository) UpdateStaff(ctx context.Context, staff *domain.StaffMember) error {
@@ -254,7 +317,7 @@ func (r *PostgresMemberRepository) UpdateStaff(ctx context.Context, staff *domai
 		    emergency_contact = $13, kyc_documents = $14, status = $15, subject_ids = $16,
 		    homeroom_section_id = $17, bank_account_holder_name = $18, bank_account_number = $19,
 		    bank_name = $20, user_id = $22, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $21 OR $21 = '')
+		WHERE id = $1 AND school_id = $21
 	`
 	subjectsJSON, _ := json.Marshal(staff.SubjectIDs)
 	if staff.SubjectIDs == nil {
@@ -306,7 +369,7 @@ func (r *PostgresMemberRepository) UpdateStaff(ctx context.Context, staff *domai
 }
 
 func (r *PostgresMemberRepository) DeleteStaff(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM staff_members WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM staff_members WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete staff member: %w", err)
 	}
@@ -354,7 +417,7 @@ func (r *PostgresMemberRepository) GetLeave(ctx context.Context, schoolID string
 			l.created_at, l.updated_at
 		FROM staff_leaves l
 		INNER JOIN staff_members s ON l.staff_id = s.id
-		WHERE l.id = $1 AND (l.school_id = $2 OR $2 = '')
+		WHERE l.id = $1 AND l.school_id = $2
 	`
 	var l domain.StaffLeave
 	var lType, statusStr string
@@ -386,7 +449,7 @@ func (r *PostgresMemberRepository) ListLeaves(ctx context.Context, schoolID stri
 			l.created_at, l.updated_at
 		FROM staff_leaves l
 		INNER JOIN staff_members s ON l.staff_id = s.id
-		WHERE (l.school_id = $1 OR $1 = '')
+		WHERE l.school_id = $1
 		  AND (l.staff_id = $2 OR $2 = '')
 		  AND (l.status = $3 OR $3 = '')
 		ORDER BY l.applied_at DESC
@@ -422,7 +485,7 @@ func (r *PostgresMemberRepository) UpdateLeaveStatus(ctx context.Context, school
 	query := `
 		UPDATE staff_leaves
 		SET status = $2, approved_by = $3, rejection_reason = $4, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $5 OR $5 = '')
+		WHERE id = $1 AND school_id = $5
 	`
 	var approvedByPtr *string
 	if approvedBy != "" {
@@ -474,7 +537,7 @@ func (r *PostgresMemberRepository) ListReviews(ctx context.Context, schoolID str
 			COALESCE(reviewer_name, ''), COALESCE(comments, ''), COALESCE(goals, ''),
 			created_at, updated_at
 		FROM staff_reviews
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (staff_id = $2 OR $2 = '')
 		ORDER BY review_date DESC
 	`
@@ -559,7 +622,7 @@ func (r *PostgresMemberRepository) GetStudent(ctx context.Context, schoolID stri
 			COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relation, ''), COALESCE(s.transfer_certificate_no, ''),
 			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at
 		FROM students s
-		WHERE s.id = $1 AND (s.school_id = $2 OR $2 = '')
+		WHERE s.id = $1 AND s.school_id = $2
 	`
 	var std domain.Student
 	var statusStr string
@@ -591,29 +654,16 @@ func (r *PostgresMemberRepository) GetStudent(ctx context.Context, schoolID stri
 	return &std, nil
 }
 
-func (r *PostgresMemberRepository) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]*domain.Student, error) {
-	query := `
-		SELECT 
-			s.id, s.school_id, COALESCE(s.user_id, ''), s.admission_number, COALESCE(s.academic_year_id, ''), s.enrollment_date,
+const studentColumns = `s.id, s.school_id, COALESCE(s.user_id, ''), s.admission_number, COALESCE(s.academic_year_id, ''), s.enrollment_date,
 			s.first_name, s.last_name, s.gender, s.date_of_birth, COALESCE(s.blood_group, ''), COALESCE(s.nationality, ''),
 			COALESCE(s.native_language, ''), COALESCE(s.photo_url, ''), COALESCE(s.class_id, ''), COALESCE(s.section_id, ''),
 			COALESCE(s.roll_number, 0), COALESCE(s.address, ''), COALESCE(s.medical_notes, ''), COALESCE(s.previous_school, ''),
 			COALESCE(s.kyc_documents, '[]'::jsonb), COALESCE(s.guardian_name, ''), COALESCE(s.guardian_email, ''),
 			COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relation, ''), COALESCE(s.transfer_certificate_no, ''),
-			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at
-		FROM students s
-		WHERE (s.school_id = $1 OR $1 = '')
-		  AND (s.class_id = $2 OR $2 = '')
-		  AND (s.section_id = $3 OR $3 = '' OR s.section_id IS NULL)
-		  AND (s.status = $4 OR $4 = '')
-		ORDER BY s.class_id ASC, s.roll_number ASC, s.first_name ASC
-	`
-	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, status)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query students: %w", err)
-	}
-	defer rows.Close()
+			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at`
 
+// scanStudentRows reads every row of a query selecting studentColumns.
+func scanStudentRows(rows pgx.Rows) ([]*domain.Student, error) {
 	var list []*domain.Student
 	for rows.Next() {
 		var std domain.Student
@@ -636,7 +686,113 @@ func (r *PostgresMemberRepository) ListStudents(ctx context.Context, schoolID st
 		_ = json.Unmarshal(kycBytes, &std.KYCDocuments)
 		list = append(list, &std)
 	}
-	return list, nil
+	return list, rows.Err()
+}
+
+func (r *PostgresMemberRepository) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]*domain.Student, error) {
+	query := `
+		SELECT ` + studentColumns + `
+		FROM students s
+		WHERE s.school_id = $1
+		  AND (s.class_id = $2 OR $2 = '')
+		  AND (s.section_id = $3 OR $3 = '' OR s.section_id IS NULL)
+		  AND (s.status = $4 OR $4 = '')
+		ORDER BY s.class_id ASC, s.roll_number ASC, s.first_name ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query students: %w", err)
+	}
+	defer rows.Close()
+	return scanStudentRows(rows)
+}
+
+func (r *PostgresMemberRepository) SearchStudents(ctx context.Context, schoolID string, filter domain.StudentFilter) ([]*domain.Student, int64, error) {
+	where := `
+		WHERE s.school_id = $1
+		  AND (s.class_id = $2 OR $2 = '')
+		  AND (s.section_id = $3 OR $3 = '')
+		  AND (s.status = $4 OR $4 = '')
+		  AND ($5 = '' OR s.first_name || ' ' || s.last_name ILIKE $5 ESCAPE '\' OR s.admission_number ILIKE $5 ESCAPE '\')
+	`
+	args := []any{schoolID, filter.ClassID, filter.SectionID, filter.Status, likePattern(filter.Query)}
+
+	var total int64
+	if err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM students s`+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("failed to count students: %w", err)
+	}
+
+	query := `SELECT ` + studentColumns + ` FROM students s` + where + ` ORDER BY s.first_name ASC, s.last_name ASC, s.id ASC LIMIT $6 OFFSET $7`
+	rows, err := r.db.Query(ctx, query, append(args, filter.Limit, filter.Offset)...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to search students: %w", err)
+	}
+	defer rows.Close()
+	list, err := scanStudentRows(rows)
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to read students: %w", err)
+	}
+	return list, total, nil
+}
+
+func (r *PostgresMemberRepository) GetStudentStats(ctx context.Context, schoolID string) (*domain.StudentStats, error) {
+	stats := &domain.StudentStats{ByStatus: map[string]int{}, Sections: []domain.SectionEnrollment{}}
+	statusRows, err := r.db.Query(ctx, `SELECT status, COUNT(*) FROM students WHERE school_id = $1 GROUP BY status`, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to aggregate students: %w", err)
+	}
+	defer statusRows.Close()
+	for statusRows.Next() {
+		var status string
+		var count int
+		if err := statusRows.Scan(&status, &count); err != nil {
+			return nil, fmt.Errorf("failed to read student aggregate: %w", err)
+		}
+		stats.Total += count
+		stats.ByStatus[status] = count
+		if isActiveStudentStatus(domain.StudentStatus(status)) {
+			stats.Active += count
+		}
+	}
+	if err := statusRows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read student aggregate: %w", err)
+	}
+
+	sectionRows, err := r.db.Query(ctx, `
+		SELECT COALESCE(class_id, ''), COALESCE(section_id, ''), COUNT(*)
+		FROM students
+		WHERE school_id = $1 AND status NOT IN ('GRADUATED', 'WITHDRAWN')
+		GROUP BY 1, 2
+	`, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to aggregate section enrollment: %w", err)
+	}
+	defer sectionRows.Close()
+	for sectionRows.Next() {
+		var section domain.SectionEnrollment
+		if err := sectionRows.Scan(&section.ClassID, &section.SectionID, &section.Count); err != nil {
+			return nil, fmt.Errorf("failed to read section enrollment: %w", err)
+		}
+		stats.Sections = append(stats.Sections, section)
+	}
+	if err := sectionRows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read section enrollment: %w", err)
+	}
+	return stats, nil
+}
+
+func isActiveStudentStatus(status domain.StudentStatus) bool {
+	return status != domain.StudentStatusGraduated && status != domain.StudentStatusWithdrawn
+}
+
+// likePattern turns a search term into a contains-match ILIKE pattern, escaping its wildcards. An
+// empty term stays empty, which the queries read as "no search".
+func likePattern(term string) string {
+	term = strings.TrimSpace(term)
+	if term == "" {
+		return ""
+	}
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(term) + "%"
 }
 
 func (r *PostgresMemberRepository) UpdateStudent(ctx context.Context, student *domain.Student) error {
@@ -649,7 +805,7 @@ func (r *PostgresMemberRepository) UpdateStudent(ctx context.Context, student *d
 		    kyc_documents = $18, guardian_name = $19, guardian_email = $20,
 		    guardian_phone = $21, guardian_relation = $22, transfer_certificate_no = $23,
 		    withdrawal_reason = $24, withdrawn_at = $25, status = $26, user_id = $28, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $27 OR $27 = '')
+		WHERE id = $1 AND school_id = $27
 	`
 	var classID, sectionID, yearID *string
 	if student.ClassID != "" {
@@ -699,7 +855,7 @@ func (r *PostgresMemberRepository) BatchUpdateClassSection(ctx context.Context, 
 	query := `
 		UPDATE students
 		SET academic_year_id = $2, class_id = $3, section_id = $4, status = $5, updated_at = NOW()
-		WHERE id = ANY($1) AND (school_id = $6 OR $6 = '')
+		WHERE id = ANY($1) AND school_id = $6
 	`
 	var secID, yearID *string
 	if targetSectionID != "" {
@@ -753,7 +909,7 @@ func (r *PostgresMemberRepository) GetGuardian(ctx context.Context, schoolID str
 			COALESCE(email, ''), COALESCE(phone, ''), COALESCE(occupation, ''), COALESCE(address, ''),
 			is_primary, emergency_contact, created_at, updated_at
 		FROM guardians
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var g domain.Guardian
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -777,7 +933,7 @@ func (r *PostgresMemberRepository) ListGuardians(ctx context.Context, schoolID s
 			COALESCE(email, ''), COALESCE(phone, ''), COALESCE(occupation, ''), COALESCE(address, ''),
 			is_primary, emergency_contact, created_at, updated_at
 		FROM guardians
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND ($2 = '' OR first_name ILIKE '%' || $2 || '%' OR last_name ILIKE '%' || $2 || '%' OR email ILIKE '%' || $2 || '%' OR phone ILIKE '%' || $2 || '%')
 		ORDER BY first_name ASC, last_name ASC
 	`
@@ -827,7 +983,7 @@ func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, sch
 			sg.is_primary, g.emergency_contact, g.created_at, g.updated_at
 		FROM guardians g
 		INNER JOIN student_guardians sg ON g.id = sg.guardian_id
-		WHERE sg.student_id = $1 AND (g.school_id = $2 OR $2 = '')
+		WHERE sg.student_id = $1 AND g.school_id = $2
 		ORDER BY sg.is_primary DESC, g.first_name ASC
 	`
 	rows, err := r.db.Query(ctx, query, studentID, schoolID)
@@ -863,7 +1019,7 @@ func (r *PostgresMemberRepository) ListGuardianStudents(ctx context.Context, sch
 			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at
 		FROM students s
 		INNER JOIN student_guardians sg ON s.id = sg.student_id
-		WHERE sg.guardian_id = $1 AND (s.school_id = $2 OR $2 = '')
+		WHERE sg.guardian_id = $1 AND s.school_id = $2
 		ORDER BY s.date_of_birth ASC
 	`
 	rows, err := r.db.Query(ctx, query, guardianID, schoolID)
@@ -954,7 +1110,7 @@ func (r *PostgresMemberRepository) ListStudentProgressions(ctx context.Context, 
 			sp.action, COALESCE(sp.notes, ''), COALESCE(sp.processed_by, ''), sp.created_at
 		FROM student_progressions sp
 		INNER JOIN students s ON sp.student_id = s.id
-		WHERE sp.student_id = $1 AND (sp.school_id = $2 OR $2 = '')
+		WHERE sp.student_id = $1 AND sp.school_id = $2
 		ORDER BY sp.created_at DESC
 	`
 	rows, err := r.db.Query(ctx, query, studentID, schoolID)

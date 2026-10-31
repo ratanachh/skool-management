@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
@@ -23,15 +24,117 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	lang, userName, _ := h.getLangAndUser(c)
+	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
 	token, _ := c.Locals("token").(string)
 	if token == "" {
 		token = c.Cookies("access_token")
 	}
 
+	// 1. Fetch live platform analytics KPIs and activities from API
+	var analyticsData domain.PlatformDashboardData
+	if h.client != nil {
+		if data, err := h.client.GetPlatformAnalytics(ctx, token); err == nil && data != nil {
+			analyticsData = *data
+		} else if err != nil {
+			log.Printf("[superadmin] fetch platform analytics API: %v (falling back to local aggregation)", err)
+		}
+	}
+
+	// 2. Fetch live cluster and microservice health probe statuses
+	var clusterHealth []domain.ClusterServiceStatus
+	if h.client != nil {
+		if health, err := h.client.GetClusterHealth(ctx); err == nil && len(health) > 0 {
+			clusterHealth = health
+		} else if err != nil {
+			log.Printf("[superadmin] probe cluster health: %v", err)
+		}
+	}
+
+	// 3. Fetch school tenants list from API
 	tenants, totalCount := h.listTenants(ctx, token, "all", 1, 20)
 
-	return Render(c, superadmin.Dashboard(lang, tenants, totalCount, userName))
+	// Fallback KPIs synthesis from tenants if analytics API was unavailable
+	if analyticsData.KPIs == nil {
+		activeCount := 0
+		for _, t := range tenants {
+			if strings.EqualFold(t.Status, "ACTIVE") {
+				activeCount++
+			}
+		}
+		analyticsData.KPIs = &domain.PlatformAnalyticsKPIs{
+			TotalSchools:  totalCount,
+			ActiveSchools: activeCount,
+			CalculatedAt:  time.Now(),
+		}
+	}
+
+	// 4. Fetch initial page 1 of platform activities from API
+	var activitiesData domain.PlatformActivitiesData
+	if h.client != nil {
+		if actData, err := h.client.GetPlatformActivities(ctx, token, 1, 5); err == nil && actData != nil {
+			activitiesData = *actData
+		} else if err != nil {
+			log.Printf("[superadmin] fetch platform activities API: %v (falling back to analytics recent activities)", err)
+		}
+	}
+	if len(activitiesData.Events) == 0 && len(analyticsData.RecentActivities) > 0 {
+		activitiesData = domain.PlatformActivitiesData{
+			Events:     analyticsData.RecentActivities,
+			Page:       1,
+			PageSize:   5,
+			Total:      analyticsData.TotalActivities,
+			TotalPages: int((analyticsData.TotalActivities + 4) / 5),
+		}
+		if activitiesData.TotalPages < 1 {
+			activitiesData.TotalPages = 1
+		}
+	}
+
+	return Render(c, superadmin.Dashboard(lang, analyticsData, tenants, clusterHealth, activitiesData, user, schoolName))
+}
+
+// SuperAdminActivities
+// @Summary      Get Paginated Platform Activity Feed
+// @Description  Returns paginated platform activities feed as an HTMX partial
+// @Tags         Platform Settings & Analytics
+// @Produce      html
+// @Security     BearerAuth
+// @Param        page query int false "Page number (default 1)"
+// @Param        page_size query int false "Page size (default 5, max 50)"
+// @Success      200 {string} string "Rendered HTML fragment"
+// @Router       /superadmin/activities [get]
+func (h *PageHandler) SuperAdminActivities(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	defer cancel()
+
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+	token, _ := c.Locals("token").(string)
+	if token == "" {
+		token = c.Cookies("access_token")
+	}
+
+	page := c.QueryInt("page", 1)
+	if page < 1 {
+		page = 1
+	}
+	pageSize := c.QueryInt("page_size", 5)
+	if pageSize < 1 || pageSize > 50 {
+		pageSize = 5
+	}
+
+	var activitiesData domain.PlatformActivitiesData
+	if h.client != nil {
+		if actData, err := h.client.GetPlatformActivities(ctx, token, page, pageSize); err == nil && actData != nil {
+			activitiesData = *actData
+		} else if err != nil {
+			log.Printf("[superadmin] fetch platform activities: %v (falling back to mock)", err)
+			activitiesData = mock.GetMockPlatformActivities(page, pageSize)
+		}
+	} else {
+		activitiesData = mock.GetMockPlatformActivities(page, pageSize)
+	}
+
+	return Render(c, superadmin.ActivityFeedPartial(activitiesData, lang))
 }
 
 // SuperAdminTenants
@@ -46,7 +149,7 @@ func (h *PageHandler) SuperAdminTenants(c *fiber.Ctx) error {
 		return h.SuperAdminTenantsTable(c)
 	}
 
-	lang, userName, _ := h.getLangAndUser(c)
+	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
 	token, _ := c.Locals("token").(string)
 	if token == "" {
 		token = c.Cookies("access_token")
@@ -57,7 +160,7 @@ func (h *PageHandler) SuperAdminTenants(c *fiber.Ctx) error {
 
 	tenants, totalCount := h.listTenants(ctx, token, status, page, 50)
 
-	return Render(c, superadmin.Tenants(lang, tenants, totalCount, userName))
+	return Render(c, superadmin.Tenants(lang, tenants, totalCount, user, schoolName))
 }
 
 // SuperAdminTenantsTable
@@ -246,8 +349,8 @@ func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 	_ = ctx
-	lang, userName, schoolName := h.getLangAndUser(c)
-	return Render(c, superadmin.Subscriptions(lang, userName, schoolName))
+	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
+	return Render(c, superadmin.Subscriptions(lang, user, schoolName))
 }
 
 // SuperAdminLogs
@@ -257,8 +360,8 @@ func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 	_ = ctx
-	lang, userName, schoolName := h.getLangAndUser(c)
-	return Render(c, superadmin.Logs(lang, userName, schoolName))
+	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
+	return Render(c, superadmin.Logs(lang, user, schoolName))
 }
 
 // SuperAdminSettings
@@ -268,7 +371,7 @@ func (h *PageHandler) SuperAdminSettings(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	lang, userName, schoolName := h.getLangAndUser(c)
+	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
 	token, _ := c.Locals("token").(string)
 	if token == "" {
 		token = c.Cookies("access_token")
@@ -281,7 +384,7 @@ func (h *PageHandler) SuperAdminSettings(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadGateway).SendString("Platform settings are unavailable right now. Please try again.")
 	}
 
-	return Render(c, superadmin.Settings(lang, *settings, userName, schoolName))
+	return Render(c, superadmin.Settings(lang, *settings, user, schoolName))
 }
 
 // SuperAdminUpdateSettings

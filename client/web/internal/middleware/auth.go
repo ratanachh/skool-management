@@ -115,6 +115,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		c.Locals("token", sess.RawToken)
 		c.Locals("username", sess.Username)
 		c.Locals("fullName", sess.FullName)
+		c.Locals("tenantID", sess.TenantID)
 		c.Locals("tenantSubdomain", sess.TenantSubdomain)
 		c.Locals("schoolName", sess.SchoolName)
 		return c.Next()

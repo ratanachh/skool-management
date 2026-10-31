@@ -486,6 +486,14 @@ func (m *mockTenantRepository) Update(ctx context.Context, tenant *tenantDomain.
 	return nil
 }
 func (m *mockTenantRepository) Delete(ctx context.Context, id string) error { return nil }
+func (m *mockTenantRepository) FindByIDForUpdate(ctx context.Context, id string) (*tenantDomain.SchoolTenant, error) {
+	return m.FindByID(ctx, id)
+}
+
+func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
+	return nil
+}
+
 func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
 	return false, nil
 }

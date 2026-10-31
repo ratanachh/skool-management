@@ -128,6 +128,13 @@ func (m *mockAttendanceRepository) GetStudentAttendanceHistory(ctx context.Conte
 	return list, nil
 }
 
+func (m *mockAttendanceRepository) ListSectionAttendanceSummaries(ctx context.Context, schoolID string, date string) ([]*domain.AttendanceSummary, error) {
+	return []*domain.AttendanceSummary{
+		{ClassID: "cls-10", SectionID: "sec-a", TotalStudents: 10, PresentCount: 8, AbsentCount: 2},
+		{ClassID: "cls-11", SectionID: "sec-a", TotalStudents: 10, PresentCount: 5, LateCount: 2, HalfDayCount: 2, ExcusedCount: 1},
+	}, nil
+}
+
 func (m *mockAttendanceRepository) GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*domain.AttendanceSummary, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

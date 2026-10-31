@@ -99,6 +99,37 @@ definitions:
     - StatusLate
     - StatusExcused
     - StatusHalfDay
+  domain.AttendanceSummary:
+    properties:
+      absent_count:
+        type: integer
+      attendance_mode:
+        type: string
+      attendance_percentage:
+        type: number
+      class_id:
+        type: string
+      class_name:
+        type: string
+      date:
+        type: string
+      excused_count:
+        type: integer
+      half_day_count:
+        type: integer
+      late_count:
+        type: integer
+      present_count:
+        type: integer
+      school_id:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      total_students:
+        type: integer
+    type: object
   domain.AuditLog:
     properties:
       action:
@@ -663,6 +694,23 @@ definitions:
     - PriorityNormal
     - PriorityImportant
     - PriorityUrgent
+  domain.PublicTenant:
+    properties:
+      branding:
+        $ref: '#/definitions/domain.TenantBranding'
+      id:
+        type: string
+      name:
+        type: string
+      parent_self_registration:
+        description: ParentSelfRegistration lets the login page offer the sign-up
+          link.
+        type: boolean
+      status:
+        $ref: '#/definitions/domain.TenantStatus'
+      subdomain:
+        type: string
+    type: object
   domain.ReminderChannel:
     enum:
     - SMS
@@ -740,6 +788,17 @@ definitions:
     - ScaleTypeLetter
     - ScaleTypeGPA
     - ScaleTypePercentage
+  domain.SchoolAttendanceSummary:
+    properties:
+      date:
+        type: string
+      sections:
+        items:
+          $ref: '#/definitions/domain.AttendanceSummary'
+        type: array
+      total:
+        $ref: '#/definitions/domain.AttendanceSummary'
+    type: object
   domain.SchoolTenant:
     properties:
       address:
@@ -762,8 +821,12 @@ definitions:
         type: string
       plan_id:
         type: string
+      policies:
+        $ref: '#/definitions/domain.TenantPolicies'
       quota:
         $ref: '#/definitions/domain.TenantQuota'
+      regional:
+        $ref: '#/definitions/domain.TenantRegional'
       registration_number:
         type: string
       status:
@@ -797,6 +860,15 @@ definitions:
       school_id:
         type: string
       updated_at:
+        type: string
+    type: object
+  domain.SectionEnrollment:
+    properties:
+      class_id:
+        type: string
+      count:
+        type: integer
+      section_id:
         type: string
     type: object
   domain.SecurityPolicyConfig:
@@ -833,6 +905,21 @@ definitions:
     - StaffRoleAccountant
     - StaffRoleStaff
     - StaffRoleCounselor
+  domain.StaffStats:
+    properties:
+      by_role:
+        additionalProperties:
+          type: integer
+        type: object
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      department_count:
+        type: integer
+      total:
+        type: integer
+    type: object
   domain.StaffStatus:
     enum:
     - ACTIVE
@@ -866,6 +953,21 @@ definitions:
         type: string
       secret_key:
         type: string
+    type: object
+  domain.StudentStats:
+    properties:
+      active:
+        type: integer
+      by_status:
+        additionalProperties:
+          type: integer
+        type: object
+      sections:
+        items:
+          $ref: '#/definitions/domain.SectionEnrollment'
+        type: array
+      total:
+        type: integer
     type: object
   domain.StudentStatus:
     enum:
@@ -1000,6 +1102,13 @@ definitions:
       school_motto:
         type: string
     type: object
+  domain.TenantPolicies:
+    properties:
+      parent_self_registration:
+        type: boolean
+      require_staff_2fa:
+        type: boolean
+    type: object
   domain.TenantQuota:
     properties:
       max_storage_mb:
@@ -1008,6 +1117,50 @@ definitions:
         type: integer
       max_teachers:
         type: integer
+    type: object
+  domain.TenantRegional:
+    properties:
+      country:
+        type: string
+      currency:
+        type: string
+      default_language:
+        type: string
+      timezone:
+        type: string
+    type: object
+  domain.TenantSettingsUpdate:
+    properties:
+      accent_color:
+        type: string
+      address:
+        type: string
+      country:
+        type: string
+      currency:
+        type: string
+      default_language:
+        type: string
+      email:
+        type: string
+      logo_url:
+        type: string
+      name:
+        type: string
+      parent_self_registration:
+        type: boolean
+      phone:
+        type: string
+      primary_color:
+        type: string
+      registration_number:
+        type: string
+      require_staff_2fa:
+        type: boolean
+      school_motto:
+        type: string
+      timezone:
+        type: string
     type: object
   domain.TenantStatus:
     enum:
@@ -1523,8 +1676,16 @@ definitions:
     properties:
       access_token:
         type: string
+      enrollment_required:
+        type: boolean
       expires_in:
         type: integer
+      mfa_challenge:
+        type: string
+      mfa_required:
+        description: Set instead of the fields above when the user must still pass
+          2FA (see POST /auth/login/mfa).
+        type: boolean
       permissions:
         items:
           type: string
@@ -1599,6 +1760,17 @@ definitions:
   service.ChangePlanDTO:
     properties:
       new_plan_id:
+        type: string
+    type: object
+  service.ConfirmParentRegistrationDTO:
+    properties:
+      first_name:
+        type: string
+      last_name:
+        type: string
+      password:
+        type: string
+      token:
         type: string
     type: object
   service.CreateAcademicYearDTO:
@@ -2197,6 +2369,25 @@ definitions:
       username:
         type: string
     type: object
+  service.MFAEnrollDTO:
+    properties:
+      challenge:
+        type: string
+    type: object
+  service.MFAEnrollment:
+    properties:
+      secret:
+        type: string
+      uri:
+        type: string
+    type: object
+  service.MFALoginDTO:
+    properties:
+      challenge:
+        type: string
+      code:
+        type: string
+    type: object
   service.OnboardingProgressDTO:
     properties:
       payload_data:
@@ -2333,6 +2524,16 @@ definitions:
       staff_id:
         type: string
     type: object
+  service.RequestParentRegistrationDTO:
+    properties:
+      admission_number:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD
+        type: string
+      email:
+        type: string
+    type: object
   service.ResetPasswordDTO:
     properties:
       code:
@@ -2433,6 +2634,8 @@ definitions:
         type: boolean
       logo_url:
         type: string
+      parent_self_registration:
+        type: boolean
       primary_color:
         type: string
       school_name:
@@ -2701,6 +2904,8 @@ definitions:
         items:
           type: string
         type: array
+      user_id:
+        type: string
     type: object
   service.UpdateStudentDTO:
     properties:
@@ -5049,6 +5254,50 @@ paths:
       summary: Get student attendance rate and history statistics
       tags:
       - attendance
+  /attendance/summary:
+    get:
+      description: Attendance counts per class section and in total for one date.
+        Sections with no records that day are left out. Each student counts once a
+        day.
+      parameters:
+      - description: Date (YYYY-MM-DD), in the school's timezone
+        in: query
+        name: date
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolAttendanceSummary'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get school-wide attendance for a day
+      tags:
+      - attendance
   /auth/audit-logs:
     get:
       description: Retrieves paginated audit logs for logins, role escalations, and
@@ -5158,6 +5407,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       summary: Password Login
       tags:
       - Authentication (Public)
@@ -5189,6 +5442,92 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Resolve a Sign-in Link's Login Hint
+      tags:
+      - Authentication (Public)
+  /auth/login/mfa:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges the challenge from POST /auth/login and a code from the
+        user's authenticator app for their tokens. A user still enrolling activates
+        their authenticator with the same code. Wrong codes count towards account
+        lockout.
+      parameters:
+      - description: Challenge and code
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.MFALoginDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.AuthResponseDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Finish signing in with an authenticator code
+      tags:
+      - Authentication (Public)
+  /auth/login/mfa/enroll:
+    post:
+      consumes:
+      - application/json
+      description: Returns the otpauth URI and secret for a user who passed their
+        password but has no authenticator yet. Refused once one is set up.
+      parameters:
+      - description: Challenge from POST /auth/login
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.MFAEnrollDTO'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.MFAEnrollment'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Start adding an authenticator app during sign-in
       tags:
       - Authentication (Public)
   /auth/me:
@@ -5254,6 +5593,81 @@ paths:
       summary: Change Own Password
       tags:
       - Authentication
+  /auth/parent-registration:
+    post:
+      consumes:
+      - application/json
+      description: Emails a registration link when the admission number, date of birth
+        and guardian email match a student of the school. The answer is the same whether
+        or not they match. Only for schools with parent self-registration on.
+      parameters:
+      - description: Child's details and guardian email
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.RequestParentRegistrationDTO'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Request a parent account
+      tags:
+      - Authentication (Public)
+  /auth/parent-registration/confirm:
+    post:
+      consumes:
+      - application/json
+      description: Creates the account and links it to the child named in the emailed
+        link. The link can't be reused.
+      parameters:
+      - description: Link token, name and password
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.ConfirmParentRegistrationDTO'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Create a parent account from a registration link
+      tags:
+      - Authentication (Public)
   /auth/refresh:
     post:
       consumes:
@@ -5360,6 +5774,44 @@ paths:
       security:
       - BearerAuth: []
       summary: Provision a new User
+      tags:
+      - User Management (School Admin)
+  /auth/users/{id}/mfa:
+    delete:
+      description: Removes the user's authenticator so they enroll a new one at next
+        sign-in, for someone who lost theirs
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Reset a user's authenticator app
       tags:
       - User Management (School Admin)
   /auth/users/{id}/password-reset:
@@ -8524,6 +8976,19 @@ paths:
         in: query
         name: status
         type: string
+      - description: Search name, email or employee code
+        in: query
+        name: q
+        type: string
+      - description: Page number. Sending page, page_size or q returns a paginated
+          response
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -8897,6 +9362,39 @@ paths:
       summary: List PTM appointments addressed to me
       tags:
       - academic-operations
+  /staff/stats:
+    get:
+      description: Staff totals by status and role, plus the number of departments,
+        without loading the directory
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.StaffStats'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get staff directory statistics
+      tags:
+      - staff
   /student/attendance:
     get:
       description: Resolves the authenticated STUDENT's own attendance stats and detailed
@@ -9509,6 +10007,39 @@ paths:
       summary: Batch promote entire class or section
       tags:
       - students
+  /students/stats:
+    get:
+      description: Student totals by status and active enrollment per class section,
+        without loading the directory
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.StudentStats'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get student directory statistics
+      tags:
+      - students
   /subscriptions:
     get:
       parameters:
@@ -9795,6 +10326,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Advance Onboarding Wizard Step
@@ -9844,6 +10379,89 @@ paths:
       summary: Update Tenant Status
       tags:
       - Tenants (Super Admin)
+  /tenants/me:
+    get:
+      description: Returns the profile, branding, regional defaults and policies of
+        the school the caller belongs to, taken from their verified identity
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the caller's school
+      tags:
+      - Tenants
+    patch:
+      consumes:
+      - application/json
+      description: Partially updates profile, branding, regional defaults and policies
+        of the caller's own school. Subdomain, status, plan and quotas can't be changed
+        here.
+      parameters:
+      - description: Fields to change
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TenantSettingsUpdate'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SchoolTenant'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update the caller's school settings
+      tags:
+      - Tenants
   /tenants/public/{subdomain}:
     get:
       description: Resolves school logo, name, and primary branding without authentication
@@ -9863,7 +10481,7 @@ paths:
             - $ref: '#/definitions/response.APIResponse'
             - properties:
                 data:
-                  $ref: '#/definitions/domain.SchoolTenant'
+                  $ref: '#/definitions/domain.PublicTenant'
               type: object
         "404":
           description: Not Found

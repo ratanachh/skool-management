@@ -80,7 +80,7 @@ func (f *fakeZitadel) register() {
 			known = false
 		}
 		if !known {
-			writeJSON(w, http.StatusNotFound, map[string]any{"code": 5, "message": "User could not be found (QUERY-Dfbg2)"})
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": 5, "message": "User could not be found (QUERY-Dfbg2)", "details": []map[string]any{{"id": "QUERY-Dfbg2"}}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -103,7 +103,7 @@ func (f *fakeZitadel) register() {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if body.Checks.Password.Password != f.wantPassword {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "invalid credentials"})
+			writeJSON(w, http.StatusBadRequest, map[string]any{"code": 3, "message": "Password is invalid (COMMAND-3M0fs)", "details": []map[string]any{{"id": "COMMAND-3M0fs"}}})
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"sessionToken": "sess-token-2"})
@@ -605,4 +605,82 @@ func TestClient_ListUsers(t *testing.T) {
 	if users[0]["username"] != "ann" || users[1]["username"] != "service-account" {
 		t.Errorf("unexpected users: %+v", users)
 	}
+}
+
+// TestClient_LoginDirectGrant_ClassifiesFailures pins which failures count as rejected credentials.
+// Only those may count towards a user's lockout, so an outage or a misconfiguration must stay
+// unmarked. The error bodies are the ones a live v4.19.4 instance returns.
+func TestClient_LoginDirectGrant_ClassifiesFailures(t *testing.T) {
+	type failure struct {
+		status int
+		body   string
+	}
+	const appNotFound = `{"error":"invalid_request","error_description":"Errors.App.NotFound"}`
+
+	tests := []struct {
+		name            string
+		login           string
+		password        string
+		fail            map[string]failure // request path -> forced response
+		wantCredentials bool
+	}{
+		{name: "wrong password", login: "ann", password: "wrong", wantCredentials: true},
+		{name: "wrong password by email", login: "ann@greenwood.edu", password: "wrong", wantCredentials: true},
+		{name: "unknown email", login: "nobody@greenwood.edu", password: "correct-password", wantCredentials: true},
+		{name: "email shared by two accounts", login: "shared@family.com", password: "correct-password", wantCredentials: true},
+		{name: "unknown username", login: "ghost", password: "correct-password", wantCredentials: true,
+			fail: map[string]failure{"/v2/sessions": {404, `{"code":5,"message":"not found","details":[{"id":"QUERY-Dfbg2"}]}`}}},
+		{name: "stale client ID", login: "ann", password: "correct-password",
+			fail: map[string]failure{"/oauth/v2/authorize": {400, appNotFound}}},
+		{name: "session API outage", login: "ann", password: "correct-password",
+			fail: map[string]failure{"/v2/sessions": {500, `{"code":13,"message":"internal"}`}}},
+		{name: "404 that isn't Zitadel's user-not-found", login: "ann", password: "correct-password",
+			fail: map[string]failure{"/v2/sessions": {404, `not found`}}},
+		{name: "password check outage", login: "ann", password: "correct-password",
+			fail: map[string]failure{"/v2/sessions/sess-1": {500, `{"code":13,"message":"internal"}`}}},
+		{name: "email lookup outage", login: "ann@greenwood.edu", password: "correct-password",
+			fail: map[string]failure{"/v2/users": {500, `{"code":13,"message":"internal"}`}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeZitadel{
+				mux:               http.NewServeMux(),
+				wantPassword:      "correct-password",
+				existingUsernames: map[string]string{},
+				emails: map[string][]string{
+					"ann@greenwood.edu": {"user-ann"},
+					"shared@family.com": {"user-a", "user-b"},
+				},
+			}
+			f.register()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if failed, ok := tt.fail[r.URL.Path]; ok {
+					w.WriteHeader(failed.status)
+					_, _ = w.Write([]byte(failed.body))
+					return
+				}
+				f.mux.ServeHTTP(w, r)
+			}))
+			defer server.Close()
+			client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+
+			_, err := client.LoginDirectGrant(context.Background(), tt.login, tt.password)
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := errors.Is(err, iamclaims.ErrInvalidCredentials); got != tt.wantCredentials {
+				t.Errorf("errors.Is(ErrInvalidCredentials) = %v, want %v (err: %v)", got, tt.wantCredentials, err)
+			}
+		})
+	}
+
+	t.Run("unreachable Zitadel", func(t *testing.T) {
+		server := httptest.NewServer(http.NotFoundHandler())
+		server.Close()
+		client := zitadel.NewClient(server.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+		_, err := client.LoginDirectGrant(context.Background(), "ann", "correct-password")
+		if err == nil || errors.Is(err, iamclaims.ErrInvalidCredentials) {
+			t.Errorf("err = %v, want a failure that isn't rejected credentials", err)
+		}
+	})
 }

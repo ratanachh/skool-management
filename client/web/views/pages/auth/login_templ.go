@@ -98,7 +98,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n\tfunction loginData(initialStep, tenantName, logoUrl, primaryColor, schoolName, tNotFound, tNetwork) {\n\t\treturn {\n\t\t\tstep: initialStep,\n\t\t\ttenant: tenantName,\n\t\t\tlogoUrl: logoUrl,\n\t\t\tlogoFailed: false,\n\t\t\tprimaryColor: primaryColor,\n\t\t\tschoolName: schoolName,\n\t\t\tshowModal: false,\n\t\t\tmodalMode: 'default',\n\t\t\tmodalCustom: '',\n\t\t\tisLoading: false,\n\t\t\tlookupError: '',\n\t\t\tasync doLookup() {\n\t\t\t\tif (this.modalMode === 'default') {\n\t\t\t\t\tthis.tenant = defaultTenantDomain;\n\t\t\t\t\tthis.logoUrl = defaultLogoURL;\n\t\t\t\t\tthis.primaryColor = defaultPrimaryColor;\n\t\t\t\t\tthis.schoolName = '';\n\t\t\t\t\tthis.logoFailed = false;\n\t\t\t\t\tthis.showModal = false;\n\t\t\t\t\tthis.step = 2;\n\t\t\t\t\treturn;\n\t\t\t\t}\n\n\t\t\t\tconst sub = this.modalCustom.trim();\n\t\t\t\tif (!sub) return;\n\n\t\t\t\tthis.isLoading = true;\n\t\t\t\tthis.lookupError = '';\n\t\t\t\ttry {\n\t\t\t\t\tconst res = await fetch('/api/lookup?subdomain=' + encodeURIComponent(sub));\n\t\t\t\t\tif (res.ok) {\n\t\t\t\t\t\tconst json = await res.json();\n\t\t\t\t\t\tthis.tenant = json.data.subdomain || sub;\n\t\t\t\t\t\tthis.logoUrl = json.data.logo_url || defaultLogoURL;\n\t\t\t\t\t\tthis.primaryColor = json.data.primary_color || defaultPrimaryColor;\n\t\t\t\t\t\tthis.schoolName = json.data.school_name || '';\n\t\t\t\t\t\tthis.logoFailed = false;\n\t\t\t\t\t\tthis.showModal = false;\n\t\t\t\t\t\tthis.step = 2;\n\t\t\t\t\t} else {\n\t\t\t\t\t\tthis.lookupError = tNotFound;\n\t\t\t\t\t}\n\t\t\t\t} catch (e) {\n\t\t\t\t\tthis.lookupError = tNetwork;\n\t\t\t\t} finally {\n\t\t\t\t\tthis.isLoading = false;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n</script> <div class=\"flex min-h-screen items-center justify-center p-4 sm:p-6 lg:p-8 bg-cover bg-center relative\" style=\"background-image: url('https://images.unsplash.com/photo-1469474968028-56623f02e42e?q=80&w=2560&auto=format&fit=crop');\" x-data=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n\tfunction loginData(initialStep, tenantName, logoUrl, primaryColor, schoolName, tNotFound, tNetwork) {\n\t\treturn {\n\t\t\tstep: initialStep,\n\t\t\ttenant: tenantName,\n\t\t\tlogoUrl: logoUrl,\n\t\t\tlogoFailed: false,\n\t\t\tprimaryColor: primaryColor,\n\t\t\tschoolName: schoolName,\n\t\t\tparentSignup: false,\n\t\t\tshowModal: false,\n\t\t\tmodalMode: 'default',\n\t\t\tmodalCustom: '',\n\t\t\tisLoading: false,\n\t\t\tlookupError: '',\n\t\t\tasync doLookup() {\n\t\t\t\tif (this.modalMode === 'default') {\n\t\t\t\t\tthis.tenant = defaultTenantDomain;\n\t\t\t\t\tthis.logoUrl = defaultLogoURL;\n\t\t\t\t\tthis.primaryColor = defaultPrimaryColor;\n\t\t\t\t\tthis.schoolName = '';\n\t\t\t\t\tthis.parentSignup = false;\n\t\t\t\t\tthis.logoFailed = false;\n\t\t\t\t\tthis.showModal = false;\n\t\t\t\t\tthis.step = 2;\n\t\t\t\t\treturn;\n\t\t\t\t}\n\n\t\t\t\tconst sub = this.modalCustom.trim();\n\t\t\t\tif (!sub) return;\n\n\t\t\t\tthis.isLoading = true;\n\t\t\t\tthis.lookupError = '';\n\t\t\t\ttry {\n\t\t\t\t\tconst res = await fetch('/api/lookup?subdomain=' + encodeURIComponent(sub));\n\t\t\t\t\tif (res.ok) {\n\t\t\t\t\t\tconst json = await res.json();\n\t\t\t\t\t\tthis.tenant = json.data.subdomain || sub;\n\t\t\t\t\t\tthis.logoUrl = json.data.logo_url || defaultLogoURL;\n\t\t\t\t\t\tthis.primaryColor = json.data.primary_color || defaultPrimaryColor;\n\t\t\t\t\t\tthis.schoolName = json.data.school_name || '';\n\t\t\t\t\t\tthis.parentSignup = !!json.data.parent_self_registration;\n\t\t\t\t\t\tthis.logoFailed = false;\n\t\t\t\t\t\tthis.showModal = false;\n\t\t\t\t\t\tthis.step = 2;\n\t\t\t\t\t} else {\n\t\t\t\t\t\tthis.lookupError = tNotFound;\n\t\t\t\t\t}\n\t\t\t\t} catch (e) {\n\t\t\t\t\tthis.lookupError = tNetwork;\n\t\t\t\t} finally {\n\t\t\t\t\tthis.isLoading = false;\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n</script> <div class=\"flex min-h-screen items-center justify-center p-4 sm:p-6 lg:p-8 bg-cover bg-center relative\" style=\"background-image: url('https://images.unsplash.com/photo-1469474968028-56623f02e42e?q=80&w=2560&auto=format&fit=crop');\" x-data=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -107,7 +107,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 				jsArg(getLogoURL(cfg, tenantData)), jsArg(getPrimaryColor(cfg, tenantData)), jsArg(getSchoolName(tenantData)),
 				jsArg(i18n.T(lang, "schoolNotFound")), jsArg(i18n.T(lang, "networkError")))).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 121, Col: 76}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 124, Col: 76}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 			if templ_7745c5c3_Err != nil {
@@ -144,7 +144,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "signIn"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 148, Col: 94}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 151, Col: 94}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -157,7 +157,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "schoolTenant"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 152, Col: 86}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 155, Col: 86}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 			if templ_7745c5c3_Err != nil {
@@ -170,7 +170,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var6 string
 			templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(i18n.T(lang, "tenantPlaceholder")).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 163, Col: 54}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 166, Col: 54}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 			if templ_7745c5c3_Err != nil {
@@ -183,7 +183,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var7 string
 			templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "edit"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 170, Col: 29}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 173, Col: 29}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 			if templ_7745c5c3_Err != nil {
@@ -196,7 +196,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var8 string
 			templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "tenantHelper"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 173, Col: 36}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 176, Col: 36}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 			if templ_7745c5c3_Err != nil {
@@ -209,7 +209,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var9 string
 			templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "continue"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 182, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 185, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 			if templ_7745c5c3_Err != nil {
@@ -222,7 +222,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "back"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 202, Col: 33}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 205, Col: 33}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
@@ -235,7 +235,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "signIn"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 206, Col: 90}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 209, Col: 90}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -248,7 +248,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "signInSubtitle"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 207, Col: 89}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 210, Col: 89}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
@@ -261,7 +261,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var13 string
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "usernameLabel"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 214, Col: 99}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 217, Col: 99}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
@@ -274,7 +274,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templruntime.NewAttributeExpression(username).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 218, Col: 23}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 221, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var14)
 			if templ_7745c5c3_Err != nil {
@@ -287,7 +287,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var15 string
 			templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "passwordLabel"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 226, Col: 99}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 229, Col: 99}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 			if templ_7745c5c3_Err != nil {
@@ -300,49 +300,75 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			var templ_7745c5c3_Var16 string
 			templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "forgotPassword"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 242, Col: 39}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 245, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</a></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</a> <a x-show=\"parentSignup\" x-init=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			if errMessage != "" {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "<div class=\"bg-red-500/10 border border-red-500/30 text-red-400 p-3.5 rounded-xl text-sm font-medium text-center backdrop-blur-sm\">")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				var templ_7745c5c3_Var17 string
-				templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(errMessage)
-				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 248, Col: 19}
-				}
-				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
+			var templ_7745c5c3_Var17 string
+			templ_7745c5c3_Var17, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("parentSignup = %t", tenantData != nil && tenantData.ParentSelfRegistration)).Resolve(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 249, Col: 104}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"pt-2\"><button type=\"submit\" :style=\"`background-color: ${primaryColor}`\" class=\"w-full text-white font-bold text-[15px] h-12 rounded-full hover:brightness-110 active:scale-[0.99] transition-all shadow-lg shadow-black/25 flex items-center justify-center\">")
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var17)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "\" style=\"display: none;\" :href=\"'/register/parent?subdomain=' + encodeURIComponent(tenant)\" class=\"inline-block p-2 text-zinc-300 hover:text-white text-sm font-medium transition-colors underline decoration-zinc-600 hover:decoration-white underline-offset-4\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var18 string
-			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "signIn"))
+			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "register.parentLink"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 258, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 254, Col: 44}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</button></div></form></div></div></div><!-- Tenant Modal Component -->")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 20, "</a></div>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			if errMessage != "" {
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "<div class=\"bg-red-500/10 border border-red-500/30 text-red-400 p-3.5 rounded-xl text-sm font-medium text-center backdrop-blur-sm\">")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				var templ_7745c5c3_Var19 string
+				templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(errMessage)
+				if templ_7745c5c3_Err != nil {
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 260, Col: 19}
+				}
+				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 22, "</div>")
+				if templ_7745c5c3_Err != nil {
+					return templ_7745c5c3_Err
+				}
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "<div class=\"pt-2\"><button type=\"submit\" :style=\"`background-color: ${primaryColor}`\" class=\"w-full text-white font-bold text-[15px] h-12 rounded-full hover:brightness-110 active:scale-[0.99] transition-all shadow-lg shadow-black/25 flex items-center justify-center\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var20 string
+			templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "signIn"))
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/auth/login.templ`, Line: 270, Col: 31}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "</button></div></form></div></div></div><!-- Tenant Modal Component -->")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -350,7 +376,7 @@ func Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, e
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 25, "</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

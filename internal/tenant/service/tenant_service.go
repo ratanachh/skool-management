@@ -193,7 +193,9 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 	}
 
 	tenant.OnboardingStep = step
-	if step >= domain.StepCompleted {
+	// Only a trial school graduates here. A suspended or deactivated school must not be able to
+	// reactivate itself by replaying the final onboarding step.
+	if step >= domain.StepCompleted && tenant.Status == domain.StatusTrial {
 		tenant.Status = domain.StatusActive
 	}
 
@@ -241,6 +243,32 @@ func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 		zap.String("new_status", string(newStatus)),
 	)
 
+	return tenant, nil
+}
+
+// UpdateSettings applies a school admin's partial settings change to their own tenant. The row is
+// locked for the read-merge-write so two concurrent saves can't lose each other's fields.
+func (s *TenantService) UpdateSettings(ctx context.Context, tenantID string, update domain.TenantSettingsUpdate) (*domain.SchoolTenant, error) {
+	var tenant *domain.SchoolTenant
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		current, err := txRepo.FindByIDForUpdate(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+		}
+		if err := current.ApplySettings(update); err != nil {
+			return err
+		}
+		if err := txRepo.UpdateSettings(ctx, current); err != nil {
+			return fmt.Errorf("failed to persist tenant settings: %w", err)
+		}
+		tenant = current
+		return s.publish(ctx, tx, domain.EventTenantSettingsUpdated, current.ID, domain.TenantSettingsUpdatedPayload{
+			TenantID: current.ID, Name: current.Name, Subdomain: current.Subdomain,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
 	return tenant, nil
 }
 

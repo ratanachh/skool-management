@@ -21,6 +21,7 @@ type BrandInfo struct {
 	RoleSlug    string
 	IconBg      string
 	IconSVGType string
+	LogoURL     string // Replaces the icon when set. Must already be validated as safe to render.
 }
 
 // UserInfo encapsulates the authenticated user's profile display in the top header.
@@ -28,6 +29,35 @@ type UserInfo struct {
 	Name     string
 	RoleName string
 	Avatar   string
+}
+
+// NewSuperAdminBrand returns the BrandInfo configured for the Super Admin platform.
+func NewSuperAdminBrand(subtitle string) BrandInfo {
+	if subtitle == "" {
+		subtitle = "Skool Cloud"
+	}
+	return BrandInfo{
+		Title:       "Super Admin",
+		Subtitle:    subtitle,
+		RoleSlug:    "superadmin",
+		IconBg:      "bg-gradient-to-br from-rose-500 to-red-600 shadow-rose-500/20",
+		IconSVGType: "server",
+	}
+}
+
+// NewSuperAdminUser constructs a localized UserInfo for the Super Admin role.
+func NewSuperAdminUser(name string, lang string) UserInfo {
+	roleName := i18n.T(lang, "role.superadmin")
+	if roleName == "" || roleName == "role.superadmin" {
+		roleName = "Super Administrator"
+	}
+	if name == "" {
+		name = roleName
+	}
+	return UserInfo{
+		Name:     name,
+		RoleName: roleName,
+	}
 }
 
 // GetAdminNav constructs the navigation items for the School Admin role.

@@ -12,6 +12,8 @@ type TenantCacheItem struct {
 	Status       string
 	LogoURL      string
 	PrimaryColor string
+	// ParentSelfRegistration lets the login page offer the sign-up link.
+	ParentSelfRegistration bool
 	// NotFound marks a negative entry: the subdomain was looked up in the database and does not
 	// exist, cached briefly so unknown subdomains cannot hammer the tenant service.
 	NotFound  bool

@@ -84,7 +84,7 @@ func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, school
 			a.created_at, a.updated_at,
 			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
 		FROM assignments a
-		WHERE a.id = $1 AND (a.school_id = $2 OR $2 = '')
+		WHERE a.id = $1 AND a.school_id = $2
 	`
 	var a domain.Assignment
 	var statusStr string
@@ -114,7 +114,7 @@ func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, scho
 			a.created_at, a.updated_at,
 			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
 		FROM assignments a
-		WHERE (a.school_id = $1 OR $1 = '')
+		WHERE a.school_id = $1
 		  AND (a.class_id = $2 OR $2 = '')
 		  AND (a.section_id = $3 OR $3 = '' OR a.section_id IS NULL)
 		  AND (a.subject_id = $4 OR $4 = '')
@@ -150,7 +150,7 @@ func (r *PostgresAssessmentRepository) UpdateAssignment(ctx context.Context, asg
 		UPDATE assignments
 		SET title = $2, description = $3, due_date = $4, max_marks = $5,
 		    attachment_url = $6, status = $7, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+		WHERE id = $1 AND school_id = $8
 	`
 	tag, err := r.db.Exec(ctx, query,
 		asgn.ID, asgn.Title, asgn.Description, asgn.DueDate, asgn.MaxMarks,
@@ -166,7 +166,7 @@ func (r *PostgresAssessmentRepository) UpdateAssignment(ctx context.Context, asg
 }
 
 func (r *PostgresAssessmentRepository) DeleteAssignment(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM assignments WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM assignments WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete assignment: %w", err)
 	}
@@ -215,7 +215,7 @@ func (r *PostgresAssessmentRepository) GetSubmission(ctx context.Context, school
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
 		INNER JOIN assignments a ON sub.assignment_id = a.id
-		WHERE sub.id = $1 AND (sub.school_id = $2 OR $2 = '')
+		WHERE sub.id = $1 AND sub.school_id = $2
 	`
 	var s domain.AssignmentSubmission
 	var statusStr string
@@ -245,7 +245,7 @@ func (r *PostgresAssessmentRepository) ListSubmissions(ctx context.Context, scho
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
 		INNER JOIN assignments a ON sub.assignment_id = a.id
-		WHERE (sub.school_id = $1 OR $1 = '') AND sub.assignment_id = $2
+		WHERE sub.school_id = $1 AND sub.assignment_id = $2
 		ORDER BY sub.submitted_at DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, assignmentID)
@@ -277,7 +277,7 @@ func (r *PostgresAssessmentRepository) GradeSubmission(ctx context.Context, scho
 		UPDATE assignment_submissions
 		SET marks_obtained = $2, feedback = $3, graded_by = $4,
 		    status = 'GRADED', graded_at = NOW(), updated_at = NOW()
-		WHERE id = $1 AND (school_id = $5 OR $5 = '')
+		WHERE id = $1 AND school_id = $5
 	`
 	tag, err := r.db.Exec(ctx, query, id, marks, feedback, gradedBy, schoolID)
 	if err != nil {
@@ -319,7 +319,7 @@ func (r *PostgresAssessmentRepository) GetGradingScale(ctx context.Context, scho
 	query := `
 		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
 		FROM grading_scales
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var gs domain.GradingScale
 	var scaleTypeStr string
@@ -344,7 +344,7 @@ func (r *PostgresAssessmentRepository) GetDefaultGradingScale(ctx context.Contex
 	query := `
 		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
 		FROM grading_scales
-		WHERE (school_id = $1 OR $1 = '') AND is_default = TRUE
+		WHERE school_id = $1 AND is_default = TRUE
 		LIMIT 1
 	`
 	var gs domain.GradingScale
@@ -385,7 +385,7 @@ func (r *PostgresAssessmentRepository) ListGradingScales(ctx context.Context, sc
 	query := `
 		SELECT id, school_id, name, scale_type, COALESCE(description, ''), rules, is_default, created_at, updated_at
 		FROM grading_scales
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		ORDER BY created_at ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID)
@@ -449,7 +449,7 @@ func (r *PostgresAssessmentRepository) GetExam(ctx context.Context, schoolID str
 			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
 			COALESCE(grading_scale_id, ''), status, created_at, updated_at
 		FROM exams
-		WHERE id = $1 AND (school_id = $2 OR $2 = '')
+		WHERE id = $1 AND school_id = $2
 	`
 	var e domain.Exam
 	var typeStr, statusStr string
@@ -477,7 +477,7 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
 			COALESCE(grading_scale_id, ''), status, created_at, updated_at
 		FROM exams
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (academic_year_id = $2 OR $2 = '')
 		  AND (term_id = $3 OR $3 = '' OR term_id IS NULL)
 		ORDER BY start_date DESC
@@ -511,7 +511,7 @@ func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *dom
 		UPDATE exams
 		SET name = $2, exam_type = $3, start_date = $4, end_date = $5,
 		    grading_scale_id = $6, status = $7, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $8 OR $8 = '')
+		WHERE id = $1 AND school_id = $8
 	`
 	var scaleID *string
 	if exam.GradingScaleID != "" {
@@ -560,7 +560,7 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 			es.created_at, es.updated_at
 		FROM exam_schedules es
 		INNER JOIN exams e ON es.exam_id = e.id
-		WHERE es.id = $1 AND (es.school_id = $2 OR $2 = '')
+		WHERE es.id = $1 AND es.school_id = $2
 	`
 	var es domain.ExamSchedule
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
@@ -587,7 +587,7 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 			es.created_at, es.updated_at
 		FROM exam_schedules es
 		INNER JOIN exams e ON es.exam_id = e.id
-		WHERE (es.school_id = $1 OR $1 = '')
+		WHERE es.school_id = $1
 		  AND es.exam_id = $2
 		  AND (es.class_id = $3 OR $3 = '')
 		ORDER BY es.exam_date ASC, es.start_time ASC
@@ -678,7 +678,7 @@ func (r *PostgresAssessmentRepository) ListExamResults(ctx context.Context, scho
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
 		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
-		WHERE (er.school_id = $1 OR $1 = '')
+		WHERE er.school_id = $1
 		  AND (er.exam_id = $2 OR $2 = '')
 		  AND (er.exam_schedule_id = $3 OR $3 = '')
 		  AND (er.student_id = $4 OR $4 = '')
@@ -721,7 +721,7 @@ func (r *PostgresAssessmentRepository) GetClassExamResults(ctx context.Context, 
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
 		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
-		WHERE (er.school_id = $1 OR $1 = '')
+		WHERE er.school_id = $1
 		  AND er.exam_id = $2
 		  AND es.class_id = $3
 		ORDER BY er.student_id ASC, es.subject_id ASC

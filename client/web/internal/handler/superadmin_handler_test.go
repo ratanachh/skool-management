@@ -124,3 +124,112 @@ func TestSuperAdmin_UpdateTenantStatus_UnknownTenantRefreshes(t *testing.T) {
 		t.Errorf("rendered a made-up row for an unknown tenant: %s", body)
 	}
 }
+
+func TestSuperAdmin_ActivitiesPagination(t *testing.T) {
+	gateway := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/platform/activities":
+			page := r.URL.Query().Get("page")
+			if page == "2" {
+				_ = json.NewEncoder(w).Encode(domain.PlatformActivitiesAPIResponse{
+					Success: true,
+					Data: []*domain.SystemActivityEvent{
+						{
+							ID:          "act-page2-1",
+							EventType:   "SECURITY_AUDIT",
+							Description: "SOC2 compliance audit completed",
+							ActorName:   "Security Team",
+						},
+					},
+					Meta: &domain.PaginationMeta{
+						Total:      6,
+						Page:       2,
+						PageSize:   5,
+						TotalPages: 2,
+					},
+				})
+				return
+			}
+			// Default page 1
+			_ = json.NewEncoder(w).Encode(domain.PlatformActivitiesAPIResponse{
+				Success: true,
+				Data: []*domain.SystemActivityEvent{
+					{
+						ID:          "act-page1-1",
+						EventType:   "SCHOOL_PROVISIONED",
+						Description: "Greenwood International School provisioned",
+						ActorName:   "Global Admin",
+					},
+				},
+				Meta: &domain.PaginationMeta{
+					Total:      6,
+					Page:       1,
+					PageSize:   5,
+					TotalPages: 2,
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}
+
+	app := superAdminApp(t, gateway, false)
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	t.Run("page 1 returns first page and Next link", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/activities?page=1&page_size=5", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 10_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		if !strings.Contains(body, "Greenwood International School provisioned") {
+			t.Errorf("missing page 1 event description: %s", body)
+		}
+		if !strings.Contains(body, "Page 1 of 2") {
+			t.Errorf("missing 'Page 1 of 2': %s", body)
+		}
+		if !strings.Contains(body, "hx-get=\"/superadmin/activities?page=2&amp;page_size=5\"") {
+			t.Errorf("missing Next button link to page 2: %s", body)
+		}
+	})
+
+	t.Run("page 2 returns second page and Previous link", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/activities?page=2&page_size=5", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 10_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		if !strings.Contains(body, "SOC2 compliance audit completed") {
+			t.Errorf("missing page 2 event description: %s", body)
+		}
+		if !strings.Contains(body, "Page 2 of 2") {
+			t.Errorf("missing 'Page 2 of 2': %s", body)
+		}
+		if !strings.Contains(body, "hx-get=\"/superadmin/activities?page=1&amp;page_size=5\"") {
+			t.Errorf("missing Previous button link to page 1: %s", body)
+		}
+	})
+}

@@ -1,0 +1,122 @@
+package admin
+
+import (
+	"fmt"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+const inputClass = "w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+const labelClass = "block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5"
+const primaryButtonClass = "school-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20"
+
+// FormError fills a modal form's error slot.
+templ FormError(message string) {
+	<div role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ message }</div>
+}
+
+// SettingsToast reports the result of saving settings.
+templ SettingsToast(isSuccess bool, message string) {
+	{{
+		scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message)
+	}}
+	<div data-toast-success={ fmt.Sprintf("%t", isSuccess) } data-toast-message={ message } style="display: none;">
+		@templ.Raw("<script>" + scriptContent + "</script>")
+	</div>
+}
+
+// RecordUnavailable replaces a page whose main record couldn't be shown.
+templ RecordUnavailable(page layouts.AdminContext, activeID string, message string) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav."+activeID), activeID, page) {
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-10 text-center">
+			<p class="text-zinc-300 text-sm">{ message }</p>
+		</div>
+	}
+}
+
+templ unavailableNotice(lang string) {
+	<p class="text-sm text-amber-300/90 py-6 text-center">{ i18n.T(lang, "admin.unavailable") }</p>
+}
+
+templ emptyNotice(message string) {
+	<p class="text-sm text-zinc-500 py-6 text-center">{ message }</p>
+}
+
+// modal is a dialog opened by its parent's Alpine state.
+templ modal(openVar string, title string) {
+	<div x-show={ openVar } style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+		<div class="bg-[#1c1c1e] text-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5" @click.outside={ openVar + " = false" }>
+			<h3 class="text-xl font-bold tracking-tight text-white mb-5">{ title }</h3>
+			{ children... }
+		</div>
+	</div>
+}
+
+templ formActions(lang string, openVar string) {
+	<div class="pt-2 flex justify-end gap-2">
+		<button type="button" @click={ openVar + " = false" } class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</button>
+		<button type="submit" class={ primaryButtonClass }>{ i18n.T(lang, "common.save") }</button>
+	</div>
+}
+
+templ addButton(lang string, openVar string) {
+	<button type="button" @click={ openVar + " = true" } class={ primaryButtonClass + " flex items-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "common.addNew") }
+	</button>
+}
+
+templ textField(label string, name string, inputType string, value string, required bool) {
+	<div>
+		<label for={ "field-" + name } class={ labelClass }>{ label }</label>
+		<input id={ "field-" + name } type={ inputType } name={ name } value={ value } required?={ required } class={ inputClass }/>
+	</div>
+}
+
+templ selectField(label string, name string, options []selectOption, current string) {
+	<div>
+		<label for={ "field-" + name } class={ labelClass }>{ label }</label>
+		<select id={ "field-" + name } name={ name } class={ inputClass }>
+			for _, option := range withCurrent(options, current) {
+				<option value={ option.Value } selected?={ option.Value == current }>{ option.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+templ detailRow(label string, value string) {
+	<div class="flex justify-between gap-4 py-2.5 border-b border-white/5 last:border-0">
+		<dt class="text-sm text-zinc-400">{ label }</dt>
+		<dd class="text-sm font-medium text-white text-right">{ value }</dd>
+	</div>
+}
+
+templ backLink(lang string, href string) {
+	<a href={ templ.SafeURL(href) } class="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white transition-colors">
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+		{ i18n.T(lang, "admin.back") }
+	</a>
+}
+
+// pagination moves through a directory table without leaving the page.
+templ pagination(lang string, base string, target string, query string, status string, classID string, page int, totalPages int, total int) {
+	<div class="px-6 py-4 border-t border-white/5 flex items-center justify-between gap-4 text-sm text-zinc-400">
+		<span>{ fmt.Sprintf(i18n.T(lang, "admin.pagination.summary"), formatCount(total)) }</span>
+		if totalPages > 1 {
+			<div class="flex items-center gap-2">
+				if page > 1 {
+					<button type="button" hx-get={ tablePath(base, query, status, classID, page-1) } hx-target={ target } class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-medium">{ i18n.T(lang, "admin.pagination.previous") }</button>
+				}
+				<span>{ fmt.Sprintf(i18n.T(lang, "admin.pagination.page"), page, totalPages) }</span>
+				if page < totalPages {
+					<button type="button" hx-get={ tablePath(base, query, status, classID, page+1) } hx-target={ target } class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-medium">{ i18n.T(lang, "admin.pagination.next") }</button>
+				}
+			</div>
+		}
+	</div>
+}
+
+templ statusBadge(lang string, status string) {
+	@ui.Badge(statusLabel(lang, status), statusVariant(status))
+}

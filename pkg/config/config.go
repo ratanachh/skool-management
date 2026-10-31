@@ -249,15 +249,17 @@ func ResolveWritablePath(path string) string {
 
 // LoadConfig loads configuration purely from environment variables and .env file (12-Factor standard)
 func LoadConfig(serviceName string) (*Config, error) {
-	// 1. Automatically load .env file if present in root or parent directories, plus
-	// cmd/zitadel-bootstrap's generated output (ZITADEL_CLIENT_ID/PROJECT_ID — dynamically
-	// created at bootstrap time, so they can't be hardcoded in docker-compose.yml). "/shared/..."
+	// 1. Automatically load cmd/zitadel-bootstrap's generated output (ZITADEL_CLIENT_ID/PROJECT_ID —
+	// dynamically created at bootstrap time, so they can't be hardcoded in docker-compose.yml), plus
+	// .env file if present in root or parent directories. The generated file goes first because
+	// gotenv never overwrites a value that's already set: it describes the Zitadel instance that
+	// actually exists, while a copy in .env goes stale at the next reset. A real environment
+	// variable still overrides both. "/shared/..."
 	// is where it lands inside a container (deployments/docker-compose.yml bind-mounts
 	// ./zitadel-shared there); the "deployments/zitadel-shared/..." candidates are the same
 	// bind-mounted directory seen from the host, for a service run locally (e.g. via an IDE)
 	// outside docker-compose. All calls no-op gracefully when their paths don't exist, same as
 	// the existing .env candidates already do on a deployment that doesn't have them.
-	loadFirstExisting(".env", "../.env", "../../.env")
 	loadFirstExisting(
 		"/shared/bootstrap.env",
 		"deployments/zitadel-shared/bootstrap.env",
@@ -273,6 +275,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 		// root's immediate children, not cmd/<service>).
 		"../../deployments/zitadel-shared/zitadel-bootstrap.env",
 	)
+	loadFirstExisting(".env", "../.env", "../../.env")
 
 	v := viper.New()
 

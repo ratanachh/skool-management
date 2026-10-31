@@ -1,0 +1,471 @@
+package auth_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/internal/auth/handler"
+	"github.com/ratanachh/skool-management/internal/auth/service"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
+)
+
+const policyTenant = "tenant-greenwood-uuid-001"
+
+// fakePolicies stands in for tenant-service.
+type fakePolicies struct {
+	policies tenantclient.Policies
+	err      error
+}
+
+func (f *fakePolicies) GetPolicies(ctx context.Context, tenantID string) (*tenantclient.Policies, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &f.policies, nil
+}
+
+// fakeGuardians stands in for member-service, knowing one child.
+type fakeGuardians struct {
+	mu     sync.Mutex
+	linked []string
+	err    error
+}
+
+func (f *fakeGuardians) VerifyGuardianClaim(ctx context.Context, schoolID string, admission string, birth string, email string) (string, bool, error) {
+	if f.err != nil {
+		return "", false, f.err
+	}
+	if schoolID == policyTenant && admission == "ADM-1" && birth == "2012-05-01" && email == "parent@example.com" {
+		return "student-1", true, nil
+	}
+	return "", false, nil
+}
+
+func (f *fakeGuardians) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, first string, last string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.linked = append(f.linked, schoolID+"/"+studentID+"/"+userID)
+	return nil
+}
+
+// fakeMailer records the registration emails sent.
+type fakeMailer struct {
+	sent chan mailer.Message
+}
+
+func (f *fakeMailer) Send(ctx context.Context, msg mailer.Message) error {
+	f.sent <- msg
+	return nil
+}
+
+type policyFixture struct {
+	*passwordFixture
+	policies  *fakePolicies
+	guardians *fakeGuardians
+	mail      *fakeMailer
+}
+
+func newPolicyFixture(t *testing.T, policies tenantclient.Policies) *policyFixture {
+	t.Helper()
+	f := &policyFixture{
+		passwordFixture: newPasswordFixture(t, &config.Config{Internal: config.InternalConfig{ServiceSecret: "policy-test-secret"}}),
+		policies:        &fakePolicies{policies: policies},
+		guardians:       &fakeGuardians{},
+		mail:            &fakeMailer{sent: make(chan mailer.Message, 4)},
+	}
+	f.svc.UseAccessPolicies(f.policies, f.guardians, f.mail)
+	return f
+}
+
+// addStaff seeds a local user the mock IdP's login resolves to ("kc-<username>").
+func (f *policyFixture) addUser(t *testing.T, username string, role domain.Role) *domain.UserAccount {
+	t.Helper()
+	user := &domain.UserAccount{ID: "usr-" + username, ExternalID: "kc-" + username, TenantID: policyTenant, Username: username, Email: username + "@school.edu", Role: role}
+	if err := f.users.Save(context.Background(), user); err != nil {
+		t.Fatalf("Save failed: %v", err)
+	}
+	return user
+}
+
+func (f *policyFixture) login(t *testing.T, username string) *service.AuthResponseDTO {
+	t.Helper()
+	resp, err := f.svc.LoginWithDirectGrant(context.Background(), service.LoginRequestDTO{Username: username, Password: "Str0ng!Password"}, "1.2.3.4", "test")
+	if err != nil {
+		t.Fatalf("login failed: %v", err)
+	}
+	return resp
+}
+
+func TestLogin_2FAPolicy(t *testing.T) {
+	on := tenantclient.Policies{RequireStaff2FA: true}
+	tests := []struct {
+		name     string
+		policies tenantclient.Policies
+		username string
+		role     domain.Role
+		wantMFA  bool
+	}{
+		{name: "policy on covers teachers", policies: on, username: "teacher.a", role: domain.RoleTeacher, wantMFA: true},
+		{name: "policy on covers school admins", policies: on, username: "admin.a", role: domain.RoleSchoolAdmin, wantMFA: true},
+		{name: "policy on leaves students alone", policies: on, username: "student.a", role: domain.RoleStudent},
+		{name: "policy on leaves parents alone", policies: on, username: "parent.a", role: domain.RoleParent},
+		{name: "policy off signs staff straight in", username: "teacher.b", role: domain.RoleTeacher},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPolicyFixture(t, tt.policies)
+			f.addUser(t, tt.username, tt.role)
+			resp := f.login(t, tt.username)
+			if resp.MFARequired != tt.wantMFA {
+				t.Fatalf("MFARequired = %v, want %v", resp.MFARequired, tt.wantMFA)
+			}
+			if tt.wantMFA && (resp.AccessToken != "" || resp.RefreshToken != "" || resp.MFAChallenge == "") {
+				t.Errorf("tokens must stay sealed until the code is verified: %+v", resp)
+			}
+			if !tt.wantMFA && resp.AccessToken == "" {
+				t.Errorf("expected tokens, got %+v", resp)
+			}
+		})
+	}
+}
+
+func TestLogin_PolicyUnavailableFailsClosed(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{})
+	f.policies.err = errors.New("tenant-service down")
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "student.a", domain.RoleStudent)
+
+	resp, err := f.svc.LoginWithDirectGrant(context.Background(), service.LoginRequestDTO{Username: "teacher.a", Password: "Str0ng!Password"}, "", "")
+	if !errors.Is(err, domain.ErrPolicyUnavailable) || resp != nil {
+		t.Errorf("staff login: resp = %+v, err = %v, want ErrPolicyUnavailable and no tokens", resp, err)
+	}
+	if got := f.login(t, "student.a"); got.AccessToken == "" {
+		t.Error("a policy outage shouldn't stop students, whom the policy doesn't cover")
+	}
+}
+
+func TestMFALogin_EnrolledUser(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.idp.totpEnrolled["kc-teacher.a"] = true
+	ctx := context.Background()
+
+	resp := f.login(t, "teacher.a")
+	if resp.EnrollmentRequired {
+		t.Error("an enrolled user shouldn't be asked to enroll")
+	}
+
+	if _, err := f.svc.StartMFAEnrollment(ctx, service.MFAEnrollDTO{Challenge: resp.MFAChallenge}); !errors.Is(err, domain.ErrMFAAlreadyEnrolled) {
+		t.Errorf("a stolen password must not replace the authenticator: err = %v", err)
+	}
+	if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: "000000"}, "", ""); !errors.Is(err, domain.ErrInvalidMFACode) {
+		t.Fatalf("wrong code: err = %v", err)
+	}
+
+	done, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: mockTOTPCode}, "1.2.3.4", "test")
+	if err != nil {
+		t.Fatalf("right code: %v", err)
+	}
+	if done.AccessToken == "" || done.RefreshToken == "" || done.User.Username != "teacher.a" {
+		t.Errorf("tokens weren't released: %+v", done)
+	}
+	if user, _ := f.users.FindByID(ctx, "usr-teacher.a"); user.FailedLoginAttempts != 0 {
+		t.Errorf("failed attempts = %d, want reset on success", user.FailedLoginAttempts)
+	}
+	if got := strings.Join(f.auditActions(), ","); !strings.Contains(got, "USER_LOGIN") {
+		t.Errorf("no sign-in audit entry: %s", got)
+	}
+}
+
+func TestMFALogin_EnrollmentActivatesWithFirstCode(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	ctx := context.Background()
+
+	resp := f.login(t, "teacher.a")
+	if !resp.EnrollmentRequired {
+		t.Fatal("expected enrollment to be required")
+	}
+	enrollment, err := f.svc.StartMFAEnrollment(ctx, service.MFAEnrollDTO{Challenge: resp.MFAChallenge})
+	if err != nil || enrollment.URI == "" || enrollment.Secret == "" {
+		t.Fatalf("enrollment = %+v, err = %v", enrollment, err)
+	}
+	done, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: mockTOTPCode}, "", "")
+	if err != nil || done.AccessToken == "" {
+		t.Fatalf("done = %+v, err = %v", done, err)
+	}
+	if !f.idp.totpEnrolled["kc-teacher.a"] {
+		t.Error("the authenticator wasn't activated")
+	}
+}
+
+func TestMFALogin_WrongCodesLockTheAccount(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.idp.totpEnrolled["kc-teacher.a"] = true
+	ctx := context.Background()
+	resp := f.login(t, "teacher.a")
+
+	for attempt := 0; attempt < 5; attempt++ {
+		if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: "000000"}, "", ""); !errors.Is(err, domain.ErrInvalidMFACode) {
+			t.Fatalf("attempt %d: err = %v", attempt, err)
+		}
+	}
+	if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: mockTOTPCode}, "", ""); !errors.Is(err, domain.ErrAccountLocked) {
+		t.Errorf("after 5 wrong codes even the right one must fail: err = %v", err)
+	}
+}
+
+func TestMFALogin_RejectsForgedChallenges(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	ctx := context.Background()
+	real := f.login(t, "teacher.a").MFAChallenge
+	last := real[len(real)-1]
+	flipped := byte('A')
+	if last == 'A' {
+		flipped = 'B'
+	}
+
+	other := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	other.svc = service.NewAuthServiceWithClient(&config.Config{Internal: config.InternalConfig{ServiceSecret: "another-secret"}}, f.idp, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
+
+	tests := map[string]string{"empty": "", "garbage": "not-a-token", "tampered": real[:len(real)-1] + string(flipped)}
+	for name, challenge := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: challenge, Code: mockTOTPCode}, "", ""); !errors.Is(err, domain.ErrMFAChallengeInvalid) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	t.Run("sealed with another key", func(t *testing.T) {
+		if _, err := other.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: real, Code: mockTOTPCode}, "", ""); !errors.Is(err, domain.ErrMFAChallengeInvalid) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a registration link isn't a challenge", func(t *testing.T) {
+		f.policies.policies.ParentSelfRegistration = true
+		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", service.RequestParentRegistrationDTO{AdmissionNumber: "ADM-1", DateOfBirth: "2012-05-01", Email: "parent@example.com"}); err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		msg := <-f.mail.sent
+		token := registrationToken(t, msg)
+		if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: token, Code: mockTOTPCode}, "", ""); !errors.Is(err, domain.ErrMFAChallengeInvalid) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestResetUserMFA_ScopedToSchool(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.idp.totpEnrolled["kc-teacher.a"] = true
+	ctx := context.Background()
+
+	if err := f.svc.ResetUserMFA(ctx, "usr-other", "tenant-other", domain.RoleSchoolAdmin, "usr-teacher.a", "", ""); !errors.Is(err, domain.ErrUserNotFound) {
+		t.Errorf("another school's admin: err = %v", err)
+	}
+	if !f.idp.totpEnrolled["kc-teacher.a"] {
+		t.Fatal("another school's admin removed the authenticator")
+	}
+	if err := f.svc.ResetUserMFA(ctx, "usr-admin", policyTenant, domain.RoleSchoolAdmin, "usr-teacher.a", "", ""); err != nil {
+		t.Fatalf("own school's admin: %v", err)
+	}
+	if f.idp.totpEnrolled["kc-teacher.a"] {
+		t.Error("the authenticator wasn't removed")
+	}
+}
+
+// registrationToken pulls the token out of an emailed registration link.
+func registrationToken(t *testing.T, msg mailer.Message) string {
+	t.Helper()
+	_, rest, found := strings.Cut(msg.TextBody, "token=")
+	if !found {
+		t.Fatalf("no token in email: %s", msg.TextBody)
+	}
+	token, _, _ := strings.Cut(rest, "\n")
+	token, _, _ = strings.Cut(token, "&")
+	return token
+}
+
+func TestParentRegistration(t *testing.T) {
+	on := tenantclient.Policies{ParentSelfRegistration: true}
+	valid := service.RequestParentRegistrationDTO{AdmissionNumber: "ADM-1", DateOfBirth: "2012-05-01", Email: "Parent@Example.com"}
+	ctx := context.Background()
+
+	t.Run("request emails a link only on a full match", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			tweak    func(*service.RequestParentRegistrationDTO)
+			wantMail bool
+		}{
+			{name: "all details match", wantMail: true},
+			{name: "wrong date of birth", tweak: func(d *service.RequestParentRegistrationDTO) { d.DateOfBirth = "2012-05-02" }},
+			{name: "wrong email", tweak: func(d *service.RequestParentRegistrationDTO) { d.Email = "attacker@example.com" }},
+			{name: "wrong admission number", tweak: func(d *service.RequestParentRegistrationDTO) { d.AdmissionNumber = "ADM-2" }},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				f := newPolicyFixture(t, on)
+				dto := valid
+				if tt.tweak != nil {
+					tt.tweak(&dto)
+				}
+				if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", dto); err != nil {
+					t.Fatalf("must answer the same either way, err = %v", err)
+				}
+				if tt.wantMail {
+					if msg := <-f.mail.sent; msg.To != "parent@example.com" {
+						t.Errorf("mail to %q", msg.To)
+					}
+				} else if len(f.mail.sent) != 0 {
+					t.Error("an email was sent for details that don't match")
+				}
+			})
+		}
+	})
+
+	t.Run("an email with an account gets no link", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		if err := f.users.Save(ctx, &domain.UserAccount{ID: "u1", Username: "existing", Email: "parent@example.com", TenantID: policyTenant, Role: domain.RoleParent}); err != nil {
+			t.Fatalf("Save failed: %v", err)
+		}
+		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", valid); err != nil {
+			t.Fatalf("err = %v", err)
+		}
+		if len(f.mail.sent) != 0 {
+			t.Error("a link was sent for an existing account")
+		}
+	})
+
+	t.Run("policy off refuses", func(t *testing.T) {
+		f := newPolicyFixture(t, tenantclient.Policies{})
+		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", valid); !errors.Is(err, domain.ErrRegistrationDisabled) {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("policy unreadable refuses", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		f.policies.err = errors.New("tenant-service down")
+		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", valid); !errors.Is(err, domain.ErrRegistrationDisabled) {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	confirm := func(t *testing.T, f *policyFixture, tenant string, token string) error {
+		t.Helper()
+		return f.svc.ConfirmParentRegistration(ctx, tenant, service.ConfirmParentRegistrationDTO{Token: token, FirstName: "Mary", LastName: "Morgan", Password: "Str0ng!Password"})
+	}
+	issued := func(t *testing.T, f *policyFixture) string {
+		t.Helper()
+		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", valid); err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		return registrationToken(t, <-f.mail.sent)
+	}
+
+	t.Run("confirm creates a parent in the school and links the child", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		if err := confirm(t, f, policyTenant, issued(t, f)); err != nil {
+			t.Fatalf("confirm failed: %v", err)
+		}
+		user, err := f.users.FindByEmail(ctx, "parent@example.com")
+		if err != nil {
+			t.Fatalf("account wasn't created: %v", err)
+		}
+		if user.Role != domain.RoleParent || user.TenantID != policyTenant {
+			t.Errorf("unexpected account: %+v", user)
+		}
+		if len(f.guardians.linked) != 1 || !strings.HasPrefix(f.guardians.linked[0], policyTenant+"/student-1/") {
+			t.Errorf("linked = %v", f.guardians.linked)
+		}
+	})
+
+	t.Run("a link works only once", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		token := issued(t, f)
+		if err := confirm(t, f, policyTenant, token); err != nil {
+			t.Fatalf("first use failed: %v", err)
+		}
+		if err := confirm(t, f, policyTenant, token); !errors.Is(err, domain.ErrInvalidRegistrationLink) {
+			t.Errorf("second use: err = %v", err)
+		}
+	})
+
+	t.Run("a link only works at its school", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		if err := confirm(t, f, "tenant-other", issued(t, f)); !errors.Is(err, domain.ErrInvalidRegistrationLink) {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("a forged link is refused", func(t *testing.T) {
+		f := newPolicyFixture(t, on)
+		if err := confirm(t, f, policyTenant, "forged-token"); !errors.Is(err, domain.ErrInvalidRegistrationLink) {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("a 2FA challenge isn't a registration link", func(t *testing.T) {
+		f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true, ParentSelfRegistration: true})
+		f.addUser(t, "teacher.a", domain.RoleTeacher)
+		if err := confirm(t, f, policyTenant, f.login(t, "teacher.a").MFAChallenge); !errors.Is(err, domain.ErrInvalidRegistrationLink) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestAccessPolicyRoutes(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.idp.totpEnrolled["kc-teacher.a"] = true
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		if v := c.Get("X-Tenant-ID"); v != "" {
+			c.Locals("tenant_id", v)
+		}
+		if v := c.Get("X-User-ID"); v != "" {
+			c.Locals("user_id", v)
+		}
+		if v := c.Get("X-User-Role"); v != "" {
+			c.Locals("user_role", v)
+		}
+		return c.Next()
+	})
+	handler.NewAuthHandler(f.svc).RegisterRoutes(app.Group("/api/v1"))
+
+	status, body := doJSON(t, app, "/api/v1/auth/login", `{"username":"teacher.a","password":"Str0ng!Password"}`, nil)
+	data, _ := body["data"].(map[string]any)
+	challenge, _ := data["mfa_challenge"].(string)
+	if status != 200 || challenge == "" || data["mfa_required"] != true || data["access_token"] != "" {
+		t.Fatalf("login: status %d, data %v", status, data)
+	}
+
+	tests := []struct {
+		name string
+		path string
+		body string
+		want int
+	}{
+		{name: "wrong code", path: "/api/v1/auth/login/mfa", body: `{"challenge":"` + challenge + `","code":"000000"}`, want: 401},
+		{name: "invalid challenge", path: "/api/v1/auth/login/mfa", body: `{"challenge":"x","code":"123456"}`, want: 401},
+		{name: "enrolling when enrolled", path: "/api/v1/auth/login/mfa/enroll", body: `{"challenge":"` + challenge + `"}`, want: 409},
+		{name: "right code", path: "/api/v1/auth/login/mfa", body: `{"challenge":"` + challenge + `","code":"123456"}`, want: 200},
+		{name: "registration off", path: "/api/v1/auth/parent-registration", body: `{"admission_number":"A","date_of_birth":"2012-05-01","email":"a@b.c"}`, want: 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if status, body := doJSON(t, app, tt.path, tt.body, map[string]string{"X-Tenant-ID": policyTenant}); status != tt.want {
+				t.Errorf("status = %d, want %d (%v)", status, tt.want, body)
+			}
+		})
+	}
+}

@@ -1,0 +1,200 @@
+package mock
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+)
+
+// School admin endpoints for offline UI development. Reads answer from a small fixed school; writes
+// echo what was sent, except school settings, which persist in memory so the settings page behaves.
+
+var (
+	mockSchoolMu sync.Mutex
+	mockSchool   = domain.SchoolTenant{
+		ID: "tenant-greenwood-uuid-001", Name: "Greenwood International School", Subdomain: "greenwood", Email: "office@greenwood.edu",
+		Phone: "+855 12 345 678", Address: "12 Norodom Blvd, Phnom Penh", Status: "ACTIVE", PlanID: "growth",
+		Quota:    domain.TenantQuota{MaxStudents: 1500, MaxTeachers: 100, MaxStorageMB: 50000},
+		Branding: domain.TenantBranding{PrimaryColor: "#2563EB", AccentColor: "#3B82F6"},
+		Regional: domain.TenantRegional{Country: "KH", Currency: "USD", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "en"},
+	}
+	mockClasses  = []domain.GradeClass{{ID: "cls-10", Name: "Grade 10", Code: "G10", GradeLevel: 10}, {ID: "cls-11", Name: "Grade 11", Code: "G11", GradeLevel: 11}}
+	mockSections = []domain.Section{
+		{ID: "sec-10a", ClassID: "cls-10", Name: "Section A", Capacity: 30, RoomNumber: "201", HeadTeacherID: "staff-1"},
+		{ID: "sec-11a", ClassID: "cls-11", Name: "Section A", Capacity: 28, RoomNumber: "305", HeadTeacherID: "staff-2"},
+	}
+	mockSubjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics"}, {ID: "sub-phy", Code: "PHY", Name: "Physics"}}
+	mockStudents = []domain.Student{
+		{ID: "stu-1", AdmissionNumber: "ADM-2026-001", FirstName: "Alex", LastName: "Morgan", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Mary Morgan", GuardianEmail: "mary@example.com", Status: "ENROLLED"},
+		{ID: "stu-2", AdmissionNumber: "ADM-2026-002", FirstName: "Sophia", LastName: "Lauren", Gender: "FEMALE", ClassID: "cls-11", SectionID: "sec-11a", GuardianName: "David Lauren", Status: "ENROLLED"},
+		{ID: "stu-3", AdmissionNumber: "ADM-2026-003", FirstName: "Ethan", LastName: "Kim", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Grace Kim", Status: "SUSPENDED"},
+	}
+	mockStaff = []domain.StaffMember{
+		{ID: "staff-1", EmployeeCode: "EMP-001", FirstName: "Sarah", LastName: "Jenkins", Email: "sarah@greenwood.edu", Department: "Science", Designation: "Senior Teacher", Role: "TEACHER", Status: "ACTIVE", SubjectIDs: []string{"sub-phy"}},
+		{ID: "staff-2", EmployeeCode: "EMP-002", FirstName: "Michael", LastName: "Chen", Email: "michael@greenwood.edu", Department: "Mathematics", Designation: "Teacher", Role: "TEACHER", Status: "ACTIVE", SubjectIDs: []string{"sub-math"}},
+	}
+)
+
+// schoolAdminWritePaths are the endpoints the school admin pages write to.
+var schoolAdminWritePaths = []string{"/tenants/me", "/admissions", "/staff", "/auth/users", "/academic/classes", "/academic/sections", "/assets/upload"}
+
+// isSchoolAdminPath reports whether path is one of the endpoints the school admin pages write to.
+func isSchoolAdminPath(path string) bool {
+	path = strings.TrimPrefix(path, "/api/v1")
+	for _, prefix := range schoolAdminWritePaths {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func writeMockData(w http.ResponseWriter, status int, data any, meta any) {
+	body := map[string]any{"success": true, "data": data}
+	if meta != nil {
+		body["meta"] = meta
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeMockNotFound(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotFound)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "not found"})
+}
+
+func echoMockBody(w http.ResponseWriter, r *http.Request, id string) {
+	created := map[string]any{}
+	_ = json.NewDecoder(r.Body).Decode(&created)
+	created["id"] = id
+	writeMockData(w, http.StatusCreated, created, nil)
+}
+
+// serveSchoolAdmin answers the endpoints the school admin pages use, reporting whether it did.
+func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
+	path := strings.TrimPrefix(strings.TrimSuffix(r.URL.Path, "/"), "/api/v1")
+	get, post := r.Method == http.MethodGet, r.Method == http.MethodPost
+
+	switch {
+	case path == "/tenants/me" && get:
+		mockSchoolMu.Lock()
+		defer mockSchoolMu.Unlock()
+		writeMockData(w, http.StatusOK, mockSchool, nil)
+	case path == "/tenants/me" && r.Method == http.MethodPatch:
+		updateMockSchool(w, r)
+
+	case path == "/students" && get:
+		writeMockData(w, http.StatusOK, mockStudents, domain.PageMeta{Total: len(mockStudents), Page: 1, PageSize: 20, TotalPages: 1})
+	case path == "/students/stats" && get:
+		writeMockData(w, http.StatusOK, domain.StudentStats{
+			Total: 3, Active: 3, ByStatus: map[string]int{"ENROLLED": 2, "SUSPENDED": 1},
+			Sections: []domain.SectionEnrollment{{ClassID: "cls-10", SectionID: "sec-10a", Count: 2}, {ClassID: "cls-11", SectionID: "sec-11a", Count: 1}},
+		}, nil)
+	case strings.HasPrefix(path, "/students/") && get:
+		for _, student := range mockStudents {
+			if student.ID == strings.TrimPrefix(path, "/students/") {
+				writeMockData(w, http.StatusOK, student, nil)
+				return true
+			}
+		}
+		writeMockNotFound(w)
+	case path == "/admissions" && post:
+		echoMockBody(w, r, mockStudents[0].ID)
+
+	case path == "/staff" && get:
+		if r.URL.Query().Get("page") == "" {
+			writeMockData(w, http.StatusOK, mockStaff, nil)
+			return true
+		}
+		writeMockData(w, http.StatusOK, mockStaff, domain.PageMeta{Total: len(mockStaff), Page: 1, PageSize: 20, TotalPages: 1})
+	case path == "/staff/stats" && get:
+		writeMockData(w, http.StatusOK, domain.StaffStats{Total: 2, ByStatus: map[string]int{"ACTIVE": 2}, ByRole: map[string]int{"TEACHER": 2}, DepartmentCount: 2}, nil)
+	case strings.HasPrefix(path, "/staff/") && get:
+		for _, staff := range mockStaff {
+			if staff.ID == strings.TrimPrefix(path, "/staff/") {
+				writeMockData(w, http.StatusOK, staff, nil)
+				return true
+			}
+		}
+		writeMockNotFound(w)
+	case path == "/staff" && post:
+		echoMockBody(w, r, mockStaff[0].ID)
+	case strings.HasPrefix(path, "/staff/") && r.Method == http.MethodPut:
+		writeMockData(w, http.StatusOK, mockStaff[0], nil)
+
+	case path == "/auth/users" && post:
+		writeMockData(w, http.StatusCreated, domain.ProvisionedUser{ID: "mock-new-user", ExternalID: "mock-new-user-idp"}, nil)
+	case strings.HasPrefix(path, "/auth/users/") && strings.HasSuffix(path, "/password-reset") && post:
+		writeMockData(w, http.StatusAccepted, map[string]string{"message": "A password reset link has been emailed to the user."}, nil)
+	case path == "/auth/audit-logs" && get:
+		writeMockData(w, http.StatusOK, []domain.AuditLog{
+			{ID: "log-1", Username: "sarah@greenwood.edu", Action: "USER_LOGIN", Timestamp: time.Now().Add(-15 * time.Minute)},
+			{ID: "log-2", Username: "michael@greenwood.edu", Action: "USER_PROVISIONED", Timestamp: time.Now().Add(-2 * time.Hour)},
+		}, nil)
+
+	case path == "/academic/classes" && get:
+		writeMockData(w, http.StatusOK, mockClasses, nil)
+	case path == "/academic/sections" && get:
+		writeMockData(w, http.StatusOK, mockSections, nil)
+	case path == "/academic/classes" && post:
+		echoMockBody(w, r, "cls-new")
+	case path == "/academic/sections" && post:
+		echoMockBody(w, r, "sec-new")
+	case path == "/academic/subjects" && get:
+		writeMockData(w, http.StatusOK, mockSubjects, nil)
+	case path == "/academic/years/active" && get:
+		writeMockData(w, http.StatusOK, domain.AcademicYear{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)}, nil)
+	case path == "/academic/terms" && get:
+		writeMockData(w, http.StatusOK, []domain.AcademicTerm{{ID: "term-1", Name: "Semester 1", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)}}, nil)
+
+	case path == "/attendance/summary" && get:
+		writeMockData(w, http.StatusOK, domain.SchoolAttendance{
+			Date:     r.URL.Query().Get("date"),
+			Total:    domain.AttendanceSummary{TotalStudents: 2, PresentCount: 1, LateCount: 1, AttendancePercentage: 100},
+			Sections: []domain.AttendanceSummary{{ClassID: "cls-10", SectionID: "sec-10a", TotalStudents: 2, PresentCount: 1, LateCount: 1, AttendancePercentage: 100}},
+		}, nil)
+	case path == "/finance-reports/collection-summary" && get:
+		writeMockData(w, http.StatusOK, domain.CollectionSummary{TotalInvoiced: 60000, TotalCollected: 42500, TotalOutstanding: 17500, InvoiceCount: 120, PaymentCount: 95}, nil)
+	case path == "/assets/upload" && post:
+		writeMockData(w, http.StatusCreated, domain.UploadedAsset{URL: "/api/v1/assets/public/tenant-greenwood-uuid-001/branding/logo.png"}, nil)
+	default:
+		return false
+	}
+	return true
+}
+
+// updateMockSchool applies a partial settings change to the in-memory school.
+func updateMockSchool(w http.ResponseWriter, r *http.Request) {
+	var update domain.TenantSettingsUpdate
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	mockSchoolMu.Lock()
+	defer mockSchoolMu.Unlock()
+	for target, value := range map[*string]*string{
+		&mockSchool.Name: update.Name, &mockSchool.Email: update.Email, &mockSchool.Phone: update.Phone, &mockSchool.Address: update.Address,
+		&mockSchool.RegistrationNo: update.RegistrationNo, &mockSchool.Branding.LogoURL: update.LogoURL,
+		&mockSchool.Branding.PrimaryColor: update.PrimaryColor, &mockSchool.Branding.AccentColor: update.AccentColor,
+		&mockSchool.Branding.SchoolMotto: update.SchoolMotto, &mockSchool.Regional.Country: update.Country,
+		&mockSchool.Regional.Currency: update.Currency, &mockSchool.Regional.Timezone: update.Timezone,
+		&mockSchool.Regional.DefaultLanguage: update.DefaultLanguage,
+	} {
+		if value != nil {
+			*target = *value
+		}
+	}
+	if update.RequireStaff2FA != nil {
+		mockSchool.Policies.RequireStaff2FA = *update.RequireStaff2FA
+	}
+	if update.ParentSelfRegistration != nil {
+		mockSchool.Policies.ParentSelfRegistration = *update.ParentSelfRegistration
+	}
+	writeMockData(w, http.StatusOK, mockSchool, nil)
+}

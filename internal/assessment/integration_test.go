@@ -157,3 +157,54 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 		t.Errorf("Expected 94.0 total marks and A+ grade, got %f (%s)", card.TotalMarksObtained, card.OverallGrade)
 	}
 }
+
+func TestPostgresSchoolAttendanceSummary_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresAttendanceRepository() failed: %v", err)
+	}
+
+	const schoolA, schoolB, day = "att-school-a", "att-school-b", "2026-10-31"
+	record := func(id string, school string, student string, section string, date string, status domain.AttendanceStatus, mode domain.AttendanceMode, period string) *domain.AttendanceRecord {
+		return &domain.AttendanceRecord{
+			ID: id, SchoolID: school, StudentID: student, ClassID: "c1", SectionID: section, Date: date,
+			Status: status, AttendanceMode: mode, PeriodID: period,
+		}
+	}
+	if err := repo.UpsertBatchAttendance(ctx, []*domain.AttendanceRecord{
+		record("r1", schoolA, "s1", "sa", day, domain.StatusPresent, domain.ModeDaily, ""),
+		record("r2", schoolA, "s2", "sa", day, domain.StatusAbsent, domain.ModeDaily, ""),
+		record("r3", schoolA, "s3", "sb", day, domain.StatusLate, domain.ModeDaily, ""),
+		// Three periods for one student count once.
+		record("r4", schoolA, "s4", "sb", day, domain.StatusPresent, domain.ModePeriod, "p1"),
+		record("r5", schoolA, "s4", "sb", day, domain.StatusPresent, domain.ModePeriod, "p2"),
+		record("r6", schoolA, "s4", "sb", day, domain.StatusAbsent, domain.ModePeriod, "p3"),
+		record("r7", schoolA, "s1", "sa", "2026-10-30", domain.StatusAbsent, domain.ModeDaily, ""),
+		record("r8", schoolB, "s9", "s9", day, domain.StatusAbsent, domain.ModeDaily, ""),
+	}); err != nil {
+		t.Fatalf("UpsertBatchAttendance failed: %v", err)
+	}
+
+	svc := newAttendanceServiceForTest(&config.Config{}, repo)
+	summary, err := svc.GetSchoolAttendanceSummary(ctx, schoolA, day)
+	if err != nil {
+		t.Fatalf("GetSchoolAttendanceSummary failed: %v", err)
+	}
+	if len(summary.Sections) != 2 {
+		t.Fatalf("sections = %d, want 2 (another school's or day's records must not appear)", len(summary.Sections))
+	}
+	if total := summary.Total; total.TotalStudents != 4 || total.PresentCount != 2 || total.AbsentCount != 1 || total.LateCount != 1 || total.AttendancePercentage != 75 {
+		t.Errorf("unexpected total: %+v", total)
+	}
+
+	if blank, err := svc.GetSchoolAttendanceSummary(ctx, "", day); err != nil || len(blank.Sections) != 0 {
+		t.Errorf("blank tenant saw %+v (err %v)", blank, err)
+	}
+}

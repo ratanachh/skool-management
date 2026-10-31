@@ -7,15 +7,15 @@ import (
 )
 
 var (
-	ErrPeriodNotFound     = errors.New("timetable period not found")
-	ErrSlotNotFound       = errors.New("timetable slot not found")
-	ErrTeacherConflict    = errors.New("teacher is already assigned to another class in this period")
-	ErrRoomConflict       = errors.New("room is already occupied by another class in this period")
-	ErrClassSlotConflict  = errors.New("class or section already has a scheduled subject in this period")
-	ErrInvalidTimeRange   = errors.New("period end time must be after start time")
-	ErrInvalidPeriodName  = errors.New("period name is required")
-	ErrInvalidDayOfWeek   = errors.New("invalid day of week specified")
-	ErrInvalidPeriodType  = errors.New("invalid period type")
+	ErrPeriodNotFound    = errors.New("timetable period not found")
+	ErrSlotNotFound      = errors.New("timetable slot not found")
+	ErrTeacherConflict   = errors.New("teacher is already assigned to another class in this period")
+	ErrRoomConflict      = errors.New("room is already occupied by another class in this period")
+	ErrClassSlotConflict = errors.New("class or section already has a scheduled subject in this period")
+	ErrInvalidTimeRange  = errors.New("period end time must be after start time")
+	ErrInvalidPeriodName = errors.New("period name is required")
+	ErrInvalidDayOfWeek  = errors.New("invalid day of week specified")
+	ErrInvalidPeriodType = errors.New("invalid period type")
 )
 
 type PeriodType string
@@ -127,12 +127,12 @@ type SlotConflict struct {
 
 // TimetableGrid represents an aggregated weekly timetable grid for a class
 type TimetableGrid struct {
-	ClassID     string                   `json:"class_id"`
-	ClassName   string                   `json:"class_name"`
-	SectionID   string                   `json:"section_id,omitempty"`
-	SectionName string                   `json:"section_name,omitempty"`
-	Periods     []*TimetablePeriod       `json:"periods"`
-	Days        []DayOfWeek              `json:"days"`
+	ClassID     string                         `json:"class_id"`
+	ClassName   string                         `json:"class_name"`
+	SectionID   string                         `json:"section_id,omitempty"`
+	SectionName string                         `json:"section_name,omitempty"`
+	Periods     []*TimetablePeriod             `json:"periods"`
+	Days        []DayOfWeek                    `json:"days"`
 	Schedule    map[DayOfWeek][]*TimetableSlot `json:"schedule"`
 }
 

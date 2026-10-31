@@ -654,6 +654,76 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "/attendance/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "attendance"
+                ],
+                "summary": "Get school-wide attendance for a day",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD), in the school's timezone",
+                        "name": "date",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.SchoolAttendanceSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/exams": {
             "get": {
                 "security": [
@@ -1773,6 +1843,53 @@ const docTemplateassessment = `{
                 "StatusHalfDay"
             ]
         },
+        "domain.AttendanceSummary": {
+            "type": "object",
+            "properties": {
+                "absent_count": {
+                    "type": "integer"
+                },
+                "attendance_mode": {
+                    "type": "string"
+                },
+                "attendance_percentage": {
+                    "type": "number"
+                },
+                "class_id": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "excused_count": {
+                    "type": "integer"
+                },
+                "half_day_count": {
+                    "type": "integer"
+                },
+                "late_count": {
+                    "type": "integer"
+                },
+                "present_count": {
+                    "type": "integer"
+                },
+                "school_id": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "total_students": {
+                    "type": "integer"
+                }
+            }
+        },
         "domain.ExamType": {
             "type": "string",
             "enum": [
@@ -1832,6 +1949,23 @@ const docTemplateassessment = `{
                 "ScaleTypeGPA",
                 "ScaleTypePercentage"
             ]
+        },
+        "domain.SchoolAttendanceSummary": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.AttendanceSummary"
+                    }
+                },
+                "total": {
+                    "$ref": "#/definitions/domain.AttendanceSummary"
+                }
+            }
         },
         "response.APIResponse": {
             "type": "object",

@@ -7,26 +7,22 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
 templ SettingsToast(isSuccess bool, message string) {
-	if isSuccess {
-		<div class="flex items-center gap-2 px-4 py-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-xl text-sm font-medium animate-in fade-in slide-in-from-top-2 duration-300">
-			<svg class="w-4 h-4 shrink-0 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
-			</svg>
-			<span>{ message }</span>
-		</div>
-	} else {
-		<div class="flex items-center gap-2 px-4 py-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-sm font-medium animate-in fade-in slide-in-from-top-2 duration-300">
-			<svg class="w-4 h-4 shrink-0 text-rose-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
-			</svg>
-			<span>{ message }</span>
-		</div>
-	}
+	{{
+		scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message)
+	}}
+	<div
+		data-toast-success={ fmt.Sprintf("%t", isSuccess) }
+		data-toast-message={ message }
+		style="display: none;"
+	>
+		@templ.Raw("<script>" + scriptContent + "</script>")
+	</div>
 }
 
 templ MaintenanceBanner(lang string, m domain.MaintenanceConfig) {
@@ -72,35 +68,45 @@ templ MaintenanceBanner(lang string, m domain.MaintenanceConfig) {
 	</div>
 }
 
-templ Settings(lang string, settings domain.PlatformSettings, userName ...string) {
-	@layouts.SuperAdminLayout(i18n.T(lang, "nav.platformSettings"), "settings", lang, userName...) {
+templ Settings(lang string, settings domain.PlatformSettings, user navigation.UserInfo, schoolName ...string) {
+	@layouts.SuperAdminLayout(i18n.T(lang, "nav.platformSettings"), "settings", lang, user, schoolName...) {
+		<script>
+			function settingsData() {
+				return {
+					activeTab: (new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem('superadmin_settings_tab') || 'general'),
+					showMaintenanceModal: false,
+					init() {
+						const validTabs = ['general', 'localization', 'security', 'storage', 'comms', 'quotas', 'maintenance', 'features'];
+						if (!validTabs.includes(this.activeTab)) { this.activeTab = 'general'; }
+						try { sessionStorage.setItem('superadmin_settings_tab', this.activeTab); } catch(e) {}
+						const url = new URL(window.location);
+						url.searchParams.set('tab', this.activeTab);
+						window.history.replaceState({}, '', url);
+					},
+					setTab(t) {
+						this.activeTab = t;
+						try { sessionStorage.setItem('superadmin_settings_tab', t); } catch(e) {}
+						const url = new URL(window.location);
+						url.searchParams.set('tab', t);
+						window.history.replaceState({}, '', url);
+						const toast = document.getElementById('settings-toast-container');
+						if (toast) { toast.innerHTML = ''; }
+						if (typeof window.clearToasts === 'function') {
+							window.clearToasts();
+						}
+					}
+				};
+			}
+		</script>
 		<div
-			x-data="{
-				activeTab: (new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem('superadmin_settings_tab') || 'general'),
-				showMaintenanceModal: false,
-				setTab(t) {
-					this.activeTab = t;
-					try { sessionStorage.setItem('superadmin_settings_tab', t); } catch(e) {}
-					const url = new URL(window.location);
-					url.searchParams.set('tab', t);
-					window.history.replaceState({}, '', url);
-				}
-			}"
-			x-init="
-				const validTabs = ['general', 'localization', 'security', 'storage', 'comms', 'quotas', 'maintenance', 'features'];
-				if (!validTabs.includes(activeTab)) { activeTab = 'general'; }
-				try { sessionStorage.setItem('superadmin_settings_tab', activeTab); } catch(e) {}
-				const url = new URL(window.location);
-				url.searchParams.set('tab', activeTab);
-				window.history.replaceState({}, '', url);
-			"
+			x-data="settingsData()"
 			class="space-y-6"
 		>
 			<!-- Page Header -->
 			@ui.PageHeader(i18n.T(lang, "superadmin.settings.title"), i18n.T(lang, "superadmin.settings.subtitle"))
 
 			<!-- Toast Notification Feedback Area -->
-			<div id="settings-toast-container"></div>
+			<div id="settings-toast-container" class="empty:hidden"></div>
 
 			<!-- Tab Navigation Bar -->
 			<div class="flex items-center gap-1.5 p-1.5 bg-zinc-900 border border-white/10 rounded-2xl overflow-x-auto text-xs font-medium">

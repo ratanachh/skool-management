@@ -72,7 +72,7 @@ const feeStructureColumns = `
 `
 
 func (r *PostgresFinanceRepository) GetFeeStructure(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
-	query := `SELECT ` + feeStructureColumns + ` FROM fee_structures WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + feeStructureColumns + ` FROM fee_structures WHERE id = $1 AND school_id = $2`
 	fs, err := r.scanFeeStructure(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -87,7 +87,7 @@ func (r *PostgresFinanceRepository) ListFeeStructures(ctx context.Context, schoo
 	query := `
 		SELECT ` + feeStructureColumns + `
 		FROM fee_structures
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (academic_year_id = $2 OR $2 = '')
 		  AND (class_id = $3 OR $3 = '' OR class_id IS NULL)
 		  AND (is_active = TRUE OR $4 = FALSE)
@@ -117,7 +117,7 @@ func (r *PostgresFinanceRepository) UpdateFeeStructure(ctx context.Context, fs *
 		    late_fine_type = $7, late_fine_value = $8, late_fine_grace_days = $9,
 		    early_bird_discount_percentage = $10, early_bird_discount_deadline_days = $11,
 		    is_active = $12, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $13 OR $13 = '')
+		WHERE id = $1 AND school_id = $13
 	`
 	var lateFineType *string
 	if fs.LateFineType != "" {
@@ -139,7 +139,7 @@ func (r *PostgresFinanceRepository) UpdateFeeStructure(ctx context.Context, fs *
 }
 
 func (r *PostgresFinanceRepository) DeleteFeeStructure(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM fee_structures WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM fee_structures WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete fee structure: %w", err)
 	}
@@ -201,7 +201,7 @@ func (r *PostgresFinanceRepository) scanStudentDiscount(row pgx.Row) (*domain.St
 }
 
 func (r *PostgresFinanceRepository) GetStudentDiscount(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
-	query := `SELECT ` + studentDiscountColumns + ` FROM student_discounts WHERE id = $1 AND (school_id = $2 OR $2 = '')`
+	query := `SELECT ` + studentDiscountColumns + ` FROM student_discounts WHERE id = $1 AND school_id = $2`
 	d, err := r.scanStudentDiscount(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -216,7 +216,7 @@ func (r *PostgresFinanceRepository) ListStudentDiscounts(ctx context.Context, sc
 	query := `
 		SELECT ` + studentDiscountColumns + `
 		FROM student_discounts
-		WHERE (school_id = $1 OR $1 = '')
+		WHERE school_id = $1
 		  AND (student_id = $2 OR $2 = '')
 		  AND (is_active = TRUE OR $3 = FALSE)
 		ORDER BY created_at DESC
@@ -243,7 +243,7 @@ func (r *PostgresFinanceRepository) UpdateStudentDiscount(ctx context.Context, d
 		UPDATE student_discounts
 		SET name = $2, type = $3, value = $4, reason = $5, applicable_fee_head_type = $6,
 		    academic_year_id = $7, is_active = $8, updated_at = NOW()
-		WHERE id = $1 AND (school_id = $9 OR $9 = '')
+		WHERE id = $1 AND school_id = $9
 	`
 	var applicableFeeHead, academicYearID *string
 	if d.ApplicableFeeHeadType != "" {
@@ -266,7 +266,7 @@ func (r *PostgresFinanceRepository) UpdateStudentDiscount(ctx context.Context, d
 }
 
 func (r *PostgresFinanceRepository) DeleteStudentDiscount(ctx context.Context, schoolID string, id string) error {
-	tag, err := r.db.Exec(ctx, `DELETE FROM student_discounts WHERE id = $1 AND (school_id = $2 OR $2 = '')`, id, schoolID)
+	tag, err := r.db.Exec(ctx, `DELETE FROM student_discounts WHERE id = $1 AND school_id = $2`, id, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete student discount: %w", err)
 	}

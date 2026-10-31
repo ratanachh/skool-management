@@ -7,12 +7,12 @@ import (
 )
 
 var (
-	ErrInvalidDateRange       = errors.New("invalid date range: end date must be after start date")
-	ErrInvalidExamDateRange   = errors.New("invalid exam date range: exam end date must be after exam start date")
-	ErrAcademicYearNotFound   = errors.New("academic year not found")
-	ErrAcademicTermNotFound   = errors.New("academic term not found")
-	ErrActiveYearRequired     = errors.New("school must have at least one active academic year")
-	ErrDuplicateAcademicYear  = errors.New("academic year with this name already exists for the school")
+	ErrInvalidDateRange      = errors.New("invalid date range: end date must be after start date")
+	ErrInvalidExamDateRange  = errors.New("invalid exam date range: exam end date must be after exam start date")
+	ErrAcademicYearNotFound  = errors.New("academic year not found")
+	ErrAcademicTermNotFound  = errors.New("academic term not found")
+	ErrActiveYearRequired    = errors.New("school must have at least one active academic year")
+	ErrDuplicateAcademicYear = errors.New("academic year with this name already exists for the school")
 )
 
 // AcademicYear represents a full school calendar session

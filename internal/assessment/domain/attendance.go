@@ -7,13 +7,13 @@ import (
 )
 
 var (
-	ErrAttendanceRecordNotFound   = errors.New("attendance record not found")
-	ErrInvalidAttendanceStatus    = errors.New("invalid attendance status: must be PRESENT, ABSENT, LATE, EXCUSED, or HALF_DAY")
-	ErrInvalidAttendanceMode      = errors.New("invalid attendance mode: must be DAILY or PERIOD")
-	ErrInvalidAttendanceDate      = errors.New("attendance date is required and must be YYYY-MM-DD")
-	ErrInvalidStudentID           = errors.New("student_id is required")
-	ErrInvalidClassOrSection      = errors.New("class_id and section_id are required")
-	ErrEmptyAttendanceBatch       = errors.New("attendance batch cannot be empty")
+	ErrAttendanceRecordNotFound = errors.New("attendance record not found")
+	ErrInvalidAttendanceStatus  = errors.New("invalid attendance status: must be PRESENT, ABSENT, LATE, EXCUSED, or HALF_DAY")
+	ErrInvalidAttendanceMode    = errors.New("invalid attendance mode: must be DAILY or PERIOD")
+	ErrInvalidAttendanceDate    = errors.New("attendance date is required and must be YYYY-MM-DD")
+	ErrInvalidStudentID         = errors.New("student_id is required")
+	ErrInvalidClassOrSection    = errors.New("class_id and section_id are required")
+	ErrEmptyAttendanceBatch     = errors.New("attendance batch cannot be empty")
 )
 
 type AttendanceStatus string
@@ -121,6 +121,25 @@ type AttendanceSummary struct {
 	ExcusedCount         int     `json:"excused_count"`
 	HalfDayCount         int     `json:"half_day_count"`
 	AttendancePercentage float64 `json:"attendance_percentage"`
+}
+
+// CalculatePercentage sets AttendancePercentage from the counts: late students count as present and a
+// half day as half.
+func (a *AttendanceSummary) CalculatePercentage() {
+	if a.TotalStudents == 0 {
+		a.AttendancePercentage = 0
+		return
+	}
+	effectivePresent := float64(a.PresentCount) + float64(a.LateCount) + (float64(a.HalfDayCount) * 0.5)
+	a.AttendancePercentage = (effectivePresent / float64(a.TotalStudents)) * 100.0
+}
+
+// SchoolAttendanceSummary is one day's attendance across a school: a total and a row per section that
+// has records. A section missing from Sections hasn't had attendance taken that day.
+type SchoolAttendanceSummary struct {
+	Date     string               `json:"date"`
+	Total    AttendanceSummary    `json:"total"`
+	Sections []*AttendanceSummary `json:"sections"`
 }
 
 // StudentAttendanceStats provides individual historical attendance metrics

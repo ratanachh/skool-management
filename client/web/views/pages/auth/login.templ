@@ -68,6 +68,7 @@ templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, 
 			logoFailed: false,
 			primaryColor: primaryColor,
 			schoolName: schoolName,
+			parentSignup: false,
 			showModal: false,
 			modalMode: 'default',
 			modalCustom: '',
@@ -79,6 +80,7 @@ templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, 
 					this.logoUrl = defaultLogoURL;
 					this.primaryColor = defaultPrimaryColor;
 					this.schoolName = '';
+					this.parentSignup = false;
 					this.logoFailed = false;
 					this.showModal = false;
 					this.step = 2;
@@ -98,6 +100,7 @@ templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, 
 						this.logoUrl = json.data.logo_url || defaultLogoURL;
 						this.primaryColor = json.data.primary_color || defaultPrimaryColor;
 						this.schoolName = json.data.school_name || '';
+						this.parentSignup = !!json.data.parent_self_registration;
 						this.logoFailed = false;
 						this.showModal = false;
 						this.step = 2;
@@ -240,6 +243,15 @@ templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, 
 							class="inline-block p-2 text-zinc-300 hover:text-white text-sm font-medium transition-colors underline decoration-zinc-600 hover:decoration-white underline-offset-4"
 						>
 							{ i18n.T(lang, "forgotPassword") }
+						</a>
+						<a
+							x-show="parentSignup"
+							x-init={ fmt.Sprintf("parentSignup = %t", tenantData != nil && tenantData.ParentSelfRegistration) }
+							style="display: none;"
+							:href="'/register/parent?subdomain=' + encodeURIComponent(tenant)"
+							class="inline-block p-2 text-zinc-300 hover:text-white text-sm font-medium transition-colors underline decoration-zinc-600 hover:decoration-white underline-offset-4"
+						>
+							{ i18n.T(lang, "register.parentLink") }
 						</a>
 					</div>
 
