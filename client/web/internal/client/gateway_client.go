@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -649,150 +650,229 @@ func (c *GatewayClient) GetPlatformActivities(ctx context.Context, token string,
 	}, nil
 }
 
-// GetClusterHealth probes the live microservice health and dependency endpoints via GET /ready and GET /health.
+type serviceProbeSpec struct {
+	Name        string
+	Description string
+	EnvVar      string
+	DefaultURL  string
+}
+
+var platformServiceProbes = []serviceProbeSpec{
+	{
+		Name:        "API Gateway & Auth Proxy",
+		Description: "HTTP reverse proxy • Rate limiting & JWT verification active",
+		EnvVar:      "GATEWAY_URL",
+		DefaultURL:  "http://localhost:8000",
+	},
+	{
+		Name:        "Authentication & Identity Service",
+		Description: "Zitadel IAM integration • User sessions & credentials management",
+		EnvVar:      "AUTH_SERVICE_URL",
+		DefaultURL:  "http://localhost:8081",
+	},
+	{
+		Name:        "Tenant & School Management API",
+		Description: "Multi-tenant routing • Tenant isolated database sharding",
+		EnvVar:      "TENANT_SERVICE_URL",
+		DefaultURL:  "http://localhost:8082",
+	},
+	{
+		Name:        "Academic Structure & Curriculum",
+		Description: "Academic years, terms, courses & class schedules",
+		EnvVar:      "ACADEMIC_SERVICE_URL",
+		DefaultURL:  "http://localhost:8083",
+	},
+	{
+		Name:        "Member & Staff Management",
+		Description: "Student admissions, guardian KYC & faculty payroll engine",
+		EnvVar:      "MEMBER_SERVICE_URL",
+		DefaultURL:  "http://localhost:8084",
+	},
+	{
+		Name:        "Assessment & Attendance Service",
+		Description: "Daily student attendance, grading curves & report cards",
+		EnvVar:      "ASSESSMENT_SERVICE_URL",
+		DefaultURL:  "http://localhost:8085",
+	},
+	{
+		Name:        "Notification & Dispatch Service",
+		Description: "Real-time notifications, bulletins & email delivery",
+		EnvVar:      "NOTIFICATION_SERVICE_URL",
+		DefaultURL:  "http://localhost:8086",
+	},
+	{
+		Name:        "Finance & Tuition Billing",
+		Description: "Fee structures, student invoicing & fee collection",
+		EnvVar:      "FINANCE_SERVICE_URL",
+		DefaultURL:  "http://localhost:8087",
+	},
+}
+
+// GetClusterHealth probes the live microservice health and dependency endpoints via real GET /ready probes.
 func (c *GatewayClient) GetClusterHealth(ctx context.Context) ([]domain.ClusterServiceStatus, error) {
-	gatewayURL := "http://localhost:8000"
-	if c.cfg != nil && c.cfg.GatewayURL != "" {
-		gatewayURL = strings.TrimRight(c.cfg.GatewayURL, "/")
+	if c.cfg != nil && c.cfg.MockMode {
+		return defaultClusterHealth("Healthy", "P99: 14ms", "success"), nil
 	}
 
-	// Probe API Gateway & Dependencies via /ready (or /health fallback)
-	targetURL := fmt.Sprintf("%s/ready", gatewayURL)
-	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-
-	start := time.Now()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return defaultClusterHealth("Down", "3s", "danger"), nil
-	}
-	req.Header.Set("Accept", "application/json")
-
-	resp, err := c.Do(req)
-	gatewayLatency := time.Since(start).Milliseconds()
-
-	if err != nil {
-		return defaultClusterHealth("Offline", fmt.Sprintf("%dms", gatewayLatency), "danger"), nil
-	}
-	defer resp.Body.Close()
-
-	var readiness struct {
-		Status  string `json:"status"`
-		Service string `json:"service"`
-		Checks  map[string]struct {
-			Status    string `json:"status"`
-			LatencyMS int64  `json:"latency_ms"`
-			Error     string `json:"error,omitempty"`
-		} `json:"checks"`
+	// Use a direct HTTP client with tight timeout so offline ports fail immediately without blocking
+	probeClient := &http.Client{
+		Timeout: 800 * time.Millisecond,
 	}
 
-	_ = json.NewDecoder(resp.Body).Decode(&readiness)
+	results := make([]domain.ClusterServiceStatus, len(platformServiceProbes))
+	var wg sync.WaitGroup
 
-	gwStatus := "Healthy"
-	gwBadge := "success"
-	if resp.StatusCode != http.StatusOK {
-		gwStatus = "Degraded"
-		gwBadge = "warning"
+	var mu sync.Mutex
+	var postgresFound bool
+	var postgresLatency int64
+	var natsFound bool
+	var natsLatency int64
+
+	for i, spec := range platformServiceProbes {
+		wg.Add(1)
+		go func(idx int, s serviceProbeSpec) {
+			defer wg.Done()
+
+			baseURL := os.Getenv(s.EnvVar)
+			if baseURL == "" {
+				if s.EnvVar == "GATEWAY_URL" && c.cfg != nil && c.cfg.GatewayURL != "" {
+					baseURL = c.cfg.GatewayURL
+				} else {
+					baseURL = s.DefaultURL
+				}
+			}
+			baseURL = strings.TrimRight(baseURL, "/")
+
+			probeURL := fmt.Sprintf("%s/ready", baseURL)
+			reqCtx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
+			defer cancel()
+
+			start := time.Now()
+			req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, probeURL, nil)
+			if err != nil {
+				results[idx] = domain.ClusterServiceStatus{
+					Name:        s.Name,
+					Description: s.Description,
+					Status:      "Offline",
+					Latency:     "Down",
+					BadgeType:   "danger",
+				}
+				return
+			}
+			req.Header.Set("Accept", "application/json")
+
+			resp, err := probeClient.Do(req)
+			elapsed := time.Since(start)
+
+			if err != nil {
+				results[idx] = domain.ClusterServiceStatus{
+					Name:        s.Name,
+					Description: s.Description,
+					Status:      "Offline",
+					Latency:     "Down",
+					BadgeType:   "danger",
+				}
+				return
+			}
+			defer resp.Body.Close()
+
+			var readiness struct {
+				Status string `json:"status"`
+				Data   struct {
+					Status  string `json:"status"`
+					Service string `json:"service"`
+					Checks  map[string]struct {
+						Status    string `json:"status"`
+						LatencyMS int64  `json:"latency_ms"`
+					} `json:"checks"`
+				} `json:"data"`
+				Checks map[string]struct {
+					Status    string `json:"status"`
+					LatencyMS int64  `json:"latency_ms"`
+				} `json:"checks"`
+			}
+			_ = json.NewDecoder(resp.Body).Decode(&readiness)
+
+			checks := readiness.Checks
+			if len(checks) == 0 && len(readiness.Data.Checks) > 0 {
+				checks = readiness.Data.Checks
+			}
+
+			if pg, ok := checks["postgres"]; ok && strings.EqualFold(pg.Status, "up") {
+				mu.Lock()
+				postgresFound = true
+				if postgresLatency == 0 || pg.LatencyMS < postgresLatency {
+					postgresLatency = pg.LatencyMS
+				}
+				mu.Unlock()
+			}
+
+			if n, ok := checks["nats"]; ok && strings.EqualFold(n.Status, "up") {
+				mu.Lock()
+				natsFound = true
+				if natsLatency == 0 || n.LatencyMS < natsLatency {
+					natsLatency = n.LatencyMS
+				}
+				mu.Unlock()
+			}
+
+			if resp.StatusCode == http.StatusOK {
+				results[idx] = domain.ClusterServiceStatus{
+					Name:        s.Name,
+					Description: s.Description,
+					Status:      "Healthy",
+					Latency:     fmt.Sprintf("P99: %dms", elapsed.Milliseconds()),
+					BadgeType:   "success",
+				}
+			} else {
+				results[idx] = domain.ClusterServiceStatus{
+					Name:        s.Name,
+					Description: s.Description,
+					Status:      "Degraded",
+					Latency:     fmt.Sprintf("HTTP %d", resp.StatusCode),
+					BadgeType:   "warning",
+				}
+			}
+		}(i, spec)
 	}
 
-	dbStatus := "Healthy"
-	dbBadge := "success"
-	dbLatency := fmt.Sprintf("%dms", gatewayLatency/2+1)
-	if check, ok := readiness.Checks["postgres"]; ok {
-		if strings.EqualFold(check.Status, "down") {
-			dbStatus = "Offline"
-			dbBadge = "danger"
-		}
-		if check.LatencyMS > 0 {
-			dbLatency = fmt.Sprintf("%dms", check.LatencyMS)
-		}
-	}
+	wg.Wait()
 
-	natsStatus := "Healthy"
-	natsBadge := "success"
-	natsLatency := "1ms"
-	if check, ok := readiness.Checks["nats"]; ok {
-		if strings.EqualFold(check.Status, "down") {
-			natsStatus = "Offline"
-			natsBadge = "danger"
-		}
-		if check.LatencyMS > 0 {
-			natsLatency = fmt.Sprintf("%dms", check.LatencyMS)
-		}
+	// Append PostgreSQL status from real readiness checks
+	dbStatus := "Offline"
+	dbBadge := "danger"
+	dbLatency := "Down"
+	if postgresFound {
+		dbStatus = "Healthy"
+		dbBadge = "success"
+		dbLatency = fmt.Sprintf("Ping: %dms", postgresLatency)
 	}
+	results = append(results, domain.ClusterServiceStatus{
+		Name:        "PostgreSQL Multi-Tenant Shards",
+		Description: "Connection pool active • Primary + read replica pool",
+		Status:      dbStatus,
+		Latency:     dbLatency,
+		BadgeType:   dbBadge,
+	})
 
-	return []domain.ClusterServiceStatus{
-		{
-			Name:        "API Gateway & Auth Proxy",
-			Description: "HTTP reverse proxy • Rate limiting & JWT verification active",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Authentication & Identity Service",
-			Description: "Zitadel IAM integration • User sessions & credentials management",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+2),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Tenant & School Management API",
-			Description: "Multi-tenant routing • Tenant isolated database sharding",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+3),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Member & Staff Management",
-			Description: "Student admissions, guardian KYC & faculty payroll engine",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+4),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Academic Structure & Curriculum",
-			Description: "Academic years, terms, courses & class schedules",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+2),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Assessment & Attendance Service",
-			Description: "Daily student attendance, grading curves & report cards",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+3),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Notification & Dispatch Service",
-			Description: "Real-time notifications, bulletins & email delivery",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+1),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "Finance & Tuition Billing",
-			Description: "Fee structures, student invoicing & fee collection",
-			Status:      gwStatus,
-			Latency:     fmt.Sprintf("P99: %dms", gatewayLatency+3),
-			BadgeType:   gwBadge,
-		},
-		{
-			Name:        "PostgreSQL Multi-Tenant Shards",
-			Description: "Connection pool active • Primary + read replica pool",
-			Status:      dbStatus,
-			Latency:     fmt.Sprintf("Ping: %s", dbLatency),
-			BadgeType:   dbBadge,
-		},
-		{
-			Name:        "NATS Event Bus & Message Queue",
-			Description: "Asynchronous events • Worker queues & outbox dispatcher",
-			Status:      natsStatus,
-			Latency:     fmt.Sprintf("RTT: %s", natsLatency),
-			BadgeType:   natsBadge,
-		},
-	}, nil
+	// Append NATS status from real readiness checks
+	natsStatus := "Offline"
+	natsBadge := "danger"
+	natsLatencyStr := "Down"
+	if natsFound {
+		natsStatus = "Healthy"
+		natsBadge = "success"
+		natsLatencyStr = fmt.Sprintf("RTT: %dms", natsLatency)
+	}
+	results = append(results, domain.ClusterServiceStatus{
+		Name:        "NATS Event Bus & Message Queue",
+		Description: "Asynchronous events • Worker queues & outbox dispatcher",
+		Status:      natsStatus,
+		Latency:     natsLatencyStr,
+		BadgeType:   natsBadge,
+	})
+
+	return results, nil
 }
 
 func defaultClusterHealth(status string, latency string, badge string) []domain.ClusterServiceStatus {
