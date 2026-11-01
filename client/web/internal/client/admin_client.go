@@ -51,13 +51,6 @@ type schoolCacheEntry struct {
 	expiresAt time.Time
 }
 
-func (c *GatewayClient) gatewayBaseURL() string {
-	if c.cfg != nil && c.cfg.GatewayURL != "" {
-		return strings.TrimRight(c.cfg.GatewayURL, "/")
-	}
-	return "http://localhost:8000"
-}
-
 // callJSON sends a JSON request to the gateway and decodes the response envelope's data into out and
 // its pagination into meta, each of which may be nil.
 func (c *GatewayClient) callJSON(ctx context.Context, token string, method string, path string, body any, out any, meta *domain.PageMeta) error {
