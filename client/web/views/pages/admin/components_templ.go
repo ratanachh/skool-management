@@ -18,7 +18,7 @@ import (
 
 const inputClass = "w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
 const labelClass = "block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5"
-const primaryButtonClass = "school-btn px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20"
+const primaryButtonClass = "school-btn px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-blue-500/20 active:scale-95 cursor-pointer"
 
 // FormError fills a modal form's error slot.
 func FormError(message string) templ.Component {

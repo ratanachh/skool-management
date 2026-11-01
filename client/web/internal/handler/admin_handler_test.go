@@ -428,10 +428,12 @@ func TestAdminUpdateSettings(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gateway := &fakeSchoolGateway{}
-			resp, _ := adminRequest(t, adminApp(t, gateway), http.MethodPut, "/admin/settings", tt.form)
-			if resp.Header.Get("HX-Refresh") != "true" {
-				t.Errorf("HX-Refresh = %q", resp.Header.Get("HX-Refresh"))
+			resp, body := adminRequest(t, adminApp(t, gateway), http.MethodPut, "/admin/settings", tt.form)
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("status = %d, want 200", resp.StatusCode)
 			}
+			assertContains(t, body, "data-toast-success=\"true\"")
+			assertContains(t, body, "School settings successfully updated")
 			var sent map[string]any
 			if err := json.Unmarshal([]byte(gateway.body("PATCH /api/v1/tenants/me")), &sent); err != nil {
 				t.Fatalf("decode: %v", err)
@@ -508,6 +510,7 @@ func TestAdminUploadLogo(t *testing.T) {
 				t.Errorf("uploaded = %v, want %v", got, tt.wantSave)
 			}
 			if tt.wantSave {
+				assertContains(t, string(body), "data-toast-success=\"true\"")
 				if !strings.Contains(gateway.body("PATCH /api/v1/tenants/me"), "/api/v1/assets/public/t-1/branding/new.png") {
 					t.Errorf("logo URL wasn't saved: %s", gateway.body("PATCH /api/v1/tenants/me"))
 				}

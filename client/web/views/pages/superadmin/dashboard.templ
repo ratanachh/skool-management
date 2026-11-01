@@ -130,15 +130,15 @@ templ Dashboard(
     }
 </script>
 		<!-- Stats -->
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-4">
+		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
 			@ui.StatCard(i18n.T(lang, "superadmin.stats.tenants"), schoolsMetric, activeSchoolsSubtext, true, "library", "rose")
-			@ui.StatCard(i18n.T(lang, "superadmin.stats.users"), studentsMetric, studentsSubtext, true, "users", "blue")
-			@ui.StatCard("Platform Users", usersMetric, usersSubtext, true, "users", "emerald")
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.students"), studentsMetric, studentsSubtext, true, "academic-cap", "blue")
+			@ui.StatCard(i18n.T(lang, "superadmin.stats.users"), usersMetric, usersSubtext, true, "users", "emerald")
 			<div id="stat-cluster-uptime" class="h-full">
 				@ui.StatCard(i18n.T(lang, "superadmin.stats.uptime"), overallHealth, overallSubtext, true, "server", "purple")
 			</div>
 		</div>
-		<div class="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-6">
+		<div class="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-6">
 			<!-- System Overview / Infrastructure Probes -->
 			<div class="lg:col-span-2">
 				@ui.Card("Infrastructure & Cluster Status", "Live health and latency probes across platform microservices") {
@@ -372,30 +372,30 @@ templ ActivityFeedPartial(activities domain.PlatformActivitiesData, lang string)
 // ClusterStatusGrid renders the responsive grid of microservice health and latency probes.
 templ ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) {
 	if len(clusterHealth) == 0 {
-		<div class="p-3 sm:p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between">
-			<div class="flex items-center gap-2.5 sm:gap-3">
-				<div class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></div>
+		<div class="p-2.5 sm:p-3 lg:p-4 rounded-lg sm:rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between">
+			<div class="flex items-center gap-2 sm:gap-2.5">
+				<div class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 animate-pulse"></div>
 				<div>
 					<div class="font-bold text-white text-xs sm:text-sm">All Cluster Services</div>
-					<div class="text-[11px] sm:text-xs text-zinc-400">P99: 12ms • Operational</div>
+					<div class="text-[10px] sm:text-xs text-zinc-400">P99: 12ms • Operational</div>
 				</div>
 			</div>
-			<div class="hidden sm:inline-flex shrink-0">
+			<div class="hidden md:inline-flex shrink-0">
 				@ui.Badge("Healthy", "success")
 			</div>
 		</div>
 	} else {
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 lg:gap-3">
+		<div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 lg:gap-2.5">
 			for _, svc := range clusterHealth {
-				<div class="p-2.5 sm:p-3 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between gap-2">
-					<div class="flex items-center gap-2.5 min-w-0">
-						<div class={ "w-2.5 h-2.5 rounded-full animate-pulse shrink-0" , pulseColor(svc.BadgeType) }></div>
+				<div class="p-2 sm:p-2.5 lg:p-3 rounded-lg sm:rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between gap-2">
+					<div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+						<div class={ "w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full animate-pulse shrink-0" , pulseColor(svc.BadgeType) }></div>
 						<div class="min-w-0">
 							<div class="font-bold text-white text-xs truncate">{ svc.Name }</div>
-							<div class="text-[11px] text-zinc-400 truncate">{ svc.Latency } • { svc.Description }</div>
+							<div class="text-[10px] sm:text-[11px] text-zinc-400 truncate">{ svc.Latency } • { svc.Description }</div>
 						</div>
 					</div>
-					<div class="hidden sm:inline-flex shrink-0">
+					<div class="hidden md:inline-flex shrink-0">
 						@ui.Badge(svc.Status, svc.BadgeType)
 					</div>
 				</div>

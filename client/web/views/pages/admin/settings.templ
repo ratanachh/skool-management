@@ -18,7 +18,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 			<div class="lg:col-span-2 space-y-6">
 				@ui.Card(i18n.T(lang, "admin.settings.profileTitle"), i18n.T(lang, "admin.settings.profileSubtitle")) {
-					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+					<form hx-put="/admin/settings" hx-target="#settings-result" hx-indicator="#settings-spinner" class="space-y-4">
 						<input type="hidden" name="section" value="profile"/>
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 							@textField(i18n.T(lang, "admin.settings.schoolName"), "name", "text", school.Name, true)
@@ -32,7 +32,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 				}
 				@ui.Card(i18n.T(lang, "admin.settings.brandingTitle"), i18n.T(lang, "admin.settings.brandingSubtitle")) {
 					<div class="space-y-6">
-						<form hx-post="/admin/settings/logo" hx-encoding="multipart/form-data" hx-target="#settings-result" class="flex flex-col sm:flex-row sm:items-end gap-4">
+						<form hx-post="/admin/settings/logo" hx-encoding="multipart/form-data" hx-target="#settings-result" hx-indicator="#settings-spinner" class="flex flex-col sm:flex-row sm:items-end gap-4">
 							if logo := page.SafeLogoURL(); logo != "" {
 								<img src={ logo } alt="" class="w-16 h-16 rounded-xl object-contain bg-white/5"/>
 							}
@@ -41,9 +41,9 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 								<input id="field-logo" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required class={ inputClass }/>
 								<p class="text-xs text-zinc-500 mt-1">{ i18n.T(lang, "admin.settings.logoHint") }</p>
 							</div>
-							<button type="submit" class="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">{ i18n.T(lang, "admin.settings.upload") }</button>
+							<button type="submit" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 rounded-xl text-sm font-semibold transition-all cursor-pointer">{ i18n.T(lang, "admin.settings.upload") }</button>
 						</form>
-						<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+						<form hx-put="/admin/settings" hx-target="#settings-result" hx-indicator="#settings-spinner" class="space-y-4">
 							<input type="hidden" name="section" value="branding"/>
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 								@colorField(i18n.T(lang, "admin.settings.primaryColor"), "primary_color", colorOrDefault(school.Branding.PrimaryColor, "#2563EB"))
@@ -55,7 +55,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 					</div>
 				}
 				@ui.Card(i18n.T(lang, "admin.settings.regionalTitle"), i18n.T(lang, "admin.settings.regionalSubtitle")) {
-					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+					<form hx-put="/admin/settings" hx-target="#settings-result" hx-indicator="#settings-spinner" class="space-y-4">
 						<input type="hidden" name="section" value="regional"/>
 						<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 							@selectField(i18n.T(lang, "admin.settings.country"), "country", countryOptions, school.Regional.Country)
@@ -95,7 +95,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 			</div>
 			<div class="space-y-6">
 				@ui.Card(i18n.T(lang, "admin.settings.policiesTitle"), i18n.T(lang, "admin.settings.policiesSubtitle")) {
-					<form hx-put="/admin/settings" hx-target="#settings-result" class="space-y-4">
+					<form hx-put="/admin/settings" hx-target="#settings-result" hx-indicator="#settings-spinner" class="space-y-4">
 						<input type="hidden" name="section" value="policies"/>
 						@policyToggle("require_staff_2fa", i18n.T(lang, "admin.settings.require2FA"), i18n.T(lang, "admin.settings.require2FAHint"), school.Policies.RequireStaff2FA)
 						@policyToggle("parent_self_registration", i18n.T(lang, "admin.settings.parentSignup"), i18n.T(lang, "admin.settings.parentSignupHint"), school.Policies.ParentSelfRegistration)
@@ -113,6 +113,14 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 					</dl>
 				}
 			</div>
+		</div>
+		<!-- HTMX Activity Spinner Indicator -->
+		<div id="settings-spinner" class="htmx-indicator fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-xl shadow-xl text-xs font-semibold">
+			<svg class="animate-spin h-4 w-4 text-white" fill="none" viewBox="0 0 24 24">
+				<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+				<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+			</svg>
+			<span>{ i18n.T(lang, "admin.settings.saving") }</span>
 		</div>
 	}
 }

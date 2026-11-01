@@ -27,7 +27,7 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"bg-[#1c1c1e] p-3.5 sm:p-4 rounded-xl sm:rounded-2xl border border-white/5 relative overflow-hidden group hover:border-white/10 transition-all duration-200 hover:-translate-y-0.5 shadow-lg\"><!-- Backdrop Glow -->")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"bg-[#1c1c1e] p-2.5 sm:p-4 rounded-xl sm:rounded-2xl border border-white/5 relative overflow-hidden group hover:border-white/10 transition-all duration-200 hover:-translate-y-0.5 shadow-lg\"><!-- Backdrop Glow -->")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -39,7 +39,7 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var2 = []any{"absolute top-0 right-0 w-28 h-28 rounded-full blur-3xl -mr-8 -mt-8 transition-transform group-hover:scale-125 opacity-30",
+			var templ_7745c5c3_Var2 = []any{"absolute top-0 right-0 w-20 h-20 sm:w-28 sm:h-28 rounded-full blur-3xl -mr-8 -mt-8 transition-transform group-hover:scale-125 opacity-30",
 				templ.KV("bg-blue-500", colorTheme == "blue"),
 				templ.KV("bg-purple-500", colorTheme == "purple"),
 				templ.KV("bg-emerald-500", colorTheme == "emerald"),
@@ -73,7 +73,7 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 			}
 			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "></div><div class=\"relative z-10 flex flex-col justify-between h-full\"><div class=\"flex items-center justify-between gap-2 mb-1.5 sm:mb-2\"><span class=\"text-[11px] sm:text-xs font-semibold text-zinc-400 tracking-wider uppercase leading-snug line-clamp-1\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "></div><div class=\"relative z-10 flex flex-col justify-between h-full gap-1 sm:gap-2\"><div class=\"flex items-center justify-between gap-2\"><span class=\"text-[10px] sm:text-xs font-semibold text-zinc-400 tracking-wider uppercase leading-snug line-clamp-1\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -98,7 +98,7 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var5 = []any{"p-1.5 rounded-lg shrink-0 border border-white/5",
+			var templ_7745c5c3_Var5 = []any{"p-1 sm:p-1.5 rounded-lg shrink-0 border border-white/5",
 				templ.KV("bg-blue-500/15 text-blue-400", colorTheme == "blue"),
 				templ.KV("bg-purple-500/15 text-purple-400", colorTheme == "purple"),
 				templ.KV("bg-emerald-500/15 text-emerald-400", colorTheme == "emerald"),
@@ -136,18 +136,18 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = statCardIcon(iconName, "w-4 h-4").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = statCardIcon(iconName, "w-3.5 h-3.5 sm:w-4 sm:h-4").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div></div><div><div class=\"text-2xl sm:text-3xl font-extrabold text-white tracking-tight leading-tight\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div></div><div><div class=\"text-xl sm:text-2xl lg:text-3xl font-extrabold text-white tracking-tight leading-tight\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var7 string
 		templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(value)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/stat_card.templ`, Line: 32, Col: 100}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/stat_card.templ`, Line: 32, Col: 111}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 		if templ_7745c5c3_Err != nil {
@@ -166,7 +166,7 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var8 = []any{"mt-1 sm:mt-1.5 text-xs font-medium flex items-center gap-1.5",
+				var templ_7745c5c3_Var8 = []any{"mt-0.5 sm:mt-1 text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5",
 					templ.KV("text-emerald-400", isPositive),
 					templ.KV("text-rose-400", !isPositive)}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var8...)
@@ -201,12 +201,12 @@ func StatCard(title string, value string, trend string, isPositive bool, iconNam
 				return templ_7745c5c3_Err
 			}
 			if isPositive {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<svg class=\"w-3.5 h-3.5 shrink-0\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.5\" d=\"M13 7h8m0 0v8m0-8l-8 8-4-4-6 6\"></path></svg> ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "<svg class=\"w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.5\" d=\"M13 7h8m0 0v8m0-8l-8 8-4-4-6 6\"></path></svg> ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<svg class=\"w-3.5 h-3.5 shrink-0\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.5\" d=\"M13 17h8m0 0V9m0 8l-8-8-4 4-6-6\"></path></svg> ")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 15, "<svg class=\"w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2.5\" d=\"M13 17h8m0 0V9m0 8l-8-8-4 4-6-6\"></path></svg> ")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

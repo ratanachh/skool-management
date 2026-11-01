@@ -16,3 +16,6 @@ deployments/zitadel-shared/*
 
 # Build output from air (make dev).
 /client/web/tmp/
+
+ui_screenshots/
+bin/

@@ -704,9 +704,7 @@ func (h *PageHandler) AdminUpdateSettings(c *fiber.Ctx) error {
 		log.Printf("[admin] update settings: %v", err)
 		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
 	}
-	// A full refresh, because the name, branding and language appear outside the form.
-	c.Set("HX-Refresh", "true")
-	return c.SendStatus(fiber.StatusOK)
+	return Render(c, admin.SettingsToast(true, i18n.T(lang, "admin.settings.saved")))
 }
 
 // allowedLogoTypes are the logo formats accepted, by sniffed content. SVG is left out because it can
@@ -765,8 +763,7 @@ func (h *PageHandler) AdminUploadLogo(c *fiber.Ctx) error {
 		log.Printf("[admin] save logo: %v", err)
 		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
 	}
-	c.Set("HX-Refresh", "true")
-	return c.SendStatus(fiber.StatusOK)
+	return Render(c, admin.SettingsToast(true, i18n.T(lang, "admin.settings.saved")))
 }
 
 // extensionOf returns a file name's extension, including its dot.

@@ -116,7 +116,7 @@ func Dashboard(
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n    function clusterStatusStream() {\n        return {\n            connected: false,\n            lastUpdated: 'Just now',\n            es: null,\n            init() {\n                this.connect();\n            },\n            connect() {\n                if (this.es) {\n                    this.es.close();\n                }\n                this.es = new EventSource('/superadmin/cluster/stream');\n                this.es.onopen = () => {\n                    this.connected = true;\n                };\n                this.es.onerror = () => {\n                    this.connected = false;\n                };\n                this.es.addEventListener('cluster-status', (e) => {\n                    try {\n                        const data = JSON.parse(e.data);\n                        const grid = document.getElementById('cluster-status-grid');\n                        if (grid && data.html) {\n                            grid.innerHTML = data.html;\n                        }\n                        const uptimeStat = document.getElementById('stat-cluster-uptime');\n                        if (uptimeStat && data.overallHealth) {\n                            const valEl = uptimeStat.querySelector('.text-2xl, .text-3xl');\n                            if (valEl) valEl.textContent = data.overallHealth;\n                            const subEl = uptimeStat.querySelector('.truncate');\n                            if (subEl && data.overallSubtext) subEl.textContent = data.overallSubtext;\n                        }\n                        const d = new Date();\n                        this.lastUpdated = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });\n                    } catch (err) {\n                        console.error('Failed to parse cluster status SSE event:', err);\n                    }\n                });\n                window.addEventListener('beforeunload', () => {\n                    if (this.es) this.es.close();\n                });\n            }\n        };\n    }\n</script> <!-- Stats --> <div class=\"grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5 lg:gap-4\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n    function clusterStatusStream() {\n        return {\n            connected: false,\n            lastUpdated: 'Just now',\n            es: null,\n            init() {\n                this.connect();\n            },\n            connect() {\n                if (this.es) {\n                    this.es.close();\n                }\n                this.es = new EventSource('/superadmin/cluster/stream');\n                this.es.onopen = () => {\n                    this.connected = true;\n                };\n                this.es.onerror = () => {\n                    this.connected = false;\n                };\n                this.es.addEventListener('cluster-status', (e) => {\n                    try {\n                        const data = JSON.parse(e.data);\n                        const grid = document.getElementById('cluster-status-grid');\n                        if (grid && data.html) {\n                            grid.innerHTML = data.html;\n                        }\n                        const uptimeStat = document.getElementById('stat-cluster-uptime');\n                        if (uptimeStat && data.overallHealth) {\n                            const valEl = uptimeStat.querySelector('.text-2xl, .text-3xl');\n                            if (valEl) valEl.textContent = data.overallHealth;\n                            const subEl = uptimeStat.querySelector('.truncate');\n                            if (subEl && data.overallSubtext) subEl.textContent = data.overallSubtext;\n                        }\n                        const d = new Date();\n                        this.lastUpdated = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });\n                    } catch (err) {\n                        console.error('Failed to parse cluster status SSE event:', err);\n                    }\n                });\n                window.addEventListener('beforeunload', () => {\n                    if (this.es) this.es.close();\n                });\n            }\n        };\n    }\n</script> <!-- Stats --> <div class=\"grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -124,11 +124,11 @@ func Dashboard(
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "superadmin.stats.users"), studentsMetric, studentsSubtext, true, "users", "blue").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "superadmin.stats.students"), studentsMetric, studentsSubtext, true, "academic-cap", "blue").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = ui.StatCard("Platform Users", usersMetric, usersSubtext, true, "users", "emerald").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "superadmin.stats.users"), usersMetric, usersSubtext, true, "users", "emerald").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -140,7 +140,7 @@ func Dashboard(
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div></div><div class=\"grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-4 lg:gap-6\"><!-- System Overview / Infrastructure Probes --><div class=\"lg:col-span-2\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div></div><div class=\"grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-4 lg:gap-6\"><!-- System Overview / Infrastructure Probes --><div class=\"lg:col-span-2\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -664,7 +664,7 @@ func ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) templ.Compon
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
 		if len(clusterHealth) == 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "<div class=\"p-3 sm:p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between\"><div class=\"flex items-center gap-2.5 sm:gap-3\"><div class=\"w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse\"></div><div><div class=\"font-bold text-white text-xs sm:text-sm\">All Cluster Services</div><div class=\"text-[11px] sm:text-xs text-zinc-400\">P99: 12ms • Operational</div></div></div><div class=\"hidden sm:inline-flex shrink-0\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 48, "<div class=\"p-2.5 sm:p-3 lg:p-4 rounded-lg sm:rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between\"><div class=\"flex items-center gap-2 sm:gap-2.5\"><div class=\"w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 animate-pulse\"></div><div><div class=\"font-bold text-white text-xs sm:text-sm\">All Cluster Services</div><div class=\"text-[10px] sm:text-xs text-zinc-400\">P99: 12ms • Operational</div></div></div><div class=\"hidden md:inline-flex shrink-0\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -677,12 +677,12 @@ func ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) templ.Compon
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5 lg:gap-3\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2 lg:gap-2.5\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			for _, svc := range clusterHealth {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "<div class=\"p-2.5 sm:p-3 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between gap-2\"><div class=\"flex items-center gap-2.5 min-w-0\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 51, "<div class=\"p-2 sm:p-2.5 lg:p-3 rounded-lg sm:rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between gap-2\"><div class=\"flex items-center gap-2 sm:gap-2.5 min-w-0\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -694,7 +694,7 @@ func ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) templ.Compon
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					var templ_7745c5c3_Var27 = []any{"w-2.5 h-2.5 rounded-full animate-pulse shrink-0", pulseColor(svc.BadgeType)}
+					var templ_7745c5c3_Var27 = []any{"w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full animate-pulse shrink-0", pulseColor(svc.BadgeType)}
 					templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var27...)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
@@ -735,14 +735,14 @@ func ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) templ.Compon
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, "</div><div class=\"text-[11px] text-zinc-400 truncate\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 55, "</div><div class=\"text-[10px] sm:text-[11px] text-zinc-400 truncate\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var30 string
 				templ_7745c5c3_Var30, templ_7745c5c3_Err = templ.JoinStringErrs(svc.Latency)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/dashboard.templ`, Line: 395, Col: 68}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/dashboard.templ`, Line: 395, Col: 83}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var30))
 				if templ_7745c5c3_Err != nil {
@@ -755,13 +755,13 @@ func ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) templ.Compon
 				var templ_7745c5c3_Var31 string
 				templ_7745c5c3_Var31, templ_7745c5c3_Err = templ.JoinStringErrs(svc.Description)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/dashboard.templ`, Line: 395, Col: 92}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/dashboard.templ`, Line: 395, Col: 107}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var31))
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "</div></div></div><div class=\"hidden sm:inline-flex shrink-0\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 57, "</div></div></div><div class=\"hidden md:inline-flex shrink-0\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

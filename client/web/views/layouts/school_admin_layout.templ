@@ -28,6 +28,7 @@ templ SchoolAdminLayout(title string, activeID string, page AdminContext) {
 		navItems := navigation.GetAdminNav(activeID, page.Lang)
 	}}
 	@AppShell(title, page.Lang, brand, navItems, user) {
+		<script src="/static/js/vendor/toastify.min.js"></script>
 		if css := page.BrandingCSS(); css != "" {
 			@templ.Raw("<style>" + css + "</style>")
 		}

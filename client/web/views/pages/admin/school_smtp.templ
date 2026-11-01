@@ -29,7 +29,7 @@ templ schoolSMTPContent(lang string, smtp *domain.SchoolSMTP) {
 		@unavailableNotice(lang)
 	} else {
 		{{ form := schoolSMTPFormValues(smtp) }}
-		<form hx-put="/admin/settings/smtp" hx-target="#school-smtp" class="space-y-4">
+		<form hx-put="/admin/settings/smtp" hx-target="#school-smtp" hx-indicator="#settings-spinner" class="space-y-4">
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				@schoolSMTPStatus(lang, smtp)
 				<label class="flex items-center gap-2 text-sm font-medium text-white cursor-pointer">

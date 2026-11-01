@@ -124,7 +124,7 @@ func schoolSMTPContent(lang string, smtp *domain.SchoolSMTP) templ.Component {
 			}
 		} else {
 			form := schoolSMTPFormValues(smtp)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<form hx-put=\"/admin/settings/smtp\" hx-target=\"#school-smtp\" class=\"space-y-4\"><div class=\"flex flex-wrap items-center justify-between gap-3\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<form hx-put=\"/admin/settings/smtp\" hx-target=\"#school-smtp\" hx-indicator=\"#settings-spinner\" class=\"space-y-4\"><div class=\"flex flex-wrap items-center justify-between gap-3\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
