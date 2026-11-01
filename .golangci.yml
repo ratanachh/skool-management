@@ -1,17 +1,33 @@
-# Architecture and security boundaries, run with `make lint`. Only these rules are enabled for now:
-# the goal is to stop them regressing, and the codebase hasn't been cleaned up for the wider linters.
+# Code correctness plus this project's architecture and security rules, run with `make lint`.
 version: "2"
 
 linters:
-  default: none
+  # govet, errcheck, staticcheck, unused and ineffassign, plus this project's own rules.
+  default: standard
   enable:
     - depguard
     - forbidigo
+  exclusions:
+    presets:
+      # Failing to close a body or a connection after use isn't something callers can act on.
+      - std-error-handling
   settings:
+    staticcheck:
+      # Bugs and correctness only, not style suggestions.
+      checks:
+        - all
+        - -ST*
+        - -QF*
+    errcheck:
+      exclude-functions:
+        # Deferred after commit, when it's expected to fail with "tx is closed".
+        - (github.com/jackc/pgx/v5.Tx).Rollback
     forbidigo:
       forbid:
         - pattern: ParseUnverified
           msg: every token must be verified; use zitadel.TokenVerifier
+        - pattern: ^c\.Context$
+          msg: deriving a context from fasthttp's RequestCtx races with server shutdown; use c.UserContext()
     depguard:
       rules:
         pkg-stays-standalone:

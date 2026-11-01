@@ -1,6 +1,6 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint openapi-gen clean docker-up docker-down build-images migrate-up migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
+.PHONY: all build tidy lint openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
 
 GOLANGCI_LINT_VERSION = v2.15.0
 
@@ -22,7 +22,7 @@ openapi-gen:
 	@echo "==> All OpenAPI specifications generated successfully in api/openapi/"
 
 lint:
-	@echo "==> Checking architecture boundaries with golangci-lint..."
+	@echo "==> Running golangci-lint..."
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 tidy:
@@ -51,17 +51,12 @@ build-images:
 	@echo "==> All Docker images built successfully."
 
 docker-up:
-	@echo "==> Starting local cluster (Zitadel, Postgres, Redis, NATS, and Go services)..."
+	@echo "==> Starting local cluster (Zitadel, Postgres, NATS, and Go services)..."
 	docker-compose -f deployments/docker-compose.yml up -d
 
 docker-down:
 	@echo "==> Stopping local cluster..."
 	docker-compose -f deployments/docker-compose.yml down
-
-# Run database schema migrations using golang-migrate
-migrate-up:
-	@echo "==> Running database schema migrations..."
-	go run ./cmd/tenant-service -migrate=up 2>/dev/null || true
 
 # Generate a new sequential migration pair (*.up.sql and *.down.sql)
 # Usage: make migrate-create service=tenant name=create_billing_table
@@ -92,6 +87,7 @@ run: build
 		./bin/member-service & \
 		./bin/assessment-service & \
 		./bin/notification-service & \
+		./bin/finance-service & \
 		wait \
 	)
 

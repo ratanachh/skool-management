@@ -28,4 +28,3 @@ type SeedTenantRecord struct {
 	} `json:"branding"`
 	OnboardingStep int `json:"onboarding_step"`
 }
-

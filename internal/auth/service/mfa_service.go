@@ -188,7 +188,7 @@ func (s *AuthService) recordFailedLogin(ctx context.Context, user *domain.UserAc
 	user.FailedLoginAttempts++
 	if user.FailedLoginAttempts >= maxFailedLoginAttempts {
 		user.IsLocked = true
-		_ = s.auditRepo.Record(ctx, &domain.AuditLog{
+		s.writeAudit(ctx, &domain.AuditLog{
 			ID:        uuid.New().String(),
 			TenantID:  user.TenantID,
 			UserID:    user.ID,

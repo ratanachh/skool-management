@@ -59,7 +59,7 @@ func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	result, err := h.svc.RecordBatchAttendance(ctx, schoolID, dto)
@@ -89,7 +89,7 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 	date := c.Query("date")
 	periodID := c.Query("period_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	records, err := h.svc.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
@@ -118,7 +118,7 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	stats, err := h.svc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
@@ -144,7 +144,7 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	summary, err := h.svc.GetSchoolAttendanceSummary(ctx, schoolID, c.Query("date"))
@@ -175,7 +175,7 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 	classID := c.Query("class_id")
 	date := c.Query("date")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	summary, err := h.svc.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
@@ -210,7 +210,7 @@ func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	alerts, err := h.svc.GetLowAttendanceAlerts(ctx, schoolID, classID, sectionID, threshold)

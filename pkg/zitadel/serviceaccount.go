@@ -54,7 +54,7 @@ type ServiceAccountTokenSource struct {
 // the JWT assertion's audience claim (see mint()'s doc comment: Zitadel validates that claim
 // against its own registered identity, which is hostHeader, not baseURL, whenever the two
 // differ).
-func NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader string) *ServiceAccountTokenSource {
+func NewServiceAccountTokenSource(baseURL string, machineKeyPath string, hostHeader string) *ServiceAccountTokenSource {
 	return &ServiceAccountTokenSource{
 		baseURL:        strings.TrimRight(baseURL, "/"),
 		hostHeader:     hostHeader,

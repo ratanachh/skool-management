@@ -1,11 +1,13 @@
 package gateway
 
 import (
+	"context"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/cors"
-	"github.com/gofiber/fiber/v2/middleware/logger"
+	fiberLogger "github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
@@ -13,7 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/health"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
@@ -42,22 +44,18 @@ func NewGatewayServer(cfg *config.Config) *GatewayServer {
 	if endpoint == "" {
 		endpoint = "localhost:9000"
 	}
-	publicBucket := cfg.Storage.PublicBucket
-	if publicBucket == "" {
-		publicBucket = "skool-public"
-	}
-	privateBucket := cfg.Storage.PrivateBucket
-	if privateBucket == "" {
-		privateBucket = "skool-private"
-	}
 
-	storageCli, _ := storage.NewMinioClient(storage.MinioConfig{
+	storageCli, err := storage.NewMinioClient(storage.MinioConfig{
 		Endpoint:       endpoint,
 		PublicEndpoint: cfg.Storage.PublicEndpoint,
 		AccessKey:      cfg.Storage.AccessKey,
 		SecretKey:      cfg.Storage.SecretKey,
 		UseSSL:         cfg.Storage.UseSSL,
 	})
+	if err != nil {
+		// Asset routes are simply not mounted (see SetupRoutes), but that shouldn't go unnoticed.
+		logger.Error("Object storage is unavailable, asset routes are disabled", zap.Error(err))
+	}
 
 	return NewGatewayServerWithStorage(cfg, storageCli)
 }
@@ -68,13 +66,21 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		bodyLimit = 32 * 1024 * 1024
 	}
 
-	app := fiber.New(fiber.Config{
+	fiberConfig := fiber.Config{
 		AppName:      "Skool API Gateway",
 		ServerHeader: "Skool-Gateway/1.0",
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		BodyLimit:    bodyLimit,
-	})
+	}
+	// c.IP() reports the client's real address only for requests coming through a trusted proxy.
+	if proxies := trustedProxies(cfg.Proxy.TrustedProxies); len(proxies) > 0 {
+		fiberConfig.ProxyHeader = fiber.HeaderXForwardedFor
+		fiberConfig.EnableTrustedProxyCheck = true
+		fiberConfig.TrustedProxies = proxies
+		fiberConfig.EnableIPValidation = true
+	}
+	app := fiber.New(fiberConfig)
 
 	routing := service.NewRoutingService(cfg)
 	resilience := service.NewResilienceService(cfg.Proxy, routing.Services(), logBreakerStateChange)
@@ -122,10 +128,10 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 func logBreakerStateChange(name string, from circuitbreaker.State, to circuitbreaker.State) {
 	fields := []zap.Field{zap.String("service", name), zap.String("from", from.String()), zap.String("to", to.String())}
 	if to == circuitbreaker.StateOpen {
-		pkgLogger.Warn("Circuit breaker opened: failing fast for downstream service", fields...)
+		logger.Warn("Circuit breaker opened: failing fast for downstream service", fields...)
 		return
 	}
-	pkgLogger.Info("Circuit breaker state changed", fields...)
+	logger.Info("Circuit breaker state changed", fields...)
 }
 
 // newTokenValidator builds the gateway's TokenValidator. It needs its own Zitadel
@@ -145,7 +151,7 @@ func newTokenValidator(cfg *config.Config) service.TokenValidator {
 // SetupRoutes registers all public and protected gateway routes.
 func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(recover.New())
-	s.app.Use(logger.New(logger.Config{
+	s.app.Use(fiberLogger.New(fiberLogger.Config{
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
 	s.app.Use(cors.New(cors.Config{
@@ -171,7 +177,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	if s.assets != nil {
 		handler.NewAssetHandler(s.assets).RegisterRoutes(api)
 	}
-	handler.RegisterPasswordResetRateLimits(api)
+	handler.RegisterAuthRateLimits(api)
 	handler.RegisterProxyRoutes(api, s.routing, s.resilience, s.identitySigner)
 
 	return s.app
@@ -183,4 +189,27 @@ func (s *GatewayServer) App() *fiber.App {
 
 func (s *GatewayServer) Listen(addr string) error {
 	return s.app.Listen(addr)
+}
+
+// shutdownTimeout bounds how long in-flight requests get to finish when the gateway stops.
+const shutdownTimeout = 15 * time.Second
+
+// Serve listens on addr until ctx ends, then stops accepting requests and waits for in-flight ones.
+// It returns once they've finished, so a process can exit without cutting any response short.
+func Serve(ctx context.Context, app *fiber.App, addr string) error {
+	stopped := make(chan struct{})
+	defer func() { <-stopped }()
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		defer close(stopped)
+		<-stop.Done()
+		if err := app.ShutdownWithTimeout(shutdownTimeout); err != nil {
+			logger.Error("API Gateway graceful shutdown failed", zap.Error(err))
+		}
+	}()
+	if err := app.Listen(addr); err != nil {
+		return fmt.Errorf("API Gateway listener failed: %w", err)
+	}
+	return nil
 }

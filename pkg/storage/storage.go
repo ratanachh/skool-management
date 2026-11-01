@@ -1,3 +1,4 @@
+// Package storage reads and writes tenant-scoped objects in S3-compatible storage (MinIO).
 package storage
 
 import (

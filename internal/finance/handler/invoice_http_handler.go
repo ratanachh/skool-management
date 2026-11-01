@@ -71,7 +71,7 @@ func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/batch-generate [post]
 func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 30*time.Second)
 	defer cancel()
 
 	var dto service.GenerateBatchInvoicesDTO
@@ -98,7 +98,7 @@ func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices [get]
 func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.invoiceSvc.ListInvoices(ctx, middleware.TenantID(c), c.Query("student_id"), c.Query("class_id"), c.Query("status"))
@@ -120,7 +120,7 @@ func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id} [get]
 func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	inv, err := h.invoiceSvc.GetInvoice(ctx, middleware.TenantID(c), c.Params("id"))
@@ -145,7 +145,7 @@ func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/cancel [post]
 func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CancelInvoiceDTO
@@ -179,7 +179,7 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/offline [post]
 func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	userID := middleware.UserID(c)
@@ -211,7 +211,7 @@ func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/online [post]
 func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.InitiateOnlinePaymentDTO
@@ -241,7 +241,7 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id}/confirm [patch]
 func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.ConfirmOnlinePaymentDTO
@@ -267,7 +267,7 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id} [get]
 func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	p, err := h.paymentSvc.GetPayment(ctx, middleware.TenantID(c), c.Params("id"))
@@ -287,7 +287,7 @@ func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments [get]
 func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.paymentSvc.ListPaymentsByInvoice(ctx, middleware.TenantID(c), c.Params("id"))
@@ -309,7 +309,7 @@ func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments [get]
 func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.paymentSvc.ListPayments(ctx, middleware.TenantID(c), c.Query("student_id"), c.Query("start_date"), c.Query("end_date"))
@@ -338,7 +338,7 @@ func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [post]
 func (h *InvoiceHTTPHandler) SendReminder(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	userID := middleware.UserID(c)
@@ -365,7 +365,7 @@ func (h *InvoiceHTTPHandler) SendReminder(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [get]
 func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.paymentSvc.ListReminderLogs(ctx, middleware.TenantID(c), c.Params("id"))
@@ -391,7 +391,7 @@ func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/collection-summary [get]
 func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	summary, err := h.reportSvc.GetCollectionSummary(ctx, middleware.TenantID(c), c.Query("start_date"), c.Query("end_date"))
@@ -412,7 +412,7 @@ func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/refresh-overdue [post]
 func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 30*time.Second)
 	defer cancel()
 
 	count, err := h.invoiceSvc.RefreshOverdueInvoices(ctx, middleware.TenantID(c))
@@ -434,7 +434,7 @@ func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/defaulters [get]
 func (h *InvoiceHTTPHandler) ListDefaulters(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.reportSvc.ListDefaulters(ctx, middleware.TenantID(c), c.Query("class_id"), c.QueryInt("min_days_overdue", 0))

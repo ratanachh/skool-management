@@ -22,7 +22,7 @@ func TestPasswordResetRateLimits(t *testing.T) {
 			forwarded := 0
 			app := fiber.New()
 			api := app.Group("/api/v1")
-			handler.RegisterPasswordResetRateLimits(api)
+			handler.RegisterAuthRateLimits(api)
 			api.Use("/auth", func(c *fiber.Ctx) error { // stands in for the proxy to auth-service
 				forwarded++
 				return c.SendStatus(fiber.StatusAccepted)

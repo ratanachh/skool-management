@@ -83,7 +83,7 @@ func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	asgn, err := h.svc.CreateAssignment(ctx, schoolID, dto)
@@ -108,7 +108,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	asgn, err := h.svc.GetAssignment(ctx, schoolID, id)
@@ -138,7 +138,7 @@ func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
 	subjectID := c.Query("subject_id")
 	teacherID := c.Query("teacher_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListAssignments(ctx, schoolID, classID, sectionID, subjectID, teacherID)
@@ -170,7 +170,7 @@ func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	asgn, err := h.svc.UpdateAssignment(ctx, schoolID, id, dto)
@@ -195,7 +195,7 @@ func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteAssignment(ctx, schoolID, id); err != nil {
@@ -226,7 +226,7 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	sub, err := h.svc.SubmitAssignment(ctx, schoolID, assignmentID, dto)
@@ -250,7 +250,7 @@ func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	assignmentID := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListSubmissions(ctx, schoolID, assignmentID)
@@ -282,7 +282,7 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	sub, err := h.svc.GradeSubmission(ctx, schoolID, submissionID, dto)
@@ -316,7 +316,7 @@ func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	scale, err := h.svc.CreateGradingScale(ctx, schoolID, dto)
@@ -337,7 +337,7 @@ func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListGradingScales(ctx, schoolID)
@@ -360,7 +360,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	scale, err := h.svc.GetGradingScale(ctx, schoolID, id)
@@ -394,7 +394,7 @@ func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	exam, err := h.svc.CreateExam(ctx, schoolID, dto)
@@ -417,7 +417,7 @@ func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	exam, err := h.svc.GetExam(ctx, schoolID, id)
@@ -442,7 +442,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 	academicYearID := c.Query("academic_year_id")
 	termID := c.Query("term_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListExams(ctx, schoolID, academicYearID, termID)
@@ -473,7 +473,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid update payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	updated, err := h.svc.UpdateExam(ctx, schoolID, id, dto)
@@ -504,7 +504,7 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	sched, err := h.svc.CreateExamSchedule(ctx, schoolID, examID, dto)
@@ -529,7 +529,7 @@ func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
 	examID := c.Params("id")
 	classID := c.Query("class_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListExamSchedules(ctx, schoolID, examID, classID)
@@ -565,7 +565,7 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	count, err := h.svc.RecordBatchMarksheet(ctx, schoolID, examID, dto)
@@ -595,7 +595,7 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 	scheduleID := c.Query("schedule_id")
 	studentID := c.Query("student_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	results, err := h.svc.ListExamResults(ctx, schoolID, examID, scheduleID, studentID)
@@ -622,7 +622,7 @@ func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
 	examID := c.Params("id")
 	studentID := c.Params("studentId")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	reportCard, err := h.svc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
@@ -649,7 +649,7 @@ func (h *AssessmentHTTPHandler) GenerateClassReportCards(c *fiber.Ctx) error {
 	examID := c.Params("id")
 	classID := c.Params("classId")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	cards, err := h.svc.GenerateClassReportCards(ctx, schoolID, examID, classID)

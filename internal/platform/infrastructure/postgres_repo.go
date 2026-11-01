@@ -259,7 +259,7 @@ func (r *PostgresPlatformRepository) RecordActivity(ctx context.Context, event *
 	return nil
 }
 
-func (r *PostgresPlatformRepository) ListActivities(ctx context.Context, offset, limit int) ([]*domain.SystemActivityEvent, int64, error) {
+func (r *PostgresPlatformRepository) ListActivities(ctx context.Context, offset int, limit int) ([]*domain.SystemActivityEvent, int64, error) {
 	var total int64
 	countErr := r.db.QueryRow(ctx, "SELECT COUNT(*) FROM platform_activity_events").Scan(&total)
 	if countErr != nil {

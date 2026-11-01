@@ -25,7 +25,7 @@ func TestReadyAgainstRealDependencies(t *testing.T) {
 
 	natsContainer, err := tcnats.Run(ctx, "nats:2.10-alpine")
 	if err != nil {
-		t.Skipf("Skipping NATS testcontainer (Docker unavailable): %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	defer func() {
 		if err := natsContainer.Terminate(ctx); err != nil {

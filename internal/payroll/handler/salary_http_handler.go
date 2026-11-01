@@ -46,7 +46,7 @@ func (h *SalaryHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Router       /salary-structures [post]
 func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CreateSalaryStructureDTO
@@ -72,7 +72,7 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 // @Router       /salary-structures [get]
 func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListSalaryStructures(ctx, schoolID, c.Query("staff_id"), c.QueryBool("active_only", false))
@@ -94,7 +94,7 @@ func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
 // @Router       /salary-structures/{id} [get]
 func (h *SalaryHTTPHandler) GetSalaryStructure(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	ss, err := h.svc.GetSalaryStructure(ctx, schoolID, c.Params("id"))
@@ -119,7 +119,7 @@ func (h *SalaryHTTPHandler) GetSalaryStructure(c *fiber.Ctx) error {
 // @Router       /salary-structures/{id} [put]
 func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.UpdateSalaryStructureDTO
@@ -145,7 +145,7 @@ func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 // @Router       /salary-structures/{id} [delete]
 func (h *SalaryHTTPHandler) DeleteSalaryStructure(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteSalaryStructure(ctx, schoolID, c.Params("id")); err != nil {

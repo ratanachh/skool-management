@@ -58,7 +58,8 @@ func TestGrantCustomPermissions_WritesToTheIdP(t *testing.T) {
 	}{
 		{name: "grant", permissions: []string{rbac.PermAttendanceWrite}, wantWrites: 1},
 		{name: "revoke everything", permissions: []string{}, wantWrites: 1},
-		{name: "unknown permission never reaches the IdP", permissions: []string{rbac.PermGradesRead, "wizard:fly"}, wantErr: domain.ErrInvalidInput},
+		{name: "unknown permission never reaches the IdP", permissions: []string{rbac.PermAuditRead, "wizard:fly"}, wantErr: domain.ErrInvalidInput},
+		{name: "a permission no route checks never reaches the IdP", permissions: []string{rbac.PermGradesWrite}, wantErr: domain.ErrInvalidInput},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,7 +133,7 @@ func TestGrantCustomPermissions_RefusesAUserWithoutAnIdPAccount(t *testing.T) {
 	}
 	svc := newAuthServiceForTest(&config.Config{}, idp, repo, newMockAuditLogRepository())
 
-	if _, err := svc.GrantCustomPermissions(ctx, "usr-local", []string{rbac.PermGradesRead}, "usr-admin"); !errors.Is(err, domain.ErrInvalidInput) {
+	if _, err := svc.GrantCustomPermissions(ctx, "usr-local", []string{rbac.PermAuditRead}, "usr-admin"); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("err = %v, want ErrInvalidInput", err)
 	}
 	if len(idp.writes) != 0 {
@@ -149,10 +150,11 @@ func TestProvisionUser_CustomPermissions(t *testing.T) {
 		wantWrites  int
 		wantSaved   bool
 	}{
-		{name: "permissions are stored with the IdP", permissions: []string{rbac.PermGradesRead}, wantWrites: 1, wantSaved: true},
+		{name: "permissions are stored with the IdP", permissions: []string{rbac.PermAuditRead}, wantWrites: 1, wantSaved: true},
 		{name: "no permissions means no write", wantSaved: true},
 		{name: "unknown permission is rejected", permissions: []string{"wizard:fly"}, wantErr: true},
-		{name: "IdP failure saves no row", permissions: []string{rbac.PermGradesRead}, idpErr: errors.New("zitadel down"), wantErr: true, wantWrites: 1},
+		{name: "a permission no route checks is rejected", permissions: []string{rbac.PermGradesWrite}, wantErr: true},
+		{name: "IdP failure saves no row", permissions: []string{rbac.PermAuditRead}, idpErr: errors.New("zitadel down"), wantErr: true, wantWrites: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

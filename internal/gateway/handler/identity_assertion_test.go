@@ -89,9 +89,8 @@ func TestProxyForwardsSignedIdentity(t *testing.T) {
 			wantTenant: "tenant-greenwood",
 		},
 		{
-			name: "anonymous public request without a tenant gets no assertion",
+			name: "anonymous public request without a tenant only reports its address",
 			path: "/api/v1/admissions/public/apply", headers: map[string]string{servicetoken.GatewayHeader: "forged"},
-			wantNone: true,
 		},
 	}
 	for _, tt := range tests {
@@ -161,6 +160,26 @@ func TestProxyAssertsCustomPermissions(t *testing.T) {
 				t.Errorf("asserted permissions = %v, want %v", claims.Permissions, tt.want)
 			}
 		})
+	}
+}
+
+func TestProxyAssertsTheClientIP(t *testing.T) {
+	app, received := newAssertingGateway(t, &iamclaims.TokenClaims{UserID: "kc-sarah", TenantID: "t1", Roles: []string{"TEACHER"}})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/students", nil)
+	req.Header.Set("Authorization", "Bearer x")
+	req.Header.Set("X-Forwarded-For", "198.51.100.9") // not from a trusted proxy here
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	raw, _ := received.Load().(string)
+	claims, err := servicetoken.NewVerifier(testServiceSecret, "member-service").VerifyIdentity(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claims.ClientIP != "0.0.0.0" {
+		t.Errorf("asserted client IP = %q, want the connection's address", claims.ClientIP)
 	}
 }
 

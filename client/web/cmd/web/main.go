@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
@@ -24,6 +25,8 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler) fiber.Hand
 		if cfg.MockMode && mockFiberHandler != nil {
 			return mockFiberHandler(c)
 		}
+		// Overwrites whatever the client sent: the gateway trusts this header from this server.
+		c.Request().Header.Set("X-Forwarded-For", c.IP())
 		if c.Get("Authorization") == "" {
 			if token := c.Cookies("access_token"); token != "" {
 				c.Request().Header.Set("Authorization", "Bearer "+token)
@@ -38,15 +41,24 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler) fiber.Hand
 }
 
 func main() {
-	app := fiber.New(fiber.Config{
+	fiberConfig := fiber.Config{
 		DisableStartupMessage: false,
 		AppName:               "skool-web",
-	})
+	}
+	// Behind a load balancer, its address would otherwise be every user's IP.
+	if proxies := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); proxies != "" {
+		fiberConfig.ProxyHeader = fiber.HeaderXForwardedFor
+		fiberConfig.EnableTrustedProxyCheck = true
+		fiberConfig.TrustedProxies = strings.Split(proxies, ",")
+		fiberConfig.EnableIPValidation = true
+	}
+	app := fiber.New(fiberConfig)
 
 	// Middleware
 	app.Use(recover.New())
 	app.Use(logger.New())
 	app.Use(middleware.I18n())
+	app.Use(middleware.ClientIP())
 
 	// Static assets
 	app.Static("/static", "./static")

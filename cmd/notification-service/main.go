@@ -16,7 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/mailer"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -90,7 +90,7 @@ func main() {
 	// disabled, with a warning, when SMTP_HOST is unset.
 	accountMailer := mailer.NewSMTPMailer(mailer.Config(cfg.SMTP))
 	if !accountMailer.Enabled() {
-		pkgLogger.Warn("SMTP_HOST is not set: account notification emails are disabled")
+		logger.Warn("SMTP_HOST is not set: account notification emails are disabled")
 	}
 	accountNotifier := service.NewAccountNotifier(accountMailer, cfg.Web.BaseURL)
 	if err := rt.Bus.EnsureStream(ctx, "AUTH_EVENTS", []string{"skool.auth.>"}); err != nil {
@@ -186,7 +186,7 @@ func handleMemberEvent(ctx context.Context, commSvc *service.CommunicationServic
 		return err
 
 	default:
-		pkgLogger.Info("notification-service: ignoring unhandled event", zap.String("type", evt.Type))
+		logger.Info("notification-service: ignoring unhandled event", zap.String("type", evt.Type))
 		return nil
 	}
 }
@@ -202,9 +202,9 @@ func pruneInbox(ctx context.Context, inbox *outbox.Inbox) {
 	for {
 		pruneCtx, cancel := context.WithTimeout(ctx, time.Minute)
 		if n, err := inbox.Prune(pruneCtx, inboxRetention); err != nil {
-			pkgLogger.Warn("Failed to prune handled-event records", zap.Error(err))
+			logger.Warn("Failed to prune handled-event records", zap.Error(err))
 		} else if n > 0 {
-			pkgLogger.Info("Pruned handled-event records", zap.Int64("rows", n))
+			logger.Info("Pruned handled-event records", zap.Int64("rows", n))
 		}
 		cancel()
 		select {

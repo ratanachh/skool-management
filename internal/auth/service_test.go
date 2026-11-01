@@ -574,7 +574,7 @@ func TestUserProvisioningWithExternalID(t *testing.T) {
 		LastName:    "Watson",
 		Password:    "SecureTeacherPass2026!",
 		Role:        rbac.RoleTeacher,
-		Permissions: []string{rbac.PermGradesWrite},
+		Permissions: []string{rbac.PermAuditRead},
 	}
 
 	user, err := authSvc.ProvisionUser(ctx, dto, "usr-greenwood-admin-002")

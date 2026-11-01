@@ -156,7 +156,7 @@ func (s *PlatformService) GetSettings(ctx context.Context) (*domain.PlatformSett
 }
 
 // UpdateSettings validates and updates global platform configuration
-func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatformSettingsDTO, operatorID, operatorName string) (*domain.PlatformSettings, error) {
+func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatformSettingsDTO, operatorID string, operatorName string) (*domain.PlatformSettings, error) {
 	current, err := s.repo.GetSettings(ctx)
 	if err != nil {
 		if !errors.Is(err, domain.ErrSettingsNotFound) {
@@ -245,7 +245,7 @@ func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatform
 }
 
 // ToggleMaintenanceMode updates the maintenance state of the SaaS platform
-func (s *PlatformService) ToggleMaintenanceMode(ctx context.Context, dto ToggleMaintenanceDTO, operatorID, operatorName string) (*domain.MaintenanceConfig, error) {
+func (s *PlatformService) ToggleMaintenanceMode(ctx context.Context, dto ToggleMaintenanceDTO, operatorID string, operatorName string) (*domain.MaintenanceConfig, error) {
 	settings, err := s.repo.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -310,7 +310,7 @@ func (s *PlatformService) GetMaintenanceStatus(ctx context.Context) (*domain.Mai
 }
 
 // ListActivities returns paginated platform activity events
-func (s *PlatformService) ListActivities(ctx context.Context, page, pageSize int) ([]*domain.SystemActivityEvent, int64, error) {
+func (s *PlatformService) ListActivities(ctx context.Context, page int, pageSize int) ([]*domain.SystemActivityEvent, int64, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -322,7 +322,7 @@ func (s *PlatformService) ListActivities(ctx context.Context, page, pageSize int
 }
 
 // RecordActivity emits a live activity item to the feed
-func (s *PlatformService) RecordActivity(ctx context.Context, eventType, description, tenantID, actorID, actorName string, metadata map[string]any) error {
+func (s *PlatformService) RecordActivity(ctx context.Context, eventType string, description string, tenantID string, actorID string, actorName string, metadata map[string]any) error {
 	return s.repo.RecordActivity(ctx, &domain.SystemActivityEvent{
 		ID:          uuid.New().String(),
 		EventType:   eventType,

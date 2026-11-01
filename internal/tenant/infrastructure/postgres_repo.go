@@ -128,7 +128,7 @@ func (r *PostgresTenantRepository) FindBySubdomain(ctx context.Context, subdomai
 	return r.scanTenant(r.db.QueryRow(ctx, query, subdomain))
 }
 
-func (r *PostgresTenantRepository) List(ctx context.Context, status domain.TenantStatus, offset, limit int) ([]*domain.SchoolTenant, int64, error) {
+func (r *PostgresTenantRepository) List(ctx context.Context, status domain.TenantStatus, offset int, limit int) ([]*domain.SchoolTenant, int64, error) {
 	var total int64
 	countQuery := "SELECT COUNT(*) FROM tenants WHERE ($1 = '' OR status = $1)"
 	if err := r.db.QueryRow(ctx, countQuery, string(status)).Scan(&total); err != nil {

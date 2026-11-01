@@ -58,7 +58,7 @@ func (h *PlanHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans [post]
 func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CreatePlanDTO
@@ -82,7 +82,7 @@ func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans [get]
 func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListPlans(ctx, c.QueryBool("active_only", false))
@@ -103,7 +103,7 @@ func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [get]
 func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	plan, err := h.svc.GetPlan(ctx, c.Params("id"))
@@ -127,7 +127,7 @@ func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [put]
 func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.UpdatePlanDTO
@@ -152,7 +152,7 @@ func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [delete]
 func (h *PlanHTTPHandler) DeletePlan(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeletePlan(ctx, c.Params("id")); err != nil {
@@ -179,7 +179,7 @@ func (h *PlanHTTPHandler) DeletePlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons [post]
 func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CreateCouponDTO
@@ -203,7 +203,7 @@ func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons [get]
 func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListCoupons(ctx, c.QueryBool("active_only", false))
@@ -224,7 +224,7 @@ func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{code} [get]
 func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	coupon, err := h.svc.GetCouponByCode(ctx, c.Params("code"))
@@ -248,7 +248,7 @@ func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [put]
 func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.UpdateCouponDTO
@@ -273,7 +273,7 @@ func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [delete]
 func (h *PlanHTTPHandler) DeleteCoupon(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteCoupon(ctx, c.Params("id")); err != nil {

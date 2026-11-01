@@ -279,7 +279,7 @@ func (s *AuthService) recordAudit(ctx context.Context, user *domain.UserAccount,
 	if details == nil {
 		details = map[string]any{}
 	}
-	if err := s.auditRepo.Record(ctx, &domain.AuditLog{
+	s.writeAudit(ctx, &domain.AuditLog{
 		ID:        uuid.New().String(),
 		TenantID:  user.TenantID,
 		UserID:    actorUserID,
@@ -290,7 +290,17 @@ func (s *AuthService) recordAudit(ctx context.Context, user *domain.UserAccount,
 		UserAgent: userAgent,
 		Details:   details,
 		Timestamp: time.Now(),
-	}); err != nil {
-		logger.Warn("Failed to record audit log", zap.String("action", action), zap.String("user_id", user.ID), zap.Error(err))
+	})
+}
+
+// writeAudit records an audit entry without failing the action it describes. A lost entry is still a
+// gap in the security trail, so it's logged as an error rather than dropped silently.
+func (s *AuthService) writeAudit(ctx context.Context, entry *domain.AuditLog) {
+	if err := s.auditRepo.Record(ctx, entry); err != nil {
+		logger.Error("Failed to record audit log",
+			zap.String("action", entry.Action),
+			zap.String("resource", entry.Resource),
+			zap.Error(err),
+		)
 	}
 }

@@ -70,6 +70,9 @@ type Claims struct {
 	Name            string `json:"name,omitempty"`
 	// Permissions are the user's custom permissions beyond their role.
 	Permissions []string `json:"permissions,omitempty"`
+	// ClientIP is the address the gateway saw the request come from. Only the gateway knows it: to a
+	// service, every request comes from the gateway.
+	ClientIP string `json:"client_ip,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -83,6 +86,7 @@ type Identity struct {
 	TenantID        string
 	TenantSubdomain string
 	Permissions     []string
+	ClientIP        string
 }
 
 // Signer mints service tokens for one calling service.
@@ -108,12 +112,12 @@ func (s *Signer) Sign(audience string, tenantID string) (string, error) {
 // SignIdentity mints an identity assertion for audience. Only the gateway's signer (service
 // GatewaySubject) produces assertions downstream services accept.
 func (s *Signer) SignIdentity(audience string, id Identity) (string, error) {
-	if id.UserID == "" && id.TenantID == "" {
-		return "", fmt.Errorf("identity assertion needs a user or a tenant: %w", ErrInvalidToken)
+	if id.UserID == "" && id.TenantID == "" && id.ClientIP == "" {
+		return "", fmt.Errorf("identity assertion needs a user, a tenant or a client IP: %w", ErrInvalidToken)
 	}
 	return s.sign(audience, Claims{
 		Kind: kindIdentity, TenantID: id.TenantID, TenantSubdomain: id.TenantSubdomain,
-		UserID: id.UserID, Email: id.Email, Name: id.Name, Permissions: id.Permissions,
+		UserID: id.UserID, Email: id.Email, Name: id.Name, Permissions: id.Permissions, ClientIP: id.ClientIP,
 	})
 }
 
@@ -165,7 +169,7 @@ func (v *Verifier) Verify(token string) (*Claims, error) {
 }
 
 // VerifyIdentity validates an identity assertion: signed like a service token, but of the
-// identity kind, issued by the gateway, and naming a user or a tenant.
+// identity kind, issued by the gateway, and naming a user, a tenant or a client IP.
 func (v *Verifier) VerifyIdentity(token string) (*Claims, error) {
 	claims, err := v.parse(token)
 	if err != nil {
@@ -174,8 +178,8 @@ func (v *Verifier) VerifyIdentity(token string) (*Claims, error) {
 	if claims.Kind != kindIdentity || claims.Subject != GatewaySubject {
 		return nil, fmt.Errorf("not an identity assertion from the gateway: %w", ErrInvalidToken)
 	}
-	if claims.UserID == "" && claims.TenantID == "" {
-		return nil, fmt.Errorf("identity assertion names no user or tenant: %w", ErrInvalidToken)
+	if claims.UserID == "" && claims.TenantID == "" && claims.ClientIP == "" {
+		return nil, fmt.Errorf("identity assertion names no user, tenant or client IP: %w", ErrInvalidToken)
 	}
 	return claims, nil
 }

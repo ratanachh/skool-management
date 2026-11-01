@@ -103,7 +103,7 @@ func accessErrorStatus(err error) int {
 // @Router       /student/attendance [get]
 func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -129,7 +129,7 @@ func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/attendance [get]
 func (h *PortalHTTPHandler) GetChildAttendance(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID := c.Params("studentId")
@@ -167,7 +167,7 @@ func (h *PortalHTTPHandler) respondAttendance(c *fiber.Ctx, ctx context.Context,
 // @Router       /student/homework [get]
 func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -194,7 +194,7 @@ func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/homework [get]
 func (h *PortalHTTPHandler) ListChildHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID := c.Params("studentId")
@@ -231,7 +231,7 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 // @Router       /student/homework/{assignmentId}/submission [get]
 func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -264,7 +264,7 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 // @Router       /student/homework/{assignmentId}/submissions [post]
 func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -305,7 +305,7 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 // @Router       /student/exams/{examId}/results [get]
 func (h *PortalHTTPHandler) GetMyExamResults(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -334,7 +334,7 @@ func (h *PortalHTTPHandler) GetMyExamResults(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/exams/{examId}/results [get]
 func (h *PortalHTTPHandler) GetChildExamResults(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID := c.Params("studentId")
@@ -362,7 +362,7 @@ func (h *PortalHTTPHandler) GetChildExamResults(c *fiber.Ctx) error {
 // @Router       /student/report-cards/{examId} [get]
 func (h *PortalHTTPHandler) GetMyReportCard(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
@@ -391,7 +391,7 @@ func (h *PortalHTTPHandler) GetMyReportCard(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/report-cards/{examId} [get]
 func (h *PortalHTTPHandler) GetChildReportCard(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID := c.Params("studentId")

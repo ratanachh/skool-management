@@ -81,9 +81,9 @@ type AuthResponseDTO struct {
 // testability. Satisfied by *zitadel.Client; see pkg/iamclaims for the provider-neutral claim
 // types this interface's methods return.
 type IdentityClient interface {
-	LoginDirectGrant(ctx context.Context, username, password string) (*iamclaims.TokenResponse, error)
+	LoginDirectGrant(ctx context.Context, username string, password string) (*iamclaims.TokenResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error)
-	EnsureUser(ctx context.Context, username, email, firstName, lastName, password string, role string, attributes map[string]any) (string, error)
+	EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error)
 	// ListUsers and GetUserMetadata are used together by SyncInitialUsers to discover which
 	// application users already exist in the IdP (cmd/bootstrap-service is what actually creates
 	// them — this service never does, no passwords are embedded here) and read the
@@ -216,7 +216,7 @@ func (s *AuthService) findUserByIdentifier(ctx context.Context, identifier strin
 	return s.userRepo.FindByEmail(ctx, identifier)
 }
 
-func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequestDTO, ipAddress, userAgent string) (*AuthResponseDTO, error) {
+func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequestDTO, ipAddress string, userAgent string) (*AuthResponseDTO, error) {
 	if req.Username == "" || req.Password == "" {
 		return nil, fmt.Errorf("%w: username and password are required", domain.ErrInvalidInput)
 	}
@@ -293,7 +293,7 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 	_ = s.userRepo.Update(ctx, user)
 
 	// Emit Security Audit Trail
-	_ = s.auditRepo.Record(ctx, &domain.AuditLog{
+	s.writeAudit(ctx, &domain.AuditLog{
 		ID:        uuid.New().String(),
 		TenantID:  user.TenantID,
 		UserID:    user.ID,
@@ -424,7 +424,7 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	}
 
 	// 6. Emit Audit Log for Account Creation
-	_ = s.auditRepo.Record(ctx, &domain.AuditLog{
+	s.writeAudit(ctx, &domain.AuditLog{
 		ID:        uuid.New().String(),
 		TenantID:  dto.TenantID,
 		UserID:    operatorUserID,
@@ -521,12 +521,12 @@ func samePermissions(a []string, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
-// validatePermissions rejects anything the platform doesn't define, so a typo fails at grant time
-// instead of quietly granting nothing.
+// validatePermissions rejects anything that can't be granted, so a typo or a permission no route checks
+// fails at grant time instead of quietly granting nothing.
 func validatePermissions(permissions []string) error {
 	for _, permission := range permissions {
-		if !rbac.IsPermission(permission) {
-			return apperr.WithDetail(domain.ErrInvalidInput, fmt.Sprintf("unknown permission %q", permission))
+		if !rbac.IsGrantable(permission) {
+			return apperr.WithDetail(domain.ErrInvalidInput, fmt.Sprintf("permission %q can't be granted", permission))
 		}
 	}
 	return nil
@@ -781,7 +781,7 @@ func (s *AuthService) GrantCustomPermissions(ctx context.Context, userID string,
 		return nil, err
 	}
 
-	_ = s.auditRepo.Record(ctx, &domain.AuditLog{
+	s.writeAudit(ctx, &domain.AuditLog{
 		ID:        uuid.New().String(),
 		TenantID:  user.TenantID,
 		UserID:    operatorUserID,
@@ -795,7 +795,7 @@ func (s *AuthService) GrantCustomPermissions(ctx context.Context, userID string,
 }
 
 // GetAuditLogs retrieves paginated audit trails for a tenant
-func (s *AuthService) GetAuditLogs(ctx context.Context, tenantID string, page, pageSize int) ([]*domain.AuditLog, int64, error) {
+func (s *AuthService) GetAuditLogs(ctx context.Context, tenantID string, page int, pageSize int) ([]*domain.AuditLog, int64, error) {
 	if page < 1 {
 		page = 1
 	}

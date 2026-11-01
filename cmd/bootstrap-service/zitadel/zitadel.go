@@ -15,4 +15,3 @@ type SeedUserRecord struct {
 	TenantID  string `json:"tenant_id"`
 	Subdomain string `json:"subdomain"`
 }
-

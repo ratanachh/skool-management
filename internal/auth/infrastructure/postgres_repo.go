@@ -167,7 +167,7 @@ func (r *PostgresUserRepository) Update(ctx context.Context, user *domain.UserAc
 	return r.Save(ctx, user)
 }
 
-func (r *PostgresUserRepository) ListByTenant(ctx context.Context, tenantID string, offset, limit int) ([]*domain.UserAccount, int64, error) {
+func (r *PostgresUserRepository) ListByTenant(ctx context.Context, tenantID string, offset int, limit int) ([]*domain.UserAccount, int64, error) {
 	var total int64
 	countQuery := "SELECT COUNT(*) FROM users WHERE ($1 = '' OR tenant_id = $1)"
 	if err := r.db.QueryRow(ctx, countQuery, tenantID).Scan(&total); err != nil {
@@ -270,7 +270,7 @@ func (r *PostgresAuditLogRepository) Record(ctx context.Context, log *domain.Aud
 	return nil
 }
 
-func (r *PostgresAuditLogRepository) ListByTenant(ctx context.Context, tenantID string, offset, limit int) ([]*domain.AuditLog, int64, error) {
+func (r *PostgresAuditLogRepository) ListByTenant(ctx context.Context, tenantID string, offset int, limit int) ([]*domain.AuditLog, int64, error) {
 	var total int64
 	countQuery := "SELECT COUNT(*) FROM audit_logs WHERE ($1 = '' OR tenant_id = $1)"
 	if err := r.pool.QueryRow(ctx, countQuery, tenantID).Scan(&total); err != nil {

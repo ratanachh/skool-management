@@ -1,7 +1,12 @@
 package rbac_test
 
 import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -35,6 +40,66 @@ func TestIsPermission(t *testing.T) {
 	for _, permission := range []string{"", "wizard:fly", "GRADES:WRITE", "grades:write "} {
 		if rbac.IsPermission(permission) {
 			t.Errorf("%q must not be a permission", permission)
+		}
+	}
+}
+
+func TestIsGrantable(t *testing.T) {
+	t.Parallel()
+
+	grantable := []string{
+		rbac.PermTenantRead, rbac.PermTenantWrite, rbac.PermAcademicRead, rbac.PermAcademicWrite, rbac.PermAttendanceWrite,
+		rbac.PermMemberRead, rbac.PermMemberWrite, rbac.PermAuditRead, rbac.PermSettingsWrite,
+	}
+	for _, permission := range grantable {
+		if !rbac.IsGrantable(permission) || !rbac.IsPermission(permission) {
+			t.Errorf("%q should be grantable", permission)
+		}
+	}
+	for _, permission := range []string{rbac.PermGradesRead, rbac.PermGradesWrite, rbac.PermAttendanceRead, rbac.PermTenantDelete, "wizard:fly", ""} {
+		if rbac.IsGrantable(permission) {
+			t.Errorf("%q opens no route, so it must not be grantable", permission)
+		}
+	}
+}
+
+// TestGrantableMatchesWhatRoutesCheck reads the handlers, so a route starting to check a permission,
+// or the last one to check it going away, has to update IsGrantable too.
+func TestGrantableMatchesWhatRoutesCheck(t *testing.T) {
+	t.Parallel()
+
+	values := map[string]string{
+		"PermTenantRead": rbac.PermTenantRead, "PermTenantWrite": rbac.PermTenantWrite, "PermTenantDelete": rbac.PermTenantDelete,
+		"PermAcademicRead": rbac.PermAcademicRead, "PermAcademicWrite": rbac.PermAcademicWrite,
+		"PermAttendanceRead": rbac.PermAttendanceRead, "PermAttendanceWrite": rbac.PermAttendanceWrite,
+		"PermGradesRead": rbac.PermGradesRead, "PermGradesWrite": rbac.PermGradesWrite,
+		"PermMemberRead": rbac.PermMemberRead, "PermMemberWrite": rbac.PermMemberWrite,
+		"PermAuditRead": rbac.PermAuditRead, "PermSettingsWrite": rbac.PermSettingsWrite,
+	}
+	check := regexp.MustCompile(`(?:RequirePermission\(|HasPermission\(c, )rbac\.(Perm\w+)`)
+	checked := map[string]bool{}
+	err := filepath.WalkDir("../../internal", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, match := range check.FindAllSubmatch(source, -1) {
+			checked[values[string(match[1])]] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(checked) == 0 {
+		t.Fatal("found no permission checks: has the handler pattern changed?")
+	}
+	for name, permission := range values {
+		if rbac.IsGrantable(permission) != checked[permission] {
+			t.Errorf("%s: grantable = %v, but checked by a route = %v", name, rbac.IsGrantable(permission), checked[permission])
 		}
 	}
 }

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"os/signal"
+	"syscall"
 
 	"github.com/ratanachh/skool-management/internal/gateway"
 	"github.com/ratanachh/skool-management/pkg/config"
@@ -45,8 +48,9 @@ func main() {
 	server := gateway.NewGatewayServer(cfg)
 	app := server.SetupRoutes()
 
-	addr := fmt.Sprintf(":%d", cfg.Port)
-	if err := app.Listen(addr); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := gateway.Serve(ctx, app, fmt.Sprintf(":%d", cfg.Port)); err != nil {
 		log.Fatalf("API Gateway exited with error: %v", err)
 	}
 }

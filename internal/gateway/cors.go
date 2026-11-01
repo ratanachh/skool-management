@@ -29,3 +29,14 @@ func allowedOrigins(web config.WebConfig) func(origin string) bool {
 func normalizeOrigin(origin string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(origin), "/"))
 }
+
+// trustedProxies parses the comma-separated addresses allowed to report a client's IP.
+func trustedProxies(configured string) []string {
+	var proxies []string
+	for proxy := range strings.SplitSeq(configured, ",") {
+		if proxy = strings.TrimSpace(proxy); proxy != "" {
+			proxies = append(proxies, proxy)
+		}
+	}
+	return proxies
+}

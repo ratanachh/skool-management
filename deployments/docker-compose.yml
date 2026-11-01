@@ -1,6 +1,6 @@
 services:
   # -----------------------------------------------------------
-  # Core Infrastructure: Database, Redis & Messaging
+  # Core Infrastructure: Database & Messaging
   # -----------------------------------------------------------
   postgres:
     image: postgres:16-alpine
@@ -19,19 +19,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-
-  redis:
-    image: redis:7-alpine
-    container_name: skool_redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-    volumes:
-      - redis_data:/data
 
   nats:
     image: nats:2.10-alpine
@@ -128,7 +115,7 @@ services:
         condition: service_healthy
 
   # Zitadel v4's login UI (Login V2) is a separate Next.js app — the zitadel-api image no longer
-  # serves /ui/v2/login itself. zitadel-bootstrap points the instance's loginV2 baseUri at
+  # serves /ui/v2/login itself. bootstrap-service points the instance's loginV2 baseUri at
   # http://localhost:5001/ui/v2/login, so without this service every Console / OIDC sign-in
   # redirects the browser to a port nothing listens on.
   zitadel-login:
@@ -184,6 +171,11 @@ services:
       TENANT_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       ACADEMIC_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
       MEMBER_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
+      # This file is for local development, where the demo school is wanted.
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-}
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
     volumes:
       - ./zitadel-shared:/shared
     depends_on:
@@ -198,6 +190,8 @@ services:
   # Go Microservices Backend Platform (Database-Per-Service)
   # -----------------------------------------------------------
   api-gateway:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.gateway
@@ -205,6 +199,8 @@ services:
     ports:
       - "8000:8080"
     environment:
+      # Local web client running on the host, seen through Docker's network.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12,192.168.0.0/16}
       PORT: 8080
       # Shared by the gateway and every service: signs the gateway's identity assertions and
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
@@ -214,7 +210,7 @@ services:
       # its own Zitadel service-account credentials (separate from auth-service's) — see
       # pkg/zitadel/jwt.go's doc comment for why.
       ZITADEL_URL: http://zitadel-api:8080
-      # See zitadel-bootstrap's ZITADEL_HOST_HEADER comment above for why this is needed.
+      # See bootstrap-service's ZITADEL_HOST_HEADER comment above for why this is needed.
       ZITADEL_HOST_HEADER: localhost
       ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
       AUTH_SERVICE_HOST: auth-service
@@ -236,8 +232,6 @@ services:
     # Don't accept traffic until login (auth) and tenant resolution (tenant) can actually work;
     # otherwise the first requests after `docker compose up` fail with 502.
     depends_on:
-      redis:
-        condition: service_healthy
       zitadel-api:
         condition: service_healthy
       auth-service:
@@ -246,6 +240,8 @@ services:
         condition: service_healthy
 
   auth-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.auth
@@ -262,7 +258,7 @@ services:
       # and loaded from its output file at startup (see pkg/config.LoadConfig), not hardcoded
       # the way a static client secret would be.
       ZITADEL_URL: http://zitadel-api:8080
-      # See zitadel-bootstrap's ZITADEL_HOST_HEADER comment above for why this is needed.
+      # See bootstrap-service's ZITADEL_HOST_HEADER comment above for why this is needed.
       ZITADEL_HOST_HEADER: localhost
       ZITADEL_REDIRECT_URI: http://auth-service:8081/internal/zitadel/callback
       ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
@@ -291,6 +287,8 @@ services:
         condition: service_completed_successfully
 
   tenant-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.tenant
@@ -323,6 +321,8 @@ services:
         condition: service_completed_successfully
 
   academic-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.academic
@@ -353,6 +353,8 @@ services:
         condition: service_started
 
   member-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.member
@@ -383,6 +385,8 @@ services:
         condition: service_started
 
   assessment-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.assessment
@@ -413,6 +417,8 @@ services:
         condition: service_started
 
   notification-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.notification
@@ -450,6 +456,8 @@ services:
         condition: service_started
 
   finance-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
     build:
       context: ..
       dockerfile: build/package/Dockerfile.finance
@@ -485,7 +493,6 @@ volumes:
   minio_data:
   nats_data:
   zitadel_data:
-  redis_data:
   # zitadel-shared is a host bind mount (./zitadel-shared), not a named volume: local
   # (non-docker) processes — e.g. auth-service/api-gateway run via an IDE — need to read the
   # same machine-key file a purely-internal docker volume wouldn't expose to the host.

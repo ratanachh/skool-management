@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/infrastructure"
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	authMigrations "github.com/ratanachh/skool-management/migrations/auth"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/mailer"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
@@ -54,13 +54,13 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize PostgreSQL audit repository: %v", err)
 	}
-	pkgLogger.Info("Initialized PostgreSQL Auth & Audit Repositories")
+	logger.Info("Initialized PostgreSQL Auth & Audit Repositories")
 
 	authSvc := service.NewAuthService(cfg, userRepo, auditRepo, userRepo, rt.Outbox)
 	serviceSigner := rt.ServiceTokenSigner()
 	registrationMailer := mailer.NewSMTPMailer(mailer.Config(cfg.SMTP))
 	if !registrationMailer.Enabled() {
-		pkgLogger.Warn("No SMTP host configured: parent registration links won't be emailed")
+		logger.Warn("No SMTP host configured: parent registration links won't be emailed")
 	}
 	authSvc.UseAccessPolicies(
 		tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner),

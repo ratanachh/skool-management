@@ -80,7 +80,7 @@ func (h *CommunicationHTTPHandler) CreateAnnouncement(c *fiber.Ctx) error {
 		dto.PublishedByUserID = userID
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	ann, err := h.svc.CreateAnnouncement(ctx, schoolID, dto)
@@ -103,7 +103,7 @@ func (h *CommunicationHTTPHandler) GetAnnouncement(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	ann, err := h.svc.GetAnnouncement(ctx, schoolID, id)
@@ -131,7 +131,7 @@ func (h *CommunicationHTTPHandler) ListAnnouncements(c *fiber.Ctx) error {
 	classID := c.Query("class_id")
 	priority := c.Query("priority")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListAnnouncements(ctx, schoolID, audience, classID, priority)
@@ -162,7 +162,7 @@ func (h *CommunicationHTTPHandler) UpdateAnnouncement(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	ann, err := h.svc.UpdateAnnouncement(ctx, schoolID, id, dto)
@@ -185,7 +185,7 @@ func (h *CommunicationHTTPHandler) DeleteAnnouncement(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteAnnouncement(ctx, schoolID, id); err != nil {
@@ -223,7 +223,7 @@ func (h *CommunicationHTTPHandler) CreateCalendarEvent(c *fiber.Ctx) error {
 		dto.CreatedByUserID = userID
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	event, err := h.svc.CreateCalendarEvent(ctx, schoolID, dto)
@@ -246,7 +246,7 @@ func (h *CommunicationHTTPHandler) GetCalendarEvent(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	event, err := h.svc.GetCalendarEvent(ctx, schoolID, id)
@@ -274,7 +274,7 @@ func (h *CommunicationHTTPHandler) ListCalendarEvents(c *fiber.Ctx) error {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListCalendarEvents(ctx, schoolID, eventType, startDate, endDate)
@@ -305,7 +305,7 @@ func (h *CommunicationHTTPHandler) UpdateCalendarEvent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	event, err := h.svc.UpdateCalendarEvent(ctx, schoolID, id, dto)
@@ -328,7 +328,7 @@ func (h *CommunicationHTTPHandler) DeleteCalendarEvent(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteCalendarEvent(ctx, schoolID, id); err != nil {
@@ -347,7 +347,7 @@ func (h *CommunicationHTTPHandler) DeleteCalendarEvent(c *fiber.Ctx) error {
 func (h *CommunicationHTTPHandler) ExportICalFeed(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	feed, err := h.svc.ExportICalFeed(ctx, schoolID, "Skool Academy")
@@ -391,7 +391,7 @@ func (h *CommunicationHTTPHandler) SendDirectMessage(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	msg, err := h.svc.SendDirectMessage(ctx, schoolID, senderID, "Staff Member", senderRole, dto)
@@ -416,7 +416,7 @@ func (h *CommunicationHTTPHandler) ListConversation(c *fiber.Ctx) error {
 	userID := middleware.UserID(c)
 	otherUserID := c.Params("otherUserId")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	conv, err := h.svc.ListConversation(ctx, schoolID, userID, otherUserID)
@@ -438,7 +438,7 @@ func (h *CommunicationHTTPHandler) ListUserInbox(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	inbox, err := h.svc.ListUserInbox(ctx, schoolID, userID)
@@ -463,7 +463,7 @@ func (h *CommunicationHTTPHandler) MarkMessageAsRead(c *fiber.Ctx) error {
 	userID := middleware.UserID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.MarkMessageAsRead(ctx, schoolID, id, userID); err != nil {
@@ -501,7 +501,7 @@ func (h *CommunicationHTTPHandler) CreateStreamPost(c *fiber.Ctx) error {
 		dto.TeacherID = teacherID
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	post, err := h.svc.CreateStreamPost(ctx, schoolID, dto)
@@ -524,7 +524,7 @@ func (h *CommunicationHTTPHandler) GetStreamPost(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	post, err := h.svc.GetStreamPost(ctx, schoolID, id)
@@ -550,7 +550,7 @@ func (h *CommunicationHTTPHandler) ListStreamPosts(c *fiber.Ctx) error {
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListStreamPosts(ctx, schoolID, classID, sectionID)
@@ -573,7 +573,7 @@ func (h *CommunicationHTTPHandler) DeleteStreamPost(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteStreamPost(ctx, schoolID, id); err != nil {

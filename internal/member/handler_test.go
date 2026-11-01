@@ -118,7 +118,7 @@ func TestMemberHTTPHandler_StudentAdmissionsAndPromotions(t *testing.T) {
 	}
 
 	// Retrieve student ID from repo
-	students, _ := repo.ListStudents(nil, schoolID, "cls-g9", "sec-9a", "ENROLLED")
+	students, _ := repo.ListStudents(context.Background(), schoolID, "cls-g9", "sec-9a", "ENROLLED")
 	if len(students) != 1 {
 		t.Fatalf("Expected 1 admitted student, got %d", len(students))
 	}

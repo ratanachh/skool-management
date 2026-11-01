@@ -63,7 +63,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		shouldRefresh := (sess == nil || sess.Role == "" || sess.NeedsRefresh(nowUnix)) && refreshToken != "" && tr != nil
 
 		if shouldRefresh {
-			authResp, err := tr.RefreshToken(c.Context(), refreshToken)
+			authResp, err := tr.RefreshToken(c.UserContext(), refreshToken)
 			if err == nil && authResp != nil && authResp.Success && authResp.Data != nil && authResp.Data.AccessToken != "" {
 				accessExpiry := 24 * time.Hour
 				if authResp.Data.ExpiresIn > 0 {
@@ -105,7 +105,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		}
 
 		if pf, ok := tr.(ProfileFetcher); ok {
-			if profile, err := pf.FetchProfile(c.Context(), sess.RawToken); err == nil && profile != nil {
+			if profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken); err == nil && profile != nil {
 				applyProfile(sess, profile)
 			}
 		}
@@ -155,7 +155,7 @@ func RequireRole(allowedRoles ...string) fiber.Handler {
 		}
 
 		c.Set("Content-Type", "text/html; charset=utf-8")
-		return errorPages.NotFound(lang, schoolName).Render(c.Context(), c.Response().BodyWriter())
+		return errorPages.NotFound(lang, schoolName).Render(c.UserContext(), c.Response().BodyWriter())
 	}
 }
 

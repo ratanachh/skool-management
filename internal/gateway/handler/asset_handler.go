@@ -13,7 +13,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/storage"
@@ -85,7 +85,7 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrInvalidObjectKey) {
 			return response.Error(c, fiber.StatusBadRequest, "invalid asset path")
 		}
-		pkgLogger.Error("Failed to fetch public asset", zap.String("path", relativePath), zap.Error(err))
+		logger.Error("Failed to fetch public asset", zap.String("path", relativePath), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream public asset")
 	}
 
@@ -152,7 +152,7 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrObjectNotFound) {
 			return response.Error(c, fiber.StatusNotFound, "Private asset not found")
 		}
-		pkgLogger.Error("Failed to fetch private asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
+		logger.Error("Failed to fetch private asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream private asset")
 	}
 
@@ -210,7 +210,7 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrTenantMismatch) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: asset belongs to another tenant")
 		}
-		pkgLogger.Error("Failed to presign download URL", zap.String("tenant_id", tenantID), zap.String("key", req.ObjectKey), zap.Error(err))
+		logger.Error("Failed to presign download URL", zap.String("tenant_id", tenantID), zap.String("key", req.ObjectKey), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to generate presigned download URL")
 	}
 
@@ -283,7 +283,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 
 	res, err := h.svc.UploadSmallAsset(ctx, dto)
 	if err != nil {
-		pkgLogger.Error("Failed to upload small asset", zap.String("tenant_id", tenantID), zap.Error(err))
+		logger.Error("Failed to upload small asset", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to store uploaded asset")
 	}
 
@@ -333,7 +333,7 @@ func (h *AssetHandler) PresignUpload(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrFileTooLarge) {
 			return response.Error(c, fiber.StatusBadRequest, storage.ErrFileTooLarge.Error())
 		}
-		pkgLogger.Error("Failed to presign upload URL", zap.String("tenant_id", tenantID), zap.Error(err))
+		logger.Error("Failed to presign upload URL", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to generate presigned upload URL")
 	}
 
@@ -384,7 +384,7 @@ func (h *AssetHandler) InitiateMultipart(c *fiber.Ctx) error {
 		EntityID:    req.EntityID,
 	})
 	if err != nil {
-		pkgLogger.Error("Failed to initiate multipart", zap.String("tenant_id", tenantID), zap.Error(err))
+		logger.Error("Failed to initiate multipart", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to initiate multipart upload")
 	}
 
@@ -481,7 +481,7 @@ func (h *AssetHandler) CompleteMultipart(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrTenantMismatch) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: asset belongs to another tenant")
 		}
-		pkgLogger.Error("Failed to complete multipart upload", zap.String("tenant_id", tenantID), zap.Error(err))
+		logger.Error("Failed to complete multipart upload", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to finalize multipart upload")
 	}
 
@@ -526,7 +526,7 @@ func (h *AssetHandler) AbortMultipart(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrTenantMismatch) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: unauthorized abort")
 		}
-		pkgLogger.Error("Failed to abort multipart", zap.String("tenant_id", tenantID), zap.Error(err))
+		logger.Error("Failed to abort multipart", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to abort multipart upload")
 	}
 
@@ -562,7 +562,7 @@ func (h *AssetHandler) DeleteAsset(c *fiber.Ctx) error {
 		if errors.Is(err, storage.ErrTenantMismatch) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: asset belongs to another tenant")
 		}
-		pkgLogger.Error("Failed to delete asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
+		logger.Error("Failed to delete asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to delete asset")
 	}
 

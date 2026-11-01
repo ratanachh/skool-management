@@ -52,7 +52,7 @@ func (h *SubscriptionHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [post]
 func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
 	defer cancel()
 
 	var dto service.CreateSubscriptionDTO
@@ -77,7 +77,7 @@ func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [get]
 func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListSubscriptions(ctx, c.Query("tenant_id"), c.Query("status"))
@@ -98,7 +98,7 @@ func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id} [get]
 func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	sub, err := h.svc.GetSubscription(ctx, c.Params("id"))
@@ -123,7 +123,7 @@ func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/change-plan [post]
 func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
 	defer cancel()
 
 	var dto service.ChangePlanDTO
@@ -151,7 +151,7 @@ func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/cancel [post]
 func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CancelSubscriptionDTO
@@ -176,7 +176,7 @@ func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/tenants/{tenantId}/usage [get]
 func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	snapshot, err := h.svc.GetUsageSnapshot(ctx, c.Params("tenantId"))
@@ -197,7 +197,7 @@ func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-renewals [post]
 func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 60*time.Second)
 	defer cancel()
 
 	result, err := h.svc.ProcessRenewals(ctx)
@@ -218,7 +218,7 @@ func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-dunning [post]
 func (h *SubscriptionHTTPHandler) ProcessDunning(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 60*time.Second)
 	defer cancel()
 
 	result, err := h.svc.ProcessDunning(ctx)

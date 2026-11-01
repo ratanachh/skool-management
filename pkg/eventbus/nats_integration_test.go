@@ -10,6 +10,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/testutil"
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 )
 
@@ -22,7 +23,7 @@ func startNATS(t *testing.T) (*eventbus.NATSBus, string) {
 	ctx := context.Background()
 	container, err := tcnats.Run(ctx, "nats:2.10-alpine")
 	if err != nil {
-		t.Skipf("Skipping NATS testcontainer (Docker unavailable): %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	t.Cleanup(func() { _ = container.Terminate(ctx) })
 	url, err := container.ConnectionString(ctx)

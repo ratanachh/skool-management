@@ -196,13 +196,14 @@ func TestGrantPermissions_ScopedToOperator(t *testing.T) {
 		body       string
 		wantStatus int
 	}{
-		{name: "permission a school admin holds", headers: admin, body: `{"permissions":["grades:write"]}`, wantStatus: 200},
+		{name: "permission a school admin holds", headers: admin, body: `{"permissions":["attendance:write"]}`, wantStatus: 200},
 		{name: "platform permission is refused", headers: admin, body: `{"permissions":["tenant:delete"]}`, wantStatus: 403},
-		{name: "user of another school is not found", headers: other, body: `{"permissions":["grades:write"]}`, wantStatus: 404},
-		{name: "teacher with a settings:write grant can pass on what they hold", headers: teacher, body: `{"permissions":["grades:write","settings:write"]}`, wantStatus: 200},
+		{name: "user of another school is not found", headers: other, body: `{"permissions":["attendance:write"]}`, wantStatus: 404},
+		{name: "teacher with a settings:write grant can pass on what they hold", headers: teacher, body: `{"permissions":["attendance:write","settings:write"]}`, wantStatus: 200},
 		{name: "teacher with a settings:write grant can't grant what they lack", headers: teacher, body: `{"permissions":["member:write"]}`, wantStatus: 403},
 		{name: "teacher with a settings:write grant can't grant a platform permission", headers: teacher, body: `{"permissions":["tenant:delete"]}`, wantStatus: 403},
-		{name: "teacher without the grant can't reach the route", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"permissions":["grades:write"]}`, wantStatus: 403},
+		{name: "teacher without the grant can't reach the route", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"permissions":["attendance:write"]}`, wantStatus: 403},
+		{name: "not even a super admin can grant a permission no route checks", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["tenant:delete"]}`, wantStatus: 400},
 		{name: "super admin can't grant an unknown permission", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["wizard:fly"]}`, wantStatus: 400},
 	}
 	for _, tt := range tests {
@@ -214,6 +215,41 @@ func TestGrantPermissions_ScopedToOperator(t *testing.T) {
 			status, body := doJSON(t, app, "/api/v1/auth/users/usr-target/permissions", tt.body, tt.headers)
 			if status != tt.wantStatus {
 				t.Fatalf("status = %d, want %d (body: %v)", status, tt.wantStatus, body)
+			}
+		})
+	}
+}
+
+func TestResetUserMFA_AdminsOnly(t *testing.T) {
+	const schoolA = "tenant-greenwood-uuid-001"
+	tests := []struct {
+		name    string
+		headers map[string]string
+		// wantForbidden is whether the route refuses before reaching the handler.
+		wantForbidden bool
+	}{
+		{name: "school admin", headers: map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": schoolA}},
+		{name: "super admin", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}},
+		{name: "teacher with a member:write grant", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA, "X-Test-Custom-Permissions": "member:write"}, wantForbidden: true},
+		{name: "teacher", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, wantForbidden: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, f := newPasswordApp(t)
+			if err := f.users.Save(context.Background(), &domain.UserAccount{ID: "usr-target", ExternalID: "ext-target", TenantID: schoolA, Username: "target", Email: "target@school.edu", Role: rbac.RoleTeacher}); err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/users/usr-target/mfa", nil)
+			for k, v := range tt.headers {
+				req.Header.Set(k, v)
+			}
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if got := resp.StatusCode == http.StatusForbidden; got != tt.wantForbidden {
+				t.Errorf("status = %d, want forbidden %v", resp.StatusCode, tt.wantForbidden)
 			}
 		})
 	}

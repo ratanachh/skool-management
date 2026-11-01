@@ -118,20 +118,43 @@ func main() {
 		}
 	}
 
-	// Demo users provisioned in Zitadel
-	if err := ensureSeedUsers(ctx, baseURL, projectID, zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeaderOverride)); err != nil {
-		log.Printf("bootstrap-service: warning: failed to ensure seed users: %v", err)
+	// The first super admin of a real deployment. A partial or failed setup stops here rather than
+	// finishing with nobody able to sign in.
+	admin, err := initialAdminFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("bootstrap-service: %v", err)
+	}
+	if admin != nil {
+		adminTokens := zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeaderOverride)
+		if err := ensureInitialAdmin(ctx, zitadelClient.NewClient(baseURL, "", projectID, "", "", adminTokens, hostHeaderOverride), *admin); err != nil {
+			log.Fatalf("bootstrap-service: %v", err)
+		}
+		log.Printf("bootstrap-service: ensured initial admin %s", admin.Username)
 	}
 
-	if err := ensureDemoSchoolData(ctx, envOr("ACADEMIC_DATABASE_URL", ""), envOr("MEMBER_DATABASE_URL", "")); err != nil {
-		log.Printf("bootstrap-service: warning: failed to ensure demo school data: %v", err)
+	// Demo schools and their users, whose passwords are public. Only ever with an explicit opt-in.
+	demoData := demoDataEnabled(os.Getenv("SEED_DEMO_DATA"))
+	if demoData && os.Getenv("APP_ENV") == "production" {
+		log.Fatalf("bootstrap-service: refusing SEED_DEMO_DATA=true in production: the demo users' passwords are public")
+	}
+	if demoData {
+		if err := ensureSeedUsers(ctx, baseURL, projectID, zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeaderOverride)); err != nil {
+			log.Printf("bootstrap-service: warning: failed to ensure seed users: %v", err)
+		}
+		if err := ensureDemoSchoolData(ctx, envOr("ACADEMIC_DATABASE_URL", ""), envOr("MEMBER_DATABASE_URL", "")); err != nil {
+			log.Printf("bootstrap-service: warning: failed to ensure demo school data: %v", err)
+		}
+	} else {
+		log.Printf("bootstrap-service: SEED_DEMO_DATA isn't true: not creating the demo schools and users")
 	}
 
 	// Database provisions (Tenants & Platform Settings)
 	tenantDBURL := envOr("TENANT_DATABASE_URL", "")
 	if tenantDBURL != "" {
-		if err := ensureSeedTenants(ctx, tenantDBURL); err != nil {
-			log.Printf("bootstrap-service: warning: failed to ensure seed tenants: %v", err)
+		if demoData {
+			if err := ensureSeedTenants(ctx, tenantDBURL); err != nil {
+				log.Printf("bootstrap-service: warning: failed to ensure seed tenants: %v", err)
+			}
 		}
 		if err := ensureSeedPlatformSettings(ctx, tenantDBURL); err != nil {
 			log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
@@ -157,7 +180,7 @@ func mustEnv(key string) string {
 	return v
 }
 
-func envOr(key, fallback string) string {
+func envOr(key string, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
 	}
@@ -183,7 +206,7 @@ func retryGetServiceUserToken(ctx context.Context, tokens *zitadelClient.Service
 	return "", fmt.Errorf("gave up after %d attempts: %w", maxAttempts, lastErr)
 }
 
-func doJSON(ctx context.Context, method, baseURL, path, token string, body, out any) (int, error) {
+func doJSON(ctx context.Context, method string, baseURL string, path string, token string, body any, out any) (int, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return 0, fmt.Errorf("failed to marshal request body: %w", err)
@@ -202,11 +225,7 @@ func doJSON(ctx context.Context, method, baseURL, path, token string, body, out 
 	if err != nil {
 		return 0, fmt.Errorf("failed to call zitadel %s %s: %w", method, path, err)
 	}
-	defer func(Body io.ReadCloser) {
-		err := Body.Close()
-		if err != nil {
-		}
-	}(resp.Body)
+	defer resp.Body.Close()
 	respBytes, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -224,7 +243,7 @@ func isAlreadyExists(err error) bool {
 	return err != nil && (strings.Contains(err.Error(), "409") || strings.Contains(strings.ToLower(err.Error()), "already exists"))
 }
 
-func ensureLoginClientRole(ctx context.Context, baseURL, token, userID string) error {
+func ensureLoginClientRole(ctx context.Context, baseURL string, token string, userID string) error {
 	_, err := doJSON(ctx, http.MethodPost, baseURL, "/admin/v1/members", token, map[string]any{
 		"userId": userID,
 		"roles":  []string{"IAM_LOGIN_CLIENT"},
@@ -246,7 +265,7 @@ func ensureLoginClientRole(ctx context.Context, baseURL, token, userID string) e
 // reused only if Zitadel still accepts its token: after Zitadel's database is re-initialized the
 // file survives on the host bind mount, but its token belongs to the old instance, and the Login
 // UI would fail at startup with Errors.Token.Invalid.
-func ensureLoginClientPAT(ctx context.Context, baseURL, token, userID, outputPath string) error {
+func ensureLoginClientPAT(ctx context.Context, baseURL string, token string, userID string, outputPath string) error {
 	if existing, err := os.ReadFile(outputPath); err == nil {
 		valid, err := patIsValid(ctx, baseURL, strings.TrimSpace(string(existing)))
 		if err != nil {
@@ -278,7 +297,7 @@ func ensureLoginClientPAT(ctx context.Context, baseURL, token, userID, outputPat
 
 // patIsValid reports whether Zitadel accepts pat. A 401 means it doesn't (revoked, expired, or
 // issued by a previous instance); any other failure is returned as an error rather than guessed at.
-func patIsValid(ctx context.Context, baseURL, pat string) (bool, error) {
+func patIsValid(ctx context.Context, baseURL string, pat string) (bool, error) {
 	if pat == "" {
 		return false, nil
 	}
@@ -292,7 +311,7 @@ func patIsValid(ctx context.Context, baseURL, pat string) (bool, error) {
 	return false, err
 }
 
-func ensureLoginV2Feature(ctx context.Context, baseURL, token, baseURI string) error {
+func ensureLoginV2Feature(ctx context.Context, baseURL string, token string, baseURI string) error {
 	_, err := doJSON(ctx, http.MethodPut, baseURL, "/v2/features/instance", token, map[string]any{
 		"loginV2": map[string]any{
 			"required": true,
@@ -310,7 +329,7 @@ var loginPolicyUpdateFields = []string{
 	"disableLoginWithEmail", "disableLoginWithPhone",
 }
 
-func ensureLoginPolicyLockdown(ctx context.Context, baseURL, token, defaultRedirectURI string) error {
+func ensureLoginPolicyLockdown(ctx context.Context, baseURL string, token string, defaultRedirectURI string) error {
 	desired := map[string]any{
 		"allowRegister":      false,
 		"hidePasswordReset":  true,
@@ -362,7 +381,7 @@ func loginPolicyValueEquals(got any, want any) bool {
 	}
 }
 
-func ensurePasswordChangeNotificationDisabled(ctx context.Context, baseURL, token string) error {
+func ensurePasswordChangeNotificationDisabled(ctx context.Context, baseURL string, token string) error {
 	var current struct {
 		Policy struct {
 			PasswordChange bool `json:"passwordChange"`
@@ -392,7 +411,7 @@ type smtpSettings struct {
 	TLS           bool
 }
 
-func ensureSMTPProvider(ctx context.Context, baseURL, token string, settings smtpSettings) error {
+func ensureSMTPProvider(ctx context.Context, baseURL string, token string, settings smtpSettings) error {
 	var existing struct {
 		Result []struct {
 			ID            string `json:"id"`
@@ -468,7 +487,7 @@ func ensureSeedUsers(ctx context.Context, baseURL string, projectID string, toke
 	return nil
 }
 
-func findProjectByName(ctx context.Context, baseURL, token, name string) (string, error) {
+func findProjectByName(ctx context.Context, baseURL string, token string, name string) (string, error) {
 	var result struct {
 		Result []struct {
 			ID string `json:"id"`
@@ -488,7 +507,7 @@ func findProjectByName(ctx context.Context, baseURL, token, name string) (string
 	return result.Result[0].ID, nil
 }
 
-func ensureProject(ctx context.Context, baseURL, token, name string) (string, error) {
+func ensureProject(ctx context.Context, baseURL string, token string, name string) (string, error) {
 	if existingID, err := findProjectByName(ctx, baseURL, token, name); err == nil && existingID != "" {
 		return existingID, nil
 	}
@@ -509,7 +528,7 @@ func ensureProject(ctx context.Context, baseURL, token, name string) (string, er
 	return findProjectByName(ctx, baseURL, token, name)
 }
 
-func findApplicationByName(ctx context.Context, baseURL, token, projectID, name string) (string, error) {
+func findApplicationByName(ctx context.Context, baseURL string, token string, projectID string, name string) (string, error) {
 	var result struct {
 		Result []struct {
 			ID         string `json:"id"`
@@ -536,7 +555,7 @@ func findApplicationByName(ctx context.Context, baseURL, token, projectID, name 
 	return "", nil
 }
 
-func ensureApplication(ctx context.Context, baseURL, token, projectID, name string) (clientID string, err error) {
+func ensureApplication(ctx context.Context, baseURL string, token string, projectID string, name string) (clientID string, err error) {
 	if existingClientID, err := findApplicationByName(ctx, baseURL, token, projectID, name); err == nil && existingClientID != "" {
 		return existingClientID, nil
 	}
@@ -567,7 +586,7 @@ func ensureApplication(ctx context.Context, baseURL, token, projectID, name stri
 
 // ensureProjectRoleAssertion makes Zitadel include the user's project roles in tokens issued for
 // the project, so a token says which role (SCHOOL_ADMIN, TEACHER, ...) its user has.
-func ensureProjectRoleAssertion(ctx context.Context, baseURL, token, projectID string) error {
+func ensureProjectRoleAssertion(ctx context.Context, baseURL string, token string, projectID string) error {
 	var current struct {
 		Project map[string]any `json:"project"`
 	}
@@ -600,7 +619,7 @@ var appOIDCUpdateFields = []string{
 }
 
 // ensureAccessTokenRoleAssertion makes the named app put the project roles into its access tokens.
-func ensureAccessTokenRoleAssertion(ctx context.Context, baseURL, token, projectID, name string) error {
+func ensureAccessTokenRoleAssertion(ctx context.Context, baseURL string, token string, projectID string, name string) error {
 	var found struct {
 		Result []struct {
 			ID         string         `json:"id"`
@@ -637,7 +656,7 @@ func ensureAccessTokenRoleAssertion(ctx context.Context, baseURL, token, project
 	return nil
 }
 
-func ensureProjectRole(ctx context.Context, baseURL, token, projectID, roleKey string) error {
+func ensureProjectRole(ctx context.Context, baseURL string, token string, projectID string, roleKey string) error {
 	path := fmt.Sprintf("/management/v1/projects/%s/roles", url.PathEscape(projectID))
 	_, err := doJSON(ctx, http.MethodPost, baseURL, path, token, map[string]any{
 		"roleKey":     roleKey,

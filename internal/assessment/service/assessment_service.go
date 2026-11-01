@@ -694,7 +694,7 @@ func (s *AssessmentService) GenerateClassReportCards(ctx context.Context, school
 	}
 
 	// Calculate and assign class ranks by overall percentage
-	sort.Slice(reportCards, func(i, j int) bool {
+	sort.Slice(reportCards, func(i int, j int) bool {
 		return reportCards[i].OverallPercentage > reportCards[j].OverallPercentage
 	})
 	for i, rc := range reportCards {

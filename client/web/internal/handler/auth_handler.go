@@ -81,7 +81,7 @@ func (h *AuthHandler) GetLogin(c *fiber.Ctx) error {
 	var tenantData *domain.TenantData
 	step := 1
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if tenantSubdomain != "" {
@@ -113,7 +113,7 @@ func (h *AuthHandler) GetTenantLookup(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "subdomain is required"})
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	tenantData, err := h.client.LookupTenant(ctx, subdomain)
@@ -128,7 +128,7 @@ func (h *AuthHandler) GetTenantLookup(c *fiber.Ctx) error {
 // @Description Authenticates the submitted credentials against the gateway, sets session cookies, and redirects to / via HX-Redirect
 // @Router /login [post]
 func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := "en"
@@ -329,7 +329,7 @@ func (h *AuthHandler) PostRefresh(c *fiber.Ctx) error {
 		})
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	authResp, err := h.client.RefreshToken(ctx, refreshToken)
@@ -390,10 +390,6 @@ func normalizeRole(rawRole string) string {
 	case "PARENT":
 		return "parent"
 	default:
-		lower := strings.ToLower(strings.TrimSpace(rawRole))
-		if lower == "" {
-			return "student"
-		}
-		return lower
+		return ""
 	}
 }

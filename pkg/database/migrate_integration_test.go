@@ -17,6 +17,7 @@ import (
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/database"
+	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
@@ -54,7 +55,7 @@ func TestRunMigrations(t *testing.T) {
 		),
 	)
 	if err != nil {
-		t.Skipf("Skipping integration test (Docker unavailable): %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	t.Cleanup(func() {
 		if err := container.Terminate(context.Background()); err != nil {

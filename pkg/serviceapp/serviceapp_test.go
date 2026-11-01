@@ -17,6 +17,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
+	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -44,7 +45,7 @@ func startInfra(t *testing.T) infra {
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(30*time.Second)),
 	)
 	if err != nil {
-		t.Skipf("Docker unavailable: %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 	databaseURL, err := pg.ConnectionString(ctx, "sslmode=disable")
@@ -53,7 +54,7 @@ func startInfra(t *testing.T) infra {
 	}
 	broker, err := tcnats.Run(ctx, "nats:2.10-alpine")
 	if err != nil {
-		t.Skipf("Docker unavailable: %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	t.Cleanup(func() { _ = broker.Terminate(context.Background()) })
 	natsURL, err := broker.ConnectionString(ctx)

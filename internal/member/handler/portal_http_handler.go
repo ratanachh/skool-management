@@ -77,7 +77,7 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 // @Router       /student/me [get]
 func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
@@ -99,7 +99,7 @@ func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 // @Router       /student/leave-requests [get]
 func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
@@ -129,7 +129,7 @@ func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 // @Router       /parent/children [get]
 func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	children, err := h.svc.ListMyChildren(ctx, schoolID, userID)
@@ -152,7 +152,7 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId} [get]
 func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.GetMyChild(ctx, schoolID, userID, c.Params("studentId"))
@@ -183,7 +183,7 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/leave-requests [post]
 func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.ApplyStudentLeaveDTO
@@ -211,7 +211,7 @@ func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/leave-requests [get]
 func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID := c.Params("studentId")
@@ -242,7 +242,7 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 // @Router       /leave-requests [get]
 func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 	schoolID, _ := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, c.Query("student_id"), c.Query("status"))
@@ -268,7 +268,7 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 // @Router       /leave-requests/{id}/status [patch]
 func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.ReviewStudentLeaveDTO
@@ -303,7 +303,7 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 // @Router       /parent/children/{studentId}/ptm-appointments [post]
 func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.RequestPTMAppointmentDTO
@@ -330,7 +330,7 @@ func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 // @Router       /parent/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	appointments, err := h.svc.ListMyPTMAppointments(ctx, schoolID, userID, c.Query("status"))
@@ -356,7 +356,7 @@ func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 // @Router       /staff/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	appointments, err := h.svc.ListStaffPTMAppointments(ctx, schoolID, userID, c.Query("status"))
@@ -382,7 +382,7 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 // @Router       /ptm-appointments/{id}/status [patch]
 func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 	schoolID, _ := callerContext(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.RespondPTMAppointmentDTO
@@ -423,7 +423,7 @@ func (h *PortalHTTPHandler) GetAuthorizedStudents(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "tenant and user_id are required")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	authorized, err := h.svc.ResolveAuthorizedStudents(ctx, schoolID, userID)

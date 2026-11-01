@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
 )
 
 type DB struct {
@@ -53,8 +55,9 @@ func ConnectPostgres(ctx context.Context, connString string, poolConfig PoolConf
 	defer cancel()
 
 	if err := pool.Ping(pingCtx); err != nil {
-		// Log warning but return pool for resilience in dev environments
-		fmt.Printf("Warning: Postgres ping failed: %v (will retry on query)\n", err)
+		// The pool reconnects on its own. Whether a service can run without it is up to the caller:
+		// migrations, which run next, fail if the database is really unreachable.
+		logger.Warn("Postgres ping failed, the pool will retry on query", zap.Error(err))
 	}
 
 	return &DB{Pool: pool}, nil

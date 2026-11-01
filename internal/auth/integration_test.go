@@ -73,7 +73,7 @@ func TestPostgresAuthIntegration_WithTestcontainers(t *testing.T) {
 		LastName:    "Beck",
 		Password:    "PhysicsPass2026!",
 		Role:        rbac.RoleTeacher,
-		Permissions: []string{rbac.PermGradesWrite},
+		Permissions: []string{rbac.PermAuditRead},
 	}
 
 	// Login as School Admin to provision user

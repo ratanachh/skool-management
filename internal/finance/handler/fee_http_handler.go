@@ -54,7 +54,7 @@ func (h *FeeHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [post]
 func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CreateFeeStructureDTO
@@ -82,7 +82,7 @@ func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [get]
 func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListFeeStructures(ctx, middleware.TenantID(c), c.Query("academic_year_id"), c.Query("class_id"), c.QueryBool("active_only", false))
@@ -103,7 +103,7 @@ func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [get]
 func (h *FeeHTTPHandler) GetFeeStructure(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	fs, err := h.svc.GetFeeStructure(ctx, middleware.TenantID(c), c.Params("id"))
@@ -127,7 +127,7 @@ func (h *FeeHTTPHandler) GetFeeStructure(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [put]
 func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.UpdateFeeStructureDTO
@@ -153,7 +153,7 @@ func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [delete]
 func (h *FeeHTTPHandler) DeleteFeeStructure(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteFeeStructure(ctx, middleware.TenantID(c), c.Params("id")); err != nil {
@@ -180,7 +180,7 @@ func (h *FeeHTTPHandler) DeleteFeeStructure(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts [post]
 func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CreateStudentDiscountDTO
@@ -206,7 +206,7 @@ func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts [get]
 func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListStudentDiscounts(ctx, middleware.TenantID(c), c.Query("student_id"), c.QueryBool("active_only", false))
@@ -230,7 +230,7 @@ func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [put]
 func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.UpdateStudentDiscountDTO
@@ -256,7 +256,7 @@ func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [delete]
 func (h *FeeHTTPHandler) DeleteStudentDiscount(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteStudentDiscount(ctx, middleware.TenantID(c), c.Params("id")); err != nil {

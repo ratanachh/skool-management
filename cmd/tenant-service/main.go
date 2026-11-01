@@ -16,7 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 )
@@ -58,7 +58,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize PostgreSQL platform repository: %v", err)
 	}
-	pkgLogger.Info("Initialized PostgreSQL Tenant & Platform Repositories")
+	logger.Info("Initialized PostgreSQL Tenant & Platform Repositories")
 
 	tenantSvc := service.NewTenantService(tenantRepo, tenantRepo, rt.Outbox)
 	tenantHandler := handler.NewTenantHandler(tenantSvc)

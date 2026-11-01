@@ -76,6 +76,22 @@ func IsPermission(permission string) bool {
 	}
 }
 
+// IsGrantable reports whether permission can be granted to a user beyond their role. Only permissions
+// that some route or handler actually checks qualify: granting any other would look like access while
+// opening nothing. Permissions no route checks yet stay in the role matrix, which is reported to clients.
+func IsGrantable(permission string) bool {
+	switch permission {
+	case PermTenantRead, PermTenantWrite,
+		PermAcademicRead, PermAcademicWrite,
+		PermAttendanceWrite,
+		PermMemberRead, PermMemberWrite,
+		PermAuditRead, PermSettingsWrite:
+		return true
+	default:
+		return false
+	}
+}
+
 // DefaultRolePermissions defines the standard RBAC capability matrix
 var DefaultRolePermissions = map[Role][]string{
 	RoleSuperAdmin: {

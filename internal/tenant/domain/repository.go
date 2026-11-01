@@ -7,7 +7,7 @@ type TenantRepository interface {
 	Save(ctx context.Context, tenant *SchoolTenant) error
 	FindByID(ctx context.Context, id string) (*SchoolTenant, error)
 	FindBySubdomain(ctx context.Context, subdomain string) (*SchoolTenant, error)
-	List(ctx context.Context, status TenantStatus, offset, limit int) ([]*SchoolTenant, int64, error)
+	List(ctx context.Context, status TenantStatus, offset int, limit int) ([]*SchoolTenant, int64, error)
 	// FindByIDForUpdate reads a tenant and locks its row until the surrounding transaction ends.
 	FindByIDForUpdate(ctx context.Context, id string) (*SchoolTenant, error)
 	Update(ctx context.Context, tenant *SchoolTenant) error

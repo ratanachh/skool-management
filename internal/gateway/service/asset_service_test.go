@@ -23,7 +23,6 @@ type mockStorageClient struct {
 	presignPartUploadFunc func(ctx context.Context, bucket string, objectKey string, uploadID string, partNumber int, expires time.Duration) (string, error)
 	completeMultipartFunc func(ctx context.Context, bucket string, objectKey string, uploadID string, parts []storage.PartUploadResult) (storage.ObjectInfo, error)
 	abortMultipartFunc    func(ctx context.Context, bucket string, objectKey string, uploadID string) error
-	ensureBucketsFunc     func(ctx context.Context, buckets ...string) error
 }
 
 func (m *mockStorageClient) UploadStream(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {

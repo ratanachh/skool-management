@@ -14,10 +14,10 @@ type UserRepository interface {
 	FindByEmailInTenant(ctx context.Context, tenantID string, subdomain string, email string) (*UserAccount, error)
 	Save(ctx context.Context, user *UserAccount) error
 	Update(ctx context.Context, user *UserAccount) error
-	ListByTenant(ctx context.Context, tenantID string, offset, limit int) ([]*UserAccount, int64, error)
+	ListByTenant(ctx context.Context, tenantID string, offset int, limit int) ([]*UserAccount, int64, error)
 }
 
 type AuditLogRepository interface {
 	Record(ctx context.Context, log *AuditLog) error
-	ListByTenant(ctx context.Context, tenantID string, offset, limit int) ([]*AuditLog, int64, error)
+	ListByTenant(ctx context.Context, tenantID string, offset int, limit int) ([]*AuditLog, int64, error)
 }

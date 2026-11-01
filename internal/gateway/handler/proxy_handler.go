@@ -9,7 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/proxy"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
@@ -28,18 +28,21 @@ func RegisterProxyRoutes(router fiber.Router, routing *service.RoutingService, r
 }
 
 // identityAssertion signs what the gateway verified about this request (the user from the auth
-// middleware, the tenant from tenant resolution) for the one service it is forwarded to. It
-// returns "" when there is nothing to assert: an anonymous request with no tenant.
+// middleware, the tenant from tenant resolution, the client's address) for the one service it is
+// forwarded to. It returns "" for an anonymous request with no tenant when it can't sign.
 func identityAssertion(c *fiber.Ctx, signer *servicetoken.Signer, audience string) (string, error) {
 	id := servicetoken.Identity{
 		UserID: middleware.UserID(c), Email: middleware.UserEmail(c), Name: middleware.UserName(c),
 		TenantID: middleware.TenantID(c), TenantSubdomain: middleware.TenantSubdomain(c),
 		Permissions: middleware.CustomPermissions(c),
+		ClientIP:    c.IP(),
 	}
-	if id.UserID == "" && id.TenantID == "" {
+	token, err := signer.SignIdentity(audience, id)
+	if err != nil && id.UserID == "" && id.TenantID == "" {
+		// Only a client IP to report, which isn't worth refusing an anonymous request over.
 		return "", nil
 	}
-	return signer.SignIdentity(audience, id)
+	return token, err
 }
 
 func forward(routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.Signer, route service.Route) fiber.Handler {
@@ -54,7 +57,7 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 		c.Request().Header.Del(servicetoken.GatewayHeader)
 		assertion, err := identityAssertion(c, signer, name.Audience())
 		if err != nil {
-			pkgLogger.Error("Gateway could not sign the identity assertion", zap.String("service", string(name)), zap.Error(err))
+			logger.Error("Gateway could not sign the identity assertion", zap.String("service", string(name)), zap.Error(err))
 			return response.Error(c, fiber.StatusInternalServerError, "Gateway is misconfigured: cannot authenticate the request to downstream services")
 		}
 		if assertion != "" {
@@ -76,7 +79,7 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 		err = proxy.DoTimeout(c, destURL, resilience.Timeout())
 		if err != nil {
 			done(false)
-			pkgLogger.Error("Gateway proxy request failed",
+			logger.Error("Gateway proxy request failed",
 				zap.String("service", string(name)),
 				zap.String("target_url", destURL),
 				zap.String("path", c.Path()),

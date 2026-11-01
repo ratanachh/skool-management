@@ -103,7 +103,7 @@ func logIfFailed(section string, err error) {
 // AdminOverview @Description Renders school admin dashboard overview from live school data
 // @Router /admin [get]
 func (h *PageHandler) AdminOverview(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -175,7 +175,7 @@ func newAdminClassNames(classes []domain.GradeClass, sections []domain.Section) 
 // AdminStudents @Description Renders the student directory
 // @Router /admin/students [get]
 func (h *PageHandler) AdminStudents(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -210,7 +210,7 @@ func (h *PageHandler) AdminStudents(c *fiber.Ctx) error {
 // AdminStudentsTable @Description Renders the student directory's table for search, filter and paging
 // @Router /admin/students/table [get]
 func (h *PageHandler) AdminStudentsTable(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -242,7 +242,7 @@ func (h *PageHandler) AdminStudentsTable(c *fiber.Ctx) error {
 // AdminStudentDetail @Description Renders one student's record
 // @Router /admin/students/{id} [get]
 func (h *PageHandler) AdminStudentDetail(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -315,7 +315,7 @@ func redirectAfterSave(c *fiber.Ctx, path string) error {
 // AdminCreateStudent @Description Admits a new student
 // @Router /admin/students [post]
 func (h *PageHandler) AdminCreateStudent(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -369,7 +369,7 @@ func subjectNames(subjects []domain.Subject) map[string]string {
 // AdminTeachers @Description Renders the staff directory
 // @Router /admin/teachers [get]
 func (h *PageHandler) AdminTeachers(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -400,7 +400,7 @@ func (h *PageHandler) AdminTeachers(c *fiber.Ctx) error {
 // AdminTeachersTable @Description Renders the staff directory's table for search, filter and paging
 // @Router /admin/teachers/table [get]
 func (h *PageHandler) AdminTeachersTable(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -426,7 +426,7 @@ func (h *PageHandler) AdminTeachersTable(c *fiber.Ctx) error {
 // AdminTeacherDetail @Description Renders one staff member's record
 // @Router /admin/teachers/{id} [get]
 func (h *PageHandler) AdminTeacherDetail(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -442,7 +442,7 @@ func (h *PageHandler) AdminTeacherDetail(c *fiber.Ctx) error {
 // AdminCreateTeacher @Description Adds a staff member and, unless declined, invites them to sign in
 // @Router /admin/teachers [post]
 func (h *PageHandler) AdminCreateTeacher(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -505,7 +505,7 @@ func (h *PageHandler) inviteTeacher(ctx context.Context, token string, staff *do
 // AdminClasses @Description Renders classes and sections with their enrollment
 // @Router /admin/classes [get]
 func (h *PageHandler) AdminClasses(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -538,7 +538,7 @@ func (h *PageHandler) AdminClasses(c *fiber.Ctx) error {
 // AdminCreateClass @Description Creates a grade class
 // @Router /admin/classes [post]
 func (h *PageHandler) AdminCreateClass(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -562,7 +562,7 @@ func (h *PageHandler) AdminCreateClass(c *fiber.Ctx) error {
 // AdminCreateSection @Description Creates a class section
 // @Router /admin/sections [post]
 func (h *PageHandler) AdminCreateSection(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -587,7 +587,7 @@ func (h *PageHandler) AdminCreateSection(c *fiber.Ctx) error {
 // AdminAttendance @Description Renders one day's attendance across the school
 // @Router /admin/attendance [get]
 func (h *PageHandler) AdminAttendance(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -627,7 +627,7 @@ func (h *PageHandler) AdminAttendance(c *fiber.Ctx) error {
 // AdminSettings @Description Renders the school's own settings
 // @Router /admin/settings [get]
 func (h *PageHandler) AdminSettings(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	req := h.loadAdmin(ctx, c)
 
@@ -665,7 +665,7 @@ func settingsFormValue(c *fiber.Ctx, field string) *string {
 // AdminUpdateSettings @Description Saves one section of the school's settings
 // @Router /admin/settings [put]
 func (h *PageHandler) AdminUpdateSettings(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -718,7 +718,7 @@ var logoNameSanitizer = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 // AdminUploadLogo @Description Uploads a new school logo and saves it to the school's branding
 // @Router /admin/settings/logo [post]
 func (h *PageHandler) AdminUploadLogo(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)

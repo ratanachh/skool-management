@@ -14,7 +14,7 @@ import (
 // @Description Renders student dashboard overview
 // @Router /student [get]
 func (h *PageHandler) StudentOverview(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, userName, schoolName := h.getLangAndUser(c)
@@ -25,7 +25,7 @@ func (h *PageHandler) StudentOverview(c *fiber.Ctx) error {
 // @Description Renders student homework tasks and deadlines
 // @Router /student/assignments [get]
 func (h *PageHandler) StudentAssignments(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, userName, schoolName := h.getLangAndUser(c)
@@ -36,7 +36,7 @@ func (h *PageHandler) StudentAssignments(c *fiber.Ctx) error {
 // @Description Renders enrolled courses
 // @Router /student/courses [get]
 func (h *PageHandler) StudentCourses(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, userName, schoolName := h.getLangAndUser(c)
@@ -47,7 +47,7 @@ func (h *PageHandler) StudentCourses(c *fiber.Ctx) error {
 // @Description Renders student transcript and marks
 // @Router /student/grades [get]
 func (h *PageHandler) StudentGrades(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, userName, schoolName := h.getLangAndUser(c)
@@ -58,7 +58,7 @@ func (h *PageHandler) StudentGrades(c *fiber.Ctx) error {
 // @Description Renders student class schedule
 // @Router /student/schedule [get]
 func (h *PageHandler) StudentSchedule(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, userName, schoolName := h.getLangAndUser(c)

@@ -1,5 +1,5 @@
 # Stage 1: Build Stage
-FROM golang:1.22-alpine AS builder
+FROM golang:1.26.6-alpine AS builder
 
 # Install build dependencies: make, git, nodejs, npm, yarn
 RUN apk add --no-cache make git nodejs npm yarn

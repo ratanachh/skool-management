@@ -103,7 +103,7 @@ func (h *PageHandler) getLangAndUser(c *fiber.Ctx) (string, string, string) {
 	// If schoolName is not in token claims, fetch the real school name directly from Gateway Tenant Lookup API
 	if schoolName == "" && h.client != nil {
 		if sub, ok := c.Locals("tenantSubdomain").(string); ok && sub != "" {
-			schoolName = h.client.FetchSchoolName(c.Context(), sub)
+			schoolName = h.client.FetchSchoolName(c.UserContext(), sub)
 			c.Locals("schoolName", schoolName)
 		}
 	}
@@ -132,7 +132,7 @@ func (h *PageHandler) getAuthenticatedUser(c *fiber.Ctx, defaultRoleKey string) 
 // GetDashboard @Description Renders the appropriate role dashboard based on authenticated user claims
 // @Router / [get]
 func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 

@@ -70,7 +70,7 @@ func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
 // @Failure      404 {object} response.APIResponse
 // @Router       /tenants/me [get]
 func (h *TenantHandler) GetMyTenant(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	tenantID := middleware.TenantID(c)
@@ -101,7 +101,7 @@ func (h *TenantHandler) GetMyTenant(c *fiber.Ctx) error {
 // @Failure      409 {object} response.APIResponse
 // @Router       /tenants/me [patch]
 func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	tenantID := middleware.TenantID(c)
@@ -136,7 +136,7 @@ func isSettingsValidationError(err error) bool {
 // GetTenantPolicies returns the access policies of the tenant named by the service token. Internal
 // only: never routed by the gateway.
 func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 5*time.Second)
 	defer cancel()
 
 	tenantID := middleware.TenantID(c)
@@ -170,7 +170,7 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	tenant, err := h.svc.RegisterTenant(c.Context(), dto)
+	tenant, err := h.svc.RegisterTenant(c.UserContext(), dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -195,7 +195,7 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
 
-	list, total, err := h.svc.ListTenants(c.Context(), status, page, pageSize)
+	list, total, err := h.svc.ListTenants(c.UserContext(), status, page, pageSize)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -218,7 +218,7 @@ func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
 	if !canAccessTenant(c, id) {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	}
-	tenant, err := h.svc.GetTenantByID(c.Context(), id)
+	tenant, err := h.svc.GetTenantByID(c.UserContext(), id)
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	}
@@ -236,7 +236,7 @@ func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
 // @Router       /tenants/public/{subdomain} [get]
 func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 	subdomain := c.Params("subdomain")
-	tenant, err := h.svc.GetTenantBySubdomain(c.Context(), subdomain)
+	tenant, err := h.svc.GetTenantBySubdomain(c.UserContext(), subdomain)
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "School subdomain not found")
 	}
@@ -267,7 +267,7 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Status field is required")
 	}
 
-	updated, err := h.svc.UpdateTenantStatus(c.Context(), id, domain.TenantStatus(body.Status))
+	updated, err := h.svc.UpdateTenantStatus(c.UserContext(), id, domain.TenantStatus(body.Status))
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -299,7 +299,7 @@ func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid payload")
 	}
 
-	updated, err := h.svc.CompleteOnboardingStep(c.Context(), id, domain.OnboardingStep(dto.Step))
+	updated, err := h.svc.CompleteOnboardingStep(c.UserContext(), id, domain.OnboardingStep(dto.Step))
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

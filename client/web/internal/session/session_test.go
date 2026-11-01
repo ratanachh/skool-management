@@ -361,7 +361,7 @@ func TestParseToken_ZitadelRoleAssertion(t *testing.T) {
 		{name: "super admin", roles: map[string]any{"SUPER_ADMIN": map[string]string{"org-1": "zitadel.localhost"}}, wantRole: "superadmin"},
 		{name: "teacher", roles: map[string]any{"TEACHER": map[string]string{"org-1": "zitadel.localhost"}}, wantRole: "teacher"},
 		{name: "highest of several", roles: map[string]any{"PARENT": map[string]string{}, "TEACHER": map[string]string{}}, wantRole: "teacher"},
-		{name: "no role claim", wantRole: "student"},
+		{name: "no role claim", wantRole: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

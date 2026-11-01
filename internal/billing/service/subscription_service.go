@@ -10,7 +10,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"go.uber.org/zap"
 )
@@ -143,7 +143,7 @@ func (s *SubscriptionService) CreateSubscription(ctx context.Context, dto Create
 	// invalid state transition because it's already active) shouldn't roll back a successfully
 	// created subscription, but it is logged so a mismatch can be investigated.
 	if _, err := s.tenantSvc.UpdateTenantStatus(ctx, dto.TenantID, tenantDomain.StatusActive); err != nil {
-		pkgLogger.Warn("failed to sync tenant status to ACTIVE after subscription creation",
+		logger.Warn("failed to sync tenant status to ACTIVE after subscription creation",
 			zap.String("tenant_id", dto.TenantID), zap.String("subscription_id", sub.ID), zap.Error(err))
 	}
 
@@ -374,7 +374,7 @@ func (s *SubscriptionService) ProcessDunning(ctx context.Context) (*ProcessDunni
 		if _, err := s.tenantSvc.UpdateTenantStatus(ctx, sub.TenantID, tenantDomain.StatusSuspended); err != nil {
 			// Non-fatal to the dunning run itself (e.g. tenant may already be suspended by another
 			// path), but logged so a mismatch between subscription and tenant status is visible.
-			pkgLogger.Warn("failed to sync tenant status to SUSPENDED during dunning",
+			logger.Warn("failed to sync tenant status to SUSPENDED during dunning",
 				zap.String("tenant_id", sub.TenantID), zap.String("subscription_id", sub.ID), zap.Error(err))
 		}
 		result.Suspended++
@@ -490,7 +490,7 @@ func (s *SubscriptionService) generateInvoiceForPeriod(ctx context.Context, txRe
 		if err == nil && coupon.CheckRedeemable(periodStart) == nil {
 			lineItem.DiscountAmount += coupon.ComputeDiscount(amount)
 			if err := txRepo.IncrementCouponRedemption(ctx, coupon.ID); err != nil {
-				pkgLogger.Warn("failed to record coupon redemption", zap.String("coupon_id", coupon.ID), zap.Error(err))
+				logger.Warn("failed to record coupon redemption", zap.String("coupon_id", coupon.ID), zap.Error(err))
 			}
 		}
 	}

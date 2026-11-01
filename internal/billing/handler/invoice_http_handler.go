@@ -52,7 +52,7 @@ func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices [get]
 func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.invoiceSvc.ListInvoices(ctx, c.Query("tenant_id"), c.Query("status"))
@@ -73,7 +73,7 @@ func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id} [get]
 func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	inv, err := h.invoiceSvc.GetInvoice(ctx, c.Params("id"))
@@ -97,7 +97,7 @@ func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/cancel [post]
 func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.CancelInvoiceDTO
@@ -121,7 +121,7 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/refresh-overdue [post]
 func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 30*time.Second)
 	defer cancel()
 
 	count, err := h.invoiceSvc.RefreshOverdueInvoices(ctx)
@@ -149,7 +149,7 @@ func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments/offline [post]
 func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	userID := middleware.UserID(c)
@@ -179,7 +179,7 @@ func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments/online [post]
 func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.InitiateOnlinePaymentDTO
@@ -207,7 +207,7 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/payments/{id}/confirm [patch]
 func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.ConfirmOnlinePaymentDTO
@@ -232,7 +232,7 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/payments/{id} [get]
 func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	p, err := h.paymentSvc.GetPayment(ctx, c.Params("id"))
@@ -252,7 +252,7 @@ func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments [get]
 func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.paymentSvc.ListPaymentsByInvoice(ctx, c.Params("id"))

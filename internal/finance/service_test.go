@@ -47,14 +47,6 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 	return nil
 }
 
-func (o *mockOutboxAppender) events() []eventbus.Event {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	out := make([]eventbus.Event, len(o.appended))
-	copy(out, o.appended)
-	return out
-}
-
 // newTxRunner and newOutboxAppender are tiny convenience constructors so call sites read
 // `service.NewFeeService(repo, newTxRunner(repo), newOutboxAppender())`.
 func newTxRunner(repo *mockFinanceRepository) *mockTxRunner { return &mockTxRunner{repo: repo} }

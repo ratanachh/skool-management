@@ -1,3 +1,5 @@
+// Package middleware holds the Fiber middleware services share: verified identity (UserIdentityMiddleware),
+// role and permission checks, tenant requirements and service-token authentication.
 package middleware
 
 import (

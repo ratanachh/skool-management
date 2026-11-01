@@ -8,10 +8,20 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
+
+func TestDemoDataEnabled(t *testing.T) {
+	t.Parallel()
+	for value, want := range map[string]bool{"true": true, "": false, "false": false, "TRUE": false, "1": false, "yes": false} {
+		if got := demoDataEnabled(value); got != want {
+			t.Errorf("demoDataEnabled(%q) = %v, want %v", value, got, want)
+		}
+	}
+}
 
 func TestEnsureDemoSchoolData(t *testing.T) {
 	if testing.Short() {
@@ -23,7 +33,7 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(30*time.Second)),
 	)
 	if err != nil {
-		t.Skipf("Docker unavailable: %v", err)
+		testutil.DockerUnavailable(t, err)
 	}
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 	base, err := pg.ConnectionString(ctx, "sslmode=disable")

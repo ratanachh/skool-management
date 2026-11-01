@@ -25,6 +25,11 @@ type GatewayTransport struct {
 }
 
 func (t *GatewayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if ip := clientIPFrom(req.Context()); ip != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("X-Forwarded-For", ip)
+	}
+
 	// 1. Forced Mock Mode: immediately serve through MockHandler
 	if t.MockMode && t.MockHandler != nil {
 		rec := httptest.NewRecorder()

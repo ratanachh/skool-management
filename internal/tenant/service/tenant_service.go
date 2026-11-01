@@ -280,7 +280,7 @@ func (s *TenantService) GetTenantByID(ctx context.Context, id string) (*domain.S
 }
 
 // ListTenants retrieves paginated tenants with optional status filter
-func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page int, pageSize int) ([]*domain.SchoolTenant, int64, error) {
 	if page < 1 {
 		page = 1
 	}

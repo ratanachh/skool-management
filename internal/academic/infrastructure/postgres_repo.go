@@ -157,7 +157,7 @@ func (r *PostgresAcademicRepository) UpdateAcademicYear(ctx context.Context, yea
 // together with whatever transaction the caller is running in (see RunInTx) — a standalone call
 // is not atomic on its own; callers that need that must go through RunInTx themselves, which the
 // service layer does.
-func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID, yearID string) error {
+func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
 	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1`, schoolID); err != nil {
 		return fmt.Errorf("failed to clear previous active academic year: %w", err)
 	}
@@ -211,7 +211,7 @@ func (r *PostgresAcademicRepository) GetAcademicTerm(ctx context.Context, school
 	return &t, nil
 }
 
-func (r *PostgresAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID, academicYearID string) ([]*domain.AcademicTerm, error) {
+func (r *PostgresAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*domain.AcademicTerm, error) {
 	query := `
 		SELECT id, school_id, academic_year_id, name, start_date, end_date, exam_start_date, exam_end_date, is_current, created_at, updated_at
 		FROM academic_terms
@@ -369,7 +369,7 @@ func (r *PostgresAcademicRepository) GetSection(ctx context.Context, schoolID st
 	return &s, nil
 }
 
-func (r *PostgresAcademicRepository) ListSections(ctx context.Context, schoolID, classID string) ([]*domain.Section, error) {
+func (r *PostgresAcademicRepository) ListSections(ctx context.Context, schoolID string, classID string) ([]*domain.Section, error) {
 	query := `
 		SELECT id, school_id, class_id, name, capacity, COALESCE(room_number, ''), COALESCE(head_teacher_id, ''), created_at, updated_at
 		FROM sections
@@ -518,7 +518,7 @@ func (r *PostgresAcademicRepository) CreateClassSubjectMapping(ctx context.Conte
 	return nil
 }
 
-func (r *PostgresAcademicRepository) ListClassSubjectMappings(ctx context.Context, schoolID, classID, sectionID string) ([]*domain.ClassSubjectMapping, error) {
+func (r *PostgresAcademicRepository) ListClassSubjectMappings(ctx context.Context, schoolID string, classID string, sectionID string) ([]*domain.ClassSubjectMapping, error) {
 	query := `
 		SELECT 
 			m.id, m.school_id, m.class_id, c.name, m.section_id, COALESCE(sec.name, ''),

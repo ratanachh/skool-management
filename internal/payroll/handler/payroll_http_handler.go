@@ -65,7 +65,7 @@ func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
 func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.GenerateBatchPayrollRunDTO
@@ -92,7 +92,7 @@ func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 // @Router       /payroll-runs [get]
 func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListPayrollRuns(ctx, schoolID, c.Query("status"))
@@ -114,7 +114,7 @@ func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id} [get]
 func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.GetPayrollRun(ctx, schoolID, c.Params("id"))
@@ -138,7 +138,7 @@ func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id}/submit [post]
 func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.SubmitForApproval(ctx, schoolID, c.Params("id"))
@@ -163,7 +163,7 @@ func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.ApprovePayrollRun(ctx, schoolID, c.Params("id"), userID)
@@ -187,7 +187,7 @@ func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id}/mark-paid [post]
 func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.MarkPayrollRunPaid(ctx, schoolID, c.Params("id"))
@@ -211,7 +211,7 @@ func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id}/cancel [post]
 func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.CancelPayrollRun(ctx, schoolID, c.Params("id"))
@@ -232,7 +232,7 @@ func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id}/payslips [get]
 func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListPayslipsByRun(ctx, schoolID, c.Params("id"))
@@ -255,7 +255,7 @@ func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
 // @Router       /payroll-runs/{id}/disbursement-report [get]
 func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	report, err := h.svc.GenerateBankDisbursementReport(ctx, schoolID, c.Params("id"))
@@ -281,7 +281,7 @@ func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error 
 // @Router       /payslips/{id} [get]
 func (h *PayrollHTTPHandler) GetPayslip(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	payslip, err := h.svc.GetPayslip(ctx, schoolID, c.Params("id"))
@@ -307,7 +307,7 @@ func (h *PayrollHTTPHandler) GetPayslip(c *fiber.Ctx) error {
 // @Router       /payslips/{id}/adjustments [post]
 func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	var dto service.AddPayslipAdjustmentDTO
@@ -338,7 +338,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.GetMyPayslips(ctx, schoolID, userID)
@@ -362,7 +362,7 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	userID := middleware.UserID(c)
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	payslip, err := h.svc.GetMyPayslip(ctx, schoolID, userID, c.Params("id"))

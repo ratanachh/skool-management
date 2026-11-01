@@ -121,4 +121,3 @@ func TestSeedFilesIntegrity(t *testing.T) {
 		}
 	}
 }
-

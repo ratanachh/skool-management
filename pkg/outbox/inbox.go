@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
 )
 
@@ -51,7 +51,7 @@ func (i *Inbox) Idempotent(consumer string, handler eventbus.Handler) eventbus.H
 			return fmt.Errorf("inbox %s: failed to claim event %s: %w", consumer, evt.ID, err)
 		}
 		if tag.RowsAffected() == 0 {
-			pkgLogger.Info("inbox: skipping event already handled",
+			logger.Info("inbox: skipping event already handled",
 				zap.String("consumer", consumer), zap.String("event_id", evt.ID), zap.String("event_type", evt.Type))
 			return nil
 		}

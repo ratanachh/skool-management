@@ -44,14 +44,6 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 	return nil
 }
 
-func (o *mockOutboxAppender) events() []eventbus.Event {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	out := make([]eventbus.Event, len(o.appended))
-	copy(out, o.appended)
-	return out
-}
-
 // newAttendanceServiceForTest / newAssessmentServiceForTest wire a service against an in-memory
 // repo with no-frills tx/outbox mocks, for tests that only care about repository-visible effects.
 func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.AttendanceService {

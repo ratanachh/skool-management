@@ -18,6 +18,12 @@ import (
 // demoTenantID is the demo school in tenants/seeds/tenants.json.
 const demoTenantID = "tenant-greenwood-uuid-001"
 
+// demoDataEnabled reports whether SEED_DEMO_DATA opts in to the demo schools and users. Their passwords
+// are in this repository, so anything but an explicit "true" means no.
+func demoDataEnabled(value string) bool {
+	return value == "true"
+}
+
 // ensureDemoSchoolData fills the demo school's academic structure and its staff and students. It runs
 // here rather than in those services so that a real deployment's services never write demo data on
 // startup. Each seed does nothing once the school has data, so running it again is safe.

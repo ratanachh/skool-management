@@ -92,7 +92,7 @@ func (h *MemberHTTPHandler) VerifyGuardianClaim(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	studentID, matched, err := h.svc.VerifyGuardianClaim(ctx, schoolID, body.AdmissionNumber, body.DateOfBirth, body.Email)
@@ -116,7 +116,7 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.LinkGuardianUser(ctx, schoolID, body.StudentID, body.Email, body.UserID, body.FirstName, body.LastName); err != nil {
@@ -153,7 +153,7 @@ func (h *MemberHTTPHandler) ListStaff(c *fiber.Ctx) error {
 	role := c.Query("role")
 	status := c.Query("status")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if wantsPage(c) {
@@ -198,7 +198,7 @@ func (h *MemberHTTPHandler) ListStaff(c *fiber.Ctx) error {
 func (h *MemberHTTPHandler) GetStaffStats(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	stats, err := h.svc.GetStaffStats(ctx, schoolID)
@@ -223,7 +223,7 @@ func (h *MemberHTTPHandler) GetStaff(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	staff, err := h.svc.GetStaff(ctx, schoolID, id)
@@ -275,7 +275,7 @@ func (h *MemberHTTPHandler) CreateStaff(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	staff, err := h.svc.CreateStaff(ctx, schoolID, dto)
@@ -308,7 +308,7 @@ func (h *MemberHTTPHandler) UpdateStaff(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	staff, err := h.svc.UpdateStaff(ctx, schoolID, id, dto)
@@ -333,7 +333,7 @@ func (h *MemberHTTPHandler) DeleteStaff(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteStaff(ctx, schoolID, id); err != nil {
@@ -357,7 +357,7 @@ func (h *MemberHTTPHandler) GetStaffWorkload(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	workload, err := h.svc.GetStaffWorkload(ctx, schoolID, id)
@@ -393,7 +393,7 @@ func (h *MemberHTTPHandler) ApplyLeave(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	leave, err := h.svc.ApplyLeave(ctx, schoolID, staffID, dto)
@@ -419,7 +419,7 @@ func (h *MemberHTTPHandler) ListLeaves(c *fiber.Ctx) error {
 	staffID := c.Params("id")
 	status := c.Query("status")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	leaves, err := h.svc.ListLeaves(ctx, schoolID, staffID, status)
@@ -452,7 +452,7 @@ func (h *MemberHTTPHandler) ReviewLeave(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	leave, err := h.svc.ReviewLeave(ctx, schoolID, leaveID, dto)
@@ -488,7 +488,7 @@ func (h *MemberHTTPHandler) CreateReview(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	review, err := h.svc.CreateReview(ctx, schoolID, staffID, dto)
@@ -512,7 +512,7 @@ func (h *MemberHTTPHandler) ListReviews(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	staffID := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	reviews, err := h.svc.ListReviews(ctx, schoolID, staffID)
@@ -544,7 +544,7 @@ func (h *MemberHTTPHandler) ListStudents(c *fiber.Ctx) error {
 	sectionID := c.Query("section_id")
 	status := c.Query("status")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if wantsPage(c) {
@@ -582,7 +582,7 @@ func (h *MemberHTTPHandler) ListStudents(c *fiber.Ctx) error {
 func (h *MemberHTTPHandler) GetStudentStats(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	stats, err := h.svc.GetStudentStats(ctx, schoolID)
@@ -607,7 +607,7 @@ func (h *MemberHTTPHandler) GetStudent(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.GetStudent(ctx, schoolID, id)
@@ -640,7 +640,7 @@ func (h *MemberHTTPHandler) UpdateStudent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.UpdateStudent(ctx, schoolID, id, dto)
@@ -670,7 +670,7 @@ func (h *MemberHTTPHandler) AdmitStudent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.AdmitStudent(ctx, schoolID, dto)
@@ -698,7 +698,7 @@ func (h *MemberHTTPHandler) ListStudentGuardians(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	studentID := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	guardians, err := h.svc.ListStudentGuardians(ctx, schoolID, studentID)
@@ -730,7 +730,7 @@ func (h *MemberHTTPHandler) LinkGuardian(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.LinkGuardianToStudent(ctx, schoolID, studentID, dto); err != nil {
@@ -753,7 +753,7 @@ func (h *MemberHTTPHandler) GetStudentSiblings(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	studentID := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	siblings, err := h.svc.GetStudentSiblings(ctx, schoolID, studentID)
@@ -783,7 +783,7 @@ func (h *MemberHTTPHandler) CreateGuardian(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	guardian, err := h.svc.CreateGuardian(ctx, schoolID, dto)
@@ -807,7 +807,7 @@ func (h *MemberHTTPHandler) ListGuardians(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	search := c.Query("search")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	guardians, err := h.svc.ListGuardians(ctx, schoolID, search)
@@ -832,7 +832,7 @@ func (h *MemberHTTPHandler) GetGuardian(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	guardian, err := h.svc.GetGuardian(ctx, schoolID, id)
@@ -868,7 +868,7 @@ func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.PromoteStudent(ctx, schoolID, studentID, dto)
@@ -898,7 +898,7 @@ func (h *MemberHTTPHandler) BatchPromoteStudents(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	count, err := h.svc.BatchPromoteStudents(ctx, schoolID, dto)
@@ -930,7 +930,7 @@ func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.RetainStudent(ctx, schoolID, studentID, dto)
@@ -962,7 +962,7 @@ func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	student, err := h.svc.WithdrawStudent(ctx, schoolID, studentID, dto)
@@ -986,7 +986,7 @@ func (h *MemberHTTPHandler) ListStudentProgressions(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
 	studentID := c.Params("id")
 
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	progressions, err := h.svc.ListStudentProgressions(ctx, schoolID, studentID)

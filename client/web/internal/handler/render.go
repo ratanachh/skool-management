@@ -8,5 +8,5 @@ import (
 // Render is a helper to render Templ components in Go Fiber
 func Render(c *fiber.Ctx, component templ.Component) error {
 	c.Set("Content-Type", "text/html; charset=utf-8")
-	return component.Render(c.Context(), c.Response().BodyWriter())
+	return component.Render(c.UserContext(), c.Response().BodyWriter())
 }

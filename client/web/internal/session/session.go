@@ -153,7 +153,7 @@ func ParseToken(tokenString string) (*UserSession, error) {
 	return sess, nil
 }
 
-// resolveRole finds the most appropriate normalized role from claims.
+// resolveRole finds the most appropriate normalized role from claims, or "" when there is none.
 func resolveRole(c jwtClaims) string {
 	candidates := make([]string, 0, len(c.Roles)+len(c.RealmAccess.Roles)+1)
 	if c.Role != "" {
@@ -174,10 +174,9 @@ func resolveRole(c jwtClaims) string {
 		}
 	}
 
-	if len(candidates) > 0 && candidates[0] != "" {
-		return normalizeRole(candidates[0])
-	}
-	return "student"
+	// No recognized role means no access: treating it as a student would show portal pages to someone
+	// the API refuses anyway.
+	return ""
 }
 
 // normalizeRole standardizes downstream IAM role strings into web client role slugs.
@@ -194,11 +193,7 @@ func normalizeRole(rawRole string) string {
 	case "PARENT":
 		return "parent"
 	default:
-		lower := strings.ToLower(strings.TrimSpace(rawRole))
-		if lower == "" {
-			return "student"
-		}
-		return lower
+		return ""
 	}
 }
 

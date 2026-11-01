@@ -372,7 +372,7 @@ func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID strin
 	return year, nil
 }
 
-func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID, yearID string) error {
+func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.SetActiveAcademicYear(ctx, schoolID, yearID); err != nil {
 			return err
@@ -383,7 +383,7 @@ func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID, y
 	})
 }
 
-func (s *AcademicService) ListAcademicTerms(ctx context.Context, schoolID, academicYearID string) ([]*domain.AcademicTerm, error) {
+func (s *AcademicService) ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*domain.AcademicTerm, error) {
 	return s.repo.ListAcademicTerms(ctx, schoolID, academicYearID)
 }
 
@@ -462,7 +462,7 @@ func (s *AcademicService) CreateClass(ctx context.Context, schoolID string, dto 
 	return class, nil
 }
 
-func (s *AcademicService) ListSections(ctx context.Context, schoolID, classID string) ([]*domain.Section, error) {
+func (s *AcademicService) ListSections(ctx context.Context, schoolID string, classID string) ([]*domain.Section, error) {
 	return s.repo.ListSections(ctx, schoolID, classID)
 }
 
@@ -571,7 +571,7 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 // Curriculum / Class-Subject Mappings
 // -------------------------------------------------------------
 
-func (s *AcademicService) ListClassSubjectMappings(ctx context.Context, schoolID, classID, sectionID string) ([]*domain.ClassSubjectMapping, error) {
+func (s *AcademicService) ListClassSubjectMappings(ctx context.Context, schoolID string, classID string, sectionID string) ([]*domain.ClassSubjectMapping, error) {
 	return s.repo.ListClassSubjectMappings(ctx, schoolID, classID, sectionID)
 }
 

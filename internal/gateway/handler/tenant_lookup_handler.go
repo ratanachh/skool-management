@@ -7,7 +7,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"go.uber.org/zap"
 )
@@ -54,7 +54,7 @@ func (h *TenantLookupHandler) Lookup(c *fiber.Ctx) error {
 	case errors.Is(err, service.ErrTenantNotFound):
 		return response.Error(c, fiber.StatusNotFound, "School subdomain not found")
 	default:
-		pkgLogger.Error("Tenant lookup failed", zap.String("subdomain", subdomain), zap.Error(err))
+		logger.Error("Tenant lookup failed", zap.String("subdomain", subdomain), zap.Error(err))
 		return response.Error(c, fiber.StatusBadGateway, "Tenant service is unavailable")
 	}
 }

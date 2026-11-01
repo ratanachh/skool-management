@@ -300,7 +300,7 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadConfig: %v", err)
 		}
-		want := config.ProxyConfig{Timeout: 12 * time.Second, BreakerFailureThreshold: 5, BreakerOpenTimeout: 30 * time.Second, BreakerHalfOpenMaxRequests: 1}
+		want := config.ProxyConfig{TrustedProxies: "127.0.0.1,::1", Timeout: 12 * time.Second, BreakerFailureThreshold: 5, BreakerOpenTimeout: 30 * time.Second, BreakerHalfOpenMaxRequests: 1}
 		if cfg.Proxy != want {
 			t.Errorf("Proxy = %+v, want %+v", cfg.Proxy, want)
 		}
@@ -315,7 +315,7 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadConfig: %v", err)
 		}
-		want := config.ProxyConfig{Timeout: 3 * time.Second, BreakerFailureThreshold: 9, BreakerOpenTimeout: time.Minute, BreakerHalfOpenMaxRequests: 2}
+		want := config.ProxyConfig{TrustedProxies: "127.0.0.1,::1", Timeout: 3 * time.Second, BreakerFailureThreshold: 9, BreakerOpenTimeout: time.Minute, BreakerHalfOpenMaxRequests: 2}
 		if cfg.Proxy != want {
 			t.Errorf("Proxy = %+v, want %+v", cfg.Proxy, want)
 		}

@@ -110,7 +110,7 @@ func databaseViolation(err error) (status int, message string, ok bool) {
 	}
 }
 
-func Paginated(c *fiber.Ctx, data interface{}, total int64, page, pageSize int) error {
+func Paginated(c *fiber.Ctx, data interface{}, total int64, page int, pageSize int) error {
 	totalPages := 0
 	if pageSize > 0 {
 		totalPages = int((total + int64(pageSize) - 1) / int64(pageSize))

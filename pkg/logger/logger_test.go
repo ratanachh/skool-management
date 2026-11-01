@@ -34,10 +34,11 @@ func TestInitLogger(t *testing.T) {
 }
 
 func TestLevelsWriteToTheLogger(t *testing.T) {
-	core, logs := observer.New(zapcore.InfoLevel)
+	core, logs := observer.New(zapcore.DebugLevel)
 	logger.Log = zap.New(core)
 	t.Cleanup(func() { logger.Log = nil })
 
+	logger.Debug("a debug")
 	logger.Info("an info", zap.String("k", "v"))
 	logger.Warn("a warning")
 	logger.Error("an error")
@@ -45,7 +46,7 @@ func TestLevelsWriteToTheLogger(t *testing.T) {
 	want := []struct {
 		level   zapcore.Level
 		message string
-	}{{zapcore.InfoLevel, "an info"}, {zapcore.WarnLevel, "a warning"}, {zapcore.ErrorLevel, "an error"}}
+	}{{zapcore.DebugLevel, "a debug"}, {zapcore.InfoLevel, "an info"}, {zapcore.WarnLevel, "a warning"}, {zapcore.ErrorLevel, "an error"}}
 	got := logs.All()
 	if len(got) != len(want) {
 		t.Fatalf("entries = %d, want %d", len(got), len(want))
@@ -55,7 +56,7 @@ func TestLevelsWriteToTheLogger(t *testing.T) {
 			t.Errorf("entry %d = %s %q, want %s %q", i, got[i].Level, got[i].Message, w.level, w.message)
 		}
 	}
-	if got[0].ContextMap()["k"] != "v" {
+	if got[1].ContextMap()["k"] != "v" {
 		t.Errorf("fields = %v", got[0].ContextMap())
 	}
 }
@@ -63,6 +64,7 @@ func TestLevelsWriteToTheLogger(t *testing.T) {
 // Packages log from tests and tools that never called InitLogger.
 func TestLevelsAreSafeBeforeInit(t *testing.T) {
 	logger.Log = nil
+	logger.Debug("x")
 	logger.Info("x")
 	logger.Warn("x")
 	logger.Error("x")

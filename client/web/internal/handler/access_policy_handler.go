@@ -63,7 +63,7 @@ func (h *AuthHandler) beginTwoFactor(c *fiber.Ctx, data *domain.AuthData, subdom
 // @Description Renders the code step of a sign-in, with authenticator setup for a user who has none
 // @Router /login/2fa [get]
 func (h *AuthHandler) GetTwoFactor(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	challenge := c.Cookies(mfaChallengeCookie)
@@ -105,7 +105,7 @@ func (h *AuthHandler) GetTwoFactor(c *fiber.Ctx) error {
 // @Description Verifies the authenticator code and completes the sign-in
 // @Router /login/2fa [post]
 func (h *AuthHandler) PostTwoFactor(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)
@@ -152,7 +152,7 @@ func redirectToLogin(c *fiber.Ctx) error {
 // @Description Renders the parent registration request form for the school in ?subdomain=
 // @Router /register/parent [get]
 func (h *AuthHandler) GetParentRegistration(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)
@@ -168,7 +168,7 @@ func (h *AuthHandler) GetParentRegistration(c *fiber.Ctx) error {
 // @Description Requests a registration link and shows the same confirmation whether or not the details match
 // @Router /register/parent [post]
 func (h *AuthHandler) PostParentRegistration(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)
@@ -200,7 +200,7 @@ func (h *AuthHandler) PostParentRegistration(c *fiber.Ctx) error {
 // @Description Renders the account form opened from an emailed registration link
 // @Router /register/parent/confirm [get]
 func (h *AuthHandler) GetParentRegistrationConfirm(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)
@@ -216,7 +216,7 @@ func (h *AuthHandler) GetParentRegistrationConfirm(c *fiber.Ctx) error {
 // @Description Creates the parent account from an emailed registration link
 // @Router /register/parent/confirm [post]
 func (h *AuthHandler) PostParentRegistrationConfirm(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
 	defer cancel()
 
 	lang := langOf(c)

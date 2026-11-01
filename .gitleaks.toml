@@ -1,0 +1,17 @@
+# Secret scan of the current files, run in CI (see .github/workflows/ci.yml).
+title = "skool-management"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Values that look like secrets but aren't"
+regexTarget = "match"
+regexes = [
+  # AWS's public documentation example key.
+  '''AKIAIOSFODNN7EXAMPLE''',
+  # A doc comment in pkg/servicetoken.
+  '''token: HS256-signed''',
+]
+# Test files use fixed, fake secrets on purpose.
+paths = ['''_test\.go$''']

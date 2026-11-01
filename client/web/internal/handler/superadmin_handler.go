@@ -25,7 +25,7 @@ import (
 // @Description Renders super admin platform dashboard overview with real API metrics
 // @Router /superadmin [get]
 func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
@@ -108,7 +108,7 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 // @Success      200 {string} string "Rendered HTML fragment"
 // @Router       /superadmin/activities [get]
 func (h *PageHandler) SuperAdminActivities(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
@@ -231,7 +231,7 @@ func (h *PageHandler) SuperAdminClusterStream(c *fiber.Ctx) error {
 // @Description Renders tenant (school) management page with live school list from API
 // @Router /superadmin/tenants [get]
 func (h *PageHandler) SuperAdminTenants(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	// If requested via HTMX partial, return the table fragment directly
@@ -257,7 +257,7 @@ func (h *PageHandler) SuperAdminTenants(c *fiber.Ctx) error {
 // @Description Renders partial HTML fragment for tenant table and mobile cards
 // @Router /superadmin/tenants/table [get]
 func (h *PageHandler) SuperAdminTenantsTable(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getLangAndUser(c)
@@ -324,7 +324,7 @@ func filterTenants(tenants []domain.SchoolTenant, query string, plan string) []d
 // @Description Provisions a new school tenant via Gateway API
 // @Router /superadmin/tenants [post]
 func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getLangAndUser(c)
@@ -374,7 +374,7 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 // @Description Modifies tenant active/suspended status and returns updated row/card fragment
 // @Router /superadmin/tenants/{id}/status [patch]
 func (h *PageHandler) SuperAdminUpdateTenantStatus(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getLangAndUser(c)
@@ -436,7 +436,7 @@ func (h *PageHandler) SuperAdminUpdateTenantStatus(c *fiber.Ctx) error {
 // @Description Renders subscription management page
 // @Router /superadmin/subscriptions [get]
 func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
@@ -447,7 +447,7 @@ func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
 // @Description Renders platform logs page
 // @Router /superadmin/logs [get]
 func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 	_ = ctx
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
@@ -458,7 +458,7 @@ func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
 // @Description Renders platform settings page with live OpenAPI configuration
 // @Router /superadmin/settings [get]
 func (h *PageHandler) SuperAdminSettings(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
@@ -481,7 +481,7 @@ func (h *PageHandler) SuperAdminSettings(c *fiber.Ctx) error {
 // @Description Updates platform settings sections (General, Security, Storage, SMTP, SMS, Subscription, Features)
 // @Router /superadmin/settings [put]
 func (h *PageHandler) SuperAdminUpdateSettings(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getLangAndUser(c)
@@ -644,7 +644,7 @@ func formValues(c *fiber.Ctx, key string) []string {
 // @Description Activates or deactivates maintenance mode and returns updated banner
 // @Router /superadmin/maintenance [patch]
 func (h *PageHandler) SuperAdminToggleMaintenance(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang, _, _ := h.getLangAndUser(c)

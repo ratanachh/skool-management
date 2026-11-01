@@ -2,6 +2,7 @@ package academic_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http/httptest"
@@ -87,11 +88,11 @@ func TestTimetableHTTPHandler_SlotAssignmentAndGrid(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// Pre-seed Year, Class, Section, Subject, Period directly in mock
-	_ = repo.CreateAcademicYear(nil, &domain.AcademicYear{ID: "year-1", SchoolID: schoolID, Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true})
-	_ = repo.CreateClass(nil, &domain.GradeClass{ID: "class-1", SchoolID: schoolID, Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	_ = repo.CreateSection(nil, &domain.Section{ID: "sec-1", SchoolID: schoolID, ClassID: "class-1", Name: "A", Capacity: 30})
-	_ = repo.CreateSubject(nil, &domain.Subject{ID: "subj-1", SchoolID: schoolID, Code: "ENG-101", Name: "English", Type: domain.SubjectTypeCore, CreditHours: 4, WeeklyPeriods: 5})
-	_ = repo.CreatePeriod(nil, &domain.TimetablePeriod{ID: "p-1", SchoolID: schoolID, Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll})
+	_ = repo.CreateAcademicYear(context.Background(), &domain.AcademicYear{ID: "year-1", SchoolID: schoolID, Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true})
+	_ = repo.CreateClass(context.Background(), &domain.GradeClass{ID: "class-1", SchoolID: schoolID, Name: "Grade 10", Code: "G10", GradeLevel: 10})
+	_ = repo.CreateSection(context.Background(), &domain.Section{ID: "sec-1", SchoolID: schoolID, ClassID: "class-1", Name: "A", Capacity: 30})
+	_ = repo.CreateSubject(context.Background(), &domain.Subject{ID: "subj-1", SchoolID: schoolID, Code: "ENG-101", Name: "English", Type: domain.SubjectTypeCore, CreditHours: 4, WeeklyPeriods: 5})
+	_ = repo.CreatePeriod(context.Background(), &domain.TimetablePeriod{ID: "p-1", SchoolID: schoolID, Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll})
 
 	// 1. POST /api/v1/academic/timetable/slots
 	slotPayload := service.AssignSlotDTO{
@@ -133,9 +134,9 @@ func TestTeacherAcademicTools_HTTPHandler(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// Pre-seed
-	_ = repo.CreateAcademicYear(nil, &domain.AcademicYear{ID: "year-1", SchoolID: schoolID, Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true})
-	_ = repo.CreateClass(nil, &domain.GradeClass{ID: "class-1", SchoolID: schoolID, Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	_ = repo.CreateSubject(nil, &domain.Subject{ID: "subj-1", SchoolID: schoolID, Code: "BIO-101", Name: "Biology"})
+	_ = repo.CreateAcademicYear(context.Background(), &domain.AcademicYear{ID: "year-1", SchoolID: schoolID, Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true})
+	_ = repo.CreateClass(context.Background(), &domain.GradeClass{ID: "class-1", SchoolID: schoolID, Name: "Grade 10", Code: "G10", GradeLevel: 10})
+	_ = repo.CreateSubject(context.Background(), &domain.Subject{ID: "subj-1", SchoolID: schoolID, Code: "BIO-101", Name: "Biology"})
 
 	teacherID := "usr-teacher-bio"
 

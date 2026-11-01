@@ -1,3 +1,5 @@
+// Package config loads each service's settings from the environment and .env files, and refuses to
+// start a service whose settings are missing or unsafe.
 package config
 
 import (
@@ -68,6 +70,11 @@ type SMTPConfig struct {
 // per-service circuit breaker (see internal/gateway/service.ResilienceService). Zero values fall
 // back to the gateway's built-in defaults.
 type ProxyConfig struct {
+	// TrustedProxies lists the addresses (IPs or CIDRs, comma-separated) allowed to tell the gateway a
+	// client's IP in X-Forwarded-For, which means the web client (env TRUSTED_PROXIES). Anyone else
+	// could use that header to dodge the per-IP limits. Without the web client here, all its users
+	// count as one IP, which is why production requires it.
+	TrustedProxies             string        `mapstructure:"trusted_proxies"`
 	Timeout                    time.Duration `mapstructure:"timeout"`
 	BreakerFailureThreshold    int           `mapstructure:"breaker_failure_threshold"`
 	BreakerOpenTimeout         time.Duration `mapstructure:"breaker_open_timeout"`
@@ -274,6 +281,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("app_env", "APP_ENV")
 	_ = v.BindEnv("port", "PORT")
 	_ = v.BindEnv("web.allowed_origins", "CORS_ALLOWED_ORIGINS")
+	_ = v.BindEnv("proxy.trusted_proxies", "TRUSTED_PROXIES")
 	_ = v.BindEnv("database.url", "DATABASE_URL")
 	_ = v.BindEnv("database.max_connections", "DATABASE_MAX_CONNECTIONS")
 	_ = v.BindEnv("database.min_connections", "DATABASE_MIN_CONNECTIONS")
@@ -347,6 +355,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("smtp.from_name", "Skool")
 	v.SetDefault("smtp.starttls", false)
 
+	v.SetDefault("proxy.trusted_proxies", "127.0.0.1,::1")
 	v.SetDefault("proxy.timeout", "12s")
 	v.SetDefault("proxy.breaker_failure_threshold", 5)
 	v.SetDefault("proxy.breaker_open_timeout", "30s")
@@ -518,8 +527,48 @@ func (c *Config) Validate(serviceName ...string) error {
 		}
 	}
 
+	if c.AppEnv == "production" {
+		missing = append(missing, c.productionProblems(sName)...)
+	}
+
 	if len(missing) > 0 {
 		return fmt.Errorf("missing or invalid required properties:\n  • %s", strings.Join(missing, "\n  • "))
 	}
 	return nil
+}
+
+// productionProblems lists settings that work on a developer's machine but must not reach production:
+// values that are public in this repository, and defaults that assume everything runs on localhost.
+func (c *Config) productionProblems(service string) []string {
+	var problems []string
+	if strings.Contains(c.Internal.ServiceSecret, "dev-only") {
+		problems = append(problems, "internal.service_secret (INTERNAL_SERVICE_SECRET) is still the development value")
+	}
+	if strings.Contains(c.Database.URL, ":postgrespassword@") {
+		problems = append(problems, "database URL uses the development password")
+	}
+	switch service {
+	case "api-gateway":
+		if c.Storage.AccessKey == "minioadmin" || c.Storage.SecretKey == "minioadmin" {
+			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are still the default minioadmin")
+		}
+		if strings.TrimSpace(c.Proxy.TrustedProxies) == "" || c.Proxy.TrustedProxies == "127.0.0.1,::1" {
+			problems = append(problems, "proxy.trusted_proxies (TRUSTED_PROXIES) must name the web client, or all its users share one rate limit")
+		}
+		if strings.Contains(c.Web.BaseURL, "localhost") {
+			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")
+		}
+	case "auth-service":
+		if c.Auth.LoginHintSecret == "" || strings.Contains(c.Auth.LoginHintSecret, "dev-only") {
+			problems = append(problems, "auth.login_hint_secret (AUTH_LOGIN_HINT_SECRET) must be set to a real secret")
+		}
+		if strings.Contains(c.Web.BaseURL, "localhost") {
+			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")
+		}
+	case "notification-service":
+		if strings.Contains(c.Web.BaseURL, "localhost") {
+			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")
+		}
+	}
+	return problems
 }

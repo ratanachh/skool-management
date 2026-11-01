@@ -1,3 +1,4 @@
+// Package database connects services to PostgreSQL and applies their embedded schema migrations.
 package database
 
 import (
@@ -6,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/golang-migrate/migrate/v4"
-	_ "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/ratanachh/skool-management/pkg/logger"

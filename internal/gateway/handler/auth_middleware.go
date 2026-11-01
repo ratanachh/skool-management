@@ -5,7 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -21,17 +21,17 @@ func NewAuthMiddleware(auth *service.AuthService) fiber.Handler {
 			return c.Next()
 		}
 
-		identity, err := auth.Authenticate(c.Context(), c.Get("Authorization"))
+		identity, err := auth.Authenticate(c.UserContext(), c.Get("Authorization"))
 		if err != nil {
 			if errors.Is(err, service.ErrMissingCredentials) {
-				pkgLogger.Warn("Missing Authorization header: unauthorized access attempt", zap.String("path", path), zap.String("ip", c.IP()))
+				logger.Warn("Missing Authorization header: unauthorized access attempt", zap.String("path", path), zap.String("ip", c.IP()))
 				return response.Error(c, fiber.StatusUnauthorized, "Unauthorized: invalid credentials.")
 			}
 			if errors.Is(err, service.ErrNoRole) {
-				pkgLogger.Warn("Authenticated user has no recognized role", zap.Error(err), zap.String("path", path))
+				logger.Warn("Authenticated user has no recognized role", zap.Error(err), zap.String("path", path))
 				return response.Error(c, fiber.StatusForbidden, "Your account has no role assigned")
 			}
-			pkgLogger.Warn("JWT token validation failed", zap.Error(err), zap.String("path", path))
+			logger.Warn("JWT token validation failed", zap.Error(err), zap.String("path", path))
 			return response.Error(c, fiber.StatusUnauthorized, "Invalid or expired token")
 		}
 

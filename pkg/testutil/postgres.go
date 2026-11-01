@@ -1,9 +1,11 @@
+// Package testutil provides real dependencies for integration tests, started with Testcontainers.
 package testutil
 
 import (
 	"context"
 	"embed"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -13,6 +15,17 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
+
+// DockerUnavailable ends a test that needs Docker when a container wouldn't start. It skips the test
+// on a developer's machine, but fails it when REQUIRE_INTEGRATION_TESTS is set, as it is in CI, so a
+// run can't pass without having run the integration tests.
+func DockerUnavailable(t *testing.T, err error) {
+	t.Helper()
+	if os.Getenv("REQUIRE_INTEGRATION_TESTS") != "" {
+		t.Fatalf("integration test needs Docker: %v", err)
+	}
+	t.Skipf("Skipping integration test (Docker unavailable): %v", err)
+}
 
 // SetupTestPostgres initializes an isolated real PostgreSQL database using testcontainers-go
 // and applies the service's embedded golang-migrate database migrations.
@@ -32,7 +45,7 @@ func SetupTestPostgres(t *testing.T, migrationFS embed.FS) (*pgxpool.Pool, func(
 		),
 	)
 	if err != nil {
-		t.Skipf("Skipping testcontainers integration test (Docker daemon unavailable): %v", err)
+		DockerUnavailable(t, err)
 		return nil, func() {}
 	}
 

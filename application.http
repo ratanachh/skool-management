@@ -108,7 +108,7 @@ Content-Type: application/json
     client.log("Refreshed token for: " + response.body.data.user.username);
 %}
 
-### 2.8 Provision New User Account (Requires PermPeopleWrite)
+### 2.8 Provision New User Account (Requires PermMemberWrite)
 POST {{base_url}}/api/v1/auth/users
 Content-Type: application/json
 Authorization: Bearer {{access_token}}

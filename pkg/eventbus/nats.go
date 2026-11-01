@@ -9,7 +9,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
-	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
 )
 
@@ -125,7 +125,7 @@ func (b *NATSBus) Subscribe(ctx context.Context, streamName string, subjectFilte
 func handleDelivery(ctx context.Context, consumer string, msg jetstream.Msg, handler Handler) {
 	var evt Event
 	if err := json.Unmarshal(msg.Data(), &evt); err != nil {
-		pkgLogger.Error("eventbus: dropping message that is not a valid event",
+		logger.Error("eventbus: dropping message that is not a valid event",
 			zap.String("consumer", consumer), zap.String("subject", msg.Subject()), zap.Error(err))
 		_ = msg.Term()
 		return
@@ -138,7 +138,7 @@ func handleDelivery(ctx context.Context, consumer string, msg jetstream.Msg, han
 	}
 	fields := []zap.Field{zap.String("consumer", consumer), zap.String("event_id", evt.ID), zap.String("event_type", evt.Type), zap.Error(err)}
 	if errors.Is(err, ErrPermanent) {
-		pkgLogger.Error("eventbus: dropping event after a permanent handler failure", fields...)
+		logger.Error("eventbus: dropping event after a permanent handler failure", fields...)
 		_ = msg.Term()
 		return
 	}
@@ -148,12 +148,12 @@ func handleDelivery(ctx context.Context, consumer string, msg jetstream.Msg, han
 		delivered = meta.NumDelivered
 	}
 	if delivered >= MaxDeliveries {
-		pkgLogger.Error("eventbus: giving up on event after its last allowed delivery failed",
+		logger.Error("eventbus: giving up on event after its last allowed delivery failed",
 			append(fields, zap.Uint64("deliveries", delivered))...)
 		_ = msg.Term()
 		return
 	}
-	pkgLogger.Warn("eventbus: event handling failed, will retry",
+	logger.Warn("eventbus: event handling failed, will retry",
 		append(fields, zap.Uint64("deliveries", delivered), zap.Duration("retry_in", RetryDelay(delivered)))...)
 	_ = msg.NakWithDelay(RetryDelay(delivered))
 }

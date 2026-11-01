@@ -71,3 +71,28 @@ func TestGatewayProxyFallsBackToMockWhenOffline(t *testing.T) {
 		t.Errorf("expected Greenwood International School, got %+v", lookupResp.Data)
 	}
 }
+
+// The gateway trusts X-Forwarded-For from this server, so a browser must not be able to set it.
+func TestGatewayProxy_OverwritesAClaimedClientIP(t *testing.T) {
+	var got []string
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Values("X-Forwarded-For")
+	}))
+	defer gateway.Close()
+
+	app := fiber.New()
+	app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: gateway.URL}, nil))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
+	req.Header.Set("X-Forwarded-For", "198.51.100.77")
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+
+	// app.Test's connections come from 0.0.0.0.
+	if len(got) != 1 || got[0] != "0.0.0.0" {
+		t.Errorf("X-Forwarded-For at the gateway = %v, want only the connection's real address", got)
+	}
+}

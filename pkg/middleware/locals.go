@@ -16,6 +16,7 @@ const (
 	LocalTenantID          = "tenant_id"
 	LocalTenantSubdomain   = "tenant_subdomain"
 	LocalCustomPermissions = "custom_permissions"
+	LocalClientIP          = "client_ip"
 )
 
 func localString(c *fiber.Ctx, key string) string {
@@ -40,6 +41,15 @@ func TenantID(c *fiber.Ctx) string { return localString(c, LocalTenantID) }
 
 // TenantSubdomain returns the subdomain of the tenant the request is scoped to, or "" if unknown.
 func TenantSubdomain(c *fiber.Ctx) string { return localString(c, LocalTenantSubdomain) }
+
+// ClientIP returns the address the request really came from, as asserted by the gateway. Behind the
+// gateway c.IP() is only ever the gateway itself, so use this for anything recorded about the caller.
+func ClientIP(c *fiber.Ctx) string {
+	if ip := localString(c, LocalClientIP); ip != "" {
+		return ip
+	}
+	return c.IP()
+}
 
 // CustomPermissions returns the permissions granted to the caller beyond their role.
 func CustomPermissions(c *fiber.Ctx) []string {

@@ -23,7 +23,7 @@ const (
 // @Description Renders the forgot-password form, branded for the school in ?subdomain=
 // @Router /forgot-password [get]
 func (h *AuthHandler) GetForgotPassword(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	return Render(c, auth.ForgotPassword(h.cfg, h.lookupTenant(ctx, c.Query("subdomain")), langOf(c), false, ""))
@@ -33,7 +33,7 @@ func (h *AuthHandler) GetForgotPassword(c *fiber.Ctx) error {
 // @Description Requests a reset email through the gateway and shows the same confirmation whether or not the email has an account
 // @Router /forgot-password [post]
 func (h *AuthHandler) PostForgotPassword(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)
@@ -61,7 +61,7 @@ func (h *AuthHandler) PostForgotPassword(c *fiber.Ctx) error {
 // @Description Renders the set-new-password form for the user_id/code in an emailed reset link
 // @Router /reset-password [get]
 func (h *AuthHandler) GetResetPassword(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	tenantData := h.lookupTenant(ctx, c.Query("subdomain"))
@@ -77,7 +77,7 @@ func (h *AuthHandler) GetResetPassword(c *fiber.Ctx) error {
 // @Description Sets the new password through the gateway, then shows the sign-in link
 // @Router /reset-password [post]
 func (h *AuthHandler) PostResetPassword(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	lang := langOf(c)

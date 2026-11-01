@@ -59,9 +59,12 @@ func UserIdentityMiddleware(verifier TokenVerifier, gateway GatewayIdentityVerif
 			}
 		}
 
+		if asserted != nil && asserted.ClientIP != "" {
+			c.Locals(LocalClientIP, asserted.ClientIP)
+		}
+
 		var claims *iamclaims.TokenClaims
 		if authHeader := c.Get("Authorization"); authHeader != "" {
-			// Not c.Context(): deriving from fasthttp's RequestCtx races with server shutdown.
 			ctx, cancel := context.WithTimeout(c.UserContext(), identityVerifyTimeout)
 			verified, err := verifier.Verify(ctx, authHeader)
 			cancel()

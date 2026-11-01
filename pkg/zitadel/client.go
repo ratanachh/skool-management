@@ -75,7 +75,7 @@ type Client struct {
 // (baseURL still controls where the request is actually dialed). Needed whenever baseURL's own
 // hostname doesn't match Zitadel's registered ExternalDomain — see transport.go's doc comment
 // for why that's the normal case for any docker-network address, verified against a live instance. Pass "" to leave the Host header as Go's default (matching the request URL).
-func NewClient(baseURL, orgID, projectID, clientID, redirectURI string, tokens TokenSource, hostHeader string) *Client {
+func NewClient(baseURL string, orgID string, projectID string, clientID string, redirectURI string, tokens TokenSource, hostHeader string) *Client {
 	base := strings.TrimRight(baseURL, "/")
 	httpClient := newHTTPClient(10*time.Second, hostHeader)
 	noRedirect := newHTTPClient(10*time.Second, hostHeader)
@@ -113,7 +113,7 @@ func newPKCE() (*pkce, error) {
 
 // LoginDirectGrant authenticates a user by username/password, implementing the five-step
 // session-based flow described in the package doc comment (Zitadel has no direct ROPC grant).
-func (c *Client) LoginDirectGrant(ctx context.Context, username, password string) (*iamclaims.TokenResponse, error) {
+func (c *Client) LoginDirectGrant(ctx context.Context, username string, password string) (*iamclaims.TokenResponse, error) {
 	p, err := newPKCE()
 	if err != nil {
 		return nil, err
@@ -270,7 +270,7 @@ func (c *Client) createSessionFor(ctx context.Context, userCheck map[string]any)
 }
 
 // checkPassword adds a password check to an existing session (PATCH /v2/sessions/{id}).
-func (c *Client) checkPassword(ctx context.Context, sessionID, sessionToken, password string) (newSessionToken string, err error) {
+func (c *Client) checkPassword(ctx context.Context, sessionID string, sessionToken string, password string) (newSessionToken string, err error) {
 	body := map[string]any{
 		"checks": map[string]any{
 			"password": map[string]any{"password": password},
@@ -292,7 +292,7 @@ type finalizeAuthRequestResponse struct {
 // finalizeAuthRequest attaches an authenticated session to a pending auth request
 // (POST /v2/oidc/auth_requests/{authRequestId}) and extracts the authorization code from the
 // resulting callback URL.
-func (c *Client) finalizeAuthRequest(ctx context.Context, authRequestID, sessionID, sessionToken string) (string, error) {
+func (c *Client) finalizeAuthRequest(ctx context.Context, authRequestID string, sessionID string, sessionToken string) (string, error) {
 	body := map[string]any{
 		"session": map[string]any{
 			"sessionId":    sessionID,
@@ -318,7 +318,7 @@ func (c *Client) finalizeAuthRequest(ctx context.Context, authRequestID, session
 
 // exchangeCode exchanges a standard OAuth2 authorization code (with its matching PKCE verifier)
 // for tokens via the ordinary /oauth/v2/token authorization_code grant.
-func (c *Client) exchangeCode(ctx context.Context, code, verifier string) (*iamclaims.TokenResponse, error) {
+func (c *Client) exchangeCode(ctx context.Context, code string, verifier string) (*iamclaims.TokenResponse, error) {
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
@@ -407,7 +407,7 @@ func (c *Client) doToken(ctx context.Context, form url.Values) (*iamclaims.Token
 //
 // The role is also granted on the client's project (EnsureUserGrant), so it shows under the
 // user's Authorizations in the Zitadel Console. Metadata stays the source the backend reads.
-func (c *Client) EnsureUser(ctx context.Context, username, email, firstName, lastName, password string, role string, attributes map[string]any) (string, error) {
+func (c *Client) EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error) {
 	if existing, err := c.GetUserByUsername(ctx, "", username); err == nil && existing != nil {
 		if id, ok := existing["userId"].(string); ok && id != "" {
 			if err := c.EnsureUserGrant(ctx, id, role); err != nil {
@@ -489,7 +489,7 @@ func (c *Client) EnsureUserGrant(ctx context.Context, userID string, roleKey str
 // research) — verify these two sub-shapes against a live instance before relying on this in
 // production; everything else (endpoint path, username/email/metadata top-level fields) is
 // confirmed from official docs.
-func (c *Client) createUser(ctx context.Context, username, email, firstName, lastName, password string) (string, error) {
+func (c *Client) createUser(ctx context.Context, username string, email string, firstName string, lastName string, password string) (string, error) {
 	body := map[string]any{
 		"username": username,
 		"profile": map[string]any{
@@ -664,7 +664,7 @@ func (c *Client) GetUser(ctx context.Context, userID string) (map[string]any, er
 // unnoticed until it showed up repeatedly in auth-service's startup logs. The adminToken
 // parameter is accepted for IdentityClient interface parity but is ignored here — this Client
 // manages its own service-user token internally.
-func (c *Client) GetUserByUsername(ctx context.Context, adminToken, username string) (map[string]any, error) {
+func (c *Client) GetUserByUsername(ctx context.Context, adminToken string, username string) (map[string]any, error) {
 	_ = adminToken
 	body := map[string]any{
 		"queries": []map[string]any{
@@ -685,7 +685,7 @@ func (c *Client) GetUserByUsername(ctx context.Context, adminToken, username str
 
 // doJSON POSTs/PATCHes a JSON body to the Zitadel API with the service-user bearer token and
 // decodes the JSON response, wrapping errors with %w for traceability.
-func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {
+func (c *Client) doJSON(ctx context.Context, method string, path string, body any, out any) error {
 	token, err := c.tokens.Token(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to obtain service account token: %w", err)

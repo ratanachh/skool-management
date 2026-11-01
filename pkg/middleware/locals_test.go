@@ -9,6 +9,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
 func TestLocalAccessors(t *testing.T) {
@@ -69,6 +70,72 @@ func TestLocalAccessors(t *testing.T) {
 				t.Fatal(err)
 			}
 			resp.Body.Close()
+		})
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	gateway := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject)
+	sign := func(t *testing.T, id servicetoken.Identity) string {
+		t.Helper()
+		token, err := gateway.SignIdentity("member-service", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	tests := []struct {
+		name    string
+		headers func(t *testing.T) map[string]string
+		want    string
+	}{
+		{
+			name: "the gateway's assertion wins",
+			headers: func(t *testing.T) map[string]string {
+				return map[string]string{servicetoken.GatewayHeader: sign(t, servicetoken.Identity{ClientIP: "203.0.113.7"})}
+			},
+			want: "203.0.113.7",
+		},
+		{
+			name: "a header can't claim one",
+			headers: func(*testing.T) map[string]string {
+				return map[string]string{"X-Forwarded-For": "198.51.100.1", "X-Client-IP": "198.51.100.1"}
+			},
+			want: "0.0.0.0",
+		},
+		{
+			name: "a forged assertion is ignored on a public route",
+			headers: func(t *testing.T) map[string]string {
+				forged, err := servicetoken.NewSigner(identityTestSecret, "finance-service").SignIdentity("member-service", servicetoken.Identity{ClientIP: "198.51.100.1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return map[string]string{servicetoken.GatewayHeader: forged}
+			},
+			want: "0.0.0.0",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetoken.NewVerifier(identityTestSecret, "member-service")))
+			var got string
+			app.Get("/api/v1/auth/login", func(c *fiber.Ctx) error {
+				got = middleware.ClientIP(c)
+				return nil
+			})
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/login", nil)
+			for k, v := range tt.headers(t) {
+				req.Header.Set(k, v)
+			}
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if got != tt.want {
+				t.Errorf("ClientIP = %q, want %q", got, tt.want)
+			}
 		})
 	}
 }
