@@ -88,7 +88,7 @@ type StaffMember struct {
 	EmergencyContact *EmergencyContact `json:"emergency_contact,omitempty"`
 	KYCDocuments     []KYCDocument     `json:"kyc_documents,omitempty"`
 	Status           StaffStatus       `json:"status"`
-	// Bank disbursement details (Phase 5.3 payroll): used to build the batch bank-transfer export.
+	// Bank disbursement details (payroll): used to build the batch bank-transfer export.
 	BankAccountHolderName string    `json:"bank_account_holder_name,omitempty"`
 	BankAccountNumber     string    `json:"bank_account_number,omitempty"`
 	BankName              string    `json:"bank_name,omitempty"`

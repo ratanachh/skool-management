@@ -17,7 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestPostgresFinanceIntegration_WithTestcontainers exercises the full Phase 5.1 fee/invoicing flow
+// TestPostgresFinanceIntegration_WithTestcontainers exercises the full fee/invoicing flow
 // (fee structure definition, batch invoice generation with discounts, offline & online payment
 // collection, cancellation, and financial reporting) against a real PostgreSQL container with
 // migrations applied — verifying the transactional invoice+line-item writes, unique constraint on

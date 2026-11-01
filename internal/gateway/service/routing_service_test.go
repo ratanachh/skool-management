@@ -7,7 +7,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 )
 
-// TestIsAssessmentScopedChildPath verifies the Phase 4 "/parent/children/:studentId/..." routing
+// TestIsAssessmentScopedChildPath verifies the "/parent/children/:studentId/..." routing
 // split between member-service (identity, leave-requests, ptm-appointments) and assessment-service
 // (attendance, homework, exams, report-cards) resolves correctly for every known sub-resource,
 // including a false-positive guard for a student ID that happens to contain a lookalike substring.

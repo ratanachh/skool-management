@@ -19,7 +19,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestPostgresBillingIntegration_WithTestcontainers exercises the full Phase 5.2 platform billing
+// TestPostgresBillingIntegration_WithTestcontainers exercises the full platform billing
 // flow (subscription creation, coupon redemption, proration on plan change, dunning-driven
 // suspension, and payment-driven reactivation) against a real PostgreSQL container with migrations
 // applied — the same database/migration set internal/tenant and internal/platform already share,

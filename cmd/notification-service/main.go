@@ -124,11 +124,8 @@ func main() {
 // handleMemberEvent reacts to member-service's domain events (student/staff/leave lifecycle) and
 // payroll's by creating an in-app announcement. Unknown event types are acknowledged and
 // ignored rather than treated as an error, so future event types never block this consumer.
-//
-// Known limitation: CreateAnnouncement is not idempotent, and JetStream delivery is at-least-once,
-// so a redelivery after a crash/Nak could create a duplicate announcement. The real fix (a
-// processed_events(event_id, consumer_name) dedup table checked before processing) is a follow-up,
-// not part of this pass.
+// Redelivered events are dropped by the inbox wrapping this handler (see main), since
+// CreateAnnouncement itself isn't idempotent.
 func handleMemberEvent(ctx context.Context, commSvc *service.CommunicationService, evt eventbus.Event) error {
 	switch evt.Type {
 	case "member.staff.leave.approved.v1":

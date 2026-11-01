@@ -11,7 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
-// PortalHTTPHandler exposes self-service endpoints backing the Phase 4 Student & Parent Portals,
+// PortalHTTPHandler exposes self-service endpoints backing the Student & Parent Portals,
 // plus the internal ownership-resolution endpoint consumed by other microservices.
 type PortalHTTPHandler struct {
 	svc *service.MemberService

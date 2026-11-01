@@ -1277,7 +1277,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 16. Student Portal (/api/v1/student) — Phase 4
+# 16. Student Portal (/api/v1/student)
 # ==============================================================================
 # Log in via 2.4 (Login as Student) first so {{access_token}} carries the STUDENT role.
 
@@ -1339,7 +1339,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 17. Parent Portal (/api/v1/parent) — Phase 4
+# 17. Parent Portal (/api/v1/parent)
 # ==============================================================================
 # Log in via 2.5 (Login as Parent) first so {{access_token}} carries the PARENT role.
 
@@ -1411,7 +1411,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 18. Teacher / School Admin: Portal Request Review — Phase 4
+# 18. Teacher / School Admin: Portal Request Review
 # ==============================================================================
 # Log in via 2.2 (School Admin) or 2.3 (Teacher) first.
 
@@ -1448,7 +1448,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 19. Fee Structures & Discounts (/api/v1/fee-structures, /api/v1/discounts) — Phase 5.1
+# 19. Fee Structures & Discounts (/api/v1/fee-structures, /api/v1/discounts)
 # ==============================================================================
 # Log in via 2.2 (School Admin) first.
 
@@ -1541,7 +1541,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 20. Invoicing, Payments & Financial Reporting (/api/v1/invoices, /api/v1/payments, /api/v1/finance-reports) — Phase 5.1
+# 20. Invoicing, Payments & Financial Reporting (/api/v1/invoices, /api/v1/payments, /api/v1/finance-reports)
 # ==============================================================================
 
 ### 20.1 Batch-Generate Invoices for a Class
@@ -1657,7 +1657,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 21. Student & Parent Portal: My Fee Invoices (/api/v1/student/invoices, /api/v1/parent/children) — Phase 5.1
+# 21. Student & Parent Portal: My Fee Invoices (/api/v1/student/invoices, /api/v1/parent/children)
 # ==============================================================================
 
 ### 21.1 List My Invoices (Student)
@@ -1682,7 +1682,7 @@ X-Tenant-ID: {{tenant_id}}
 
 
 # ==============================================================================
-# 22. Subscription Plans & Coupons (/api/v1/plans, /api/v1/coupons) — Phase 5.2
+# 22. Subscription Plans & Coupons (/api/v1/plans, /api/v1/coupons)
 # ==============================================================================
 # Log in via 2.1 (Super Admin) first — platform billing is Super Admin only.
 
@@ -1769,7 +1769,7 @@ Authorization: Bearer {{access_token}}
 
 
 # ==============================================================================
-# 23. Tenant Subscriptions, Billing & Dunning (/api/v1/subscriptions, /api/v1/billing) — Phase 5.2
+# 23. Tenant Subscriptions, Billing & Dunning (/api/v1/subscriptions, /api/v1/billing)
 # ==============================================================================
 
 ### 23.1 Start a Tenant Subscription (with a coupon and trial)
@@ -1881,7 +1881,7 @@ POST {{base_url}}/api/v1/billing/invoices/refresh-overdue
 Authorization: Bearer {{access_token}}
 
 # =============================================================================
-# 24. Phase 5.3: Staff Payroll Management (School Admin; staff self-service = TEACHER)
+# 24. Staff Payroll Management (School Admin; staff self-service = TEACHER)
 # =============================================================================
 
 ### 24.1 Define a Staff Salary Structure (supersedes any prior active structure)

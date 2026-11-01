@@ -8,7 +8,7 @@ import (
 )
 
 // PortalService composes existing attendance and assessment use-cases into the aggregated views
-// the Student & Parent Portal endpoints need (Phase 4), keeping that orchestration in the
+// the Student & Parent Portal endpoints need, keeping that orchestration in the
 // application layer instead of the HTTP handler adapter.
 type PortalService struct {
 	assessmentSvc *AssessmentService

@@ -13,3 +13,6 @@ docs
 # has its own, and they must never be committed.
 deployments/zitadel-shared/*
 !deployments/zitadel-shared/.gitkeep
+
+# Build output from air (make dev).
+/client/web/tmp/

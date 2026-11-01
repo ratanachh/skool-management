@@ -67,9 +67,8 @@ func main() {
 	_ = platformSvc.SyncInitialPlatformSettings(ctx)
 	platformHandler := platformHandlerPkg.NewPlatformHandler(platformSvc)
 
-	// Phase 5.2: Platform Billing & Subscriptions — a bounded context hosted in this same binary
-	// and database, exactly like internal/platform above, since it exists purely to bill the
-	// tenants this service already owns.
+	// Billing is hosted in this same binary and database, like internal/platform above, since it
+	// exists purely to bill the tenants this service already owns.
 	billingRepo, err := billingInfra.NewPostgresBillingRepository(rt.DB.Pool)
 	if err != nil {
 		log.Fatalf("Failed to initialize PostgreSQL billing repository: %v", err)

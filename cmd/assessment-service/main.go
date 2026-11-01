@@ -74,7 +74,6 @@ func main() {
 	assessmentHandler := handler.NewAssessmentHTTPHandler(assessmentSvc)
 	assessmentHandler.RegisterRoutes(api)
 
-	// Register Phase 4 Student & Parent Portal Route Handlers
 	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
 	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
 	portalHandler := handler.NewPortalHTTPHandler(assessmentSvc, portalSvc, memberSvcClient)

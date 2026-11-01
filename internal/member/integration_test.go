@@ -176,7 +176,7 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 	}
 }
 
-// TestPostgresMemberPortalIntegration_WithTestcontainers exercises the Phase 4 Student & Parent
+// TestPostgresMemberPortalIntegration_WithTestcontainers exercises the Student & Parent
 // Portal flow (identity resolution, leave requests, PTM appointments) end-to-end against a real
 // PostgreSQL container with migrations applied, verifying the new schema and SQL are correct.
 func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {

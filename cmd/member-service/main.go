@@ -50,10 +50,9 @@ func main() {
 
 	memberSvc := service.NewMemberService(repo, repo, rt.Outbox)
 
-	// Phase 5.3: Staff Payroll Management — a bounded context hosted in this same binary and
-	// database, exactly like internal/billing lives in tenant-service, since it exists purely to
-	// pay the staff this service already owns. It shares the outbox_events table above (same
-	// database, no separate migration needed).
+	// Payroll is hosted in this same binary and database, like internal/billing in tenant-service,
+	// since it exists purely to pay the staff this service already owns. It shares this database's
+	// outbox_events table, so it needs no migration of its own.
 	payrollRepo, err := payrollInfra.NewPostgresPayrollRepository(rt.DB.Pool)
 	if err != nil {
 		log.Fatalf("Failed to initialize PostgreSQL payroll repository: %v", err)
@@ -87,10 +86,8 @@ func main() {
 	// Register HTTP Route Handlers
 	httpHandler.RegisterRoutes(api)
 
-	// Register Phase 4 Student & Parent Portal Route Handlers
 	portalHandler.RegisterRoutes(api)
 
-	// Register Phase 5.3 Staff Payroll Route Handlers
 	salaryHandler.RegisterRoutes(api)
 	payrollHandler.RegisterRoutes(api)
 
