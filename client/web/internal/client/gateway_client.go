@@ -2,6 +2,7 @@ package client
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -123,11 +124,68 @@ func (c *GatewayClient) HTTPClient() *http.Client {
 	return http.DefaultClient
 }
 
+// isBinaryContentType returns true if the content-type corresponds to binary or multipart media.
+func isBinaryContentType(contentType string) bool {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if ct == "" {
+		return false
+	}
+	if idx := strings.Index(ct, ";"); idx != -1 {
+		ct = strings.TrimSpace(ct[:idx])
+	}
+	return strings.HasPrefix(ct, "multipart/") ||
+		strings.HasPrefix(ct, "image/") ||
+		strings.HasPrefix(ct, "video/") ||
+		strings.HasPrefix(ct, "audio/") ||
+		ct == "application/octet-stream" ||
+		ct == "application/pdf" ||
+		ct == "application/zip" ||
+		ct == "application/gzip" ||
+		ct == "application/x-tar"
+}
+
+func dumpGatewayRequest(req *http.Request) string {
+	if isBinaryContentType(req.Header.Get("Content-Type")) {
+		dump, err := httputil.DumpRequestOut(req, false)
+		if err != nil {
+			return fmt.Sprintf("%s %s (failed to dump request headers: %v)", req.Method, req.URL, err)
+		}
+		if req.ContentLength > 0 {
+			return fmt.Sprintf("%s\r\n[binary content: %d bytes]", strings.TrimRight(string(dump), "\r\n"), req.ContentLength)
+		}
+		return fmt.Sprintf("%s\r\n[binary content]", strings.TrimRight(string(dump), "\r\n"))
+	}
+	dump, err := httputil.DumpRequestOut(req, true)
+	if err != nil {
+		hdrDump, _ := httputil.DumpRequestOut(req, false)
+		return string(hdrDump)
+	}
+	return string(dump)
+}
+
+func dumpGatewayResponse(resp *http.Response) string {
+	if isBinaryContentType(resp.Header.Get("Content-Type")) {
+		dump, err := httputil.DumpResponse(resp, false)
+		if err != nil {
+			return fmt.Sprintf("HTTP %d (failed to dump response headers: %v)", resp.StatusCode, err)
+		}
+		if resp.ContentLength > 0 {
+			return fmt.Sprintf("%s\r\n[binary content: %d bytes]", strings.TrimRight(string(dump), "\r\n"), resp.ContentLength)
+		}
+		return fmt.Sprintf("%s\r\n[binary content]", strings.TrimRight(string(dump), "\r\n"))
+	}
+	dump, err := httputil.DumpResponse(resp, true)
+	if err != nil {
+		hdrDump, _ := httputil.DumpResponse(resp, false)
+		return string(hdrDump)
+	}
+	return string(dump)
+}
+
 // Do executes an HTTP request through the Gateway client with optional debug logging.
 func (c *GatewayClient) Do(req *http.Request) (*http.Response, error) {
 	if c.cfg != nil && c.cfg.DebugMode {
-		reqDump, _ := httputil.DumpRequestOut(req, true)
-		log.Printf("\n--- GATEWAY REQUEST ---\n%s\n-----------------------\n", string(reqDump))
+		log.Printf("\n--- GATEWAY REQUEST ---\n%s\n-----------------------\n", dumpGatewayRequest(req))
 	}
 
 	cli := c.HTTPClient()
@@ -140,8 +198,7 @@ func (c *GatewayClient) Do(req *http.Request) (*http.Response, error) {
 	}
 
 	if c.cfg != nil && c.cfg.DebugMode {
-		respDump, _ := httputil.DumpResponse(resp, true)
-		log.Printf("\n--- GATEWAY RESPONSE ---\n%s\n------------------------\n", string(respDump))
+		log.Printf("\n--- GATEWAY RESPONSE ---\n%s\n------------------------\n", dumpGatewayResponse(resp))
 	}
 
 	return resp, nil

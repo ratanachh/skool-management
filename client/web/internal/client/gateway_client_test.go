@@ -1,8 +1,10 @@
 package client_test
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -90,6 +92,55 @@ func TestGatewayClient_Do_TransportAndDebug(t *testing.T) {
 		_, err = gc.Do(req)
 		if err == nil {
 			t.Fatal("expected connection error, got nil")
+		}
+	})
+
+	t.Run("Logs binary content as binary instead of raw bytes", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		origOutput := log.Writer()
+		log.SetOutput(&logBuf)
+		defer log.SetOutput(origOutput)
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRsecretbinarydata"))
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClient(&config.Config{
+			GatewayURL: server.URL,
+			DebugMode:  true,
+		}, nil)
+
+		reqBody := []byte("--boundary\r\nContent-Disposition: form-data; name=\"logo\"; filename=\"test.png\"\r\nContent-Type: image/png\r\n\r\n\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDRbinaryupload\r\n--boundary--\r\n")
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, server.URL+"/api/v1/assets/upload", bytes.NewReader(reqBody))
+		if err != nil {
+			t.Fatalf("failed to create request: %v", err)
+		}
+		req.Header.Set("Content-Type", "multipart/form-data; boundary=boundary")
+
+		resp, err := gc.Do(req)
+		if err != nil {
+			t.Fatalf("unexpected error executing binary request: %v", err)
+		}
+		defer resp.Body.Close()
+
+		logs := logBuf.String()
+		if !strings.Contains(logs, "--- GATEWAY REQUEST ---") {
+			t.Errorf("logs missing GATEWAY REQUEST: %s", logs)
+		}
+		if !strings.Contains(logs, "[binary content") {
+			t.Errorf("expected request to log binary content placeholder, got: %s", logs)
+		}
+		if strings.Contains(logs, "binaryupload") {
+			t.Errorf("logs should not contain raw binary payload of request")
+		}
+		if !strings.Contains(logs, "--- GATEWAY RESPONSE ---") {
+			t.Errorf("logs missing GATEWAY RESPONSE: %s", logs)
+		}
+		if strings.Contains(logs, "secretbinarydata") {
+			t.Errorf("logs should not contain raw binary payload of response")
 		}
 	})
 }
