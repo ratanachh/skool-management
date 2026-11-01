@@ -68,6 +68,8 @@ func main() {
 		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),
 		registrationMailer,
 	)
+	authSvc.UseSecurityPolicy(platformSettings)
+	authSvc.UseFeatureFlags(platformSettings)
 	// Own timeout, not the setup ctx above: by this point DB connect + migrations + NATS stream
 	// setup may have already consumed most of that budget, and provisioning several demo users
 	// against a remote IAM (especially Zitadel's multi-step session/user-creation calls) needs

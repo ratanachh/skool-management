@@ -280,8 +280,9 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 			<!-- TAB 2: Security & IAM -->
 			<div x-show="activeTab === 'security'" class="space-y-6">
 				@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.settings.security.subtitle")) {
-					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+					<form onsubmit="confirmMFAChange(event, this)" hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
 						<input type="hidden" name="section" value="security"/>
+						<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.enforcementHelp") }</p>
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 							<div>
 								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.minPasswordLength") }</label>
@@ -301,11 +302,12 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 							</div>
 							<div class="sm:col-span-2">
 								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.security.mfaPolicy") }</label>
-								<select name="mfa_enforcement" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+								<select name="mfa_enforcement" data-saved={ settings.Security.MFAEnforcement } data-confirm={ i18n.T(lang, "superadmin.settings.security.mfaConfirm") } class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
 									<option value="OPTIONAL" selected?={ settings.Security.MFAEnforcement == "OPTIONAL" }>{ i18n.T(lang, "superadmin.settings.security.mfaOptional") }</option>
 									<option value="REQUIRED_FOR_ADMINS" selected?={ settings.Security.MFAEnforcement == "REQUIRED_FOR_ADMINS" }>{ i18n.T(lang, "superadmin.settings.security.mfaAdmins") }</option>
 									<option value="REQUIRED_FOR_ALL" selected?={ settings.Security.MFAEnforcement == "REQUIRED_FOR_ALL" }>{ i18n.T(lang, "superadmin.settings.security.mfaAll") }</option>
 								</select>
+								<p class="mt-1.5 text-xs text-amber-300">{ i18n.T(lang, "superadmin.settings.security.mfaWarning") }</p>
 							</div>
 						</div>
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-white/5">
@@ -344,6 +346,7 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 				@ui.Card(i18n.T(lang, "superadmin.settings.storage.title"), i18n.T(lang, "superadmin.settings.storage.subtitle")) {
 					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
 						<input type="hidden" name="section" value="storage"/>
+						@ui.NotActiveNote(lang, domain.NotActiveStorage)
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 							<div>
 								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.storage.provider") }</label>
@@ -456,6 +459,7 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 				@ui.Card(i18n.T(lang, "superadmin.settings.comms.smsTitle"), i18n.T(lang, "superadmin.settings.comms.smsSubtitle")) {
 					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
 						<input type="hidden" name="section" value="sms"/>
+						@ui.NotActiveNote(lang, domain.NotActiveSMS)
 						<div class="flex items-center justify-between pb-3 border-b border-white/5">
 							<div>
 								<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.comms.enableSms") }</div>
@@ -504,7 +508,9 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 								<input type="number" name="default_trial_days" value={ fmt.Sprintf("%d", settings.Subscription.DefaultTrialDays) } min="1" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required/>
 							</div>
 							<div>
-								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.gracePeriod") }</label>
+								<label class="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5">{ i18n.T(lang, "superadmin.settings.quotas.gracePeriod") }
+									@ui.NotActiveBadge(lang, domain.NotActiveGracePeriod)
+								</label>
 								<input type="number" name="grace_period_days" value={ fmt.Sprintf("%d", settings.Subscription.GracePeriodDays) } min="0" class="w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500" required/>
 							</div>
 							<div>
@@ -540,6 +546,7 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 				@ui.Card(i18n.T(lang, "superadmin.settings.maintenance.drTitle"), i18n.T(lang, "superadmin.settings.maintenance.drSubtitle")) {
 					<form hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
 						<input type="hidden" name="section" value="backup_schedule"/>
+						@ui.NotActiveNote(lang, domain.NotActiveBackups)
 						<div class="flex items-center justify-between pb-3 border-b border-white/5">
 							<div>
 								<div class="text-sm font-medium text-white">{ i18n.T(lang, "superadmin.settings.maintenance.enableSnapshots") }</div>
@@ -586,7 +593,12 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 							for k, v := range settings.FeatureFlags {
 								<label class="p-4 bg-zinc-900/60 rounded-xl border border-white/5 flex items-center justify-between cursor-pointer hover:border-white/10 transition-colors">
 									<div>
-										<div class="text-sm font-medium text-white">{ strings.ReplaceAll(strings.TrimPrefix(k, "enable_"), "_", " ") }</div>
+										<div class="text-sm font-medium text-white">
+											{ strings.ReplaceAll(strings.TrimPrefix(k, "enable_"), "_", " ") }
+											if domain.FeatureFlagNotActive(k) {
+												@ui.NotActiveBadge(lang, domain.NotActiveFeatureFlagTip)
+											}
+										</div>
 										<div class="text-xs text-zinc-500 font-mono">{ k }</div>
 									</div>
 									<input type="checkbox" name={ k } value="true" checked?={ v } class="w-4 h-4 accent-rose-600 rounded"/>

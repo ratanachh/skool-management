@@ -10307,6 +10307,44 @@
                 }
             }
         },
+        "/platform/info": {
+            "get": {
+                "description": "Returns the platform's name, tagline, support contact, logo, favicon and legal links, for sign-in pages and email.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Get Public Platform Information",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.PublicInfoDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/platform/maintenance": {
             "patch": {
                 "security": [
@@ -10410,7 +10448,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/domain.MaintenanceConfig"
+                                            "$ref": "#/definitions/service.PublicMaintenanceDTO"
                                         }
                                     }
                                 }
@@ -16128,6 +16166,10 @@
                 "last_login_at": {
                     "type": "string"
                 },
+                "locked_until": {
+                    "description": "LockedUntil is when a lock ends on its own. Nil means it lasts until a password reset.",
+                    "type": "string"
+                },
                 "role": {
                     "$ref": "#/definitions/rbac.Role"
                 },
@@ -16747,6 +16789,10 @@
                 },
                 "refresh_token": {
                     "type": "string"
+                },
+                "session_expires_in": {
+                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy sets a limit. Tokens can outlive it, but refreshing them stops working.",
+                    "type": "integer"
                 },
                 "token_type": {
                     "type": "string"
@@ -17904,6 +17950,62 @@
                     "type": "string"
                 },
                 "target_section_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.PublicInfoDTO": {
+            "type": "object",
+            "properties": {
+                "date_format": {
+                    "description": "How the platform shows dates and which languages it offers.",
+                    "type": "string"
+                },
+                "default_language": {
+                    "type": "string"
+                },
+                "favicon_url": {
+                    "type": "string"
+                },
+                "logo_url": {
+                    "type": "string"
+                },
+                "platform_name": {
+                    "type": "string"
+                },
+                "platform_tagline": {
+                    "type": "string"
+                },
+                "privacy_policy_url": {
+                    "type": "string"
+                },
+                "support_email": {
+                    "type": "string"
+                },
+                "support_phone": {
+                    "type": "string"
+                },
+                "supported_languages": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "terms_of_service_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.PublicMaintenanceDTO": {
+            "type": "object",
+            "properties": {
+                "estimated_end_at": {
+                    "type": "string"
+                },
+                "is_active": {
+                    "type": "boolean"
+                },
+                "notice_message": {
                     "type": "string"
                 }
             }

@@ -16,6 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/health"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
@@ -35,6 +36,7 @@ type GatewayServer struct {
 	tenantLookup *service.TenantLookupService
 	tenantIDs    handler.TenantIDResolver
 	assets       *service.AssetService
+	policies     *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.Signer
 }
@@ -97,6 +99,12 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		privateBucket = "skool-private"
 	}
 
+	identitySigner := servicetoken.NewSigner(cfg.Internal.ServiceSecret, servicetoken.GatewaySubject)
+	policies := service.NewPlatformPolicyService(platformclient.NewClient(routing.TenantBaseURL(), identitySigner))
+
+	tenantLookup := service.NewTenantLookupService(resolver)
+	tenantLookup.UseFeatures(policies)
+
 	var assetSvc *service.AssetService
 	if storageCli != nil {
 		assetSvc = service.NewAssetService(storageCli, service.AssetServiceConfig{
@@ -105,6 +113,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 			PresignedTTL:       cfg.Storage.PresignedTTL,
 			MaxSmallUploadSize: cfg.Storage.MaxSmallUploadSize,
 			MaxLargeUploadSize: cfg.Storage.MaxLargeUploadSize,
+			UploadRules:        policies,
 		})
 	}
 
@@ -115,11 +124,12 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		resilience:   resilience,
 		docs:         service.NewDocsService(),
 		auth:         service.NewAuthService(newTokenValidator(cfg)),
-		tenantLookup: service.NewTenantLookupService(resolver),
+		tenantLookup: tenantLookup,
 		tenantIDs:    resolver,
 		assets:       assetSvc,
 
-		identitySigner: servicetoken.NewSigner(cfg.Internal.ServiceSecret, servicetoken.GatewaySubject),
+		policies:       policies,
+		identitySigner: identitySigner,
 	}
 }
 
@@ -170,6 +180,8 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 
 	api := s.app.Group("/api/v1")
 	api.Use(handler.NewAuthMiddleware(s.auth))
+	api.Use(handler.NewMaintenanceMiddleware(s.policies))
+	api.Use(handler.NewParentPortalMiddleware(s.policies))
 	// Swagger's basePath is /api/v1, so the documented probe routes resolve here too.
 	api.Get("/health", probes.Live)
 	api.Get("/ready", probes.Ready)

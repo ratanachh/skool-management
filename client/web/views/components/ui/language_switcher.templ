@@ -1,10 +1,13 @@
 package ui
 
+import "github.com/ratanachh/skool-management/client/web/internal/platforminfo"
+
 // LanguageSwitcher renders a floating pill toggle between English and Khmer.
 // Triggers a full page reload via query params to apply server-side translations.
 templ LanguageSwitcher(lang string) {
 	<div class="flex items-center p-1 rounded-full bg-zinc-900/80 backdrop-blur-xl border border-white/10 shadow-2xl ring-1 ring-black/40">
 		<!-- English Option -->
+		if platforminfo.LanguageOffered("en") {
 		<a
 			href="/set-lang?lang=en"
 			hx-boost="false"
@@ -24,7 +27,9 @@ templ LanguageSwitcher(lang string) {
 			</svg>
 			<span class="tracking-wide">EN</span>
 		</a>
+		}
 		<!-- Khmer Option -->
+		if platforminfo.LanguageOffered("km") {
 		<a
 			href="/set-lang?lang=km"
 			hx-boost="false"
@@ -41,5 +46,6 @@ templ LanguageSwitcher(lang string) {
 			</svg>
 			<span class="tracking-wide font-medium">ខ្មែរ</span>
 		</a>
+		}
 	</div>
 }

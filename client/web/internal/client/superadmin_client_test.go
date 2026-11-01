@@ -443,3 +443,88 @@ func TestGatewayClient_ListSuperAdminAuditLogs(t *testing.T) {
 	})
 }
 
+func TestGatewayClient_Subscriptions(t *testing.T) {
+	t.Run("ListSubscriptionPlans success", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/plans" {
+				t.Fatalf("expected /api/v1/plans, got %s", r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []domain.SubscriptionPlan{
+					{ID: "plan-growth", Name: "Growth Plan", Tier: "GROWTH", FlatPrice: 1199},
+				},
+			})
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		plans, err := gc.ListSubscriptionPlans(context.Background(), "test-token", false)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(plans) != 1 || plans[0].Name != "Growth Plan" {
+			t.Fatalf("expected Growth Plan, got %+v", plans)
+		}
+	})
+
+	t.Run("ListTenantSubscriptions with filtering", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/subscriptions" {
+				t.Fatalf("expected /api/v1/subscriptions, got %s", r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []domain.TenantSubscription{
+					{ID: "sub-1", TenantID: "greenwood", SchoolName: "Greenwood High", PlanID: "plan-growth", Status: "ACTIVE"},
+					{ID: "sub-2", TenantID: "oakridge", SchoolName: "Oakridge Academy", PlanID: "plan-starter", Status: "ACTIVE"},
+				},
+			})
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		page, err := gc.ListTenantSubscriptions(context.Background(), "test-token", domain.SubscriptionFilter{
+			Search: "greenwood",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(page.Subscriptions) != 1 || page.Subscriptions[0].SchoolName != "Greenwood High" {
+			t.Fatalf("expected Greenwood High subscription, got %+v", page.Subscriptions)
+		}
+	})
+
+	t.Run("ChangeTenantSubscriptionPlan success", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/subscriptions/sub-1/change-plan" {
+				t.Fatalf("expected path /api/v1/subscriptions/sub-1/change-plan, got %s", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		err := gc.ChangeTenantSubscriptionPlan(context.Background(), "test-token", "sub-1", "plan-enterprise")
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	t.Run("CancelTenantSubscription success", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/subscriptions/sub-1/cancel" {
+				t.Fatalf("expected path /api/v1/subscriptions/sub-1/cancel, got %s", r.URL.Path)
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		err := gc.CancelTenantSubscription(context.Background(), "test-token", "sub-1", true)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+}
+

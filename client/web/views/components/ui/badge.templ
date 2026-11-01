@@ -11,6 +11,7 @@ templ Badge(text string, variant string) {
 		templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger" || variant == "rose"),
 		templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info" || variant == "blue"),
 		templ.KV("bg-purple-500/10 text-purple-400 border border-purple-500/20", variant == "purple"),
+		templ.KV("bg-cyan-500/10 text-cyan-400 border border-cyan-500/20", variant == "cyan" || variant == "teal"),
 		templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "zinc" || variant == "") }
 	>
 		{ text }
@@ -46,6 +47,10 @@ templ LogBadge(level string) {
 func formatPlanDetails(plan string) (string, string) {
 	clean := strings.ToLower(strings.TrimSpace(plan))
 	switch {
+	case strings.Contains(clean, "public"):
+		return "Public School", "cyan"
+	case strings.Contains(clean, "free"):
+		return "Free", "emerald"
 	case strings.Contains(clean, "enterprise"):
 		return "Enterprise", "purple"
 	case strings.Contains(clean, "growth"):

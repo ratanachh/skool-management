@@ -1120,6 +1120,10 @@ const docTemplateauth = `{
                 "last_login_at": {
                     "type": "string"
                 },
+                "locked_until": {
+                    "description": "LockedUntil is when a lock ends on its own. Nil means it lasts until a password reset.",
+                    "type": "string"
+                },
                 "role": {
                     "$ref": "#/definitions/rbac.Role"
                 },
@@ -1194,6 +1198,10 @@ const docTemplateauth = `{
                 },
                 "refresh_token": {
                     "type": "string"
+                },
+                "session_expires_in": {
+                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy sets a limit. Tokens can outlive it, but refreshing them stops working.",
+                    "type": "integer"
                 },
                 "token_type": {
                     "type": "string"

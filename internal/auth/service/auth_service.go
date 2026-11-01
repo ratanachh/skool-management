@@ -75,6 +75,9 @@ type AuthResponseDTO struct {
 	MFARequired        bool   `json:"mfa_required,omitempty"`
 	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
 	MFAChallenge       string `json:"mfa_challenge,omitempty"`
+	// SessionExpiresIn is how many seconds are left before the user must sign in again, when the
+	// security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+	SessionExpiresIn int64 `json:"session_expires_in,omitempty"`
 }
 
 // IdentityClient abstracts the external IAM provider's operations for loose coupling &
@@ -132,6 +135,10 @@ type AuthService struct {
 	policies         TenantPolicySource
 	guardians        GuardianDirectory
 	registrationMail RegistrationMailer
+	// Set by UseSecurityPolicy.
+	security SecurityPolicySource
+	// Set by UseFeatureFlags.
+	features FeatureFlagSource
 }
 
 // UseAccessPolicies connects the service to what enforcing school policies needs: 2FA for staff and
@@ -223,7 +230,7 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 
 	// 1. Upfront Account Lockout Guard
 	if existingUser, err := s.findUserByIdentifier(ctx, req.Username); err == nil && existingUser != nil {
-		if existingUser.IsLocked {
+		if s.clearExpiredLock(ctx, existingUser) {
 			return nil, domain.ErrAccountLocked
 		}
 	}
@@ -268,7 +275,7 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 	}
 
 	// Guard against concurrent lockout
-	if user.IsLocked {
+	if s.clearExpiredLock(ctx, user) {
 		return nil, domain.ErrAccountLocked
 	}
 
@@ -324,6 +331,8 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 		TokenType:    tokenResp.TokenType,
 		User:         *user,
 		Permissions:  effectivePerms,
+
+		SessionExpiresIn: s.sessionSecondsLeft(ctx, user),
 	}
 }
 
@@ -339,6 +348,12 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	}
 	if err := validatePermissions(dto.Permissions); err != nil {
 		return nil, err
+	}
+
+	if dto.Password != "" {
+		if err := s.checkPassword(ctx, dto.TenantID, dto.Password); err != nil {
+			return nil, err
+		}
 	}
 
 	// A user invited without a password gets an unguessable one, replaced through a reset email.
@@ -728,6 +743,12 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		}
 	}
 
+	// 3. The session limit counts from the last sign-in, however often the tokens are refreshed.
+	sessionLeft := s.sessionSecondsLeft(ctx, user)
+	if sessionLeft < 0 {
+		return nil, domain.ErrInvalidRefreshToken
+	}
+
 	// 4. Resolve Effective Permissions
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
@@ -739,6 +760,8 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		TokenType:    tokenResp.TokenType,
 		User:         *user,
 		Permissions:  effectivePerms,
+
+		SessionExpiresIn: sessionLeft,
 	}, nil
 }
 

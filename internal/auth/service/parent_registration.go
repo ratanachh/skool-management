@@ -12,6 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"go.uber.org/zap"
 )
@@ -71,6 +72,23 @@ func (s *AuthService) parentRegistrationEnabled(ctx context.Context, tenantID st
 		return domain.ErrRegistrationDisabled
 	}
 	if !policies.ParentSelfRegistration {
+		return domain.ErrRegistrationDisabled
+	}
+	return s.parentPortalEnabled(ctx, tenantID)
+}
+
+// parentPortalEnabled refuses registration when the school has the parent portal off. As everywhere for
+// flags, a flag that's unset or can't be read counts as on.
+func (s *AuthService) parentPortalEnabled(ctx context.Context, tenantID string) error {
+	if s.features == nil {
+		return nil
+	}
+	flags, err := s.features.GetFeatureFlags(ctx, tenantID)
+	if err != nil {
+		logger.Warn("Could not read feature flags for parent registration", zap.String("tenant_id", tenantID), zap.Error(err))
+		return nil
+	}
+	if enabled, set := flags[platformclient.FeatureParentPortal]; set && !enabled {
 		return domain.ErrRegistrationDisabled
 	}
 	return nil

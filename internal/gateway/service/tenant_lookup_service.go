@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 )
 
 var (
@@ -34,6 +35,17 @@ type TenantLookupDTO struct {
 // TenantLookupService resolves school subdomains from the tenant database (cached with a TTL).
 type TenantLookupService struct {
 	resolver TenantResolver
+	features FeatureChecker
+}
+
+// FeatureChecker reports whether a school has a feature. Satisfied by *PlatformPolicyService.
+type FeatureChecker interface {
+	FeatureEnabled(tenantID string, flag string) bool
+}
+
+// UseFeatures has the lookup reflect the school's feature flags.
+func (s *TenantLookupService) UseFeatures(features FeatureChecker) {
+	s.features = features
 }
 
 func NewTenantLookupService(resolver TenantResolver) *TenantLookupService {
@@ -51,10 +63,14 @@ func (s *TenantLookupService) Lookup(ctx context.Context, subdomain string) (*Te
 		}
 		return nil, fmt.Errorf("%w: %v", ErrTenantServiceUnavailable, err)
 	}
+	parentSignup := tenant.ParentSelfRegistration
+	if parentSignup && s.features != nil {
+		parentSignup = s.features.FeatureEnabled(tenant.TenantID, platformclient.FeatureParentPortal)
+	}
 	return &TenantLookupDTO{
 		TenantID: tenant.TenantID, Subdomain: tenant.Subdomain, SchoolName: tenant.Name,
 		Status: tenant.Status, PrimaryColor: tenant.PrimaryColor, LogoURL: tenant.LogoURL,
-		ParentSelfRegistration: tenant.ParentSelfRegistration,
+		ParentSelfRegistration: parentSignup,
 		IsCachedInRAM:          fromCache,
 	}, nil
 }

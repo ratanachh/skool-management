@@ -9,6 +9,7 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 )
 
 // A nil pointer in these page models means that section's data couldn't be loaded. The page says so
@@ -272,7 +273,7 @@ func formatDate(value *time.Time) string {
 	if value == nil || value.IsZero() {
 		return "—"
 	}
-	return value.Format("2006-01-02")
+	return platforminfo.FormatDate(*value)
 }
 
 func orDash(value string) string {

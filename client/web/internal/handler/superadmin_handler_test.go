@@ -506,3 +506,152 @@ func TestSuperAdmin_Logs(t *testing.T) {
 		}
 	})
 }
+
+func TestSuperAdmin_Subscriptions(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+	}, false)
+
+	t.Run("GET /superadmin/subscriptions renders full page with live stats and plans", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/subscriptions", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		for _, want := range []string{
+			"SaaS Plans &amp; Billing",
+			"Platform Pricing Tiers",
+			"Tenant Subscriptions",
+			"Greenwood High School",
+			"Growth Plan",
+			"subscriptions-table-container",
+		} {
+			if !strings.Contains(html, want) {
+				t.Errorf("GET /superadmin/subscriptions missing expected content: %q", want)
+			}
+		}
+	})
+
+	t.Run("GET /superadmin/subscriptions/table returns HTMX table fragment", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/subscriptions/table", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+		req.Header.Set("HX-Request", "true")
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "Institution &amp; Subdomain") {
+			t.Errorf("expected table header row in fragment: %s", html)
+		}
+		if !strings.Contains(html, "Greenwood High School") {
+			t.Errorf("expected Greenwood High School subscription in table fragment: %s", html)
+		}
+	})
+
+	t.Run("GET /superadmin/subscriptions/table with status filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/subscriptions/table?status=trialing", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "Westlake STEM Academy") {
+			t.Errorf("expected Westlake STEM Academy (trialing) in filtered table: %s", html)
+		}
+		if strings.Contains(html, "Greenwood High School") {
+			t.Errorf("did not expect Greenwood High School (active) in trialing filtered table")
+		}
+	})
+
+	t.Run("POST /superadmin/subscriptions/:id/change-plan updates plan", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/subscriptions/sub-102/change-plan", strings.NewReader("new_plan_id=plan-enterprise-monthly"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		hxTrigger := resp.Header.Get("HX-Trigger")
+		if !strings.Contains(hxTrigger, "Subscription plan updated successfully") {
+			t.Errorf("expected success toast trigger, got %q", hxTrigger)
+		}
+	})
+
+	t.Run("POST /superadmin/subscriptions/:id/cancel cancels subscription", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/subscriptions/sub-107/cancel", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		hxTrigger := resp.Header.Get("HX-Trigger")
+		if !strings.Contains(hxTrigger, "Subscription cancelled successfully") {
+			t.Errorf("expected success toast trigger, got %q", hxTrigger)
+		}
+	})
+
+	t.Run("Unauthorized Non-SuperAdmin returns 404 Page Not Found", func(t *testing.T) {
+		testApp := setupTestApp()
+		teacherToken := makeHandlerTestJWT("teacher", "teacher-uuid-1", "Teacher User")
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/subscriptions", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: teacherToken})
+
+		resp, err := testApp.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("status = %d, want 404", resp.StatusCode)
+		}
+	})
+}

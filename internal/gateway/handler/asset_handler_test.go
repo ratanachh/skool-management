@@ -15,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -340,5 +341,77 @@ func TestGetPublicAsset_RejectsTraversalInSharedName(t *testing.T) {
 	}
 	if resp.StatusCode == http.StatusOK {
 		t.Errorf("traversal-style shared name must not be served, got %d", resp.StatusCode)
+	}
+}
+
+type uploadRulesSource struct{ limits platformclient.UploadLimits }
+
+func (s uploadRulesSource) GetGatewayPolicy(context.Context) (*platformclient.GatewayPolicy, error) {
+	return &platformclient.GatewayPolicy{Uploads: s.limits}, nil
+}
+
+func (uploadRulesSource) GetFeatureFlags(context.Context, string) (map[string]bool, error) {
+	return nil, nil
+}
+
+func TestUpload_FollowsPlatformRules(t *testing.T) {
+	const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	policies := service.NewPlatformPolicyService(uploadRulesSource{limits: platformclient.UploadLimits{
+		MaxUploadSizeMB: 1, AllowedMIMETypes: []string{"image/png", docx},
+	}})
+	if err := policies.RefreshPolicy(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	assetSvc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{
+		PublicBucket: "pub", PrivateBucket: "priv", MaxSmallUploadSize: 10 << 20, MaxLargeUploadSize: 100 << 20, UploadRules: policies,
+	})
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", "tenant_abc")
+		return c.Next()
+	})
+	handler.NewAssetHandler(assetSvc).RegisterRoutes(app.Group("/api/v1"))
+
+	zipBytes := []byte("PK\x03\x04 office files are zip containers")
+	pngBytes := []byte("\x89PNG\r\n\x1a\n rest of a picture")
+	tests := []struct {
+		name     string
+		filename string
+		content  []byte
+		want     int
+		wantBody string
+	}{
+		{name: "allowed picture", filename: "a.png", content: pngBytes, want: http.StatusCreated},
+		{name: "a Word file is recognized by its extension", filename: "a.docx", content: zipBytes, want: http.StatusCreated},
+		{name: "a plain zip is not a Word file", filename: "a.zip", content: zipBytes, want: http.StatusBadRequest, wantBody: "not allowed"},
+		{name: "renaming a picture type doesn't change what was sniffed", filename: "a.png", content: []byte("%PDF-1.7 a document"), want: http.StatusBadRequest, wantBody: "not allowed"},
+		{name: "over the size", filename: "a.png", content: append(pngBytes, make([]byte, 2<<20)...), want: http.StatusBadRequest, wantBody: "exceeds"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := &bytes.Buffer{}
+			writer := multipart.NewWriter(body)
+			part, err := writer.CreateFormFile("file", tt.filename)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := part.Write(tt.content); err != nil {
+				t.Fatal(err)
+			}
+			_ = writer.WriteField("visibility", "public")
+			_ = writer.WriteField("category", "documents")
+			_ = writer.Close()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/assets/upload", body)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			got, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want || !strings.Contains(string(got), tt.wantBody) {
+				t.Errorf("status = %d, body = %s, want %d with %q", resp.StatusCode, got, tt.want, tt.wantBody)
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/internal/mock"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
 
@@ -76,6 +78,12 @@ func main() {
 	} else if cfg.MockFallback {
 		log.Println("[INFO] Real API mode enabled with automatic MOCK fallback when Gateway is offline")
 	}
+
+	// Pages show the platform's public settings without waiting for them.
+	go platforminfo.Keep(context.Background(), gatewayClient)
+
+	app.Use(handler.GatewayNoticeMiddleware())
+	handler.SetupGatewayNoticeRoutes(app, gatewayClient)
 
 	// Handlers setup
 	authHandler := handler.NewAuthHandler(cfg, gatewayClient)

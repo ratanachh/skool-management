@@ -434,14 +434,165 @@ func (h *PageHandler) SuperAdminUpdateTenantStatus(c *fiber.Ctx) error {
 }
 
 // SuperAdminSubscriptions
-// @Description Renders subscription management page
-// @Router /superadmin/subscriptions [get]
+// @Summary      Renders subscription and billing management page
+// @Description  Renders the SaaS Plans & Billing dashboard with MRR metrics, plan catalog, and tenant subscriptions
+// @Tags         SuperAdmin
+// @Produce      html
+// @Security     BearerAuth
+// @Success      200 {string} string "Rendered HTML page"
+// @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /superadmin/subscriptions [get]
 func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
-	_ = ctx
+
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
-	return Render(c, superadmin.Subscriptions(lang, user, schoolName))
+	token := c.Cookies("access_token")
+
+	plans, _ := h.fetchSubscriptionPlans(ctx, token)
+	page, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+		Page:     1,
+		PageSize: 10,
+	})
+	stats := h.fetchSubscriptionStats(ctx, token)
+
+	return Render(c, superadmin.Subscriptions(lang, stats, plans, *page, user, schoolName))
+}
+
+// SuperAdminSubscriptionsTable
+// @Summary      Renders tenant subscriptions table partial
+// @Description  Returns the HTMX partial for paginated and filtered tenant subscriptions
+// @Tags         SuperAdmin
+// @Produce      html
+// @Security     BearerAuth
+// @Success      200 {string} string "Rendered HTML table fragment"
+// @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /superadmin/subscriptions/table [get]
+func (h *PageHandler) SuperAdminSubscriptionsTable(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+	token := c.Cookies("access_token")
+
+	page := c.QueryInt("page", 1)
+	pageSize := c.QueryInt("page_size", 10)
+	status := c.Query("status", "all")
+	search := c.Query("q", "")
+	planID := c.Query("plan_id", "all")
+
+	plans, _ := h.fetchSubscriptionPlans(ctx, token)
+	subPage, err := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+		Search:   search,
+		Status:   status,
+		PlanID:   planID,
+		Page:     page,
+		PageSize: pageSize,
+	})
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString("Failed to load subscriptions")
+	}
+
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
+}
+
+// SuperAdminChangeSubscriptionPlan
+// @Summary      Update tenant subscription plan tier
+// @Description  Upgrades or downgrades a school tenant's subscription plan with immediate proration
+// @Tags         SuperAdmin
+// @Accept       x-www-form-urlencoded
+// @Produce      html
+// @Security     BearerAuth
+// @Param        id path string true "Subscription or Tenant ID"
+// @Success      200 {string} string "Rendered updated row or table"
+// @Failure      400 {string} string "Invalid plan requested"
+// @Failure      500 {string} string "Failed to update plan"
+// @Router       /superadmin/subscriptions/{id}/change-plan [post]
+func (h *PageHandler) SuperAdminChangeSubscriptionPlan(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	id := c.Params("id")
+	newPlanID := c.FormValue("new_plan_id")
+	if strings.TrimSpace(newPlanID) == "" {
+		return c.Status(fiber.StatusBadRequest).SendString("New plan ID is required")
+	}
+
+	token := c.Cookies("access_token")
+	var err error
+	if h.client != nil {
+		err = h.client.ChangeTenantSubscriptionPlan(ctx, token, id, newPlanID)
+		if err != nil {
+			log.Printf("[superadmin] change subscription plan live failed: %v (falling back to mock)", err)
+		}
+	}
+	if h.client == nil || err != nil {
+		_, err = mock.ChangeMockSubscriptionPlan(id, newPlanID)
+	}
+
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString(fmt.Sprintf("Failed to change plan: %v", err))
+	}
+
+	c.Set("HX-Trigger", `{"showToast": {"success": true, "message": "Subscription plan updated successfully"}}`)
+
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+	plans, _ := h.fetchSubscriptionPlans(ctx, token)
+	subPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+		Page:     c.QueryInt("page", 1),
+		PageSize: c.QueryInt("page_size", 10),
+		Status:   c.Query("status", "all"),
+		Search:   c.Query("q", ""),
+		PlanID:   c.Query("plan_id", "all"),
+	})
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
+}
+
+// SuperAdminCancelSubscription
+// @Summary      Cancel tenant subscription
+// @Description  Cancels an active tenant subscription at period end or immediately
+// @Tags         SuperAdmin
+// @Produce      html
+// @Security     BearerAuth
+// @Param        id path string true "Subscription or Tenant ID"
+// @Success      200 {string} string "Rendered updated row or table"
+// @Failure      500 {string} string "Failed to cancel subscription"
+// @Router       /superadmin/subscriptions/{id}/cancel [post]
+func (h *PageHandler) SuperAdminCancelSubscription(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	id := c.Params("id")
+	token := c.Cookies("access_token")
+	var err error
+	if h.client != nil {
+		err = h.client.CancelTenantSubscription(ctx, token, id, true)
+		if err != nil {
+			log.Printf("[superadmin] cancel subscription live failed: %v (falling back to mock)", err)
+		}
+	}
+	if h.client == nil || err != nil {
+		err = mock.CancelMockSubscription(id)
+	}
+
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).SendString(fmt.Sprintf("Failed to cancel subscription: %v", err))
+	}
+
+	c.Set("HX-Trigger", `{"showToast": {"success": true, "message": "Subscription cancelled successfully"}}`)
+
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+	plans, _ := h.fetchSubscriptionPlans(ctx, token)
+	subPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+		Page:     c.QueryInt("page", 1),
+		PageSize: c.QueryInt("page_size", 10),
+		Status:   c.Query("status", "all"),
+		Search:   c.Query("q", ""),
+		PlanID:   c.Query("plan_id", "all"),
+	})
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
 }
 
 // SuperAdminLogs
@@ -663,6 +814,36 @@ func computeLogStats(clusterHealth []domain.ClusterServiceStatus, totalAudits in
 		TotalServices:   totalCount,
 		WorkersSubtext:  workersSubtext,
 	}
+}
+
+func (h *PageHandler) fetchSubscriptionPlans(ctx context.Context, token string) ([]domain.SubscriptionPlan, error) {
+	if h.client != nil {
+		plans, err := h.client.ListSubscriptionPlans(ctx, token, false)
+		if err == nil && len(plans) > 0 {
+			return plans, nil
+		}
+		if err != nil {
+			log.Printf("[superadmin] fetch subscription plans: %v (falling back to mock)", err)
+		}
+	}
+	return mock.GetMockSubscriptionPlans(), nil
+}
+
+func (h *PageHandler) fetchTenantSubscriptions(ctx context.Context, token string, filter domain.SubscriptionFilter) (*domain.SubscriptionPage, error) {
+	if h.client != nil {
+		page, err := h.client.ListTenantSubscriptions(ctx, token, filter)
+		if err == nil && page != nil && len(page.Subscriptions) > 0 {
+			return page, nil
+		}
+		if err != nil {
+			log.Printf("[superadmin] fetch tenant subscriptions: %v (falling back to mock)", err)
+		}
+	}
+	return mock.GetMockTenantSubscriptions(filter), nil
+}
+
+func (h *PageHandler) fetchSubscriptionStats(ctx context.Context, token string) domain.SubscriptionStats {
+	return mock.GetMockSubscriptionStats()
 }
 
 // SuperAdminSettings

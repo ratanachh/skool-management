@@ -9,6 +9,7 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	"github.com/ratanachh/skool-management/client/web/views/pages/auth"
 )
 
@@ -63,5 +64,68 @@ func TestLoginWithoutTenantUsesPlatformDefaultLogo(t *testing.T) {
 	}
 	if !strings.Contains(html.UnescapeString(buf.String()), `"/api/v1/assets/public/school-logo.png"`) {
 		t.Error("login without a tenant must fall back to the platform default logo")
+	}
+}
+
+type platformSource struct {
+	info   domain.PlatformInfo
+	status domain.MaintenanceStatus
+}
+
+func (s platformSource) GetPlatformInfo(context.Context) (*domain.PlatformInfo, error) {
+	return &s.info, nil
+}
+
+func (s platformSource) GetMaintenanceStatus(context.Context) (*domain.MaintenanceStatus, error) {
+	return &s.status, nil
+}
+
+func TestLogin_ShowsPlatformIdentityAndMaintenance(t *testing.T) {
+	ctx := context.Background()
+	defer platforminfo.Refresh(ctx, platformSource{})
+	render := func(t *testing.T) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := auth.Login(defaultTestConfig(), nil, 1, "", "en", "").Render(ctx, &buf); err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(buf.String())
+	}
+
+	platforminfo.Refresh(ctx, platformSource{
+		info: domain.PlatformInfo{
+			PlatformName: "Acme Schools", SupportEmail: "help@acme.io", SupportPhone: "+855 12",
+			TermsOfServiceURL: "https://acme.io/terms", PrivacyPolicyURL: "javascript:alert(1)",
+		},
+		status: domain.MaintenanceStatus{IsActive: true, NoticeMessage: "Back at noon"},
+	})
+	page := render(t)
+	for _, want := range []string{"Acme Schools", "mailto:help@acme.io", "+855 12", "https://acme.io/terms", "Back at noon"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page doesn't show %q", want)
+		}
+	}
+	if strings.Contains(page, "javascript:alert") {
+		t.Error("a script link from settings reached the page")
+	}
+
+	platforminfo.Refresh(ctx, platformSource{})
+	page = render(t)
+	if strings.Contains(page, "Back at noon") || strings.Contains(page, "mailto:") {
+		t.Error("nothing configured should show no notice and no contact")
+	}
+}
+
+func TestLanguageSwitcher_OffersOnlySupportedLanguages(t *testing.T) {
+	ctx := context.Background()
+	defer platforminfo.Refresh(ctx, platformSource{})
+	platforminfo.Refresh(ctx, platformSource{info: domain.PlatformInfo{SupportedLanguages: []string{"km"}}})
+	var buf bytes.Buffer
+	if err := auth.Login(defaultTestConfig(), nil, 1, "", "km", "").Render(ctx, &buf); err != nil {
+		t.Fatal(err)
+	}
+	page := buf.String()
+	if strings.Contains(page, "/set-lang?lang=en") || !strings.Contains(page, "/set-lang?lang=km") {
+		t.Error("the switcher should offer Khmer only")
 	}
 }

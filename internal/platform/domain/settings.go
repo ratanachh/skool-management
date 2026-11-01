@@ -16,6 +16,8 @@ var (
 	ErrInvalidLocalization       = apperr.New("invalid localization configuration: timezone and currency are required")
 	ErrInvalidBackupSchedule     = apperr.New("invalid backup schedule: frequency must be DAILY, WEEKLY, or MONTHLY")
 	ErrInvalidSecurityPolicy     = apperr.New("invalid security policy: minimum password length must be at least 8")
+	ErrInvalidSecurityLimits     = apperr.New("invalid security policy: login attempts, lockout and session limits can't be negative")
+	ErrInvalidMFAEnforcement     = apperr.New("invalid security policy: MFA enforcement must be OPTIONAL, REQUIRED_FOR_ADMINS or REQUIRED_FOR_ALL")
 	ErrInvalidStorageConfig      = apperr.New("invalid storage configuration: max file upload size must be positive")
 	ErrInvalidSubscriptionConfig = apperr.New("invalid subscription configuration: trial days must be at least 1")
 	ErrSettingsNotFound          = apperr.New("platform settings not found")
@@ -176,12 +178,19 @@ func (s *PlatformSettings) Validate() error {
 	return nil
 }
 
-// Validate checks the minimum password length, when one is set.
+// Validate checks the minimum password length, when one is set, and the values auth-service acts on.
 func (c SecurityPolicyConfig) Validate() error {
 	if c.MinPasswordLength > 0 && c.MinPasswordLength < 8 {
 		return ErrInvalidSecurityPolicy
 	}
-	return nil
+	if c.MaxLoginAttempts < 0 || c.LockoutDurationMins < 0 || c.SessionTimeoutMins < 0 {
+		return ErrInvalidSecurityLimits
+	}
+	switch c.MFAEnforcement {
+	case "", "OPTIONAL", "REQUIRED_FOR_ADMINS", "REQUIRED_FOR_ALL":
+		return nil
+	}
+	return ErrInvalidMFAEnforcement
 }
 
 // Validate checks what's needed to send mail. Disabled settings can be incomplete.

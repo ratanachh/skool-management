@@ -128,13 +128,10 @@ func (h *AuthHandler) PostTwoFactor(c *fiber.Ctx) error {
 		return Render(c, auth.TwoFactorError(i18n.T(lang, "twoFactor.unavailable")))
 	}
 
-	accessExpiry := 24 * time.Hour
-	if data.ExpiresIn > 0 {
-		accessExpiry = time.Duration(data.ExpiresIn) * time.Second
-	}
+	accessExpiry, refreshExpiry := data.CookieLifetimes()
 	c.Cookie(&fiber.Cookie{Name: "access_token", Value: data.AccessToken, Expires: time.Now().Add(accessExpiry), HTTPOnly: true, Secure: true, SameSite: "Lax", Path: "/"})
 	if data.RefreshToken != "" {
-		c.Cookie(&fiber.Cookie{Name: "refresh_token", Value: data.RefreshToken, Expires: time.Now().Add(7 * 24 * time.Hour), HTTPOnly: true, Secure: true, SameSite: "Lax", Path: "/"})
+		c.Cookie(&fiber.Cookie{Name: "refresh_token", Value: data.RefreshToken, Expires: time.Now().Add(refreshExpiry), HTTPOnly: true, Secure: true, SameSite: "Lax", Path: "/"})
 	}
 	setMFACookie(c, mfaChallengeCookie, "", time.Now().Add(-time.Hour))
 	setMFACookie(c, mfaEnrollCookie, "", time.Now().Add(-time.Hour))

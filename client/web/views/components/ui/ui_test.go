@@ -53,6 +53,9 @@ func TestUI_PlanBadge(t *testing.T) {
 		expectLabel string
 		expectColor string
 	}{
+		{"public-school-free", "Public School", "cyan"},
+		{"public_pro", "Public School", "cyan"},
+		{"free_tier", "Free", "emerald"},
 		{"enterprise", "Enterprise", "purple"},
 		{"growth-tier", "Growth", "blue"},
 		{"starter_plan", "Starter", "emerald"},

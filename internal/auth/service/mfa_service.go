@@ -20,8 +20,9 @@ const (
 	mfaChallengePurpose = "mfa-challenge"
 	// MFAChallengeTTL is how long a user has to enter their code after their password.
 	MFAChallengeTTL = 5 * time.Minute
-	// maxFailedLoginAttempts locks an account, counting wrong passwords and wrong 2FA codes alike.
-	maxFailedLoginAttempts = 5
+	// defaultMaxLoginAttempts locks an account when the security policy sets no limit, counting wrong
+	// passwords and wrong 2FA codes alike.
+	defaultMaxLoginAttempts = 5
 )
 
 // TenantPolicySource reads a school's access policies. Satisfied by *tenantclient.Client.
@@ -65,6 +66,10 @@ func isStaffRole(role rbac.Role) bool {
 // requiresMFA decides whether a user must pass 2FA. If the policy can't be read, staff can't sign in:
 // an unreachable tenant-service must not switch off a school's 2FA requirement.
 func (s *AuthService) requiresMFA(ctx context.Context, user *domain.UserAccount) (bool, error) {
+	required, err := s.platformMFARequired(ctx, user)
+	if required || err != nil {
+		return required, err
+	}
 	if s.policies == nil || user.TenantID == "" || !isStaffRole(user.Role) {
 		return false, nil
 	}
@@ -136,7 +141,7 @@ func (s *AuthService) CompleteMFALogin(ctx context.Context, dto MFALoginDTO, ipA
 	if err != nil {
 		return nil, domain.ErrMFAChallengeInvalid
 	}
-	if user.IsLocked {
+	if s.clearExpiredLock(ctx, user) {
 		return nil, domain.ErrAccountLocked
 	}
 
@@ -185,9 +190,19 @@ func (s *AuthService) ResetUserMFA(ctx context.Context, operatorUserID string, o
 
 // recordFailedLogin counts a rejected password or 2FA code and locks the account at the limit.
 func (s *AuthService) recordFailedLogin(ctx context.Context, user *domain.UserAccount, ipAddress string, userAgent string) {
+	policy := s.securityPolicy(ctx, user.TenantID)
+	maxAttempts := policy.MaxLoginAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = defaultMaxLoginAttempts
+	}
 	user.FailedLoginAttempts++
-	if user.FailedLoginAttempts >= maxFailedLoginAttempts {
+	if user.FailedLoginAttempts >= maxAttempts {
 		user.IsLocked = true
+		user.LockedUntil = nil
+		if policy.LockoutDurationMins > 0 {
+			until := time.Now().Add(time.Duration(policy.LockoutDurationMins) * time.Minute)
+			user.LockedUntil = &until
+		}
 		s.writeAudit(ctx, &domain.AuditLog{
 			ID:        uuid.New().String(),
 			TenantID:  user.TenantID,

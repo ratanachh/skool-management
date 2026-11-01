@@ -29,6 +29,7 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 
 	// Public Status Check
 	platform.Get("/maintenance/status", h.GetMaintenanceStatus)
+	platform.Get("/info", h.GetPublicInfo)
 
 	// Super Admin Protected Governance Endpoints
 	platform.Get("/analytics", middleware.RequireRole(rbac.RoleSuperAdmin), h.GetDashboard)
@@ -40,13 +41,97 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 	h.registerTenantOverrideRoutes(platform)
 }
 
-// smtpReaders are the services allowed to read the SMTP password: the ones that send mail.
-var smtpReaders = []string{"auth-service", "notification-service"}
+// Which services may make each internal read. smtpReaders can read the SMTP password: the ones that send
+// mail. The others hold no secrets but are still limited to the services that act on them.
+var (
+	smtpReaders          = []string{"auth-service", "notification-service"}
+	gatewayPolicyReaders = []string{"api-gateway"}
+	securityReaders      = []string{"auth-service"}
+	featureFlagReaders   = []string{"api-gateway", "auth-service"}
+	publicInfoReaders    = []string{"notification-service"}
+)
 
 // RegisterInternalRoutes mounts the reads other services make with a service token. router must already
 // require one (middleware.RequireServiceToken).
 func (h *PlatformHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/platform/smtp", h.GetSMTPForDelivery)
+	router.Get("/platform/gateway-policy", onlyFrom(gatewayPolicyReaders), h.GetGatewayPolicy)
+	router.Get("/platform/security", onlyFrom(securityReaders), h.GetEffectiveSecurity)
+	router.Get("/platform/feature-flags", onlyFrom(featureFlagReaders), h.GetEffectiveFeatureFlags)
+	router.Get("/platform/info", onlyFrom(publicInfoReaders), h.GetPublicInfo)
+}
+
+// onlyFrom limits an internal route to the named calling services.
+func onlyFrom(services []string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if !slices.Contains(services, middleware.ServiceCaller(c)) {
+			return response.Error(c, fiber.StatusForbidden, "This service may not read these settings")
+		}
+		return c.Next()
+	}
+}
+
+// tokenSchool returns the school a service token names. The platform itself has only global settings.
+func tokenSchool(c *fiber.Ctx) string {
+	tenantID := middleware.TenantID(c)
+	if tenantID == rbac.PlatformTenantID {
+		return ""
+	}
+	return tenantID
+}
+
+// GetGatewayPolicy returns the maintenance state and upload limits the gateway enforces. Internal, so
+// not in the API docs.
+func (h *PlatformHandler) GetGatewayPolicy(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	policy, err := h.svc.GetGatewayPolicy(ctx)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, policy)
+}
+
+// GetEffectiveSecurity returns the security policy in effect for the school the service token names.
+// Internal, so not in the API docs.
+func (h *PlatformHandler) GetEffectiveSecurity(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	security, err := h.svc.GetEffectiveSecurity(ctx, tokenSchool(c))
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, security)
+}
+
+// GetEffectiveFeatureFlags returns the feature flags in effect for the school the service token names.
+// Internal, so not in the API docs.
+func (h *PlatformHandler) GetEffectiveFeatureFlags(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	flags, err := h.svc.GetEffectiveFeatureFlags(ctx, tokenSchool(c))
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, flags)
+}
+
+// GetPublicInfo godoc
+// @Summary      Get Public Platform Information
+// @Description  Returns the platform's name, tagline, support contact, logo, favicon and legal links, for sign-in pages and email.
+// @Tags         Platform Settings & Analytics
+// @Produce      json
+// @Success      200 {object} response.APIResponse{data=service.PublicInfoDTO}
+// @Failure      500 {object} response.APIResponse
+// @Router       /platform/info [get]
+func (h *PlatformHandler) GetPublicInfo(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	info, err := h.svc.GetPublicInfo(ctx)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, info)
 }
 
 // GetSMTPForDelivery returns the outgoing email settings with the password decrypted, so unlike
@@ -57,12 +142,7 @@ func (h *PlatformHandler) GetSMTPForDelivery(c *fiber.Ctx) error {
 	}
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
-	// The tenant comes from the service token. The platform itself has only the global settings.
-	tenantID := middleware.TenantID(c)
-	if tenantID == rbac.PlatformTenantID {
-		tenantID = ""
-	}
-	smtp, err := h.svc.GetSMTPForDelivery(ctx, tenantID)
+	smtp, err := h.svc.GetSMTPForDelivery(ctx, tokenSchool(c))
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -206,7 +286,7 @@ func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 // @Description  Public health and operational check for tenant applications to inspect if maintenance is active.
 // @Tags         Platform Settings & Analytics
 // @Produce      json
-// @Success      200 {object} response.APIResponse{data=domain.MaintenanceConfig}
+// @Success      200 {object} response.APIResponse{data=service.PublicMaintenanceDTO}
 // @Failure      500 {object} response.APIResponse
 // @Router       /platform/maintenance/status [get]
 func (h *PlatformHandler) GetMaintenanceStatus(c *fiber.Ctx) error {

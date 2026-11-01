@@ -92,6 +92,7 @@ func main() {
 	platformSettings := platformclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
 	accountMailer := mailer.NewTenantDynamic(platformSettings.TenantMailerSource())
 	accountNotifier := service.NewAccountNotifier(accountMailer, cfg.Web.BaseURL)
+	accountNotifier.UsePlatformName(platformSettings)
 	if err := rt.Bus.EnsureStream(ctx, "AUTH_EVENTS", []string{"skool.auth.>"}); err != nil {
 		log.Fatalf("Failed to ensure AUTH_EVENTS stream: %v", err)
 	}

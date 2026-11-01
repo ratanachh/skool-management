@@ -1,0 +1,54 @@
+package errors
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+templ noticePage(title string, platformName string) {
+	@layouts.Base(title, platformName) {
+		<style>
+			body {
+				background-color: #0a0a0a !important;
+				color: #f4f4f5 !important;
+				margin: 0;
+				min-height: 100vh;
+			}
+		</style>
+		<main class="min-h-screen w-full bg-[#0a0a0a] text-zinc-100 flex flex-col items-center justify-center p-6 text-center">
+			<div class="max-w-md w-full flex flex-col items-center">
+				<h1 class="text-3xl sm:text-4xl font-bold text-white tracking-tight mb-3">{ title }</h1>
+				{ children... }
+			</div>
+		</main>
+	}
+}
+
+templ Maintenance(lang string, platformName string, status domain.MaintenanceStatus) {
+	@noticePage(i18n.T(lang, "maintenance.title"), platformName) {
+		<p class="text-zinc-400 text-sm sm:text-base leading-relaxed mb-4 max-w-sm">
+			if status.NoticeMessage != "" {
+				{ status.NoticeMessage }
+			} else {
+				{ i18n.T(lang, "maintenance.defaultNotice") }
+			}
+		</p>
+		if status.EstimatedEndAt != nil {
+			<p class="text-zinc-500 text-sm mb-4">
+				{ i18n.T(lang, "maintenance.estimatedEnd") }: { platforminfo.FormatDateTime(status.EstimatedEndAt.UTC()) } UTC
+			</p>
+		}
+		<a href="/" class="text-sm font-medium text-blue-500 hover:text-blue-400">{ i18n.T(lang, "maintenance.tryAgain") }</a>
+	}
+}
+
+templ ParentPortalUnavailable(lang string, platformName string) {
+	@noticePage(i18n.T(lang, "parentPortal.unavailableTitle"), platformName) {
+		<p class="text-zinc-400 text-sm sm:text-base leading-relaxed mb-6 max-w-sm">{ i18n.T(lang, "parentPortal.unavailableDesc") }</p>
+		<form method="post" action="/logout" hx-boost="false">
+			<button type="submit" class="text-sm font-medium text-blue-500 hover:text-blue-400">{ i18n.T(lang, "parentPortal.signOut") }</button>
+		</form>
+	}
+}

@@ -26,6 +26,14 @@ type GatewayTransport struct {
 }
 
 func (t *GatewayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.roundTrip(req)
+	if err == nil {
+		recordGatewayNotice(req.Context(), resp)
+	}
+	return resp, err
+}
+
+func (t *GatewayTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	if ip := clientIPFrom(req.Context()); ip != "" {
 		req = req.Clone(req.Context())
 		req.Header.Set("X-Forwarded-For", ip)
@@ -57,7 +65,10 @@ func (t *GatewayTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	resp, err := base.RoundTrip(req)
 
 	// 3. Fallback to MockHandler if request failed, timed out, or returned 502/503
-	isOfflineOrUnavailable := err != nil || (resp != nil && (resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable))
+	// A response carrying a notice is the gateway answering on purpose, as during maintenance: mock data
+	// would hide that from the user.
+	isOfflineOrUnavailable := err != nil || (resp != nil && resp.Header.Get(GatewayNoticeHeader) == "" &&
+		(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable))
 
 	if isOfflineOrUnavailable && t.MockFallback && t.MockHandler != nil {
 		if resp != nil {

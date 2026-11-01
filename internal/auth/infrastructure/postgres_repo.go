@@ -64,12 +64,12 @@ func (r *PostgresUserRepository) Save(ctx context.Context, user *domain.UserAcco
 	query := `
 	INSERT INTO users (
 		id, external_id, tenant_id, subdomain, username, email, full_name, role,
-		custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+		custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 		last_login_at, created_at, updated_at
 	) VALUES (
 		$1, $2, $3, $4, $5, $6, $7, $8,
-		$9, $10, $11, $12,
-		$13, $14, $15
+		$9, $10, $11, $12, $13,
+		$14, $15, $16
 	)
 	ON CONFLICT (id) DO UPDATE SET
 		external_id = COALESCE(EXCLUDED.external_id, users.external_id),
@@ -81,6 +81,7 @@ func (r *PostgresUserRepository) Save(ctx context.Context, user *domain.UserAcco
 		custom_permissions = EXCLUDED.custom_permissions,
 		is_mfa_enabled = EXCLUDED.is_mfa_enabled,
 		is_locked = EXCLUDED.is_locked,
+		locked_until = EXCLUDED.locked_until,
 		failed_login_attempts = EXCLUDED.failed_login_attempts,
 		last_login_at = EXCLUDED.last_login_at,
 		updated_at = NOW();
@@ -88,7 +89,7 @@ func (r *PostgresUserRepository) Save(ctx context.Context, user *domain.UserAcco
 
 	_, err := r.db.Exec(ctx, query,
 		user.ID, user.ExternalID, user.TenantID, user.Subdomain, user.Username, user.Email, user.FullName, string(user.Role),
-		permsBytes, user.IsMFAEnabled, user.IsLocked, user.FailedLoginAttempts,
+		permsBytes, user.IsMFAEnabled, user.IsLocked, user.LockedUntil, user.FailedLoginAttempts,
 		user.LastLoginAt, user.CreatedAt, user.UpdatedAt,
 	)
 	if err != nil {
@@ -100,7 +101,7 @@ func (r *PostgresUserRepository) Save(ctx context.Context, user *domain.UserAcco
 func (r *PostgresUserRepository) FindByID(ctx context.Context, id string) (*domain.UserAccount, error) {
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE id = $1;
@@ -111,7 +112,7 @@ func (r *PostgresUserRepository) FindByID(ctx context.Context, id string) (*doma
 func (r *PostgresUserRepository) FindByExternalID(ctx context.Context, externalID string) (*domain.UserAccount, error) {
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE external_id = $1;
@@ -123,7 +124,7 @@ func (r *PostgresUserRepository) FindByUsername(ctx context.Context, username st
 	username = strings.ToLower(strings.TrimSpace(username))
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE LOWER(username) = $1;
@@ -135,7 +136,7 @@ func (r *PostgresUserRepository) FindByEmail(ctx context.Context, email string) 
 	email = strings.ToLower(strings.TrimSpace(email))
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE LOWER(email) = $1;
@@ -152,7 +153,7 @@ func (r *PostgresUserRepository) FindByEmailInTenant(ctx context.Context, tenant
 	email = strings.ToLower(strings.TrimSpace(email))
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE LOWER(email) = $1
@@ -176,7 +177,7 @@ func (r *PostgresUserRepository) ListByTenant(ctx context.Context, tenantID stri
 
 	query := `
 	SELECT id, external_id, tenant_id, subdomain, username, email, full_name, role,
-	       custom_permissions, is_mfa_enabled, is_locked, failed_login_attempts,
+	       custom_permissions, is_mfa_enabled, is_locked, locked_until, failed_login_attempts,
 	       last_login_at, created_at, updated_at
 	FROM users
 	WHERE ($1 = '' OR tenant_id = $1)
@@ -217,7 +218,7 @@ func (r *PostgresUserRepository) scanUser(row rowScanner) (*domain.UserAccount, 
 
 	err := row.Scan(
 		&u.ID, &externalID, &u.TenantID, &u.Subdomain, &u.Username, &u.Email, &u.FullName, &roleStr,
-		&permsBytes, &u.IsMFAEnabled, &u.IsLocked, &u.FailedLoginAttempts,
+		&permsBytes, &u.IsMFAEnabled, &u.IsLocked, &u.LockedUntil, &u.FailedLoginAttempts,
 		&lastLoginAt, &u.CreatedAt, &u.UpdatedAt,
 	)
 	if err != nil {

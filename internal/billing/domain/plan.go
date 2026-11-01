@@ -21,11 +21,12 @@ type PricingModel string
 const (
 	PricingModelPerStudent PricingModel = "PER_STUDENT" // charged per enrolled student per billing cycle
 	PricingModelFlatFee    PricingModel = "FLAT_FEE"    // flat institution fee per billing cycle
+	PricingModelFree       PricingModel = "FREE"        // 100% free community or public school tier
 )
 
 func IsValidPricingModel(m PricingModel) bool {
 	switch m {
-	case PricingModelPerStudent, PricingModelFlatFee:
+	case PricingModelPerStudent, PricingModelFlatFee, PricingModelFree:
 		return true
 	default:
 		return false
@@ -57,13 +58,14 @@ func (c BillingCycle) DaysInCycle() int {
 	return 30
 }
 
-// PlanTier is a display-only classification (Starter / Growth / Enterprise) for catalog grouping.
+// PlanTier is a display-only classification (Starter / Growth / Enterprise / Public) for catalog grouping.
 type PlanTier string
 
 const (
 	PlanTierStarter    PlanTier = "STARTER"
 	PlanTierGrowth     PlanTier = "GROWTH"
 	PlanTierEnterprise PlanTier = "ENTERPRISE"
+	PlanTierPublic     PlanTier = "PUBLIC"
 	PlanTierCustom     PlanTier = "CUSTOM"
 )
 
@@ -109,10 +111,12 @@ func (p *SubscriptionPlan) Validate() error {
 	if !IsValidBillingCycle(p.BillingCycle) {
 		return ErrInvalidBillingCycle
 	}
-	if p.PricingModel == PricingModelPerStudent && p.PricePerStudent <= 0 {
+	if p.PricingModel == PricingModelFree {
+		p.FlatPrice = 0
+		p.PricePerStudent = 0
+	} else if p.PricingModel == PricingModelPerStudent && p.PricePerStudent <= 0 {
 		return ErrInvalidPlanPrice
-	}
-	if p.PricingModel == PricingModelFlatFee && p.FlatPrice <= 0 {
+	} else if p.PricingModel == PricingModelFlatFee && p.FlatPrice < 0 {
 		return ErrInvalidPlanPrice
 	}
 	if p.Features == nil {
@@ -124,6 +128,9 @@ func (p *SubscriptionPlan) Validate() error {
 // ComputePrice returns the price for one billing cycle given the tenant's active enrolled student
 // count (ignored for FLAT_FEE plans).
 func (p *SubscriptionPlan) ComputePrice(studentCount int) float64 {
+	if p.PricingModel == PricingModelFree {
+		return 0
+	}
 	if p.PricingModel == PricingModelPerStudent {
 		return p.PricePerStudent * float64(studentCount)
 	}

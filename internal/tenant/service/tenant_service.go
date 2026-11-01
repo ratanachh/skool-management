@@ -56,6 +56,8 @@ type TenantService struct {
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
+	// Set by UseNewSchoolDefaults.
+	defaults NewSchoolDefaultsSource
 }
 
 func NewTenantService(repo domain.TenantRepository, txs TxRunner, outboxStore OutboxAppender) *TenantService {
@@ -95,16 +97,17 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		primaryColor = "#2563EB"
 	}
 
+	defaults := s.newSchoolDefaults(ctx)
+
 	planTier := strings.ToLower(strings.TrimSpace(dto.PlanTier))
 	if planTier == "" {
-		planTier = "starter"
+		planTier = defaults.PlanID
 	}
 
-	// Default Starter Quota for 30-Day Trial
 	quota := domain.TenantQuota{
-		MaxStudents:  500,
-		MaxTeachers:  50,
-		MaxStorageMB: 10000,
+		MaxStudents:  defaults.MaxStudents,
+		MaxTeachers:  defaults.MaxTeachers,
+		MaxStorageMB: defaults.MaxStorageMB,
 	}
 	if dto.MaxStudents > 0 {
 		quota.MaxStudents = dto.MaxStudents
@@ -147,8 +150,9 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 			PrimaryColor: primaryColor,
 			AccentColor:  "#3B82F6",
 		},
+		Regional:       defaults.Regional,
 		OnboardingStep: domain.StepBrandingAndInfo,
-		TrialEndsAt:    time.Now().Add(30 * 24 * time.Hour), // 30-Day Free Trial
+		TrialEndsAt:    time.Now().Add(time.Duration(defaults.TrialDays) * 24 * time.Hour),
 		CreatedAt:      time.Now(),
 		UpdatedAt:      time.Now(),
 	}
@@ -315,7 +319,7 @@ func (s *TenantService) SyncInitialTenants(ctx context.Context, seedJSON ...[]by
 		}
 		if !exists {
 			if t.TrialEndsAt.IsZero() {
-				t.TrialEndsAt = time.Now().Add(30 * 24 * time.Hour)
+				t.TrialEndsAt = time.Now().Add(time.Duration(s.newSchoolDefaults(ctx).TrialDays) * 24 * time.Hour)
 			}
 			if t.CreatedAt.IsZero() {
 				t.CreatedAt = time.Now()

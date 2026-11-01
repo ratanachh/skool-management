@@ -137,6 +137,57 @@ func TestSubscriptionPlan_ComputePrice(t *testing.T) {
 	if got := flat.ComputePrice(9999); got != 999 {
 		t.Errorf("expected flat price of 999 regardless of student count, got %v", got)
 	}
+
+	free := &domain.SubscriptionPlan{PricingModel: domain.PricingModelFree, Tier: domain.PlanTierPublic}
+	if got := free.ComputePrice(500); got != 0 {
+		t.Errorf("expected free plan price of 0, got %v", got)
+	}
+}
+
+func TestSubscriptionPlan_Validate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("public school free plan validates successfully", func(t *testing.T) {
+		t.Parallel()
+		p := &domain.SubscriptionPlan{
+			Name:         "Public School Free",
+			Tier:         domain.PlanTierPublic,
+			PricingModel: domain.PricingModelFree,
+			BillingCycle: domain.BillingCycleMonthly,
+		}
+		if err := p.Validate(); err != nil {
+			t.Errorf("expected free public plan to validate, got error: %v", err)
+		}
+		if p.FlatPrice != 0 || p.PricePerStudent != 0 {
+			t.Errorf("expected 0 prices for free plan, got flat=%v, student=%v", p.FlatPrice, p.PricePerStudent)
+		}
+	})
+
+	t.Run("public school subsidized flat fee plan validates", func(t *testing.T) {
+		t.Parallel()
+		p := &domain.SubscriptionPlan{
+			Name:         "Public School Pro",
+			Tier:         domain.PlanTierPublic,
+			PricingModel: domain.PricingModelFlatFee,
+			FlatPrice:    149,
+			BillingCycle: domain.BillingCycleMonthly,
+		}
+		if err := p.Validate(); err != nil {
+			t.Errorf("expected subsidized plan to validate, got error: %v", err)
+		}
+	})
+
+	t.Run("negative price fails validation", func(t *testing.T) {
+		t.Parallel()
+		p := &domain.SubscriptionPlan{
+			Name:         "Invalid Plan",
+			PricingModel: domain.PricingModelFlatFee,
+			FlatPrice:    -10,
+		}
+		if err := p.Validate(); err == nil {
+			t.Error("expected error for negative flat price, got nil")
+		}
+	})
 }
 
 func TestSubscriptionPlan_HasFeature(t *testing.T) {

@@ -1,0 +1,18 @@
+package ui
+
+import "github.com/ratanachh/skool-management/client/web/internal/i18n"
+
+// NotActiveNote tells a super admin that the settings below it are saved but don't do anything yet.
+templ NotActiveNote(lang string, reasonKey string) {
+	<div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-300">
+		<span class="font-semibold">{ i18n.T(lang, "superadmin.notActive.label") }.</span>
+		{ i18n.T(lang, reasonKey) }
+	</div>
+}
+
+// NotActiveBadge marks a single setting as not doing anything yet. The reason is shown on hover.
+templ NotActiveBadge(lang string, reasonKey string) {
+	<span class="ml-1.5 px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[10px] font-semibold text-amber-300 normal-case tracking-normal" title={ i18n.T(lang, reasonKey) }>
+		{ i18n.T(lang, "superadmin.notActive.label") }
+	</span>
+}

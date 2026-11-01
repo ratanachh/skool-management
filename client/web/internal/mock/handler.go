@@ -83,6 +83,10 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.Contains(path, "/assets/public") && r.Method == http.MethodGet:
 		h.handleAssets(w, r)
 
+	// Public platform information
+	case strings.HasSuffix(path, "/platform/info") && r.Method == http.MethodGet:
+		h.handlePlatformInfo(w, r)
+
 	// Platform Settings: GET /api/v1/platform/settings
 	case strings.HasSuffix(path, "/platform/settings") && r.Method == http.MethodGet:
 		h.handleGetPlatformSettings(w, r)
@@ -322,6 +326,28 @@ func (h *MockHandler) handleUpdateTenantStatus(w http.ResponseWriter, r *http.Re
 		"success": true,
 		"message": "Tenant status updated successfully",
 	})
+}
+
+func (h *MockHandler) handlePlatformInfo(w http.ResponseWriter, _ *http.Request) {
+	mockSettingsMu.RLock()
+	settings := mockSettings
+	mockSettingsMu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": domain.PlatformInfo{
+		PlatformName:       settings.General.PlatformName,
+		PlatformTagline:    settings.General.PlatformTagline,
+		SupportEmail:       settings.General.SupportEmail,
+		SupportPhone:       settings.General.SupportPhone,
+		LogoURL:            settings.General.LogoURL,
+		FaviconURL:         settings.General.FaviconURL,
+		TermsOfServiceURL:  settings.General.TermsOfServiceURL,
+		PrivacyPolicyURL:   settings.General.PrivacyPolicyURL,
+		DateFormat:         settings.Localization.DateFormat,
+		DefaultLanguage:    settings.Localization.DefaultLanguage,
+		SupportedLanguages: settings.Localization.SupportedLanguages,
+	}})
 }
 
 func (h *MockHandler) handleGetPlatformSettings(w http.ResponseWriter, r *http.Request) {

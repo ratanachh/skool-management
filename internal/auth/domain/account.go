@@ -33,21 +33,23 @@ var (
 
 // UserAccount represents a platform user with RBAC claims
 type UserAccount struct {
-	ID                  string    `json:"id"`
-	ExternalID          string    `json:"external_id,omitempty"` // External IdP Subject UUID (sub claim)
-	TenantID            string    `json:"tenant_id"`
-	Subdomain           string    `json:"subdomain"`
-	Username            string    `json:"username"`
-	Email               string    `json:"email"`
-	FullName            string    `json:"full_name"`
-	Role                rbac.Role `json:"role"`
-	CustomPermissions   []string  `json:"custom_permissions,omitempty"`
-	IsMFAEnabled        bool      `json:"is_mfa_enabled"`
-	IsLocked            bool      `json:"is_locked"`
-	FailedLoginAttempts int       `json:"failed_login_attempts"`
-	LastLoginAt         time.Time `json:"last_login_at"`
-	CreatedAt           time.Time `json:"created_at"`
-	UpdatedAt           time.Time `json:"updated_at"`
+	ID                string    `json:"id"`
+	ExternalID        string    `json:"external_id,omitempty"` // External IdP Subject UUID (sub claim)
+	TenantID          string    `json:"tenant_id"`
+	Subdomain         string    `json:"subdomain"`
+	Username          string    `json:"username"`
+	Email             string    `json:"email"`
+	FullName          string    `json:"full_name"`
+	Role              rbac.Role `json:"role"`
+	CustomPermissions []string  `json:"custom_permissions,omitempty"`
+	IsMFAEnabled      bool      `json:"is_mfa_enabled"`
+	IsLocked          bool      `json:"is_locked"`
+	// LockedUntil is when a lock ends on its own. Nil means it lasts until a password reset.
+	LockedUntil         *time.Time `json:"locked_until,omitempty"`
+	FailedLoginAttempts int        `json:"failed_login_attempts"`
+	LastLoginAt         time.Time  `json:"last_login_at"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // HasPermission checks if the user has a specific permission (via Role or Custom Grants)

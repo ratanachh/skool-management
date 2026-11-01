@@ -148,12 +148,17 @@ func (s *AuthService) ResetPassword(ctx context.Context, tenantID string, subdom
 		return domain.ErrInvalidResetCode
 	}
 
+	if err := s.checkPassword(ctx, user.TenantID, dto.NewPassword); err != nil {
+		return err
+	}
+
 	if err := s.identityClient.SetPasswordWithCode(ctx, user.ExternalID, dto.Code, dto.NewPassword); err != nil {
 		return mapPasswordError(err)
 	}
 
 	wasLocked := user.IsLocked
 	user.IsLocked = false
+	user.LockedUntil = nil
 	user.FailedLoginAttempts = 0
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.UserRepository, tx pgx.Tx) error {
 		if err := txRepo.Update(ctx, user); err != nil {
@@ -185,6 +190,10 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID string, dto Cha
 	}
 	if user.ExternalID == "" {
 		return fmt.Errorf("user %s is not linked to an identity provider account", user.ID)
+	}
+
+	if err := s.checkPassword(ctx, user.TenantID, dto.NewPassword); err != nil {
+		return err
 	}
 
 	if err := s.identityClient.ChangePassword(ctx, user.ExternalID, dto.CurrentPassword, dto.NewPassword); err != nil {

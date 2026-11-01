@@ -148,7 +148,10 @@ func (s *PlatformService) GetSettings(ctx context.Context) (*domain.PlatformSett
 	if err != nil {
 		if errors.Is(err, domain.ErrSettingsNotFound) {
 			_ = s.SyncInitialPlatformSettings(ctx)
-			return s.repo.GetSettings(ctx)
+			if settings, err = s.repo.GetSettings(ctx); err != nil {
+				return nil, err
+			}
+			return maskedSettings(settings), nil
 		}
 		return nil, err
 	}
@@ -234,6 +237,11 @@ func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatform
 		if settings.Storage.SecretKey == "********" || settings.Storage.SecretKey == "" {
 			settings.Storage.SecretKey = current.Storage.SecretKey
 		}
+		sealed, err := s.sealIfNeeded(settings.Storage.SecretKey, current.Storage.SecretKey)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encrypt storage secret key: %w", err)
+		}
+		settings.Storage.SecretKey = sealed
 	}
 	if dto.Subscription != nil {
 		settings.Subscription = *dto.Subscription
@@ -322,6 +330,10 @@ func (s *PlatformService) ToggleMaintenanceMode(ctx context.Context, dto ToggleM
 	if dto.EstimatedEndAt != nil {
 		settings.Maintenance.EstimatedEndAt = dto.EstimatedEndAt
 	}
+	// Otherwise the next maintenance would announce this one's end time.
+	if !dto.IsActive {
+		settings.Maintenance.EstimatedEndAt = nil
+	}
 	if len(dto.AllowedIPs) > 0 {
 		settings.Maintenance.AllowedIPs = dto.AllowedIPs
 	}
@@ -362,15 +374,19 @@ func (s *PlatformService) ToggleMaintenanceMode(ctx context.Context, dto ToggleM
 }
 
 // GetMaintenanceStatus returns the current maintenance status (Public)
-func (s *PlatformService) GetMaintenanceStatus(ctx context.Context) (*domain.MaintenanceConfig, error) {
+func (s *PlatformService) GetMaintenanceStatus(ctx context.Context) (*PublicMaintenanceDTO, error) {
 	settings, err := s.repo.GetSettings(ctx)
 	if err != nil {
-		return &domain.MaintenanceConfig{
+		return &PublicMaintenanceDTO{
 			IsActive:      false,
 			NoticeMessage: "Operational",
 		}, nil
 	}
-	return &settings.Maintenance, nil
+	return &PublicMaintenanceDTO{
+		IsActive:       settings.Maintenance.IsActive,
+		NoticeMessage:  settings.Maintenance.NoticeMessage,
+		EstimatedEndAt: settings.Maintenance.EstimatedEndAt,
+	}, nil
 }
 
 // ListActivities returns paginated platform activity events

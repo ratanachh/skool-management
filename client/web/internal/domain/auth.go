@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // LoginRequest defines credentials and tenant context for the authentication API.
 type LoginRequest struct {
 	Username  string `json:"username"`
@@ -35,6 +37,29 @@ type AuthData struct {
 	MFARequired        bool   `json:"mfa_required,omitempty"`
 	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
 	MFAChallenge       string `json:"mfa_challenge,omitempty"`
+	// SessionExpiresIn is how many seconds are left before the user must sign in again, when the
+	// security policy sets a limit.
+	SessionExpiresIn int64 `json:"session_expires_in,omitempty"`
+}
+
+const (
+	defaultAccessCookieLifetime = 24 * time.Hour
+	// The backend doesn't report a real refresh-token expiry, so this is a fixed, generous default.
+	defaultRefreshCookieLifetime = 7 * 24 * time.Hour
+)
+
+// CookieLifetimes returns how long to keep the access and refresh token cookies. Neither outlasts the
+// session limit, so a browser doesn't keep using an access token after the session should have ended.
+func (d *AuthData) CookieLifetimes() (access time.Duration, refresh time.Duration) {
+	access, refresh = defaultAccessCookieLifetime, defaultRefreshCookieLifetime
+	if d.ExpiresIn > 0 {
+		access = time.Duration(d.ExpiresIn) * time.Second
+	}
+	if d.SessionExpiresIn > 0 {
+		limit := time.Duration(d.SessionExpiresIn) * time.Second
+		access, refresh = min(access, limit), min(refresh, limit)
+	}
+	return access, refresh
 }
 
 // AuthResponse represents the API gateway response wrapper.

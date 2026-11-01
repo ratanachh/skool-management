@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 
 	"github.com/ratanachh/skool-management/pkg/secretbox"
@@ -13,6 +14,7 @@ import (
 	platformHandlerPkg "github.com/ratanachh/skool-management/internal/platform/handler"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	platformSvcPkg "github.com/ratanachh/skool-management/internal/platform/service"
+	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/internal/tenant/handler"
 	"github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
@@ -32,6 +34,32 @@ import (
 // @in header
 // @name Authorization
 // @description Type "Bearer" followed by a space and a valid JWT access token.
+
+// platformSchoolDefaults gives the tenant service the platform's defaults for new schools. Both live in
+// this binary, and this is the one place that knows about both packages.
+type platformSchoolDefaults struct {
+	platform *platformSvcPkg.PlatformService
+}
+
+// NewSchoolDefaults implements service.NewSchoolDefaultsSource.
+func (d platformSchoolDefaults) NewSchoolDefaults(ctx context.Context) (*service.NewSchoolDefaults, error) {
+	subscription, localization, err := d.platform.GetNewSchoolDefaults(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &service.NewSchoolDefaults{
+		TrialDays:    subscription.DefaultTrialDays,
+		PlanID:       subscription.DefaultPlanID,
+		MaxStudents:  subscription.DefaultMaxStudents,
+		MaxTeachers:  subscription.DefaultMaxTeachers,
+		MaxStorageMB: subscription.DefaultStorageMB,
+		Regional: tenantDomain.TenantRegional{
+			Currency:        localization.DefaultCurrency,
+			Timezone:        localization.DefaultTimezone,
+			DefaultLanguage: localization.DefaultLanguage,
+		},
+	}, nil
+}
 
 func main() {
 	rt, err := serviceapp.Start(serviceapp.Options{
@@ -71,6 +99,7 @@ func main() {
 	platformSvc := platformSvcPkg.NewPlatformService(platformRepo, platformRepo, rt.Outbox, settingsSecrets)
 	_ = platformSvc.SyncInitialPlatformSettings(ctx)
 	platformHandler := platformHandlerPkg.NewPlatformHandler(platformSvc)
+	tenantSvc.UseNewSchoolDefaults(platformSchoolDefaults{platformSvc})
 
 	// Billing is hosted in this same binary and database, like internal/platform above, since it
 	// exists purely to bill the tenants this service already owns.

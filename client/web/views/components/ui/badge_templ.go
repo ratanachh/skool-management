@@ -43,6 +43,7 @@ func Badge(text string, variant string) templ.Component {
 				templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger" || variant == "rose"),
 				templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info" || variant == "blue"),
 				templ.KV("bg-purple-500/10 text-purple-400 border border-purple-500/20", variant == "purple"),
+				templ.KV("bg-cyan-500/10 text-cyan-400 border border-cyan-500/20", variant == "cyan" || variant == "teal"),
 				templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "zinc" || variant == "")}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var2...)
 			if templ_7745c5c3_Err != nil {
@@ -78,7 +79,7 @@ func Badge(text string, variant string) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(text)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 16, Col: 8}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 17, Col: 8}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
@@ -188,7 +189,7 @@ func LogBadge(level string) templ.Component {
 		var templ_7745c5c3_Var9 string
 		templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(lvl)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 41, Col: 7}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 42, Col: 7}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 		if templ_7745c5c3_Err != nil {
@@ -206,6 +207,10 @@ func LogBadge(level string) templ.Component {
 func formatPlanDetails(plan string) (string, string) {
 	clean := strings.ToLower(strings.TrimSpace(plan))
 	switch {
+	case strings.Contains(clean, "public"):
+		return "Public School", "cyan"
+	case strings.Contains(clean, "free"):
+		return "Free", "emerald"
 	case strings.Contains(clean, "enterprise"):
 		return "Enterprise", "purple"
 	case strings.Contains(clean, "growth"):

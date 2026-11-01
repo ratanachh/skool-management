@@ -62,6 +62,53 @@ func (s SMTPSettings) MailerConfig() mailer.Config {
 	}
 }
 
+// FeatureParentPortal is the feature flag controlling the parent portal. An unset flag counts as on.
+const FeatureParentPortal = "enable_parent_portal_app"
+
+// MFA enforcement levels of SecurityPolicy.MFAEnforcement.
+const (
+	MFARequiredForAdmins = "REQUIRED_FOR_ADMINS"
+	MFARequiredForAll    = "REQUIRED_FOR_ALL"
+)
+
+// SecurityPolicy is the password, lockout, session and 2FA policy in effect for a school. A zero limit
+// means no limit.
+type SecurityPolicy struct {
+	MinPasswordLength   int    `json:"min_password_length"`
+	RequireUppercase    bool   `json:"require_uppercase"`
+	RequireNumbers      bool   `json:"require_numbers"`
+	RequireSpecialChars bool   `json:"require_special_chars"`
+	MaxLoginAttempts    int    `json:"max_login_attempts"`
+	LockoutDurationMins int    `json:"lockout_duration_mins"`
+	SessionTimeoutMins  int    `json:"session_timeout_mins"`
+	MFAEnforcement      string `json:"mfa_enforcement"`
+}
+
+// MaintenanceState is the platform's maintenance mode.
+type MaintenanceState struct {
+	IsActive       bool       `json:"is_active"`
+	NoticeMessage  string     `json:"notice_message"`
+	EstimatedEndAt *time.Time `json:"estimated_end_at,omitempty"`
+	AllowedIPs     []string   `json:"allowed_ips,omitempty"`
+}
+
+// UploadLimits are the platform's upload rules. A zero size or an empty list means no rule.
+type UploadLimits struct {
+	MaxUploadSizeMB  int      `json:"max_upload_size_mb"`
+	AllowedMIMETypes []string `json:"allowed_mime_types"`
+}
+
+// GatewayPolicy is what the gateway enforces on every request.
+type GatewayPolicy struct {
+	Maintenance MaintenanceState `json:"maintenance"`
+	Uploads     UploadLimits     `json:"uploads"`
+}
+
+// PublicInfo is the platform's public identity.
+type PublicInfo struct {
+	PlatformName string `json:"platform_name"`
+}
+
 // Client reads platform settings. Retries, timeouts and the circuit breaker come from pkg/internalhttp.
 type Client struct {
 	http *internalhttp.Client
@@ -96,6 +143,61 @@ func (c *Client) GetTenantSMTP(ctx context.Context, tenantID string) (*SMTPSetti
 		return nil, fmt.Errorf("failed to read SMTP settings: %w", err)
 	}
 	return &settings, nil
+}
+
+// internalGet reads one internal settings route for a tenant, using the platform's identity for none.
+func (c *Client) internalGet(ctx context.Context, tenantID string, path string, what string, out any) error {
+	if tenantID == "" {
+		tenantID = rbac.PlatformTenantID
+	}
+	resp, err := c.http.Get(ctx, tenantID, path, nil)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("tenant-service returned status %d for %s", resp.StatusCode, what)
+	}
+	if err := resp.DecodeData(out); err != nil {
+		return fmt.Errorf("failed to read %s: %w", what, err)
+	}
+	return nil
+}
+
+// GetGatewayPolicy returns the maintenance state and upload limits the gateway enforces.
+func (c *Client) GetGatewayPolicy(ctx context.Context) (*GatewayPolicy, error) {
+	var policy GatewayPolicy
+	if err := c.internalGet(ctx, "", "/platform/gateway-policy", "gateway policy", &policy); err != nil {
+		return nil, err
+	}
+	return &policy, nil
+}
+
+// GetSecurityPolicy returns the security policy in effect for a school, or the global one for an empty
+// tenantID. Callers enforcing it must treat an error as "can't tell", never as "no policy".
+func (c *Client) GetSecurityPolicy(ctx context.Context, tenantID string) (*SecurityPolicy, error) {
+	var policy SecurityPolicy
+	if err := c.internalGet(ctx, tenantID, "/platform/security", "security policy", &policy); err != nil {
+		return nil, err
+	}
+	return &policy, nil
+}
+
+// GetFeatureFlags returns the feature flags in effect for a school.
+func (c *Client) GetFeatureFlags(ctx context.Context, tenantID string) (map[string]bool, error) {
+	flags := map[string]bool{}
+	if err := c.internalGet(ctx, tenantID, "/platform/feature-flags", "feature flags", &flags); err != nil {
+		return nil, err
+	}
+	return flags, nil
+}
+
+// GetPublicInfo returns the platform's public identity.
+func (c *Client) GetPublicInfo(ctx context.Context) (*PublicInfo, error) {
+	var info PublicInfo
+	if err := c.internalGet(ctx, "", "/platform/info", "platform information", &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
 }
 
 // MailerSource adapts the client for mailer.NewDynamic, using the global settings.

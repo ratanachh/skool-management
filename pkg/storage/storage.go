@@ -14,11 +14,12 @@ import (
 )
 
 var (
-	ErrObjectNotFound   = errors.New("object not found")
-	ErrInvalidObjectKey = errors.New("invalid object key")
-	ErrBucketNotFound   = errors.New("bucket not found")
-	ErrTenantMismatch   = errors.New("tenant mismatch: unauthorized asset access")
-	ErrFileTooLarge     = errors.New("file size exceeds maximum allowed limit")
+	ErrObjectNotFound     = errors.New("object not found")
+	ErrInvalidObjectKey   = errors.New("invalid object key")
+	ErrBucketNotFound     = errors.New("bucket not found")
+	ErrTenantMismatch     = errors.New("tenant mismatch: unauthorized asset access")
+	ErrFileTooLarge       = errors.New("file size exceeds maximum allowed limit")
+	ErrFileTypeNotAllowed = errors.New("this file type is not allowed")
 )
 
 // ObjectInfo holds metadata about a stored asset.

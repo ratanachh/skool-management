@@ -85,7 +85,12 @@ templ tenantFeatureFlagsCard(lang string, tenantID string, view domain.TenantSet
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 				for _, name := range overrideFlagNames(view) {
 					<div class="flex items-center justify-between gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5">
-						<label for={ "flag-" + name } class="text-xs font-mono text-white break-all">{ name }</label>
+						<label for={ "flag-" + name } class="text-xs font-mono text-white break-all">
+							{ name }
+							if domain.FeatureFlagNotActive(name) {
+								@ui.NotActiveBadge(lang, domain.NotActiveFeatureFlagTip)
+							}
+						</label>
 						<select id={ "flag-" + name } name={ FlagFieldPrefix + name } class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
 							<option value={ flagInherit } selected?={ flagChoice(view, name) == flagInherit }>
 								if view.Global.FeatureFlags[name] {
@@ -108,8 +113,9 @@ templ tenantFeatureFlagsCard(lang string, tenantID string, view domain.TenantSet
 templ tenantSecurityCard(lang string, tenantID string, view domain.TenantSettingsView) {
 	{{ security := valueOrEmpty(view.Effective.Security) }}
 	@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.tenantSettings.securityHint")) {
-		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+		<form onsubmit="confirmMFAChange(event, this)" hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
 			<input type="hidden" name="section" value={ domain.OverrideSectionSecurity }/>
+			<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.enforcementHelp") }</p>
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 				<div>
 					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.minPasswordLength") }</label>
@@ -129,11 +135,12 @@ templ tenantSecurityCard(lang string, tenantID string, view domain.TenantSetting
 				</div>
 				<div class="sm:col-span-2">
 					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.mfaPolicy") }</label>
-					<select name="mfa_enforcement" class={ overrideInputClass }>
+					<select name="mfa_enforcement" data-saved={ security.MFAEnforcement } data-confirm={ i18n.T(lang, "superadmin.tenantSettings.mfaConfirm") } class={ overrideInputClass }>
 						<option value="OPTIONAL" selected?={ security.MFAEnforcement == "OPTIONAL" }>{ i18n.T(lang, "superadmin.settings.security.mfaOptional") }</option>
 						<option value="REQUIRED_FOR_ADMINS" selected?={ security.MFAEnforcement == "REQUIRED_FOR_ADMINS" }>{ i18n.T(lang, "superadmin.settings.security.mfaAdmins") }</option>
 						<option value="REQUIRED_FOR_ALL" selected?={ security.MFAEnforcement == "REQUIRED_FOR_ALL" }>{ i18n.T(lang, "superadmin.settings.security.mfaAll") }</option>
 					</select>
+					<p class="mt-1.5 text-xs text-amber-300">{ i18n.T(lang, "superadmin.tenantSettings.mfaWarning") }</p>
 				</div>
 			</div>
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -218,6 +225,7 @@ templ tenantSMSCard(lang string, tenantID string, view domain.TenantSettingsView
 	@ui.Card(i18n.T(lang, "superadmin.settings.comms.smsTitle"), i18n.T(lang, "superadmin.tenantSettings.smsHint")) {
 		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
 			<input type="hidden" name="section" value={ domain.OverrideSectionSMS }/>
+			@ui.NotActiveNote(lang, domain.NotActiveSMS)
 			<label class="flex items-center justify-between gap-3 pb-3 border-b border-white/5 cursor-pointer text-sm font-medium text-white">
 				{ i18n.T(lang, "superadmin.settings.comms.enableSms") }
 				<input type="checkbox" name="sms_enabled" value="true" checked?={ sms.IsEnabled } class="w-4 h-4 accent-rose-600 rounded"/>

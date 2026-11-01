@@ -8,6 +8,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	"github.com/ratanachh/skool-management/client/web/views/components/branding"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
@@ -258,8 +259,44 @@ templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, 
 					</div>
 				</div>
 			</div>
+			@platformNotice(lang)
+			@platformFooter(lang)
 			<!-- Tenant Modal Component -->
 			@ui.TenantModal(lang)
 		</div>
 	}
+}
+
+// platformNotice warns that maintenance is on before anyone tries to sign in.
+templ platformNotice(lang string) {
+	if status := platforminfo.Maintenance(); status.IsActive {
+		<div class="fixed top-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-sm text-amber-300 backdrop-blur-sm">
+			<span class="font-semibold">{ i18n.T(lang, "maintenance.title") }.</span>
+			if status.NoticeMessage != "" {
+				{ status.NoticeMessage }
+			} else {
+				{ i18n.T(lang, "maintenance.defaultNotice") }
+			}
+		</div>
+	}
+}
+
+// platformFooter shows the platform's name, support contact and legal links.
+templ platformFooter(lang string) {
+	{{ info := platforminfo.Current() }}
+	<footer class="fixed bottom-3 inset-x-0 z-10 flex flex-wrap justify-center gap-x-4 gap-y-1 px-4 text-xs text-zinc-400">
+		<span>{ platforminfo.Name() }</span>
+		if info.SupportEmail != "" {
+			<a href={ templ.URL("mailto:" + info.SupportEmail) } class="hover:text-white">{ info.SupportEmail }</a>
+		}
+		if info.SupportPhone != "" {
+			<span>{ info.SupportPhone }</span>
+		}
+		if info.TermsOfServiceURL != "" {
+			<a href={ templ.URL(info.TermsOfServiceURL) } target="_blank" rel="noopener noreferrer" hx-boost="false" class="hover:text-white">{ i18n.T(lang, "platform.terms") }</a>
+		}
+		if info.PrivacyPolicyURL != "" {
+			<a href={ templ.URL(info.PrivacyPolicyURL) } target="_blank" rel="noopener noreferrer" hx-boost="false" class="hover:text-white">{ i18n.T(lang, "platform.privacy") }</a>
+		}
+	</footer>
 }

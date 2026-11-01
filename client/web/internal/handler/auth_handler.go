@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 	"github.com/ratanachh/skool-management/client/web/views/pages/auth"
 )
@@ -226,13 +227,7 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	}
 
 	// Set session token cookies
-	accessExpiry := 24 * time.Hour
-	if authResp.Data.ExpiresIn > 0 {
-		accessExpiry = time.Duration(authResp.Data.ExpiresIn) * time.Second
-	}
-	// The backend doesn't report a real refresh-token expiry (see domain.AuthData's doc
-	// comment), so this cookie just uses a fixed, generous default.
-	refreshExpiry := 7 * 24 * time.Hour
+	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
 
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
@@ -299,6 +294,9 @@ func (h *AuthHandler) PostLogout(c *fiber.Ctx) error {
 // @Router /set-lang [get]
 func (h *AuthHandler) GetSetLang(c *fiber.Ctx) error {
 	lang := c.Query("lang", "en")
+	if !platforminfo.LanguageOffered(lang) {
+		lang = platforminfo.DefaultLanguage()
+	}
 	c.Cookie(&fiber.Cookie{
 		Name:     "skool_lang",
 		Value:    lang,
@@ -340,13 +338,7 @@ func (h *AuthHandler) PostRefresh(c *fiber.Ctx) error {
 		})
 	}
 
-	accessExpiry := 24 * time.Hour
-	if authResp.Data.ExpiresIn > 0 {
-		accessExpiry = time.Duration(authResp.Data.ExpiresIn) * time.Second
-	}
-	// The backend doesn't report a real refresh-token expiry (see domain.AuthData's doc
-	// comment), so this cookie just uses a fixed, generous default.
-	refreshExpiry := 7 * 24 * time.Hour
+	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
 
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",

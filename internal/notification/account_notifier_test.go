@@ -12,6 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 )
 
 type recordingMailer struct {
@@ -183,4 +184,51 @@ func passwordChangedEventForDisabledTest(t *testing.T) eventbus.Event {
 		t.Fatal(err)
 	}
 	return evt
+}
+
+type fakePlatformInfo struct {
+	name string
+	err  error
+}
+
+func (f fakePlatformInfo) GetPublicInfo(context.Context) (*platformclient.PublicInfo, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &platformclient.PublicInfo{PlatformName: f.name}, nil
+}
+
+func TestAccountNotifier_UsesThePlatformName(t *testing.T) {
+	tests := []struct {
+		name        string
+		source      service.PlatformInfoSource
+		wantSubject string
+		wantBody    string
+	}{
+		{name: "configured", source: fakePlatformInfo{name: "Acme Schools"}, wantSubject: "Your Acme Schools password was changed", wantBody: "your Acme Schools account"},
+		{name: "not set", source: fakePlatformInfo{name: "  "}, wantSubject: "Your Skool password was changed", wantBody: "your Skool account"},
+		{name: "unreadable still sends", source: fakePlatformInfo{err: errors.New("down")}, wantSubject: "Your Skool password was changed", wantBody: "your Skool account"},
+		{name: "no line breaks in the subject", source: fakePlatformInfo{name: "Acme\r\nBcc: x@evil.io"}, wantSubject: "Your Acme  Bcc: x@evil.io password was changed", wantBody: "your Acme"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &recordingMailer{}
+			n := service.NewAccountNotifier(m, "http://localhost:3001")
+			n.UsePlatformName(tt.source)
+			if err := n.HandleAuthEvent(context.Background(), passwordChangedEvent(t, map[string]any{
+				"user_id": "u1", "tenant_id": "t", "username": "u", "email": "u@x.io", "method": "change",
+			})); err != nil {
+				t.Fatal(err)
+			}
+			if len(m.sent) != 1 {
+				t.Fatalf("sent %d emails", len(m.sent))
+			}
+			if m.sent[0].Subject != tt.wantSubject {
+				t.Errorf("subject = %q, want %q", m.sent[0].Subject, tt.wantSubject)
+			}
+			if !strings.Contains(m.sent[0].TextBody, tt.wantBody) || !strings.Contains(m.sent[0].HTMLBody, tt.wantBody) {
+				t.Errorf("bodies don't contain %q", tt.wantBody)
+			}
+		})
+	}
 }

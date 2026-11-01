@@ -5,6 +5,7 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
@@ -365,7 +366,7 @@ templ LogsTablePartial(lang string, data domain.AuditLogPage) {
 					<tr class="hover:bg-white/[0.02] transition-colors">
 						<!-- Timestamp -->
 						<td class="px-4 py-3 text-zinc-400 font-mono">
-							{ log.Timestamp.Format("2006-01-02 15:04:05") }
+							{ platforminfo.FormatDateTime(log.Timestamp) }
 						</td>
 						<!-- Level Badge -->
 						<td class="px-3 py-3">

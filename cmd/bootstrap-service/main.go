@@ -648,6 +648,7 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 		return fmt.Errorf("failed to set up tenant repository: %w", err)
 	}
 
+	trialDays := seedTrialDays(ctx, pool)
 	for _, t := range tenantRecords {
 		var exists bool
 		if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tenants WHERE subdomain = $1)", t.Subdomain).Scan(&exists); err != nil {
@@ -666,7 +667,7 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 				LogoURL: t.Branding.LogoURL, PrimaryColor: t.Branding.PrimaryColor, AccentColor: t.Branding.AccentColor, SchoolMotto: t.Branding.SchoolMotto,
 			},
 			OnboardingStep: tenantDomain.OnboardingStep(t.OnboardingStep),
-			TrialEndsAt:    time.Now().Add(30 * 24 * time.Hour),
+			TrialEndsAt:    time.Now().Add(time.Duration(trialDays) * 24 * time.Hour),
 			CreatedAt:      time.Now(),
 			UpdatedAt:      time.Now(),
 		}
@@ -687,6 +688,21 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 	}
 
 	return nil
+}
+
+// seedTrialDays returns the trial length saved in platform settings. On a fresh database they aren't
+// seeded yet, and seed schools get the same 30 days the seeded settings hold.
+func seedTrialDays(ctx context.Context, pool *pgxpool.Pool) int {
+	const defaultTrialDays = 30
+	repo, err := platformInfra.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		return defaultTrialDays
+	}
+	settings, err := repo.GetSettings(ctx)
+	if err != nil || settings.Subscription.DefaultTrialDays <= 0 {
+		return defaultTrialDays
+	}
+	return settings.Subscription.DefaultTrialDays
 }
 
 func ensureSeedPlatformSettings(ctx context.Context, dbURL string) error {

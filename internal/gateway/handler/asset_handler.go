@@ -262,7 +262,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 	// Sniff MIME type from the first 512 bytes
 	buf := make([]byte, 512)
 	n, _ := fileReader.Read(buf)
-	contentType := http.DetectContentType(buf[:n])
+	contentType := uploadContentType(http.DetectContentType(buf[:n]), fileHeader.Filename)
 	// Rewind reader with combined buffer
 	combinedReader := io.MultiReader(strings.NewReader(string(buf[:n])), fileReader)
 
@@ -283,6 +283,9 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 
 	res, err := h.svc.UploadSmallAsset(ctx, dto)
 	if err != nil {
+		if refused, ok := uploadRefusal(err); ok {
+			return response.Error(c, fiber.StatusBadRequest, refused)
+		}
 		logger.Error("Failed to upload small asset", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to store uploaded asset")
 	}
@@ -330,8 +333,8 @@ func (h *AssetHandler) PresignUpload(c *fiber.Ctx) error {
 
 	res, err := h.svc.GeneratePresignedUploadURL(ctx, req)
 	if err != nil {
-		if errors.Is(err, storage.ErrFileTooLarge) {
-			return response.Error(c, fiber.StatusBadRequest, storage.ErrFileTooLarge.Error())
+		if refused, ok := uploadRefusal(err); ok {
+			return response.Error(c, fiber.StatusBadRequest, refused)
 		}
 		logger.Error("Failed to presign upload URL", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to generate presigned upload URL")
@@ -375,6 +378,10 @@ func (h *AssetHandler) InitiateMultipart(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request: file_name is required")
 	}
 
+	if req.ContentType == "" {
+		req.ContentType = defaultContentTypeByExt(strings.ToLower(filepath.Ext(req.FileName)))
+	}
+
 	res, err := h.svc.InitiateMultipart(ctx, service.InitiateMultipartDTO{
 		TenantID:    tenantID,
 		FileName:    req.FileName,
@@ -384,6 +391,9 @@ func (h *AssetHandler) InitiateMultipart(c *fiber.Ctx) error {
 		EntityID:    req.EntityID,
 	})
 	if err != nil {
+		if refused, ok := uploadRefusal(err); ok {
+			return response.Error(c, fiber.StatusBadRequest, refused)
+		}
 		logger.Error("Failed to initiate multipart", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to initiate multipart upload")
 	}
@@ -569,6 +579,29 @@ func (h *AssetHandler) DeleteAsset(c *fiber.Ctx) error {
 	return response.Success(c, fiber.Map{"message": "asset deleted successfully"})
 }
 
+// uploadRefusal returns the message for an upload the size or type rules refused.
+func uploadRefusal(err error) (string, bool) {
+	switch {
+	case errors.Is(err, storage.ErrFileTooLarge):
+		return storage.ErrFileTooLarge.Error(), true
+	case errors.Is(err, storage.ErrFileTypeNotAllowed):
+		return storage.ErrFileTypeNotAllowed.Error(), true
+	}
+	return "", false
+}
+
+// uploadContentType identifies an uploaded file. Sniffing sees only what the bytes show: Office files
+// are ZIP containers, so for those and for unknown content the file's extension says what it is.
+func uploadContentType(sniffed string, filename string) string {
+	if sniffed != "application/zip" && sniffed != "application/octet-stream" {
+		return sniffed
+	}
+	if byExtension := defaultContentTypeByExt(strings.ToLower(filepath.Ext(filename))); byExtension != "application/octet-stream" {
+		return byExtension
+	}
+	return sniffed
+}
+
 func defaultContentTypeByExt(ext string) string {
 	switch ext {
 	case ".png":
@@ -587,6 +620,10 @@ func defaultContentTypeByExt(ext string) string {
 		return "application/zip"
 	case ".csv":
 		return "text/csv"
+	case ".docx":
+		return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	case ".xlsx":
+		return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 	default:
 		return "application/octet-stream"
 	}

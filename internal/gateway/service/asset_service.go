@@ -17,6 +17,8 @@ type AssetServiceConfig struct {
 	PresignedTTL       time.Duration
 	MaxSmallUploadSize int64
 	MaxLargeUploadSize int64
+	// UploadRules applies the platform's upload settings on top of the sizes above. Optional.
+	UploadRules UploadRules
 }
 
 // AssetService manages tenant-isolated asset storage operations.
@@ -27,6 +29,7 @@ type AssetService struct {
 	presignedTTL       time.Duration
 	maxSmallUploadSize int64
 	maxLargeUploadSize int64
+	uploadRules        UploadRules
 }
 
 func NewAssetService(storageCli storage.Client, cfg AssetServiceConfig) *AssetService {
@@ -50,6 +53,7 @@ func NewAssetService(storageCli storage.Client, cfg AssetServiceConfig) *AssetSe
 		presignedTTL:       ttl,
 		maxSmallUploadSize: smallLimit,
 		maxLargeUploadSize: largeLimit,
+		uploadRules:        cfg.UploadRules,
 	}
 }
 
@@ -88,6 +92,19 @@ type AssetMetadataDTO struct {
 	LastModified time.Time `json:"last_modified"`
 }
 
+// UploadRules decides whether the platform's settings allow an upload. A size that isn't positive means
+// it isn't known. Satisfied by *PlatformPolicyService.
+type UploadRules interface {
+	CheckUpload(contentType string, size int64) error
+}
+
+func (s *AssetService) checkUploadRules(contentType string, size int64) error {
+	if s.uploadRules == nil {
+		return nil
+	}
+	return s.uploadRules.CheckUpload(contentType, size)
+}
+
 // UploadSmallAsset processes a direct multipart file upload scoped to the tenant.
 func (s *AssetService) UploadSmallAsset(ctx context.Context, dto UploadSmallAssetDTO) (AssetMetadataDTO, error) {
 	if dto.TenantID == "" {
@@ -96,6 +113,9 @@ func (s *AssetService) UploadSmallAsset(ctx context.Context, dto UploadSmallAsse
 
 	if dto.Size > s.maxSmallUploadSize {
 		return AssetMetadataDTO{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.Size, s.maxSmallUploadSize)
+	}
+	if err := s.checkUploadRules(dto.ContentType, dto.Size); err != nil {
+		return AssetMetadataDTO{}, err
 	}
 
 	var bucket string
@@ -158,6 +178,9 @@ func (s *AssetService) GeneratePresignedUploadURL(ctx context.Context, dto Presi
 
 	if dto.FileSize > s.maxLargeUploadSize {
 		return PresignUploadResult{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.FileSize, s.maxLargeUploadSize)
+	}
+	if err := s.checkUploadRules(dto.ContentType, dto.FileSize); err != nil {
+		return PresignUploadResult{}, err
 	}
 
 	var bucket string
@@ -292,6 +315,9 @@ type InitiateMultipartResult struct {
 func (s *AssetService) InitiateMultipart(ctx context.Context, dto InitiateMultipartDTO) (InitiateMultipartResult, error) {
 	if dto.TenantID == "" {
 		return InitiateMultipartResult{}, fmt.Errorf("tenant_id is required: %w", storage.ErrInvalidObjectKey)
+	}
+	if err := s.checkUploadRules(dto.ContentType, 0); err != nil {
+		return InitiateMultipartResult{}, err
 	}
 
 	var bucket string

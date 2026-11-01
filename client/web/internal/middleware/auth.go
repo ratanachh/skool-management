@@ -65,13 +65,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		if shouldRefresh {
 			authResp, err := tr.RefreshToken(c.UserContext(), refreshToken)
 			if err == nil && authResp != nil && authResp.Success && authResp.Data != nil && authResp.Data.AccessToken != "" {
-				accessExpiry := 24 * time.Hour
-				if authResp.Data.ExpiresIn > 0 {
-					accessExpiry = time.Duration(authResp.Data.ExpiresIn) * time.Second
-				}
-				// The backend doesn't report a real refresh-token expiry (see domain.AuthData's
-				// doc comment), so this cookie just uses a fixed, generous default.
-				refreshExpiry := 7 * 24 * time.Hour
+				accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
 
 				c.Cookie(&fiber.Cookie{
 					Name:     "access_token",

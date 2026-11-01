@@ -127,3 +127,16 @@ window.clearToasts = function() {
     });
     window.toastManager = null;
 };
+
+// Asks before saving a stricter 2FA requirement, since it changes how people sign in next time. Runs as
+// the form's onsubmit, ahead of htmx: stopping the event here means nothing is sent.
+function confirmMFAChange(event, form) {
+    const select = form.elements.mfa_enforcement;
+    if (!select || select.value === select.dataset.saved || select.value === 'OPTIONAL') return;
+    if (window.confirm(select.dataset.confirm)) {
+        select.dataset.saved = select.value;
+        return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+}

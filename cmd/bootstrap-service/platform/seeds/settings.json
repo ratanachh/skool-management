@@ -4,8 +4,8 @@
     "platform_tagline": "Next-Generation Intelligent School Management",
     "support_email": "support@skoolsaas.com",
     "support_phone": "+1-800-555-SKOOL",
-    "logo_url": "/branding/platform-logo.png",
-    "favicon_url": "/branding/favicon.ico",
+    "logo_url": "",
+    "favicon_url": "",
     "terms_of_service_url": "https://skoolsaas.com/terms",
     "privacy_policy_url": "https://skoolsaas.com/privacy"
   },
@@ -40,10 +40,10 @@
   "subscription": {
     "default_trial_days": 30,
     "grace_period_days": 7,
-    "default_plan_id": "standard",
+    "default_plan_id": "starter",
     "default_max_students": 500,
     "default_max_teachers": 50,
-    "default_storage_mb": 10240
+    "default_storage_mb": 10000
   },
   "feature_flags": {
     "enable_ai_grading_assistant": true,
@@ -81,7 +81,7 @@
   "maintenance": {
     "is_active": false,
     "notice_message": "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
-    "allowed_ips": ["127.0.0.1", "::1"]
+    "allowed_ips": []
   },
   "backup_schedule": {
     "is_enabled": true,

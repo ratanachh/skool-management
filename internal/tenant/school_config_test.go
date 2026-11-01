@@ -484,3 +484,40 @@ func TestMoveSchoolConfigMigration(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// Saved platform defaults reach a new school's rows, and existing schools keep what they had.
+func TestNewSchoolDefaults_OnPostgres(t *testing.T) {
+	f, cleanup := newConfigFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	existing := f.register(t, "before-defaults")
+
+	f.svc.UseNewSchoolDefaults(staticSchoolDefaults{service.NewSchoolDefaults{
+		TrialDays: 7, Regional: domain.TenantRegional{Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
+	}})
+	created := f.register(t, "after-defaults")
+
+	reread, err := f.repo.FindByID(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reread.Regional.Currency != "KHR" || reread.Regional.Timezone != "Asia/Phnom_Penh" || reread.Regional.DefaultLanguage != "km" {
+		t.Errorf("new school's regional = %+v", reread.Regional)
+	}
+	if got := f.rows(t, `tenant_id = $1 AND section = 'regional'`, created.ID); got != 3 {
+		t.Errorf("new school's regional rows = %d, want 3", got)
+	}
+	unchanged, err := f.repo.FindByID(ctx, existing.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unchanged.Regional.Currency != "USD" || unchanged.Regional.Timezone != "UTC" {
+		t.Errorf("existing school's regional changed: %+v", unchanged.Regional)
+	}
+}
+
+type staticSchoolDefaults struct{ defaults service.NewSchoolDefaults }
+
+func (d staticSchoolDefaults) NewSchoolDefaults(context.Context) (*service.NewSchoolDefaults, error) {
+	return &d.defaults, nil
+}

@@ -716,3 +716,220 @@ func defaultClusterHealth(status string, latency string, badge string) []domain.
 	}
 }
 
+// ListSubscriptionPlans fetches purchasable SaaS pricing tiers from GET /api/v1/plans.
+func (c *GatewayClient) ListSubscriptionPlans(ctx context.Context, token string, activeOnly bool) ([]domain.SubscriptionPlan, error) {
+	targetURL := fmt.Sprintf("%s/api/v1/plans", c.gatewayBaseURL())
+	if activeOnly {
+		targetURL += "?active_only=true"
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create list plans request: %w", err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("gateway returned status %d", resp.StatusCode)
+	}
+
+	var apiResp struct {
+		Data []domain.SubscriptionPlan `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode subscription plans: %w", err)
+	}
+	return apiResp.Data, nil
+}
+
+// ListTenantSubscriptions fetches tenant subscriptions from GET /api/v1/subscriptions.
+func (c *GatewayClient) ListTenantSubscriptions(ctx context.Context, token string, filter domain.SubscriptionFilter) (*domain.SubscriptionPage, error) {
+	baseURL := fmt.Sprintf("%s/api/v1/subscriptions", c.gatewayBaseURL())
+	v := url.Values{}
+	if filter.Status != "" && !strings.EqualFold(filter.Status, "all") {
+		v.Set("status", strings.ToUpper(filter.Status))
+	}
+	if len(v) > 0 {
+		baseURL += "?" + v.Encode()
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, baseURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create list subscriptions request: %w", err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("gateway returned status %d", resp.StatusCode)
+	}
+
+	var apiResp struct {
+		Data []domain.TenantSubscription `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
+		return nil, fmt.Errorf("failed to decode tenant subscriptions: %w", err)
+	}
+
+	// Filter in memory for search/pagination
+	var filtered []domain.TenantSubscription
+	q := strings.ToLower(strings.TrimSpace(filter.Search))
+	planID := strings.TrimSpace(filter.PlanID)
+
+	for _, s := range apiResp.Data {
+		if planID != "" && planID != "all" && !strings.EqualFold(s.PlanID, planID) {
+			continue
+		}
+		if q != "" {
+			match := strings.Contains(strings.ToLower(s.SchoolName), q) ||
+				strings.Contains(strings.ToLower(s.Subdomain), q) ||
+				strings.Contains(strings.ToLower(s.PlanName), q) ||
+				strings.Contains(strings.ToLower(s.TenantID), q)
+			if !match {
+				continue
+			}
+		}
+		filtered = append(filtered, s)
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 10
+	}
+
+	total := len(filtered)
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	start := (page - 1) * pageSize
+	if start >= total {
+		return &domain.SubscriptionPage{
+			Subscriptions: []domain.TenantSubscription{},
+			Page:          page,
+			PageSize:      pageSize,
+			Total:         total,
+			TotalPages:    totalPages,
+		}, nil
+	}
+
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+
+	return &domain.SubscriptionPage{
+		Subscriptions: filtered[start:end],
+		Page:          page,
+		PageSize:      pageSize,
+		Total:         total,
+		TotalPages:    totalPages,
+	}, nil
+}
+
+// ChangeTenantSubscriptionPlan calls POST /api/v1/subscriptions/:id/change-plan.
+func (c *GatewayClient) ChangeTenantSubscriptionPlan(ctx context.Context, token string, subID string, newPlanID string) error {
+	targetURL := fmt.Sprintf("%s/api/v1/subscriptions/%s/change-plan", c.gatewayBaseURL(), subID)
+	payload, _ := json.Marshal(map[string]string{"new_plan_id": newPlanID})
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("failed to create change plan request: %w", err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("gateway returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// CancelTenantSubscription calls POST /api/v1/subscriptions/:id/cancel.
+func (c *GatewayClient) CancelTenantSubscription(ctx context.Context, token string, subID string, atPeriodEnd bool) error {
+	targetURL := fmt.Sprintf("%s/api/v1/subscriptions/%s/cancel", c.gatewayBaseURL(), subID)
+	payload, _ := json.Marshal(map[string]bool{"at_period_end": atPeriodEnd})
+
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, targetURL, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("failed to create cancel subscription request: %w", err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimPrefix(token, "Bearer "))
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("gateway returned status %d", resp.StatusCode)
+	}
+	return nil
+}
+
+
+// GetPlatformInfo reads the platform's public identity and display settings.
+func (c *GatewayClient) GetPlatformInfo(ctx context.Context) (*domain.PlatformInfo, error) {
+	var info domain.PlatformInfo
+	if err := c.callJSON(ctx, "", http.MethodGet, "/api/v1/platform/info", nil, &info, nil); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+// GetMaintenanceStatus reads the public maintenance state.
+func (c *GatewayClient) GetMaintenanceStatus(ctx context.Context) (*domain.MaintenanceStatus, error) {
+	var status domain.MaintenanceStatus
+	if err := c.callJSON(ctx, "", http.MethodGet, "/api/v1/platform/maintenance/status", nil, &status, nil); err != nil {
+		return nil, err
+	}
+	return &status, nil
+}

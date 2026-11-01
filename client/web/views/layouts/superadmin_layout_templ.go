@@ -11,6 +11,7 @@ import templruntime "github.com/a-h/templ/runtime"
 
 import (
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 )
 
@@ -32,7 +33,7 @@ func SuperAdminLayout(title string, activeID string, lang string, user navigatio
 		ctx = templ.InitializeContext(ctx)
 		templ_7745c5c3_Var1 := templ.GetChildren(ctx)
 		ctx = templ.ClearChildren(ctx)
-		cloud := "Skool Cloud"
+		cloud := platforminfo.Name()
 		if len(schoolName) > 0 && schoolName[0] != "" {
 			cloud = schoolName[0]
 		}
@@ -46,6 +47,7 @@ func SuperAdminLayout(title string, activeID string, lang string, user navigatio
 			user.Name = user.RoleName
 		}
 		brand := navigation.NewSuperAdminBrand(cloud)
+		brand.LogoURL = platforminfo.Current().LogoURL
 		navItems := navigation.GetSuperAdminNav(activeID, lang)
 		templ_7745c5c3_Var2 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 			templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
