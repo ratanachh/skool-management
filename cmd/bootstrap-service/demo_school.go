@@ -74,14 +74,16 @@ func openMigrated(ctx context.Context, dbURL string, migrations embed.FS) (*data
 
 // ensureDemoSMTP points outgoing email at the local mail catcher, so local development gets mail without
 // configuring anything. Only while SMTP is off with no password saved, so it can't replace real settings.
-func ensureDemoSMTP(ctx context.Context, dbURL string, host string) error {
+// The host is Mailpit's name on the compose network; services run outside Docker need localhost instead,
+// which can be set on the settings page.
+func ensureDemoSMTP(ctx context.Context, dbURL string) error {
 	db, err := database.ConnectPostgres(ctx, dbURL, database.PoolConfig{MaxConns: 2})
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	smtp, err := json.Marshal(map[string]any{
-		"provider": "CUSTOM_SMTP", "host": host, "port": 1025, "username": "", "password": "",
+		"provider": "CUSTOM_SMTP", "host": "mailpit", "port": 1025, "username": "", "password": "",
 		"from_email": "no-reply@skoolsaas.com", "from_name": "Skool", "encryption": "NONE", "is_enabled": true,
 	})
 	if err != nil {

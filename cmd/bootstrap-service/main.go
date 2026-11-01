@@ -147,7 +147,7 @@ func main() {
 			log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
 		}
 		if demoData {
-			if err := ensureDemoSMTP(ctx, tenantDBURL, envOr("DEMO_SMTP_HOST", "localhost")); err != nil {
+			if err := ensureDemoSMTP(ctx, tenantDBURL); err != nil {
 				log.Printf("bootstrap-service: warning: failed to point demo email at the local mail catcher: %v", err)
 			}
 		}

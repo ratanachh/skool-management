@@ -165,7 +165,6 @@ services:
       ZITADEL_BOOTSTRAP_OUTPUT_PATH: /shared/zitadel-bootstrap.env
       ZITADEL_LOGIN_PAT_OUTPUT_PATH: /shared/login-client.pat
       ZITADEL_LOGIN_BASE_URI: http://localhost:5001/ui/v2/login
-      DEMO_SMTP_HOST: mailpit
       TENANT_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       ACADEMIC_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
       MEMBER_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable

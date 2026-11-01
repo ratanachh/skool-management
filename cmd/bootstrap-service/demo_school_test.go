@@ -143,7 +143,7 @@ func TestEnsureDemoSMTP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			save(t, tt.smtp)
-			if err := ensureDemoSMTP(ctx, url, "mailpit"); err != nil {
+			if err := ensureDemoSMTP(ctx, url); err != nil {
 				t.Fatal(err)
 			}
 			if got := host(t); got != tt.want {
