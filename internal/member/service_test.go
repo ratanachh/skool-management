@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -49,8 +48,8 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newMemberServiceForTest wires a MemberService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newMemberServiceForTest(cfg *config.Config, repo domain.MemberRepository) *service.MemberService {
-	return service.NewMemberService(cfg, repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newMemberServiceForTest(repo domain.MemberRepository) *service.MemberService {
+	return service.NewMemberService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 // In-Memory Mock Repository for Unit Testing
@@ -380,8 +379,7 @@ func (m *mockMemberRepository) ListStudentProgressions(ctx context.Context, scho
 
 func TestMemberService_StaffLifecycleAndWorkload(t *testing.T) {
 	repo := newMockMemberRepository()
-	cfg := &config.Config{}
-	svc := newMemberServiceForTest(cfg, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -427,8 +425,7 @@ func TestMemberService_StaffLifecycleAndWorkload(t *testing.T) {
 
 func TestMemberService_StaffLeaveWorkflow(t *testing.T) {
 	repo := newMockMemberRepository()
-	cfg := &config.Config{}
-	svc := newMemberServiceForTest(cfg, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -474,8 +471,7 @@ func TestMemberService_StaffLeaveWorkflow(t *testing.T) {
 
 func TestMemberService_StudentAdmissionsAndGuardians(t *testing.T) {
 	repo := newMockMemberRepository()
-	cfg := &config.Config{}
-	svc := newMemberServiceForTest(cfg, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -540,8 +536,7 @@ func TestMemberService_StudentAdmissionsAndGuardians(t *testing.T) {
 
 func TestMemberService_StudentProgressionAndPromotions(t *testing.T) {
 	repo := newMockMemberRepository()
-	cfg := &config.Config{}
-	svc := newMemberServiceForTest(cfg, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 

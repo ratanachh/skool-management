@@ -11,7 +11,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/handler"
 	"github.com/ratanachh/skool-management/internal/notification/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 func setupTestCommunicationApp(repo domain.CommunicationRepository) *fiber.App {
@@ -27,8 +26,7 @@ func setupTestCommunicationApp(repo domain.CommunicationRepository) *fiber.App {
 		return c.Next()
 	})
 
-	cfg := &config.Config{}
-	svc := newCommunicationServiceForTest(cfg, repo)
+	svc := newCommunicationServiceForTest(repo)
 	h := handler.NewCommunicationHTTPHandler(svc)
 
 	api := app.Group("/api/v1")

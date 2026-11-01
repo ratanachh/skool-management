@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	_ "github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/internal/platform/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -30,11 +30,11 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 	platform.Get("/maintenance/status", h.GetMaintenanceStatus)
 
 	// Super Admin Protected Governance Endpoints
-	platform.Get("/analytics", middleware.RequireRole(authDomain.RoleSuperAdmin), h.GetDashboard)
-	platform.Get("/activities", middleware.RequireRole(authDomain.RoleSuperAdmin), h.ListActivities)
-	platform.Get("/settings", middleware.RequireRole(authDomain.RoleSuperAdmin), h.GetSettings)
-	platform.Put("/settings", middleware.RequireRole(authDomain.RoleSuperAdmin), h.UpdateSettings)
-	platform.Patch("/maintenance", middleware.RequireRole(authDomain.RoleSuperAdmin), h.ToggleMaintenance)
+	platform.Get("/analytics", middleware.RequireRole(rbac.RoleSuperAdmin), h.GetDashboard)
+	platform.Get("/activities", middleware.RequireRole(rbac.RoleSuperAdmin), h.ListActivities)
+	platform.Get("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.GetSettings)
+	platform.Put("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.UpdateSettings)
+	platform.Patch("/maintenance", middleware.RequireRole(rbac.RoleSuperAdmin), h.ToggleMaintenance)
 }
 
 // GetDashboard godoc
@@ -51,7 +51,7 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 func (h *PlatformHandler) GetDashboard(c *fiber.Ctx) error {
 	dashboard, err := h.svc.GetPlatformDashboard(c.Context())
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, dashboard)
 }
@@ -75,7 +75,7 @@ func (h *PlatformHandler) ListActivities(c *fiber.Ctx) error {
 
 	events, total, err := h.svc.ListActivities(c.Context(), page, pageSize)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Paginated(c, events, total, page, pageSize)
 }
@@ -94,7 +94,7 @@ func (h *PlatformHandler) ListActivities(c *fiber.Ctx) error {
 func (h *PlatformHandler) GetSettings(c *fiber.Ctx) error {
 	settings, err := h.svc.GetSettings(c.Context())
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, settings)
 }
@@ -112,6 +112,7 @@ func (h *PlatformHandler) GetSettings(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /platform/settings [put]
 func (h *PlatformHandler) UpdateSettings(c *fiber.Ctx) error {
 	var dto service.UpdatePlatformSettingsDTO
@@ -119,8 +120,8 @@ func (h *PlatformHandler) UpdateSettings(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid settings payload")
 	}
 
-	operatorID, _ := c.Locals("user_id").(string)
-	operatorName, _ := c.Locals("user_name").(string)
+	operatorID := middleware.UserID(c)
+	operatorName := middleware.UserName(c)
 	if operatorName == "" {
 		operatorName = "Super Administrator"
 	}
@@ -129,7 +130,7 @@ func (h *PlatformHandler) UpdateSettings(c *fiber.Ctx) error {
 	defer cancel()
 	updated, err := h.svc.UpdateSettings(ctx, dto, operatorID, operatorName)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
 }
@@ -147,6 +148,7 @@ func (h *PlatformHandler) UpdateSettings(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /platform/maintenance [patch]
 func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 	var dto service.ToggleMaintenanceDTO
@@ -154,15 +156,15 @@ func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid maintenance payload")
 	}
 
-	operatorID, _ := c.Locals("user_id").(string)
-	operatorName, _ := c.Locals("user_name").(string)
+	operatorID := middleware.UserID(c)
+	operatorName := middleware.UserName(c)
 	if operatorName == "" {
 		operatorName = "Super Administrator"
 	}
 
 	maint, err := h.svc.ToggleMaintenanceMode(c.Context(), dto, operatorID, operatorName)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, maint)
 }
@@ -173,11 +175,12 @@ func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 // @Tags         Platform Settings & Analytics
 // @Produce      json
 // @Success      200 {object} response.APIResponse{data=domain.MaintenanceConfig}
+// @Failure      500 {object} response.APIResponse
 // @Router       /platform/maintenance/status [get]
 func (h *PlatformHandler) GetMaintenanceStatus(c *fiber.Ctx) error {
 	status, err := h.svc.GetMaintenanceStatus(c.Context())
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, status)
 }

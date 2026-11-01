@@ -9,7 +9,7 @@
 //
 // The API gateway uses the same secret for a second kind of token, an identity assertion
 // (GatewayHeader): on every request it proxies, it signs the identity it verified (user, tenant,
-// email, name) for the one service it forwards to. Downstream services take tenant and profile
+// email, name, custom permissions) for the one service it forwards to. Downstream services take tenant and profile
 // fields only from that assertion, never from raw headers. The two kinds carry a different "kind"
 // claim, so neither can be used as the other.
 package servicetoken
@@ -68,6 +68,8 @@ type Claims struct {
 	UserID          string `json:"user_id,omitempty"`
 	Email           string `json:"email,omitempty"`
 	Name            string `json:"name,omitempty"`
+	// Permissions are the user's custom permissions beyond their role.
+	Permissions []string `json:"permissions,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -80,6 +82,7 @@ type Identity struct {
 	Name            string
 	TenantID        string
 	TenantSubdomain string
+	Permissions     []string
 }
 
 // Signer mints service tokens for one calling service.
@@ -110,7 +113,7 @@ func (s *Signer) SignIdentity(audience string, id Identity) (string, error) {
 	}
 	return s.sign(audience, Claims{
 		Kind: kindIdentity, TenantID: id.TenantID, TenantSubdomain: id.TenantSubdomain,
-		UserID: id.UserID, Email: id.Email, Name: id.Name,
+		UserID: id.UserID, Email: id.Email, Name: id.Name, Permissions: id.Permissions,
 	})
 }
 

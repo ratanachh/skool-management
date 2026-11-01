@@ -132,10 +132,10 @@ func TestRoutingService_TargetForDispatchesParentChildren(t *testing.T) {
 	}
 }
 
-func TestRoutingService_StaticRoutesAndPeopleServiceFallback(t *testing.T) {
+func TestRoutingService_StaticRoutes(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{}
-	cfg.Services.PeopleService.Port = 9999 // legacy alias used only when member-service is unconfigured
+	cfg.Services.MemberService.Port = 9999
 	svc := service.NewRoutingService(cfg)
 
 	want := map[string]string{

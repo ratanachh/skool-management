@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
@@ -53,16 +52,14 @@ type OnboardingProgressDTO struct {
 
 // TenantService handles the multi-tenant SaaS lifecycle of educational institutions
 type TenantService struct {
-	cfg    *config.Config
 	repo   domain.TenantRepository
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
 }
 
-func NewTenantService(cfg *config.Config, repo domain.TenantRepository, txs TxRunner, outboxStore OutboxAppender) *TenantService {
+func NewTenantService(repo domain.TenantRepository, txs TxRunner, outboxStore OutboxAppender) *TenantService {
 	return &TenantService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,

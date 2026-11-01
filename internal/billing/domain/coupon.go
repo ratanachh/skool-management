@@ -1,19 +1,20 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrCouponNotFound               = errors.New("coupon not found")
-	ErrInvalidCoupon                = errors.New("coupon code and value are required")
-	ErrInvalidCouponType            = errors.New("invalid coupon type: must be PERCENTAGE or FIXED")
-	ErrInvalidCouponValue           = errors.New("coupon value must be greater than 0 (and <= 100 for PERCENTAGE)")
-	ErrCouponExpired                = errors.New("coupon has expired")
-	ErrCouponInactive               = errors.New("coupon is not active")
-	ErrCouponRedemptionLimitReached = errors.New("coupon has reached its maximum redemption limit")
+	ErrCouponNotFound               = apperr.New("coupon not found")
+	ErrInvalidCoupon                = apperr.New("coupon code and value are required")
+	ErrInvalidCouponType            = apperr.New("invalid coupon type: must be PERCENTAGE or FIXED")
+	ErrInvalidCouponValue           = apperr.New("coupon value must be greater than 0 (and <= 100 for PERCENTAGE)")
+	ErrCouponExpired                = apperr.New("coupon has expired")
+	ErrCouponInactive               = apperr.New("coupon is not active")
+	ErrCouponRedemptionLimitReached = apperr.New("coupon has reached its maximum redemption limit")
 )
 
 // CouponType defines whether a coupon discounts by a percentage or a fixed currency amount.
@@ -60,7 +61,7 @@ func (c *Coupon) Validate() error {
 		return ErrInvalidCouponValue
 	}
 	if c.MaxRedemptions < 0 {
-		return errors.New("max_redemptions cannot be negative")
+		return apperr.New("max_redemptions cannot be negative")
 	}
 	return nil
 }

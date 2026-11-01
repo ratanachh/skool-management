@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/infrastructure"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -28,8 +27,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresAcademicRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
-	svc := service.NewAcademicService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewAcademicService(repo, repo, outbox.NewStore())
 
 	schoolID := "tenant-greenwood-uuid-001"
 

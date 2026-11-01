@@ -20,7 +20,7 @@ import (
 
 // machineKeyFile mirrors the JSON shape Zitadel writes at ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH
 // (confirmed via official docs example: zitadel start-from-init with
-// ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE=1 writes this file; cmd/zitadel-bootstrap
+// ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINEKEY_TYPE=1 writes this file; cmd/bootstrap-service
 // reads the same file, created by the same ZITADEL_FIRSTINSTANCE_* bootstrap). Field names match
 // Zitadel's standard service-account key export format used by its own SDKs/Terraform provider.
 type machineKeyFile struct {
@@ -34,7 +34,7 @@ type machineKeyFile struct {
 // calls (sessions, user provisioning) via the OAuth2 JWT-Bearer assertion grant (RFC 7523),
 // re-signing a fresh assertion from the on-disk machine key whenever the cached token is close
 // to expiring — Zitadel's access tokens are short-lived (~1h), so a long-running service like
-// auth-service cannot use a single static token the way cmd/zitadel-bootstrap's one-shot run
+// auth-service cannot use a single static token the way cmd/bootstrap-service's one-shot run
 // could.
 type ServiceAccountTokenSource struct {
 	baseURL        string
@@ -49,7 +49,7 @@ type ServiceAccountTokenSource struct {
 
 // NewServiceAccountTokenSource builds a token source for the machine key file written to
 // machineKeyPath (see deployments/docker-compose.yml's zitadel-api service and
-// cmd/zitadel-bootstrap). hostHeader, if non-empty, overrides the HTTP Host header on the token
+// cmd/bootstrap-service). hostHeader, if non-empty, overrides the HTTP Host header on the token
 // request — see NewClient's doc comment and transport.go for why — and is also used to correct
 // the JWT assertion's audience claim (see mint()'s doc comment: Zitadel validates that claim
 // against its own registered identity, which is hostHeader, not baseURL, whenever the two
@@ -64,8 +64,7 @@ func NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader string) *S
 }
 
 // audience returns the value Zitadel expects in the JWT-bearer assertion's "aud" claim: its own
-// registered domain, not whatever docker-network address baseURL actually dials. Confirmed
-// empirically this session — once the Host-header-override fix (see transport.go) resolved the
+// registered domain, not whatever docker-network address baseURL actually dials. Verified against a live instance — once the Host-header-override fix (see transport.go) resolved the
 // outer "Instance not found" error, minting still failed with "invalid_grant: invalid assertion"
 // until the audience was corrected the same way. When hostHeader is unset, baseURL and the
 // instance's registered domain are assumed to already match (e.g. a local, non-docker run
@@ -163,7 +162,7 @@ func (s *ServiceAccountTokenSource) mint(ctx context.Context) (token string, exp
 	return result.AccessToken, result.ExpiresIn, nil
 }
 
-// MachineKeyUserID reads the machine key file's userId field — e.g. so cmd/zitadel-bootstrap can
+// MachineKeyUserID reads the machine key file's userId field — e.g. so cmd/bootstrap-service can
 // grant the service account roles (like IAM_LOGIN_CLIENT) by its own user ID without duplicating
 // the file-reading logic.
 func MachineKeyUserID(path string) (string, error) {

@@ -6,9 +6,8 @@ import (
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/gateway/service"
-	"github.com/ratanachh/skool-management/pkg/cache"
+	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
-	"github.com/ratanachh/skool-management/pkg/tenantresolver"
 )
 
 type fakeValidator struct {
@@ -41,25 +40,35 @@ func TestAuthService_Authenticate(t *testing.T) {
 		t.Errorf("headers: %v", h)
 	}
 
-	noTenant, _ := service.NewAuthService(fakeValidator{claims: &iamclaims.TokenClaims{UserID: "u2"}}).Authenticate(ctx, "Bearer x")
+	noTenant, err := service.NewAuthService(fakeValidator{claims: &iamclaims.TokenClaims{UserID: "u2", Roles: []string{"SUPER_ADMIN"}}}).Authenticate(ctx, "Bearer x")
+	if err != nil {
+		t.Fatalf("no tenant: %v", err)
+	}
 	if _, ok := noTenant.ForwardHeaders()["X-Tenant-ID"]; ok {
 		t.Error("tenant headers must be omitted when the token has no tenant")
+	}
+
+	for _, roles := range [][]string{nil, {"WIZARD"}} {
+		claims := &iamclaims.TokenClaims{UserID: "u3", TenantID: "t1", Roles: roles}
+		if _, err := service.NewAuthService(fakeValidator{claims: claims}).Authenticate(ctx, "Bearer x"); !errors.Is(err, service.ErrNoRole) {
+			t.Errorf("roles %v: err = %v, want ErrNoRole", roles, err)
+		}
 	}
 }
 
 type fakeResolver struct {
-	item      cache.TenantCacheItem
+	item      tenantresolver.Tenant
 	fromCache bool
 	err       error
 }
 
-func (f fakeResolver) Resolve(context.Context, string) (cache.TenantCacheItem, bool, error) {
+func (f fakeResolver) Resolve(context.Context, string) (tenantresolver.Tenant, bool, error) {
 	return f.item, f.fromCache, f.err
 }
 
 func TestTenantLookupService_Lookup(t *testing.T) {
 	t.Parallel()
-	item := cache.TenantCacheItem{TenantID: "t1", Subdomain: "green", Name: "Greenwood", Status: "ACTIVE", PrimaryColor: "#0a0", LogoURL: "/l.png"}
+	item := tenantresolver.Tenant{TenantID: "t1", Subdomain: "green", Name: "Greenwood", Status: "ACTIVE", PrimaryColor: "#0a0", LogoURL: "/l.png"}
 	tests := []struct {
 		name      string
 		subdomain string

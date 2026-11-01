@@ -1,19 +1,20 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPaymentNotFound      = errors.New("payment not found")
-	ErrInvalidPayment       = errors.New("invoice_id, student_id, and a positive amount are required")
-	ErrInvalidPaymentMode   = errors.New("invalid payment mode")
-	ErrPaymentExceedsDue    = errors.New("payment amount exceeds the invoice's outstanding amount due")
-	ErrInvoiceNotPayable    = errors.New("a cancelled invoice cannot accept payments")
-	ErrInvalidPaymentStatus = errors.New("invalid payment status transition")
-	ErrReminderLogNotFound  = errors.New("fee reminder log entry not found")
+	ErrPaymentNotFound      = apperr.New("payment not found")
+	ErrInvalidPayment       = apperr.New("invoice_id, student_id, and a positive amount are required")
+	ErrInvalidPaymentMode   = apperr.New("invalid payment mode")
+	ErrPaymentExceedsDue    = apperr.New("payment amount exceeds the invoice's outstanding amount due")
+	ErrInvoiceNotPayable    = apperr.New("a cancelled invoice cannot accept payments")
+	ErrInvalidPaymentStatus = apperr.New("invalid payment status transition")
+	ErrReminderLogNotFound  = apperr.New("fee reminder log entry not found")
 )
 
 // PaymentMode identifies how a payment was collected

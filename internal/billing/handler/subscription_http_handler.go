@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/billing/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -23,7 +23,7 @@ func NewSubscriptionHTTPHandler(svc *service.SubscriptionService) *SubscriptionH
 }
 
 func (h *SubscriptionHTTPHandler) RegisterRoutes(router fiber.Router) {
-	admin := middleware.RequireRole(authDomain.RoleSuperAdmin)
+	admin := middleware.RequireRole(rbac.RoleSuperAdmin)
 
 	subs := router.Group("/subscriptions", admin)
 	subs.Post("", h.CreateSubscription)
@@ -48,6 +48,8 @@ func (h *SubscriptionHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [post]
 func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
@@ -59,7 +61,7 @@ func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
 	}
 	sub, err := h.svc.CreateSubscription(ctx, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sub)
 }
@@ -72,6 +74,7 @@ func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [get]
 func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -79,7 +82,7 @@ func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListSubscriptions(ctx, c.Query("tenant_id"), c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -92,6 +95,7 @@ func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id} [get]
 func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -99,7 +103,7 @@ func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
 
 	sub, err := h.svc.GetSubscription(ctx, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, sub)
 }
@@ -115,6 +119,8 @@ func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/change-plan [post]
 func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
@@ -126,7 +132,7 @@ func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
 	}
 	result, err := h.svc.ChangePlan(ctx, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, result)
 }
@@ -141,6 +147,8 @@ func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/cancel [post]
 func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -152,7 +160,7 @@ func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
 	}
 	sub, err := h.svc.CancelSubscription(ctx, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, sub)
 }
@@ -165,6 +173,7 @@ func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
 // @Param        tenantId path string true "Tenant ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /billing/tenants/{tenantId}/usage [get]
 func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -172,7 +181,7 @@ func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
 
 	snapshot, err := h.svc.GetUsageSnapshot(ctx, c.Params("tenantId"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, snapshot)
 }
@@ -184,6 +193,8 @@ func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-renewals [post]
 func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 60*time.Second)
@@ -191,7 +202,7 @@ func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
 
 	result, err := h.svc.ProcessRenewals(ctx)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, result)
 }
@@ -203,6 +214,8 @@ func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-dunning [post]
 func (h *SubscriptionHTTPHandler) ProcessDunning(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 60*time.Second)
@@ -210,7 +223,7 @@ func (h *SubscriptionHTTPHandler) ProcessDunning(c *fiber.Ctx) error {
 
 	result, err := h.svc.ProcessDunning(ctx)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, result)
 }

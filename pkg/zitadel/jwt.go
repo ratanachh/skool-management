@@ -20,9 +20,8 @@ type MetadataSource interface {
 // tenant_id/tenant_subdomain/roles looked up from the user's metadata.
 //
 // This enrichment-at-validation-time design replaced an earlier plan to inject these claims at
-// token-issuance time via a Zitadel Actions V2 webhook (see
-// internal/auth/handler/zitadel_webhook_handler.go, now unused by this path) — that approach was
-// abandoned after confirming empirically against a live instance that Zitadel refuses to call
+// token-issuance time via a Zitadel Actions V2 webhook. That approach was
+// abandoned after verifying against a live instance that Zitadel refuses to call
 // any Action Target resolving to a private IP range (an unconditional SSRF-protection rule, no
 // documented override), which is every address in a docker-compose network and most VPC-internal
 // deployments too. Enriching here instead means ValidateToken makes a real network call (unlike
@@ -85,6 +84,7 @@ func (v *JWTValidator) ValidateToken(ctx context.Context, tokenString string) (*
 	if role, ok := metadata["role"]; ok && role != "" {
 		claims.Roles = []string{role}
 	}
+	claims.CustomPermissions = iamclaims.DecodeCustomPermissions(metadata[iamclaims.MetadataKeyCustomPermissions])
 
 	return claims, nil
 }
@@ -101,9 +101,9 @@ func (v *JWTValidator) lookupMetadata(ctx context.Context, userID string) (map[s
 	return metadata, nil
 }
 
-// metadataCache is a minimal TTL cache keyed by user ID — metadata set once at provisioning time
-// essentially never changes, so a short TTL exists only to bound staleness after an (unsupported
-// today) metadata update, not to protect against high churn.
+// metadataCache is a minimal TTL cache keyed by user ID. Tenant and role are set once at
+// provisioning time, but custom permissions change at runtime, so the TTL is also the longest a
+// granted or revoked permission takes to apply at the gateway.
 type metadataCache struct {
 	ttl time.Duration
 

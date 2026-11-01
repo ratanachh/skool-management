@@ -1,19 +1,20 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrClassNotFound        = errors.New("class not found")
-	ErrSectionNotFound      = errors.New("section not found")
-	ErrInvalidClassCode     = errors.New("class code and name are required")
-	ErrInvalidSectionName   = errors.New("section name is required")
-	ErrInvalidCapacity      = errors.New("section capacity must be greater than zero")
-	ErrDuplicateClassCode   = errors.New("class code already exists for this school")
-	ErrDuplicateSectionName = errors.New("section name already exists for this class")
+	ErrClassNotFound        = apperr.New("class not found")
+	ErrSectionNotFound      = apperr.New("section not found")
+	ErrInvalidClassCode     = apperr.New("class code and name are required")
+	ErrInvalidSectionName   = apperr.New("section name is required")
+	ErrInvalidCapacity      = apperr.New("section capacity must be greater than zero")
+	ErrDuplicateClassCode   = apperr.New("class code already exists for this school")
+	ErrDuplicateSectionName = apperr.New("section name already exists for this class")
 )
 
 // GradeClass represents a grade level / standard class tier (e.g. Grade 10, Kindergarten)
@@ -55,7 +56,7 @@ func (s *Section) Validate() error {
 		return ErrInvalidSectionName
 	}
 	if strings.TrimSpace(s.ClassID) == "" {
-		return errors.New("class ID is required")
+		return apperr.New("class ID is required")
 	}
 	if s.Capacity <= 0 {
 		return ErrInvalidCapacity

@@ -16,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/mailer"
 )
 
@@ -51,10 +50,10 @@ func startFakeSMTP(t *testing.T) *fakeSMTP {
 	return s
 }
 
-func (s *fakeSMTP) cfg() config.SMTPConfig {
+func (s *fakeSMTP) cfg() mailer.Config {
 	host, port, _ := net.SplitHostPort(s.ln.Addr().String())
 	p, _ := strconv.Atoi(port)
-	return config.SMTPConfig{Host: host, Port: p, FromAddress: "no-reply@skoolsaas.com", FromName: "Skool"}
+	return mailer.Config{Host: host, Port: p, FromAddress: "no-reply@skoolsaas.com", FromName: "Skool"}
 }
 
 func (s *fakeSMTP) serve(conn net.Conn) {
@@ -186,12 +185,12 @@ func TestSendErrors(t *testing.T) {
 	tests := []struct {
 		name    string
 		setup   func(s *fakeSMTP)
-		cfg     func(s *fakeSMTP) config.SMTPConfig
+		cfg     func(s *fakeSMTP) mailer.Config
 		msg     mailer.Message
 		wantErr error
 		timeout time.Duration
 	}{
-		{name: "disabled without host", cfg: func(*fakeSMTP) config.SMTPConfig { return config.SMTPConfig{} },
+		{name: "disabled without host", cfg: func(*fakeSMTP) mailer.Config { return mailer.Config{} },
 			msg: mailer.Message{To: "a@b.c", Subject: "x", TextBody: "x"}, wantErr: mailer.ErrDisabled},
 		{name: "header injection in subject", msg: mailer.Message{To: "a@b.c", Subject: "hi\r\nBcc: evil@x.y", TextBody: "x"}},
 		{name: "header injection in recipient name", msg: mailer.Message{To: "a@b.c", ToName: "Mary\nBcc: evil@x.y", Subject: "x", TextBody: "x"}},

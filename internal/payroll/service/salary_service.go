@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -67,15 +66,14 @@ func publishPayrollEvent(ctx context.Context, outboxStore OutboxAppender, tx pgx
 // repository interface (same process, same database, no HTTP hop) purely to resolve staff
 // existence and display name — mirroring how billing depends on tenant/service.TenantService.
 type SalaryService struct {
-	cfg        *config.Config
 	repo       domain.PayrollRepository
 	memberRepo memberDomain.MemberRepository
 	txs        TxRunner
 	outbox     OutboxAppender
 }
 
-func NewSalaryService(cfg *config.Config, repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *SalaryService {
-	return &SalaryService{cfg: cfg, repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
+func NewSalaryService(repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *SalaryService {
+	return &SalaryService{repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
 }
 
 func (s *SalaryService) CreateSalaryStructure(ctx context.Context, schoolID string, dto CreateSalaryStructureDTO) (*domain.SalaryStructure, error) {

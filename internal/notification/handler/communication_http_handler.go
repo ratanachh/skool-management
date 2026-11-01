@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/notification/service"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -64,10 +65,12 @@ func (h *CommunicationHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /announcements [post]
 func (h *CommunicationHTTPHandler) CreateAnnouncement(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 
 	var dto service.CreateAnnouncementDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -82,7 +85,7 @@ func (h *CommunicationHTTPHandler) CreateAnnouncement(c *fiber.Ctx) error {
 
 	ann, err := h.svc.CreateAnnouncement(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, ann)
 }
@@ -94,9 +97,10 @@ func (h *CommunicationHTTPHandler) CreateAnnouncement(c *fiber.Ctx) error {
 // @Param        id path string true "Announcement ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /announcements/{id} [get]
 func (h *CommunicationHTTPHandler) GetAnnouncement(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -104,7 +108,7 @@ func (h *CommunicationHTTPHandler) GetAnnouncement(c *fiber.Ctx) error {
 
 	ann, err := h.svc.GetAnnouncement(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, ann)
 }
@@ -119,9 +123,10 @@ func (h *CommunicationHTTPHandler) GetAnnouncement(c *fiber.Ctx) error {
 // @Param        priority query string false "Priority filter (NORMAL, IMPORTANT, URGENT)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /announcements [get]
 func (h *CommunicationHTTPHandler) ListAnnouncements(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	audience := c.Query("audience")
 	classID := c.Query("class_id")
 	priority := c.Query("priority")
@@ -131,7 +136,7 @@ func (h *CommunicationHTTPHandler) ListAnnouncements(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListAnnouncements(ctx, schoolID, audience, classID, priority)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -145,9 +150,11 @@ func (h *CommunicationHTTPHandler) ListAnnouncements(c *fiber.Ctx) error {
 // @Param        request body service.UpdateAnnouncementDTO true "Update payload"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /announcements/{id} [put]
 func (h *CommunicationHTTPHandler) UpdateAnnouncement(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	var dto service.UpdateAnnouncementDTO
@@ -160,7 +167,7 @@ func (h *CommunicationHTTPHandler) UpdateAnnouncement(c *fiber.Ctx) error {
 
 	ann, err := h.svc.UpdateAnnouncement(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, ann)
 }
@@ -172,16 +179,17 @@ func (h *CommunicationHTTPHandler) UpdateAnnouncement(c *fiber.Ctx) error {
 // @Param        id path string true "Announcement ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /announcements/{id} [delete]
 func (h *CommunicationHTTPHandler) DeleteAnnouncement(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteAnnouncement(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Announcement deleted successfully"})
 }
@@ -200,10 +208,12 @@ func (h *CommunicationHTTPHandler) DeleteAnnouncement(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /events [post]
 func (h *CommunicationHTTPHandler) CreateCalendarEvent(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 
 	var dto service.CreateCalendarEventDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -218,7 +228,7 @@ func (h *CommunicationHTTPHandler) CreateCalendarEvent(c *fiber.Ctx) error {
 
 	event, err := h.svc.CreateCalendarEvent(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, event)
 }
@@ -230,9 +240,10 @@ func (h *CommunicationHTTPHandler) CreateCalendarEvent(c *fiber.Ctx) error {
 // @Param        id path string true "Event ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /events/{id} [get]
 func (h *CommunicationHTTPHandler) GetCalendarEvent(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -240,7 +251,7 @@ func (h *CommunicationHTTPHandler) GetCalendarEvent(c *fiber.Ctx) error {
 
 	event, err := h.svc.GetCalendarEvent(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, event)
 }
@@ -255,9 +266,10 @@ func (h *CommunicationHTTPHandler) GetCalendarEvent(c *fiber.Ctx) error {
 // @Param        end_date query string false "End datetime filter (RFC3339)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /events [get]
 func (h *CommunicationHTTPHandler) ListCalendarEvents(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	eventType := c.Query("event_type")
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
@@ -267,7 +279,7 @@ func (h *CommunicationHTTPHandler) ListCalendarEvents(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListCalendarEvents(ctx, schoolID, eventType, startDate, endDate)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -281,9 +293,11 @@ func (h *CommunicationHTTPHandler) ListCalendarEvents(c *fiber.Ctx) error {
 // @Param        request body service.UpdateCalendarEventDTO true "Update payload"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /events/{id} [put]
 func (h *CommunicationHTTPHandler) UpdateCalendarEvent(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	var dto service.UpdateCalendarEventDTO
@@ -296,7 +310,7 @@ func (h *CommunicationHTTPHandler) UpdateCalendarEvent(c *fiber.Ctx) error {
 
 	event, err := h.svc.UpdateCalendarEvent(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, event)
 }
@@ -308,16 +322,17 @@ func (h *CommunicationHTTPHandler) UpdateCalendarEvent(c *fiber.Ctx) error {
 // @Param        id path string true "Event ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /events/{id} [delete]
 func (h *CommunicationHTTPHandler) DeleteCalendarEvent(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteCalendarEvent(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Calendar event deleted successfully"})
 }
@@ -327,16 +342,17 @@ func (h *CommunicationHTTPHandler) DeleteCalendarEvent(c *fiber.Ctx) error {
 // @Description  Returns standard RFC 5545 iCalendar (.ics) stream for Apple/Google Calendar
 // @Tags         events
 // @Produce      text/calendar
+// @Failure      500 {object} response.APIResponse
 // @Router       /events/calendar.ics [get]
 func (h *CommunicationHTTPHandler) ExportICalFeed(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	feed, err := h.svc.ExportICalFeed(ctx, schoolID, "Skool Academy")
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 
 	c.Set("Content-Type", "text/calendar; charset=utf-8")
@@ -359,11 +375,13 @@ func (h *CommunicationHTTPHandler) ExportICalFeed(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /messages [post]
 func (h *CommunicationHTTPHandler) SendDirectMessage(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	senderID, _ := c.Locals("user_id").(string)
-	senderRole, _ := c.Locals("user_role").(string)
+	schoolID := middleware.TenantID(c)
+	senderID := middleware.UserID(c)
+	senderRole := string(middleware.UserRole(c))
 	if senderID == "" || senderRole == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
 	}
@@ -378,7 +396,7 @@ func (h *CommunicationHTTPHandler) SendDirectMessage(c *fiber.Ctx) error {
 
 	msg, err := h.svc.SendDirectMessage(ctx, schoolID, senderID, "Staff Member", senderRole, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, msg)
 }
@@ -391,10 +409,11 @@ func (h *CommunicationHTTPHandler) SendDirectMessage(c *fiber.Ctx) error {
 // @Param        otherUserId path string true "Other User ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /messages/conversations/{otherUserId} [get]
 func (h *CommunicationHTTPHandler) ListConversation(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	otherUserID := c.Params("otherUserId")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -402,7 +421,7 @@ func (h *CommunicationHTTPHandler) ListConversation(c *fiber.Ctx) error {
 
 	conv, err := h.svc.ListConversation(ctx, schoolID, userID, otherUserID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, conv)
 }
@@ -413,17 +432,18 @@ func (h *CommunicationHTTPHandler) ListConversation(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /messages/inbox [get]
 func (h *CommunicationHTTPHandler) ListUserInbox(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	inbox, err := h.svc.ListUserInbox(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, inbox)
 }
@@ -435,17 +455,19 @@ func (h *CommunicationHTTPHandler) ListUserInbox(c *fiber.Ctx) error {
 // @Param        id path string true "Message ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /messages/{id}/read [put]
 func (h *CommunicationHTTPHandler) MarkMessageAsRead(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.MarkMessageAsRead(ctx, schoolID, id, userID); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Message marked as read"})
 }
@@ -464,10 +486,12 @@ func (h *CommunicationHTTPHandler) MarkMessageAsRead(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /class-streams [post]
 func (h *CommunicationHTTPHandler) CreateStreamPost(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	teacherID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	teacherID := middleware.UserID(c)
 
 	var dto service.CreateStreamPostDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -482,7 +506,7 @@ func (h *CommunicationHTTPHandler) CreateStreamPost(c *fiber.Ctx) error {
 
 	post, err := h.svc.CreateStreamPost(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, post)
 }
@@ -494,9 +518,10 @@ func (h *CommunicationHTTPHandler) CreateStreamPost(c *fiber.Ctx) error {
 // @Param        id path string true "Stream post ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /class-streams/{id} [get]
 func (h *CommunicationHTTPHandler) GetStreamPost(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -504,7 +529,7 @@ func (h *CommunicationHTTPHandler) GetStreamPost(c *fiber.Ctx) error {
 
 	post, err := h.svc.GetStreamPost(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, post)
 }
@@ -518,9 +543,10 @@ func (h *CommunicationHTTPHandler) GetStreamPost(c *fiber.Ctx) error {
 // @Param        section_id query string false "Section ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /class-streams [get]
 func (h *CommunicationHTTPHandler) ListStreamPosts(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 
@@ -529,7 +555,7 @@ func (h *CommunicationHTTPHandler) ListStreamPosts(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListStreamPosts(ctx, schoolID, classID, sectionID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -541,16 +567,17 @@ func (h *CommunicationHTTPHandler) ListStreamPosts(c *fiber.Ctx) error {
 // @Param        id path string true "Stream post ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /class-streams/{id} [delete]
 func (h *CommunicationHTTPHandler) DeleteStreamPost(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteStreamPost(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Stream post deleted successfully"})
 }

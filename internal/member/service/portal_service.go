@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // -------------------------------------------------------------
@@ -82,7 +83,7 @@ func (s *MemberService) GetMyChild(ctx context.Context, schoolID string, userID 
 // by other services (via the internal HTTP endpoint) to enforce cross-service portal ownership checks.
 func (s *MemberService) ResolveAuthorizedStudents(ctx context.Context, schoolID string, userID string) (*domain.AuthorizedStudents, error) {
 	if student, err := s.repo.GetStudentByUserID(ctx, schoolID, userID); err == nil {
-		return &domain.AuthorizedStudents{Role: "STUDENT", StudentIDs: []string{student.ID}}, nil
+		return &domain.AuthorizedStudents{Role: string(rbac.RoleStudent), StudentIDs: []string{student.ID}}, nil
 	}
 
 	guardian, err := s.repo.GetGuardianByUserID(ctx, schoolID, userID)
@@ -97,7 +98,7 @@ func (s *MemberService) ResolveAuthorizedStudents(ctx context.Context, schoolID 
 	for _, c := range children {
 		ids = append(ids, c.ID)
 	}
-	return &domain.AuthorizedStudents{Role: "PARENT", StudentIDs: ids}, nil
+	return &domain.AuthorizedStudents{Role: string(rbac.RoleParent), StudentIDs: ids}, nil
 }
 
 // -------------------------------------------------------------

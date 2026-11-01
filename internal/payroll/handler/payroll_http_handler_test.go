@@ -26,8 +26,8 @@ func newApp() *fiber.App {
 		return c.Next()
 	})
 	api := app.Group("/api/v1")
-	handler.NewSalaryHTTPHandler(service.NewSalaryService(nil, nil, nil, nil, nil)).RegisterRoutes(api)
-	handler.NewPayrollHTTPHandler(service.NewPayrollService(nil, nil, nil, nil, nil)).RegisterRoutes(api)
+	handler.NewSalaryHTTPHandler(service.NewSalaryService(nil, nil, nil, nil)).RegisterRoutes(api)
+	handler.NewPayrollHTTPHandler(service.NewPayrollService(nil, nil, nil, nil)).RegisterRoutes(api)
 	return app
 }
 

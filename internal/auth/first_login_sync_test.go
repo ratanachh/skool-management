@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // zitadelLikeIdP issues tokens shaped like real Zitadel access tokens: a sub and project roles,
@@ -117,11 +118,12 @@ func TestLoginWithDirectGrant_SyncsUserOnFirstLogin(t *testing.T) {
 		metadata  map[string]string
 		getErr    error
 		wantErr   bool
-		wantRole  domain.Role
+		wantRole  rbac.Role
 		wantSaved bool
 	}{
-		{name: "new application user is synced", metadata: oakridgeTeacherMeta, wantRole: domain.RoleTeacher, wantSaved: true},
-		{name: "invalid role metadata falls back to student", metadata: map[string]string{"tenant_id": "tenant-oakridge-uuid-002", "role": "WIZARD"}, wantRole: domain.RoleStudent, wantSaved: true},
+		{name: "new application user is synced", metadata: oakridgeTeacherMeta, wantRole: rbac.RoleTeacher, wantSaved: true},
+		{name: "invalid role metadata is rejected", metadata: map[string]string{"tenant_id": "tenant-oakridge-uuid-002", "role": "WIZARD"}, wantErr: true},
+		{name: "missing role metadata is rejected", metadata: map[string]string{"tenant_id": "tenant-oakridge-uuid-002"}, wantErr: true},
 		{name: "user without tenant metadata is rejected", metadata: map[string]string{}, wantErr: true},
 		{name: "IdP lookup failure is returned", metadata: oakridgeTeacherMeta, getErr: errors.New("zitadel down"), wantErr: true},
 	}

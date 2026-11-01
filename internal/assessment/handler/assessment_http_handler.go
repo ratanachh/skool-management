@@ -6,8 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -22,7 +22,7 @@ func NewAssessmentHTTPHandler(svc *service.AssessmentService) *AssessmentHTTPHan
 func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Coursework and exam administration is staff only. Students and parents read and submit through
 	// the portal routes, which verify the student is theirs (see PortalHTTPHandler).
-	staff := middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin)
+	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
 
 	// 1. Homework Assignments
 	assignments := router.Group("/assignments", staff)
@@ -72,9 +72,11 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments [post]
 func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 
 	var dto service.CreateAssignmentDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -86,7 +88,7 @@ func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
 
 	asgn, err := h.svc.CreateAssignment(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, asgn)
 }
@@ -100,9 +102,10 @@ func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments/{id} [get]
 func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -110,7 +113,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 
 	asgn, err := h.svc.GetAssignment(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, asgn)
 }
@@ -129,7 +132,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /assignments [get]
 func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	subjectID := c.Query("subject_id")
@@ -140,7 +143,7 @@ func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListAssignments(ctx, schoolID, classID, sectionID, subjectID, teacherID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -156,9 +159,11 @@ func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments/{id} [put]
 func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	var dto service.UpdateAssignmentDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -170,7 +175,7 @@ func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
 
 	asgn, err := h.svc.UpdateAssignment(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, asgn)
 }
@@ -184,16 +189,17 @@ func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments/{id} [delete]
 func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteAssignment(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Assignment deleted successfully"})
 }
@@ -209,9 +215,11 @@ func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments/{id}/submissions [post]
 func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	assignmentID := c.Params("id")
 	var dto service.SubmitAssignmentDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -223,7 +231,7 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 
 	sub, err := h.svc.SubmitAssignment(ctx, schoolID, assignmentID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sub)
 }
@@ -239,7 +247,7 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /assignments/{id}/submissions [get]
 func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	assignmentID := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -247,7 +255,7 @@ func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListSubmissions(ctx, schoolID, assignmentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -263,9 +271,11 @@ func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /assignments/submissions/{submissionId}/grade [put]
 func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	submissionID := c.Params("submissionId")
 	var dto service.GradeSubmissionDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -277,7 +287,7 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 
 	sub, err := h.svc.GradeSubmission(ctx, schoolID, submissionID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, sub)
 }
@@ -296,9 +306,11 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/grading-scales [post]
 func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateGradingScaleDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -309,7 +321,7 @@ func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 
 	scale, err := h.svc.CreateGradingScale(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, scale)
 }
@@ -320,16 +332,17 @@ func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/grading-scales [get]
 func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListGradingScales(ctx, schoolID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -341,9 +354,10 @@ func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
 // @Param        id path string true "Grading scale ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/grading-scales/{id} [get]
 func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -351,7 +365,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 
 	scale, err := h.svc.GetGradingScale(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, scale)
 }
@@ -370,9 +384,11 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams [post]
 func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateExamDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -383,7 +399,7 @@ func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 
 	exam, err := h.svc.CreateExam(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, exam)
 }
@@ -395,9 +411,10 @@ func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 // @Param        id path string true "Exam ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id} [get]
 func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -405,7 +422,7 @@ func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
 
 	exam, err := h.svc.GetExam(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, exam)
 }
@@ -418,9 +435,10 @@ func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
 // @Param        term_id query string false "Term ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams [get]
 func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	academicYearID := c.Query("academic_year_id")
 	termID := c.Query("term_id")
 
@@ -429,7 +447,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListExams(ctx, schoolID, academicYearID, termID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -443,9 +461,11 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Param        request body service.CreateExamDTO true "Update payload"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id} [put]
 func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	var dto service.CreateExamDTO
@@ -458,7 +478,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 
 	updated, err := h.svc.UpdateExam(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
 }
@@ -473,9 +493,11 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/schedules [post]
 func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	var dto service.CreateExamScheduleDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -487,7 +509,7 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 
 	sched, err := h.svc.CreateExamSchedule(ctx, schoolID, examID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sched)
 }
@@ -500,9 +522,10 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 // @Param        class_id query string false "Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/schedules [get]
 func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	classID := c.Query("class_id")
 
@@ -511,7 +534,7 @@ func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListExamSchedules(ctx, schoolID, examID, classID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -531,9 +554,11 @@ func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/marksheet [post]
 func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	var dto service.BatchMarksheetEntryDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -545,7 +570,7 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 
 	count, err := h.svc.RecordBatchMarksheet(ctx, schoolID, examID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, fiber.Map{
 		"recorded_count": count,
@@ -562,9 +587,10 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 // @Param        student_id query string false "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/results [get]
 func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	scheduleID := c.Query("schedule_id")
 	studentID := c.Query("student_id")
@@ -574,7 +600,7 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 
 	results, err := h.svc.ListExamResults(ctx, schoolID, examID, scheduleID, studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, results)
 }
@@ -589,9 +615,10 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/students/{studentId}/report-card [get]
 func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	studentID := c.Params("studentId")
 
@@ -600,7 +627,7 @@ func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
 
 	reportCard, err := h.svc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, reportCard)
 }
@@ -615,9 +642,10 @@ func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/classes/{classId}/report-cards [get]
 func (h *AssessmentHTTPHandler) GenerateClassReportCards(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	classID := c.Params("classId")
 
@@ -626,7 +654,7 @@ func (h *AssessmentHTTPHandler) GenerateClassReportCards(c *fiber.Ctx) error {
 
 	cards, err := h.svc.GenerateClassReportCards(ctx, schoolID, examID, classID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, cards)
 }

@@ -1,15 +1,16 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrGuardianNotFound         = errors.New("guardian profile not found")
-	ErrInvalidGuardianName      = errors.New("guardian first name and last name are required")
-	ErrInvalidProgressionAction = errors.New("invalid student progression action")
+	ErrGuardianNotFound         = apperr.New("guardian profile not found")
+	ErrInvalidGuardianName      = apperr.New("guardian first name and last name are required")
+	ErrInvalidProgressionAction = apperr.New("invalid student progression action")
 )
 
 type StudentStatus string

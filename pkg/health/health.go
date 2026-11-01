@@ -116,7 +116,8 @@ func (h *Handler) Live(c *fiber.Ctx) error {
 // @Failure      503 {object} response.APIResponse{data=health.ReadinessReport}
 // @Router       /ready [get]
 func (h *Handler) Ready(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
+	// Not c.Context(): deriving from fasthttp's RequestCtx races with server shutdown.
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
 	report := h.Evaluate(ctx)

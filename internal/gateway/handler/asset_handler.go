@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/storage"
 	"go.uber.org/zap"
@@ -120,8 +121,8 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -194,8 +195,8 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -236,8 +237,8 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -286,10 +287,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to store uploaded asset")
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(response.APIResponse{
-		Success: true,
-		Data:    res,
-	})
+	return response.Created(c, res)
 }
 
 // PresignUpload godoc
@@ -309,8 +307,8 @@ func (h *AssetHandler) PresignUpload(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -333,7 +331,7 @@ func (h *AssetHandler) PresignUpload(c *fiber.Ctx) error {
 	res, err := h.svc.GeneratePresignedUploadURL(ctx, req)
 	if err != nil {
 		if errors.Is(err, storage.ErrFileTooLarge) {
-			return response.Error(c, fiber.StatusBadRequest, err.Error())
+			return response.Error(c, fiber.StatusBadRequest, storage.ErrFileTooLarge.Error())
 		}
 		pkgLogger.Error("Failed to presign upload URL", zap.String("tenant_id", tenantID), zap.Error(err))
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to generate presigned upload URL")
@@ -367,8 +365,8 @@ func (h *AssetHandler) InitiateMultipart(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -418,8 +416,8 @@ func (h *AssetHandler) PresignMultipartParts(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -468,8 +466,8 @@ func (h *AssetHandler) CompleteMultipart(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -514,8 +512,8 @@ func (h *AssetHandler) AbortMultipart(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 
@@ -550,8 +548,8 @@ func (h *AssetHandler) DeleteAsset(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	tenantID, ok := c.Locals("tenant_id").(string)
-	if !ok || tenantID == "" {
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
 	}
 

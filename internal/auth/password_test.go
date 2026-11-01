@@ -13,6 +13,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 const greenwoodTenant = "tenant-greenwood-uuid-001"
@@ -90,7 +91,7 @@ func newPasswordFixture(t *testing.T, cfg *config.Config) *passwordFixture {
 		audits: newMockAuditLogRepository(),
 		outbox: &mockOutboxAppender{},
 	}
-	f.svc = service.NewAuthServiceWithClient(cfg, f.idp, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
+	f.svc = service.NewAuthServiceWithClient(cfg, f.idp, testTokenVerifier{}, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
 	return f
 }
 
@@ -336,16 +337,16 @@ func TestResetPassword_FailedResetLeavesLockInPlace(t *testing.T) {
 func TestAdminRequestPasswordReset(t *testing.T) {
 	tests := []struct {
 		name         string
-		operatorRole domain.Role
+		operatorRole rbac.Role
 		operatorTID  string
 		target       string
 		wantErr      error
 		wantSentTo   string
 	}{
-		{name: "school admin, same school", operatorRole: domain.RoleSchoolAdmin, operatorTID: greenwoodTenant, target: "usr-greenwood-teacher-003", wantSentTo: "kc-teacher-uuid-003"},
-		{name: "school admin, other school looks not found", operatorRole: domain.RoleSchoolAdmin, operatorTID: "tenant-oakridge-uuid-002", target: "usr-greenwood-teacher-003", wantErr: domain.ErrUserNotFound},
-		{name: "super admin, any school", operatorRole: domain.RoleSuperAdmin, operatorTID: "system-global", target: "usr-greenwood-teacher-003", wantSentTo: "kc-teacher-uuid-003"},
-		{name: "unknown user", operatorRole: domain.RoleSuperAdmin, target: "usr-missing", wantErr: domain.ErrUserNotFound},
+		{name: "school admin, same school", operatorRole: rbac.RoleSchoolAdmin, operatorTID: greenwoodTenant, target: "usr-greenwood-teacher-003", wantSentTo: "kc-teacher-uuid-003"},
+		{name: "school admin, other school looks not found", operatorRole: rbac.RoleSchoolAdmin, operatorTID: "tenant-oakridge-uuid-002", target: "usr-greenwood-teacher-003", wantErr: domain.ErrUserNotFound},
+		{name: "super admin, any school", operatorRole: rbac.RoleSuperAdmin, operatorTID: "system-global", target: "usr-greenwood-teacher-003", wantSentTo: "kc-teacher-uuid-003"},
+		{name: "unknown user", operatorRole: rbac.RoleSuperAdmin, target: "usr-missing", wantErr: domain.ErrUserNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -370,7 +371,7 @@ func TestAdminRequestPasswordReset(t *testing.T) {
 	t.Run("IdP failure is reported to the admin", func(t *testing.T) {
 		f := newPasswordFixture(t, nil)
 		f.idp.requestResetErr = errors.New("smtp down")
-		if err := f.svc.AdminRequestPasswordReset(context.Background(), "op", greenwoodTenant, domain.RoleSchoolAdmin, "usr-greenwood-teacher-003", "", ""); err == nil {
+		if err := f.svc.AdminRequestPasswordReset(context.Background(), "op", greenwoodTenant, rbac.RoleSchoolAdmin, "usr-greenwood-teacher-003", "", ""); err == nil {
 			t.Error("expected an error")
 		}
 	})

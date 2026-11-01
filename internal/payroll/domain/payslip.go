@@ -1,15 +1,16 @@
 package domain
 
 import (
-	"errors"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPayslipNotFound         = errors.New("payslip not found")
-	ErrInvalidPayslip          = errors.New("school_id, payroll_run_id, and staff_id are required")
-	ErrInvalidAdjustment       = errors.New("adjustment name and a non-zero amount are required")
-	ErrInvalidLineItemCategory = errors.New("invalid payslip line item category")
+	ErrPayslipNotFound         = apperr.New("payslip not found")
+	ErrInvalidPayslip          = apperr.New("school_id, payroll_run_id, and staff_id are required")
+	ErrInvalidAdjustment       = apperr.New("adjustment name and a non-zero amount are required")
+	ErrInvalidLineItemCategory = apperr.New("invalid payslip line item category")
 )
 
 // PayslipLineItemCategory classifies one itemized line on a payslip.

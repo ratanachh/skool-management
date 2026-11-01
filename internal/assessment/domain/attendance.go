@@ -1,19 +1,20 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrAttendanceRecordNotFound = errors.New("attendance record not found")
-	ErrInvalidAttendanceStatus  = errors.New("invalid attendance status: must be PRESENT, ABSENT, LATE, EXCUSED, or HALF_DAY")
-	ErrInvalidAttendanceMode    = errors.New("invalid attendance mode: must be DAILY or PERIOD")
-	ErrInvalidAttendanceDate    = errors.New("attendance date is required and must be YYYY-MM-DD")
-	ErrInvalidStudentID         = errors.New("student_id is required")
-	ErrInvalidClassOrSection    = errors.New("class_id and section_id are required")
-	ErrEmptyAttendanceBatch     = errors.New("attendance batch cannot be empty")
+	ErrAttendanceRecordNotFound = apperr.New("attendance record not found")
+	ErrInvalidAttendanceStatus  = apperr.New("invalid attendance status: must be PRESENT, ABSENT, LATE, EXCUSED, or HALF_DAY")
+	ErrInvalidAttendanceMode    = apperr.New("invalid attendance mode: must be DAILY or PERIOD")
+	ErrInvalidAttendanceDate    = apperr.New("attendance date is required and must be YYYY-MM-DD")
+	ErrInvalidStudentID         = apperr.New("student_id is required")
+	ErrInvalidClassOrSection    = apperr.New("class_id and section_id are required")
+	ErrEmptyAttendanceBatch     = apperr.New("attendance batch cannot be empty")
 )
 
 type AttendanceStatus string
@@ -79,7 +80,7 @@ type AttendanceRecord struct {
 
 func (r *AttendanceRecord) Validate() error {
 	if strings.TrimSpace(r.SchoolID) == "" {
-		return errors.New("school_id is required")
+		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(r.StudentID) == "" {
 		return ErrInvalidStudentID

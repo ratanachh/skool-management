@@ -1,6 +1,8 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy openapi-gen clean docker-up docker-down build-images migrate-up migrate-create test test-auth test-tenant test-academic test-people test-assessment test-notification test-finance test-gateway test-bench run dev
+.PHONY: all build tidy lint openapi-gen clean docker-up docker-down build-images migrate-up migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
+
+GOLANGCI_LINT_VERSION = v2.15.0
 
 SERVICES = api-gateway auth-service tenant-service academic-service member-service assessment-service notification-service finance-service
 
@@ -9,8 +11,8 @@ all: openapi-gen tidy build
 openapi-gen:
 	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
 	@mkdir -p api/openapi/services/auth api/openapi/services/tenant api/openapi/services/academic api/openapi/services/member api/openapi/services/assessment api/openapi/services/notification api/openapi/services/finance
-	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/auth/handler,internal/auth/service,internal/auth/domain,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
-	swag init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/response -o api/openapi/services/auth --instanceName auth
+	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
+	swag init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o api/openapi/services/auth --instanceName auth
 	swag init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o api/openapi/services/tenant --instanceName tenant
 	swag init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o api/openapi/services/academic --instanceName academic
 	swag init -g main.go -d cmd/member-service,internal/member,internal/payroll,pkg/response -o api/openapi/services/member --instanceName member
@@ -18,6 +20,10 @@ openapi-gen:
 	swag init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o api/openapi/services/notification --instanceName notification
 	swag init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o api/openapi/services/finance --instanceName finance
 	@echo "==> All OpenAPI specifications generated successfully in api/openapi/"
+
+lint:
+	@echo "==> Checking architecture boundaries with golangci-lint..."
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run ./...
 
 tidy:
 	@echo "==> Resolving and downloading Go dependencies..."
@@ -105,8 +111,6 @@ run-academic:
 run-member:
 	go run ./cmd/member-service
 
-run-people: run-member
-
 run-assessment:
 	go run ./cmd/assessment-service
 
@@ -147,8 +151,6 @@ test-academic:
 test-member:
 	@echo "==> Running Member & Admissions tests..."
 	go test -v -race ./internal/member/... ./internal/payroll/... | grep -v '^\?'
-
-test-people: test-member
 
 test-assessment:
 	@echo "==> Running Assessment & Attendance tests..."

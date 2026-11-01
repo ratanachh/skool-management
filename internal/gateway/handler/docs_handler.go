@@ -6,6 +6,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 // DocsHandler serves the Swagger UI and the generated OpenAPI specifications.
@@ -43,9 +44,9 @@ func (h *DocsHandler) ServeOpenAPI(c *fiber.Ctx) error {
 	data, err := h.svc.OpenAPISpec(name)
 	if err != nil {
 		if errors.Is(err, service.ErrDocNotFound) {
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": fmt.Sprintf("OpenAPI specification for '%s' not found", name)})
+			return response.Error(c, fiber.StatusNotFound, fmt.Sprintf("OpenAPI specification for '%s' not found", name))
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	c.Set("Content-Type", "application/json; charset=utf-8")
 	return c.Send(data)

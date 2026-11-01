@@ -5,18 +5,16 @@ import (
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/finance/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // ReportService serves the real-time financial reporting requirements: collection summaries and
 // the outstanding fee defaulters list.
 type ReportService struct {
-	cfg  *config.Config
 	repo domain.FinanceRepository
 }
 
-func NewReportService(cfg *config.Config, repo domain.FinanceRepository) *ReportService {
-	return &ReportService{cfg: cfg, repo: repo}
+func NewReportService(repo domain.FinanceRepository) *ReportService {
+	return &ReportService{repo: repo}
 }
 
 // GetCollectionSummary aggregates invoiced/collected/outstanding totals for a school within a

@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/handler"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // newPasswordApp mounts the auth routes behind a stand-in for UserIdentityMiddleware that copies
@@ -30,6 +31,9 @@ func newPasswordApp(t *testing.T) (*fiber.App, *passwordFixture) {
 			if v := c.Get(header); v != "" {
 				c.Locals(local, v)
 			}
+		}
+		if v := c.Get("X-Test-Custom-Permissions"); v != "" {
+			c.Locals("custom_permissions", strings.Split(v, ","))
 		}
 		return c.Next()
 	})
@@ -158,6 +162,9 @@ func TestProvisionUser_ScopedToOperator(t *testing.T) {
 		{name: "another tenant in the body is ignored", headers: admin, body: `{"username":"t1","email":"t1@x.edu","first_name":"T","last_name":"One","role":"TEACHER","tenant_id":"tenant-school-b","subdomain":"school-b"}`, wantStatus: 201, wantTenant: schoolA},
 		{name: "admin without a tenant is rejected", headers: map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN"}, body: `{"username":"t2","email":"t2@x.edu","role":"TEACHER"}`, wantStatus: 403},
 		{name: "teacher can't provision", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"username":"t3","email":"t3@x.edu","role":"TEACHER"}`, wantStatus: 403},
+		{name: "teacher with a member:write grant can create a teacher", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA, "X-Test-Custom-Permissions": "member:write"}, body: `{"username":"t5","email":"t5@x.edu","first_name":"T","last_name":"Five","role":"TEACHER"}`, wantStatus: 201, wantTenant: schoolA},
+		{name: "teacher with a member:write grant can't create a school admin", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA, "X-Test-Custom-Permissions": "member:write"}, body: `{"username":"evil2","email":"evil2@x.edu","first_name":"E","last_name":"Vil","password":"Str0ng!Passw0rd","role":"SCHOOL_ADMIN"}`, wantStatus: 403},
+		{name: "school admin can create a school admin", headers: admin, body: `{"username":"a2","email":"a2@x.edu","first_name":"A","last_name":"Two","role":"SCHOOL_ADMIN"}`, wantStatus: 201, wantTenant: schoolA},
 		{name: "super admin chooses the tenant", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"username":"t4","email":"t4@x.edu","first_name":"T","last_name":"Four","password":"Str0ng!Passw0rd","role":"SCHOOL_ADMIN","tenant_id":"tenant-school-b"}`, wantStatus: 201, wantTenant: "tenant-school-b"},
 	}
 	for _, tt := range tests {
@@ -181,6 +188,7 @@ func TestGrantPermissions_ScopedToOperator(t *testing.T) {
 	const schoolA = "tenant-greenwood-uuid-001"
 	admin := map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": schoolA}
 	other := map[string]string{"X-User-ID": "usr-admin", "X-User-Role": "SCHOOL_ADMIN", "X-Tenant-ID": "tenant-other"}
+	teacher := map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA, "X-Test-Custom-Permissions": "settings:write"}
 
 	tests := []struct {
 		name       string
@@ -191,11 +199,16 @@ func TestGrantPermissions_ScopedToOperator(t *testing.T) {
 		{name: "permission a school admin holds", headers: admin, body: `{"permissions":["grades:write"]}`, wantStatus: 200},
 		{name: "platform permission is refused", headers: admin, body: `{"permissions":["tenant:delete"]}`, wantStatus: 403},
 		{name: "user of another school is not found", headers: other, body: `{"permissions":["grades:write"]}`, wantStatus: 404},
+		{name: "teacher with a settings:write grant can pass on what they hold", headers: teacher, body: `{"permissions":["grades:write","settings:write"]}`, wantStatus: 200},
+		{name: "teacher with a settings:write grant can't grant what they lack", headers: teacher, body: `{"permissions":["member:write"]}`, wantStatus: 403},
+		{name: "teacher with a settings:write grant can't grant a platform permission", headers: teacher, body: `{"permissions":["tenant:delete"]}`, wantStatus: 403},
+		{name: "teacher without the grant can't reach the route", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"permissions":["grades:write"]}`, wantStatus: 403},
+		{name: "super admin can't grant an unknown permission", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["wizard:fly"]}`, wantStatus: 400},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app, f := newPasswordApp(t)
-			if err := f.users.Save(context.Background(), &domain.UserAccount{ID: "usr-target", TenantID: schoolA, Username: "target", Email: "target@school.edu", Role: domain.RoleTeacher}); err != nil {
+			if err := f.users.Save(context.Background(), &domain.UserAccount{ID: "usr-target", ExternalID: "ext-target", TenantID: schoolA, Username: "target", Email: "target@school.edu", Role: rbac.RoleTeacher}); err != nil {
 				t.Fatalf("Save failed: %v", err)
 			}
 			status, body := doJSON(t, app, "/api/v1/auth/users/usr-target/permissions", tt.body, tt.headers)

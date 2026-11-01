@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 // DTOs for Assignments
@@ -91,7 +91,6 @@ type BatchMarksheetEntryDTO struct {
 }
 
 type AssessmentService struct {
-	cfg            *config.Config
 	repo           domain.AssessmentRepository
 	attendanceRepo domain.AttendanceRepository
 	txs            AssessmentTxRunner
@@ -99,14 +98,12 @@ type AssessmentService struct {
 }
 
 func NewAssessmentService(
-	cfg *config.Config,
 	repo domain.AssessmentRepository,
 	attendanceRepo domain.AttendanceRepository,
 	txs AssessmentTxRunner,
 	outboxStore OutboxAppender,
 ) *AssessmentService {
 	return &AssessmentService{
-		cfg:            cfg,
 		repo:           repo,
 		attendanceRepo: attendanceRepo,
 		txs:            txs,
@@ -296,7 +293,7 @@ func (s *AssessmentService) GradeSubmission(ctx context.Context, schoolID string
 
 func (s *AssessmentService) CreateGradingScale(ctx context.Context, schoolID string, dto CreateGradingScaleDTO) (*domain.GradingScale, error) {
 	if dto.Name == "" {
-		return nil, fmt.Errorf("grading scale name is required")
+		return nil, apperr.New("grading scale name is required")
 	}
 	if dto.ScaleType == "" {
 		dto.ScaleType = domain.ScaleTypeLetter
@@ -554,7 +551,7 @@ func (s *AssessmentService) GenerateStudentReportCard(ctx context.Context, schoo
 		return nil, fmt.Errorf("failed fetching student exam results: %w", err)
 	}
 	if len(results) == 0 {
-		return nil, fmt.Errorf("no recorded marks found for student in this exam")
+		return nil, apperr.New("no recorded marks found for student in this exam")
 	}
 
 	// Fetch Grading Scale

@@ -7,7 +7,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // -------------------------------------------------------------
@@ -220,7 +219,7 @@ func seedPortalFixtures(t *testing.T, repo *mockMemberRepository) (student *doma
 func TestMemberService_ResolveAuthorizedStudents(t *testing.T) {
 	repo := newMockMemberRepository()
 	student, guardian, _ := seedPortalFixtures(t, repo)
-	svc := newMemberServiceForTest(&config.Config{}, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 
 	t.Run("resolves a student caller to their own single ID", func(t *testing.T) {
@@ -253,7 +252,7 @@ func TestMemberService_ResolveAuthorizedStudents(t *testing.T) {
 func TestMemberService_GetMyChild_RejectsUnlinkedGuardian(t *testing.T) {
 	repo := newMockMemberRepository()
 	student, _, _ := seedPortalFixtures(t, repo)
-	svc := newMemberServiceForTest(&config.Config{}, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 
 	// A second, unrelated guardian must not be able to view the first guardian's child.
@@ -274,7 +273,7 @@ func TestMemberService_GetMyChild_RejectsUnlinkedGuardian(t *testing.T) {
 func TestMemberService_StudentLeaveRequestLifecycle(t *testing.T) {
 	repo := newMockMemberRepository()
 	student, guardian, _ := seedPortalFixtures(t, repo)
-	svc := newMemberServiceForTest(&config.Config{}, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 
 	t.Run("happy - guardian applies leave for a linked child", func(t *testing.T) {
@@ -339,7 +338,7 @@ func TestMemberService_StudentLeaveRequestLifecycle(t *testing.T) {
 func TestMemberService_PTMAppointmentLifecycle(t *testing.T) {
 	repo := newMockMemberRepository()
 	student, guardian, staff := seedPortalFixtures(t, repo)
-	svc := newMemberServiceForTest(&config.Config{}, repo)
+	svc := newMemberServiceForTest(repo)
 	ctx := context.Background()
 
 	appointment, err := svc.RequestPTMAppointment(ctx, testSchoolID, guardian.UserID, student.ID, service.RequestPTMAppointmentDTO{

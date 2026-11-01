@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
 	"github.com/ratanachh/skool-management/internal/platform/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
@@ -62,16 +61,14 @@ type ToggleMaintenanceDTO struct {
 
 // PlatformService manages Super Admin configurations and platform analytics
 type PlatformService struct {
-	cfg    *config.Config
 	repo   domain.PlatformRepository
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
 }
 
-func NewPlatformService(cfg *config.Config, repo domain.PlatformRepository, txs TxRunner, outboxStore OutboxAppender) *PlatformService {
+func NewPlatformService(repo domain.PlatformRepository, txs TxRunner, outboxStore OutboxAppender) *PlatformService {
 	return &PlatformService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,

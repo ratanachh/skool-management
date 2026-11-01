@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -49,8 +48,8 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newTenantServiceForTest wires a TenantService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newTenantServiceForTest(cfg *config.Config, repo domain.TenantRepository) *service.TenantService {
-	return service.NewTenantService(cfg, repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newTenantServiceForTest(repo domain.TenantRepository) *service.TenantService {
+	return service.NewTenantService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 // mockTenantRepository is a lightweight mock for unit testing
@@ -145,9 +144,8 @@ func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain 
 }
 
 func TestTenantRegistration(t *testing.T) {
-	cfg := &config.Config{}
 	repo := newMockTenantRepository()
-	svc := newTenantServiceForTest(cfg, repo)
+	svc := newTenantServiceForTest(repo)
 	ctx := context.Background()
 
 	tests := []struct {
@@ -230,9 +228,8 @@ func TestTenantRegistration(t *testing.T) {
 }
 
 func TestTenantStatusTransitions(t *testing.T) {
-	cfg := &config.Config{}
 	repo := newMockTenantRepository()
-	svc := newTenantServiceForTest(cfg, repo)
+	svc := newTenantServiceForTest(repo)
 	ctx := context.Background()
 
 	tenantID := "tenant-greenwood-uuid-001"
@@ -300,9 +297,8 @@ func TestStudentQuotaEnforcement(t *testing.T) {
 }
 
 func TestOnboardingWizardFlow(t *testing.T) {
-	cfg := &config.Config{}
 	repo := newMockTenantRepository()
-	svc := newTenantServiceForTest(cfg, repo)
+	svc := newTenantServiceForTest(repo)
 	ctx := context.Background()
 
 	tenant, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{
@@ -351,9 +347,8 @@ func TestOnboardingWizardFlow(t *testing.T) {
 }
 
 func TestSyncInitialTenantsFromJSON(t *testing.T) {
-	cfg := &config.Config{}
 	repo := &mockTenantRepository{tenants: make(map[string]*domain.SchoolTenant)}
-	svc := newTenantServiceForTest(cfg, repo)
+	svc := newTenantServiceForTest(repo)
 	ctx := context.Background()
 
 	sampleJSON := []byte(`[

@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -96,16 +95,14 @@ type CreateStreamPostDTO struct {
 }
 
 type CommunicationService struct {
-	cfg    *config.Config
 	repo   domain.CommunicationRepository
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
 }
 
-func NewCommunicationService(cfg *config.Config, repo domain.CommunicationRepository, txs TxRunner, outboxStore OutboxAppender) *CommunicationService {
+func NewCommunicationService(repo domain.CommunicationRepository, txs TxRunner, outboxStore OutboxAppender) *CommunicationService {
 	return &CommunicationService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,

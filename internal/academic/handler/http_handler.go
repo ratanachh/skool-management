@@ -6,8 +6,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/service"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -23,9 +23,9 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Every role can read the academic structure (academic:read). Changing it is school-admin only
 	// (academic:write). Teachers additionally author lesson plans and study materials, and read
 	// their own schedule and dashboard.
-	read := middleware.RequirePermission(authDomain.PermAcademicRead)
-	write := middleware.RequirePermission(authDomain.PermAcademicWrite)
-	staff := middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin)
+	read := middleware.RequirePermission(rbac.PermAcademicRead)
+	write := middleware.RequirePermission(rbac.PermAcademicWrite)
+	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
 
 	academic := router.Group("/academic")
 
@@ -104,13 +104,13 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/years [get]
 func (h *AcademicHTTPHandler) ListAcademicYears(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	years, err := h.svc.ListAcademicYears(ctx, schoolID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, years)
 }
@@ -126,13 +126,13 @@ func (h *AcademicHTTPHandler) ListAcademicYears(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/active [get]
 func (h *AcademicHTTPHandler) GetActiveAcademicYear(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	year, err := h.svc.GetActiveAcademicYear(ctx, schoolID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, year)
 }
@@ -146,16 +146,17 @@ func (h *AcademicHTTPHandler) GetActiveAcademicYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.AcademicYear}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/{id} [get]
 func (h *AcademicHTTPHandler) GetAcademicYear(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	year, err := h.svc.GetAcademicYear(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, year)
 }
@@ -171,9 +172,10 @@ func (h *AcademicHTTPHandler) GetAcademicYear(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse{data=domain.AcademicYear}
 // @Failure      400 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /academic/years [post]
 func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateAcademicYearDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -184,7 +186,7 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 
 	year, err := h.svc.CreateAcademicYear(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, year)
@@ -199,16 +201,18 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/{id}/set-active [post]
 func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	yearID := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.SetActiveAcademicYear(ctx, schoolID, yearID); err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Active academic year updated successfully"})
 }
@@ -221,9 +225,10 @@ func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 // @Param        year_id query string false "Academic Year ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.AcademicTerm}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/terms [get]
 func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	yearID := c.Query("year_id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -231,7 +236,7 @@ func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
 
 	terms, err := h.svc.ListAcademicTerms(ctx, schoolID, yearID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, terms)
 }
@@ -246,9 +251,11 @@ func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.AcademicTerm}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/terms [post]
 func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateTermDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -259,7 +266,7 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 
 	term, err := h.svc.CreateAcademicTerm(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, term)
@@ -276,15 +283,16 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.GradeClass}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes [get]
 func (h *AcademicHTTPHandler) ListClasses(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	classes, err := h.svc.ListClasses(ctx, schoolID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, classes)
 }
@@ -298,16 +306,17 @@ func (h *AcademicHTTPHandler) ListClasses(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.GradeClass}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes/{id} [get]
 func (h *AcademicHTTPHandler) GetClass(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	class, err := h.svc.GetClass(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, class)
 }
@@ -322,9 +331,11 @@ func (h *AcademicHTTPHandler) GetClass(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.GradeClass}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes [post]
 func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateClassDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -335,7 +346,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 
 	class, err := h.svc.CreateClass(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, class)
@@ -349,9 +360,10 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 // @Param        class_id query string false "Filter by Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.Section}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/sections [get]
 func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -359,7 +371,7 @@ func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
 
 	sections, err := h.svc.ListSections(ctx, schoolID, classID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, sections)
 }
@@ -373,16 +385,17 @@ func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.Section}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/sections/{id} [get]
 func (h *AcademicHTTPHandler) GetSection(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	section, err := h.svc.GetSection(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, section)
 }
@@ -397,9 +410,11 @@ func (h *AcademicHTTPHandler) GetSection(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.Section}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/sections [post]
 func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateSectionDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -410,7 +425,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 
 	section, err := h.svc.CreateSection(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, section)
@@ -427,15 +442,16 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.Subject}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects [get]
 func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	subjects, err := h.svc.ListSubjects(ctx, schoolID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, subjects)
 }
@@ -449,16 +465,17 @@ func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.Subject}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects/{id} [get]
 func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	subject, err := h.svc.GetSubject(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, subject)
 }
@@ -473,9 +490,11 @@ func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.Subject}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects [post]
 func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateSubjectDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -486,7 +505,7 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 
 	subject, err := h.svc.CreateSubject(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, subject)
@@ -505,9 +524,10 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 // @Param        section_id query string false "Section ID filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.ClassSubjectMapping}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings [get]
 func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 
@@ -516,7 +536,7 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 
 	mappings, err := h.svc.ListClassSubjectMappings(ctx, schoolID, classID, sectionID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, mappings)
 }
@@ -531,9 +551,11 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.ClassSubjectMapping}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings [post]
 func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.AssignClassSubjectDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -544,7 +566,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 
 	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, mapping)
@@ -559,16 +581,17 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings/{id} [delete]
 func (h *AcademicHTTPHandler) DeleteClassSubjectMapping(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteClassSubjectMapping(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Curriculum mapping deleted successfully"})
 }
@@ -589,7 +612,7 @@ func (h *AcademicHTTPHandler) DeleteClassSubjectMapping(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods [get]
 func (h *AcademicHTTPHandler) ListPeriods(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	day := c.Query("day")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -597,7 +620,7 @@ func (h *AcademicHTTPHandler) ListPeriods(c *fiber.Ctx) error {
 
 	periods, err := h.svc.ListPeriods(ctx, schoolID, day)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, periods)
 }
@@ -611,9 +634,10 @@ func (h *AcademicHTTPHandler) ListPeriods(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetablePeriod}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [get]
 func (h *AcademicHTTPHandler) GetPeriod(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -621,7 +645,7 @@ func (h *AcademicHTTPHandler) GetPeriod(c *fiber.Ctx) error {
 
 	period, err := h.svc.GetPeriod(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, period)
 }
@@ -636,9 +660,11 @@ func (h *AcademicHTTPHandler) GetPeriod(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.TimetablePeriod}
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods [post]
 func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreatePeriodDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -649,7 +675,7 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 
 	period, err := h.svc.CreatePeriod(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, period)
 }
@@ -666,9 +692,11 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.TimetablePeriod}
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [put]
 func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	var dto service.UpdatePeriodDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -680,7 +708,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 
 	period, err := h.svc.UpdatePeriod(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, period)
 }
@@ -694,16 +722,17 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [delete]
 func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeletePeriod(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable period deleted successfully"})
 }
@@ -723,9 +752,10 @@ func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
 // @Param        day query string false "Day of week filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.TimetableSlot}
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots [get]
 func (h *AcademicHTTPHandler) ListSlots(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	teacherID := c.Query("teacher_id")
@@ -736,7 +766,7 @@ func (h *AcademicHTTPHandler) ListSlots(c *fiber.Ctx) error {
 
 	slots, err := h.svc.ListSlots(ctx, schoolID, classID, sectionID, teacherID, day)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, slots)
 }
@@ -750,9 +780,10 @@ func (h *AcademicHTTPHandler) ListSlots(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetableSlot}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots/{id} [get]
 func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -760,7 +791,7 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 
 	slot, err := h.svc.GetSlot(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, slot)
 }
@@ -776,9 +807,10 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse{data=domain.TimetableSlot}
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots [post]
 func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.AssignSlotDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -789,7 +821,7 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 
 	slot, err := h.svc.AssignSlot(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, slot)
 }
@@ -803,16 +835,17 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots/{id} [delete]
 func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteSlot(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable slot deleted successfully"})
 }
@@ -832,9 +865,10 @@ func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.TimetableGrid}
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/grid [get]
 func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 
@@ -847,7 +881,7 @@ func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
 
 	grid, err := h.svc.GetClassTimetableGrid(ctx, schoolID, classID, sectionID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, grid)
 }
@@ -861,9 +895,10 @@ func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TeacherSchedule}
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/teachers/{teacherId} [get]
 func (h *AcademicHTTPHandler) GetTeacherSchedule(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	teacherID := c.Params("teacherId")
 
 	if teacherID == "" {
@@ -875,7 +910,7 @@ func (h *AcademicHTTPHandler) GetTeacherSchedule(c *fiber.Ctx) error {
 
 	schedule, err := h.svc.GetTeacherSchedule(ctx, schoolID, teacherID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, schedule)
 }
@@ -898,7 +933,7 @@ func (h *AcademicHTTPHandler) GetTeacherSchedule(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/lesson-plans [get]
 func (h *AcademicHTTPHandler) ListLessonPlans(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	teacherID := c.Query("teacher_id")
 	classID := c.Query("class_id")
 	subjectID := c.Query("subject_id")
@@ -909,7 +944,7 @@ func (h *AcademicHTTPHandler) ListLessonPlans(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListLessonPlans(ctx, schoolID, teacherID, classID, subjectID, status)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -923,9 +958,10 @@ func (h *AcademicHTTPHandler) ListLessonPlans(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/lesson-plans/{id} [get]
 func (h *AcademicHTTPHandler) GetLessonPlan(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -933,7 +969,7 @@ func (h *AcademicHTTPHandler) GetLessonPlan(c *fiber.Ctx) error {
 
 	plan, err := h.svc.GetLessonPlan(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, plan)
 }
@@ -948,9 +984,11 @@ func (h *AcademicHTTPHandler) GetLessonPlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/lesson-plans [post]
 func (h *AcademicHTTPHandler) CreateLessonPlan(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateLessonPlanDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -961,7 +999,7 @@ func (h *AcademicHTTPHandler) CreateLessonPlan(c *fiber.Ctx) error {
 
 	plan, err := h.svc.CreateLessonPlan(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, plan)
 }
@@ -978,9 +1016,11 @@ func (h *AcademicHTTPHandler) CreateLessonPlan(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/lesson-plans/{id} [put]
 func (h *AcademicHTTPHandler) UpdateLessonPlan(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	var dto service.UpdateLessonPlanDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -992,7 +1032,7 @@ func (h *AcademicHTTPHandler) UpdateLessonPlan(c *fiber.Ctx) error {
 
 	plan, err := h.svc.UpdateLessonPlan(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, plan)
 }
@@ -1006,16 +1046,17 @@ func (h *AcademicHTTPHandler) UpdateLessonPlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/lesson-plans/{id} [delete]
 func (h *AcademicHTTPHandler) DeleteLessonPlan(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteLessonPlan(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Lesson plan deleted successfully"})
 }
@@ -1038,7 +1079,7 @@ func (h *AcademicHTTPHandler) DeleteLessonPlan(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/materials [get]
 func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	teacherID := c.Query("teacher_id")
 	classID := c.Query("class_id")
 	subjectID := c.Query("subject_id")
@@ -1049,7 +1090,7 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -1063,9 +1104,10 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/materials/{id} [get]
 func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -1073,7 +1115,7 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 
 	material, err := h.svc.GetStudyMaterial(ctx, schoolID, id)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, material)
 }
@@ -1088,9 +1130,11 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/materials [post]
 func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	var dto service.CreateStudyMaterialDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -1101,7 +1145,7 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 
 	material, err := h.svc.CreateStudyMaterial(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, material)
 }
@@ -1118,9 +1162,11 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/materials/{id} [put]
 func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 	var dto service.UpdateStudyMaterialDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -1132,7 +1178,7 @@ func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 
 	material, err := h.svc.UpdateStudyMaterial(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, material)
 }
@@ -1146,16 +1192,17 @@ func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/materials/{id} [delete]
 func (h *AcademicHTTPHandler) DeleteStudyMaterial(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteStudyMaterial(ctx, schoolID, id); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Study material deleted successfully"})
 }
@@ -1177,7 +1224,7 @@ func (h *AcademicHTTPHandler) DeleteStudyMaterial(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/teachers/{teacherId}/dashboard [get]
 func (h *AcademicHTTPHandler) GetTeacherDashboard(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	teacherID := c.Params("teacherId")
 	dateStr := c.Query("date")
 
@@ -1197,7 +1244,7 @@ func (h *AcademicHTTPHandler) GetTeacherDashboard(c *fiber.Ctx) error {
 
 	dashboard, err := h.svc.GetTeacherDashboard(ctx, schoolID, teacherID, targetDate)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, dashboard)
 }

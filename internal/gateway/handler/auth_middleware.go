@@ -2,13 +2,12 @@ package handler
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"go.uber.org/zap"
 )
@@ -28,30 +27,35 @@ func NewAuthMiddleware(auth *service.AuthService) fiber.Handler {
 				pkgLogger.Warn("Missing Authorization header: unauthorized access attempt", zap.String("path", path), zap.String("ip", c.IP()))
 				return response.Error(c, fiber.StatusUnauthorized, "Unauthorized: invalid credentials.")
 			}
+			if errors.Is(err, service.ErrNoRole) {
+				pkgLogger.Warn("Authenticated user has no recognized role", zap.Error(err), zap.String("path", path))
+				return response.Error(c, fiber.StatusForbidden, "Your account has no role assigned")
+			}
 			pkgLogger.Warn("JWT token validation failed", zap.Error(err), zap.String("path", path))
-			return response.Error(c, fiber.StatusUnauthorized, fmt.Sprintf("Invalid or expired token: %s", err.Error()))
+			return response.Error(c, fiber.StatusUnauthorized, "Invalid or expired token")
 		}
 
 		// A user's tenant comes from their Zitadel metadata. Only a super admin, who belongs to no
 		// school, may pick one per request (X-Tenant-ID or the subdomain, via tenant resolution);
 		// for anyone else without a tenant of their own, a tenant named by the client is dropped.
-		if identity.TenantID == "" && identity.Role != string(authDomain.RoleSuperAdmin) {
-			c.Locals("tenant_id", nil)
-			c.Locals("tenant_subdomain", nil)
+		if identity.TenantID == "" && identity.Role != string(rbac.RoleSuperAdmin) {
+			c.Locals(middleware.LocalTenantID, nil)
+			c.Locals(middleware.LocalTenantSubdomain, nil)
 			c.Request().Header.Del("X-Tenant-ID")
 			c.Request().Header.Del("X-Tenant-Subdomain")
 		}
 
-		c.Locals("user_id", identity.UserID)
-		c.Locals("user_email", identity.Email)
-		c.Locals("user_name", identity.Username)
-		c.Locals("user_role", identity.Role)
-		c.Locals("user_roles", identity.Roles)
+		c.Locals(middleware.LocalUserID, identity.UserID)
+		c.Locals(middleware.LocalUserEmail, identity.Email)
+		c.Locals(middleware.LocalUserName, identity.Username)
+		c.Locals(middleware.LocalUserRole, identity.Role)
+		c.Locals(middleware.LocalUserRoles, identity.Roles)
+		c.Locals(middleware.LocalCustomPermissions, identity.Permissions)
 		if identity.TenantID != "" {
-			c.Locals("tenant_id", identity.TenantID)
+			c.Locals(middleware.LocalTenantID, identity.TenantID)
 		}
 		if identity.TenantSubdomain != "" {
-			c.Locals("tenant_subdomain", identity.TenantSubdomain)
+			c.Locals(middleware.LocalTenantSubdomain, identity.TenantSubdomain)
 		}
 		for name, value := range identity.ForwardHeaders() {
 			c.Request().Header.Set(name, value)

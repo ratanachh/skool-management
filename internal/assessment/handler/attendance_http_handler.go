@@ -9,8 +9,8 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -25,10 +25,10 @@ func NewAttendanceHTTPHandler(svc *service.AttendanceService) *AttendanceHTTPHan
 func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// School-wide attendance is staff only, even though students and parents hold attendance:read:
 	// they see their own records through the portal routes instead (see PortalHTTPHandler).
-	attendance := router.Group("/attendance", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin))
+	attendance := router.Group("/attendance", middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin))
 
 	// Fast Attendance Entry & Roster Grid
-	attendance.Post("/batch", middleware.RequirePermission(authDomain.PermAttendanceWrite), h.RecordBatchAttendance)
+	attendance.Post("/batch", middleware.RequirePermission(rbac.PermAttendanceWrite), h.RecordBatchAttendance)
 	attendance.Get("", h.ListAttendanceRecords)
 
 	// Analytics, Summaries & High-Risk Low Attendance Triggers
@@ -49,9 +49,10 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /attendance/batch [post]
 func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 
 	var dto service.RecordBatchAttendanceDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -63,7 +64,7 @@ func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
 
 	result, err := h.svc.RecordBatchAttendance(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, result)
 }
@@ -82,7 +83,7 @@ func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /attendance [get]
 func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	date := c.Query("date")
@@ -93,7 +94,7 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 
 	records, err := h.svc.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, records)
 }
@@ -112,7 +113,7 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /attendance/students/{studentId}/stats [get]
 func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	studentID := c.Params("studentId")
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
@@ -122,7 +123,7 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 
 	stats, err := h.svc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, stats)
 }
@@ -141,17 +142,17 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /attendance/summary [get]
 func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	summary, err := h.svc.GetSchoolAttendanceSummary(ctx, schoolID, c.Query("date"))
 	if errors.Is(err, domain.ErrInvalidAttendanceDate) {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, summary)
 }
@@ -169,7 +170,7 @@ func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /attendance/sections/{sectionId}/summary [get]
 func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	sectionID := c.Params("sectionId")
 	classID := c.Query("class_id")
 	date := c.Query("date")
@@ -179,7 +180,7 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 
 	summary, err := h.svc.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, summary)
 }
@@ -197,7 +198,7 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 // @Failure      500 {object} response.APIResponse
 // @Router       /attendance/alerts/low-attendance [get]
 func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	thresholdStr := c.Query("threshold")
@@ -214,7 +215,7 @@ func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
 
 	alerts, err := h.svc.GetLowAttendanceAlerts(ctx, schoolID, classID, sectionID, threshold)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, alerts)
 }

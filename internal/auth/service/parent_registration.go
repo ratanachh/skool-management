@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/auth/domain"
-	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"go.uber.org/zap"
 )
 
@@ -155,12 +155,9 @@ func (s *AuthService) ConfirmParentRegistration(ctx context.Context, tenantID st
 
 	user, err := s.ProvisionUser(ctx, CreateUserDTO{
 		TenantID: registration.TenantID, Subdomain: registration.Subdomain, Username: registration.Email, Email: registration.Email,
-		FirstName: firstName, LastName: lastName, Password: dto.Password, Role: domain.RoleParent,
+		FirstName: firstName, LastName: lastName, Password: dto.Password, Role: rbac.RoleParent,
 	}, "parent-self-registration")
 	if err != nil {
-		if errors.Is(err, iamclaims.ErrPasswordPolicyViolation) {
-			return domain.ErrWeakPassword
-		}
 		if errors.Is(err, domain.ErrUserAlreadyExists) || errors.Is(err, domain.ErrEmailAlreadyExists) {
 			return domain.ErrInvalidRegistrationLink
 		}

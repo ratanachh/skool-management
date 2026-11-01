@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -25,10 +25,10 @@ func NewTenantHandler(svc *service.TenantService) *TenantHandler {
 // canAccessTenant reports whether the caller may act on tenantID: their own school, or any school
 // for a super admin. Others get a 404 so a tenant's existence isn't revealed.
 func canAccessTenant(c *fiber.Ctx, tenantID string) bool {
-	if role, _ := c.Locals("user_role").(string); authDomain.Role(role) == authDomain.RoleSuperAdmin {
+	if role := string(middleware.UserRole(c)); rbac.Role(role) == rbac.RoleSuperAdmin {
 		return true
 	}
-	callerTenant, _ := c.Locals("tenant_id").(string)
+	callerTenant := middleware.TenantID(c)
 	return callerTenant != "" && callerTenant == tenantID
 }
 
@@ -39,17 +39,17 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 	tenants.Get("/public/:subdomain", h.GetPublicTenant)
 
 	// SuperAdmin only platform management
-	tenants.Post("/", middleware.RequireRole(authDomain.RoleSuperAdmin), h.RegisterTenant)
-	tenants.Get("/", middleware.RequireRole(authDomain.RoleSuperAdmin), h.ListTenants)
-	tenants.Patch("/:id/status", middleware.RequireRole(authDomain.RoleSuperAdmin), h.UpdateStatus)
+	tenants.Post("/", middleware.RequireRole(rbac.RoleSuperAdmin), h.RegisterTenant)
+	tenants.Get("/", middleware.RequireRole(rbac.RoleSuperAdmin), h.ListTenants)
+	tenants.Patch("/:id/status", middleware.RequireRole(rbac.RoleSuperAdmin), h.UpdateStatus)
 
 	// A school admin's own school. Registered before "/:id" so "me" isn't read as a tenant ID.
-	tenants.Get("/me", middleware.RequirePermission(authDomain.PermTenantRead), h.GetMyTenant)
-	tenants.Patch("/me", middleware.RequirePermission(authDomain.PermSettingsWrite), h.UpdateMyTenant)
+	tenants.Get("/me", middleware.RequirePermission(rbac.PermTenantRead), h.GetMyTenant)
+	tenants.Patch("/me", middleware.RequirePermission(rbac.PermSettingsWrite), h.UpdateMyTenant)
 
 	// School Admin & Staff Tenant Operations
-	tenants.Get("/:id", middleware.RequirePermission(authDomain.PermTenantRead), h.GetTenantByID)
-	tenants.Post("/:id/onboarding", middleware.RequirePermission(authDomain.PermTenantWrite), h.CompleteOnboarding)
+	tenants.Get("/:id", middleware.RequirePermission(rbac.PermTenantRead), h.GetTenantByID)
+	tenants.Post("/:id/onboarding", middleware.RequirePermission(rbac.PermTenantWrite), h.CompleteOnboarding)
 }
 
 // RegisterInternalRoutes mounts the reads other services make with a service token. router must
@@ -73,7 +73,7 @@ func (h *TenantHandler) GetMyTenant(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	tenantID, _ := c.Locals("tenant_id").(string)
+	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
 		return response.Error(c, fiber.StatusForbidden, "Tenant context is required")
 	}
@@ -98,12 +98,13 @@ func (h *TenantHandler) GetMyTenant(c *fiber.Ctx) error {
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /tenants/me [patch]
 func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	tenantID, _ := c.Locals("tenant_id").(string)
+	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
 		return response.Error(c, fiber.StatusForbidden, "Tenant context is required")
 	}
@@ -119,7 +120,7 @@ func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
 	case errors.Is(err, domain.ErrTenantNotFound):
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	case isSettingsValidationError(err):
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to update school settings")
 	}
@@ -138,7 +139,7 @@ func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 5*time.Second)
 	defer cancel()
 
-	tenantID, _ := c.Locals("tenant_id").(string)
+	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
 		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
 	}
@@ -160,6 +161,8 @@ func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 // @Success      201  {object}  response.APIResponse{data=domain.SchoolTenant}
 // @Failure      400  {object}  response.APIResponse
 // @Failure      401  {object}  response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /tenants [post]
 func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 	var dto service.RegisterTenantDTO
@@ -169,7 +172,7 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 
 	tenant, err := h.svc.RegisterTenant(c.Context(), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, tenant)
 }
@@ -185,6 +188,7 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 // @Param        page_size query int    false "Page size (default 20)"
 // @Success      200  {object}  response.APIResponse{data=[]domain.SchoolTenant}
 // @Failure      401  {object}  response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /tenants [get]
 func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 	status := domain.TenantStatus(c.Query("status"))
@@ -193,18 +197,10 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 
 	list, total, err := h.svc.ListTenants(c.Context(), status, page, pageSize)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 
-	return c.Status(fiber.StatusOK).JSON(fiber.Map{
-		"success": true,
-		"data":    list,
-		"meta": fiber.Map{
-			"total":     total,
-			"page":      page,
-			"page_size": pageSize,
-		},
-	})
+	return response.Paginated(c, list, total, page, pageSize)
 }
 
 // GetTenantByID godoc
@@ -259,6 +255,8 @@ func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/status [patch]
 func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 	id := c.Params("id")
@@ -271,7 +269,7 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 
 	updated, err := h.svc.UpdateTenantStatus(c.Context(), id, domain.TenantStatus(body.Status))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
 }
@@ -288,6 +286,8 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/onboarding [post]
 func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 	id := c.Params("id")
@@ -301,7 +301,7 @@ func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 
 	updated, err := h.svc.CompleteOnboardingStep(c.Context(), id, domain.OnboardingStep(dto.Step))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
 }

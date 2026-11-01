@@ -7,7 +7,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/internal/platform/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 func TestLocalizationConfig_Validate(t *testing.T) {
@@ -43,7 +42,7 @@ func TestLocalizationConfig_Validate(t *testing.T) {
 func TestUpdateSettings_LocalizationTab(t *testing.T) {
 	ctx := context.Background()
 	repo := newMockPlatformRepository()
-	svc := newPlatformServiceForTest(&config.Config{}, repo)
+	svc := newPlatformServiceForTest(repo)
 	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
 		t.Fatal(err)
 	}

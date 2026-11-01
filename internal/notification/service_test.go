@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -48,8 +47,8 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newCommunicationServiceForTest wires a CommunicationService against an in-memory repo with
 // no-frills tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newCommunicationServiceForTest(cfg *config.Config, repo domain.CommunicationRepository) *service.CommunicationService {
-	return service.NewCommunicationService(cfg, repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newCommunicationServiceForTest(repo domain.CommunicationRepository) *service.CommunicationService {
+	return service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 type mockCommunicationRepository struct {
@@ -284,8 +283,7 @@ func (m *mockCommunicationRepository) DeleteStreamPost(ctx context.Context, scho
 
 func TestCommunicationService_AnnouncementsFlow(t *testing.T) {
 	repo := newMockCommunicationRepository()
-	cfg := &config.Config{}
-	svc := newCommunicationServiceForTest(cfg, repo)
+	svc := newCommunicationServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -315,8 +313,7 @@ func TestCommunicationService_AnnouncementsFlow(t *testing.T) {
 
 func TestCommunicationService_CalendarEventsAndICalFeed(t *testing.T) {
 	repo := newMockCommunicationRepository()
-	cfg := &config.Config{}
-	svc := newCommunicationServiceForTest(cfg, repo)
+	svc := newCommunicationServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -352,8 +349,7 @@ func TestCommunicationService_CalendarEventsAndICalFeed(t *testing.T) {
 
 func TestCommunicationService_DirectMessagingAndClassStreams(t *testing.T) {
 	repo := newMockCommunicationRepository()
-	cfg := &config.Config{}
-	svc := newCommunicationServiceForTest(cfg, repo)
+	svc := newCommunicationServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 

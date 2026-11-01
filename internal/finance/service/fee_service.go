@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -103,14 +102,13 @@ type UpdateStudentDiscountDTO struct {
 // -------------------------------------------------------------
 
 type FeeService struct {
-	cfg    *config.Config
 	repo   domain.FinanceRepository
 	txs    TxRunner
 	outbox OutboxAppender
 }
 
-func NewFeeService(cfg *config.Config, repo domain.FinanceRepository, txs TxRunner, outboxStore OutboxAppender) *FeeService {
-	return &FeeService{cfg: cfg, repo: repo, txs: txs, outbox: outboxStore}
+func NewFeeService(repo domain.FinanceRepository, txs TxRunner, outboxStore OutboxAppender) *FeeService {
+	return &FeeService{repo: repo, txs: txs, outbox: outboxStore}
 }
 
 func (s *FeeService) CreateFeeStructure(ctx context.Context, schoolID string, dto CreateFeeStructureDTO) (*domain.FeeStructure, error) {

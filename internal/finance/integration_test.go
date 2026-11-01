@@ -11,7 +11,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/finance/infrastructure"
 	"github.com/ratanachh/skool-management/internal/finance/service"
 	financeMigrations "github.com/ratanachh/skool-management/migrations/finance"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -38,7 +37,6 @@ func TestPostgresFinanceIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresFinanceRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
 	schoolID := "tenant-greenwood-uuid-001"
 
 	students := []memberclient.Student{
@@ -57,10 +55,10 @@ func TestPostgresFinanceIntegration_WithTestcontainers(t *testing.T) {
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
 
 	outboxStore := outbox.NewStore()
-	feeSvc := service.NewFeeService(cfg, repo, repo, outboxStore)
-	invoiceSvc := service.NewInvoiceService(cfg, repo, memberClient, repo, outboxStore)
-	paymentSvc := service.NewPaymentService(cfg, repo, repo, outboxStore)
-	reportSvc := service.NewReportService(cfg, repo)
+	feeSvc := service.NewFeeService(repo, repo, outboxStore)
+	invoiceSvc := service.NewInvoiceService(repo, memberClient, repo, outboxStore)
+	paymentSvc := service.NewPaymentService(repo, repo, outboxStore)
+	reportSvc := service.NewReportService(repo)
 
 	// 1. Define a fee structure with an early-bird discount, in real Postgres
 	fs, err := feeSvc.CreateFeeStructure(ctx, schoolID, service.CreateFeeStructureDTO{

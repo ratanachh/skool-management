@@ -1,21 +1,22 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPeriodNotFound    = errors.New("timetable period not found")
-	ErrSlotNotFound      = errors.New("timetable slot not found")
-	ErrTeacherConflict   = errors.New("teacher is already assigned to another class in this period")
-	ErrRoomConflict      = errors.New("room is already occupied by another class in this period")
-	ErrClassSlotConflict = errors.New("class or section already has a scheduled subject in this period")
-	ErrInvalidTimeRange  = errors.New("period end time must be after start time")
-	ErrInvalidPeriodName = errors.New("period name is required")
-	ErrInvalidDayOfWeek  = errors.New("invalid day of week specified")
-	ErrInvalidPeriodType = errors.New("invalid period type")
+	ErrPeriodNotFound    = apperr.New("timetable period not found")
+	ErrSlotNotFound      = apperr.New("timetable slot not found")
+	ErrTeacherConflict   = apperr.New("teacher is already assigned to another class in this period")
+	ErrRoomConflict      = apperr.New("room is already occupied by another class in this period")
+	ErrClassSlotConflict = apperr.New("class or section already has a scheduled subject in this period")
+	ErrInvalidTimeRange  = apperr.New("period end time must be after start time")
+	ErrInvalidPeriodName = apperr.New("period name is required")
+	ErrInvalidDayOfWeek  = apperr.New("invalid day of week specified")
+	ErrInvalidPeriodType = apperr.New("invalid period type")
 )
 
 type PeriodType string
@@ -110,7 +111,7 @@ type TimetableSlot struct {
 
 func (s *TimetableSlot) Validate() error {
 	if s.SchoolID == "" || s.AcademicYearID == "" || s.ClassID == "" || s.SubjectID == "" || s.PeriodID == "" {
-		return errors.New("school_id, academic_year_id, class_id, subject_id, and period_id are required")
+		return apperr.New("school_id, academic_year_id, class_id, subject_id, and period_id are required")
 	}
 	if !IsValidDayOfWeek(s.DayOfWeek) || s.DayOfWeek == DayAll {
 		return ErrInvalidDayOfWeek

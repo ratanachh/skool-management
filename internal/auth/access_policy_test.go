@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +13,9 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/handler"
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
@@ -85,7 +88,7 @@ func newPolicyFixture(t *testing.T, policies tenantclient.Policies) *policyFixtu
 }
 
 // addStaff seeds a local user the mock IdP's login resolves to ("kc-<username>").
-func (f *policyFixture) addUser(t *testing.T, username string, role domain.Role) *domain.UserAccount {
+func (f *policyFixture) addUser(t *testing.T, username string, role rbac.Role) *domain.UserAccount {
 	t.Helper()
 	user := &domain.UserAccount{ID: "usr-" + username, ExternalID: "kc-" + username, TenantID: policyTenant, Username: username, Email: username + "@school.edu", Role: role}
 	if err := f.users.Save(context.Background(), user); err != nil {
@@ -109,14 +112,14 @@ func TestLogin_2FAPolicy(t *testing.T) {
 		name     string
 		policies tenantclient.Policies
 		username string
-		role     domain.Role
+		role     rbac.Role
 		wantMFA  bool
 	}{
-		{name: "policy on covers teachers", policies: on, username: "teacher.a", role: domain.RoleTeacher, wantMFA: true},
-		{name: "policy on covers school admins", policies: on, username: "admin.a", role: domain.RoleSchoolAdmin, wantMFA: true},
-		{name: "policy on leaves students alone", policies: on, username: "student.a", role: domain.RoleStudent},
-		{name: "policy on leaves parents alone", policies: on, username: "parent.a", role: domain.RoleParent},
-		{name: "policy off signs staff straight in", username: "teacher.b", role: domain.RoleTeacher},
+		{name: "policy on covers teachers", policies: on, username: "teacher.a", role: rbac.RoleTeacher, wantMFA: true},
+		{name: "policy on covers school admins", policies: on, username: "admin.a", role: rbac.RoleSchoolAdmin, wantMFA: true},
+		{name: "policy on leaves students alone", policies: on, username: "student.a", role: rbac.RoleStudent},
+		{name: "policy on leaves parents alone", policies: on, username: "parent.a", role: rbac.RoleParent},
+		{name: "policy off signs staff straight in", username: "teacher.b", role: rbac.RoleTeacher},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,8 +142,8 @@ func TestLogin_2FAPolicy(t *testing.T) {
 func TestLogin_PolicyUnavailableFailsClosed(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{})
 	f.policies.err = errors.New("tenant-service down")
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
-	f.addUser(t, "student.a", domain.RoleStudent)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
+	f.addUser(t, "student.a", rbac.RoleStudent)
 
 	resp, err := f.svc.LoginWithDirectGrant(context.Background(), service.LoginRequestDTO{Username: "teacher.a", Password: "Str0ng!Password"}, "", "")
 	if !errors.Is(err, domain.ErrPolicyUnavailable) || resp != nil {
@@ -153,7 +156,7 @@ func TestLogin_PolicyUnavailableFailsClosed(t *testing.T) {
 
 func TestMFALogin_EnrolledUser(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	f.idp.totpEnrolled["kc-teacher.a"] = true
 	ctx := context.Background()
 
@@ -186,7 +189,7 @@ func TestMFALogin_EnrolledUser(t *testing.T) {
 
 func TestMFALogin_EnrollmentActivatesWithFirstCode(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	ctx := context.Background()
 
 	resp := f.login(t, "teacher.a")
@@ -208,7 +211,7 @@ func TestMFALogin_EnrollmentActivatesWithFirstCode(t *testing.T) {
 
 func TestMFALogin_WrongCodesLockTheAccount(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	f.idp.totpEnrolled["kc-teacher.a"] = true
 	ctx := context.Background()
 	resp := f.login(t, "teacher.a")
@@ -225,19 +228,21 @@ func TestMFALogin_WrongCodesLockTheAccount(t *testing.T) {
 
 func TestMFALogin_RejectsForgedChallenges(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	ctx := context.Background()
 	real := f.login(t, "teacher.a").MFAChallenge
-	last := real[len(real)-1]
+	// A middle character: the token's last one can have unused bits, so changing it may leave the
+	// decoded bytes identical, which isn't tampering at all.
+	middle := len(real) / 2
 	flipped := byte('A')
-	if last == 'A' {
+	if real[middle] == 'A' {
 		flipped = 'B'
 	}
 
 	other := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	other.svc = service.NewAuthServiceWithClient(&config.Config{Internal: config.InternalConfig{ServiceSecret: "another-secret"}}, f.idp, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
+	other.svc = service.NewAuthServiceWithClient(&config.Config{Internal: config.InternalConfig{ServiceSecret: "another-secret"}}, f.idp, testTokenVerifier{}, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
 
-	tests := map[string]string{"empty": "", "garbage": "not-a-token", "tampered": real[:len(real)-1] + string(flipped)}
+	tests := map[string]string{"empty": "", "garbage": "not-a-token", "tampered": real[:middle] + string(flipped) + real[middle+1:]}
 	for name, challenge := range tests {
 		t.Run(name, func(t *testing.T) {
 			if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: challenge, Code: mockTOTPCode}, "", ""); !errors.Is(err, domain.ErrMFAChallengeInvalid) {
@@ -265,17 +270,17 @@ func TestMFALogin_RejectsForgedChallenges(t *testing.T) {
 
 func TestResetUserMFA_ScopedToSchool(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	f.idp.totpEnrolled["kc-teacher.a"] = true
 	ctx := context.Background()
 
-	if err := f.svc.ResetUserMFA(ctx, "usr-other", "tenant-other", domain.RoleSchoolAdmin, "usr-teacher.a", "", ""); !errors.Is(err, domain.ErrUserNotFound) {
+	if err := f.svc.ResetUserMFA(ctx, "usr-other", "tenant-other", rbac.RoleSchoolAdmin, "usr-teacher.a", "", ""); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Errorf("another school's admin: err = %v", err)
 	}
 	if !f.idp.totpEnrolled["kc-teacher.a"] {
 		t.Fatal("another school's admin removed the authenticator")
 	}
-	if err := f.svc.ResetUserMFA(ctx, "usr-admin", policyTenant, domain.RoleSchoolAdmin, "usr-teacher.a", "", ""); err != nil {
+	if err := f.svc.ResetUserMFA(ctx, "usr-admin", policyTenant, rbac.RoleSchoolAdmin, "usr-teacher.a", "", ""); err != nil {
 		t.Fatalf("own school's admin: %v", err)
 	}
 	if f.idp.totpEnrolled["kc-teacher.a"] {
@@ -334,7 +339,7 @@ func TestParentRegistration(t *testing.T) {
 
 	t.Run("an email with an account gets no link", func(t *testing.T) {
 		f := newPolicyFixture(t, on)
-		if err := f.users.Save(ctx, &domain.UserAccount{ID: "u1", Username: "existing", Email: "parent@example.com", TenantID: policyTenant, Role: domain.RoleParent}); err != nil {
+		if err := f.users.Save(ctx, &domain.UserAccount{ID: "u1", Username: "existing", Email: "parent@example.com", TenantID: policyTenant, Role: rbac.RoleParent}); err != nil {
 			t.Fatalf("Save failed: %v", err)
 		}
 		if err := f.svc.RequestParentRegistration(ctx, policyTenant, "greenwood", valid); err != nil {
@@ -381,7 +386,7 @@ func TestParentRegistration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("account wasn't created: %v", err)
 		}
-		if user.Role != domain.RoleParent || user.TenantID != policyTenant {
+		if user.Role != rbac.RoleParent || user.TenantID != policyTenant {
 			t.Errorf("unexpected account: %+v", user)
 		}
 		if len(f.guardians.linked) != 1 || !strings.HasPrefix(f.guardians.linked[0], policyTenant+"/student-1/") {
@@ -389,6 +394,30 @@ func TestParentRegistration(t *testing.T) {
 		}
 	})
 
+	t.Run("the IdP refusing the details doesn't use up the link or create anything", func(t *testing.T) {
+		tests := []struct {
+			name string
+			idp  error
+			want error
+		}{
+			{name: "weak password", idp: fmt.Errorf("%w: too short", iamclaims.ErrPasswordPolicyViolation), want: domain.ErrWeakPassword},
+			{name: "invalid details", idp: fmt.Errorf("%w: bad email", iamclaims.ErrInvalidUserDetails), want: domain.ErrInvalidUserDetails},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				f := newPolicyFixture(t, tenantclient.Policies{ParentSelfRegistration: true})
+				token := issued(t, f)
+				f.idp.ensureUserErr = tt.idp
+				if err := confirm(t, f, policyTenant, token); !errors.Is(err, tt.want) {
+					t.Fatalf("err = %v, want %v", err, tt.want)
+				}
+				f.idp.ensureUserErr = nil
+				if err := confirm(t, f, policyTenant, token); err != nil {
+					t.Errorf("fixing the details and retrying the same link: %v", err)
+				}
+			})
+		}
+	})
 	t.Run("a link works only once", func(t *testing.T) {
 		f := newPolicyFixture(t, on)
 		token := issued(t, f)
@@ -416,7 +445,7 @@ func TestParentRegistration(t *testing.T) {
 
 	t.Run("a 2FA challenge isn't a registration link", func(t *testing.T) {
 		f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true, ParentSelfRegistration: true})
-		f.addUser(t, "teacher.a", domain.RoleTeacher)
+		f.addUser(t, "teacher.a", rbac.RoleTeacher)
 		if err := confirm(t, f, policyTenant, f.login(t, "teacher.a").MFAChallenge); !errors.Is(err, domain.ErrInvalidRegistrationLink) {
 			t.Errorf("err = %v", err)
 		}
@@ -425,7 +454,7 @@ func TestParentRegistration(t *testing.T) {
 
 func TestAccessPolicyRoutes(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	f.addUser(t, "teacher.a", domain.RoleTeacher)
+	f.addUser(t, "teacher.a", rbac.RoleTeacher)
 	f.idp.totpEnrolled["kc-teacher.a"] = true
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {

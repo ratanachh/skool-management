@@ -12,7 +12,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/internal/tenant/handler"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 const (
@@ -43,7 +42,7 @@ func setupTenantApp(t *testing.T) (*fiber.App, *mockTenantRepository) {
 		c.Locals("user_role", c.Get("X-Test-Role", "SCHOOL_ADMIN"))
 		return c.Next()
 	})
-	handler.NewTenantHandler(newTenantServiceForTest(&config.Config{}, repo)).RegisterRoutes(app.Group("/api/v1"))
+	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterRoutes(app.Group("/api/v1"))
 	return app, repo
 }
 

@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -94,14 +93,13 @@ type UpdateCouponDTO struct {
 // -------------------------------------------------------------
 
 type PlanService struct {
-	cfg    *config.Config
 	repo   domain.BillingRepository
 	txs    TxRunner
 	outbox OutboxAppender
 }
 
-func NewPlanService(cfg *config.Config, repo domain.BillingRepository, txs TxRunner, outboxStore OutboxAppender) *PlanService {
-	return &PlanService{cfg: cfg, repo: repo, txs: txs, outbox: outboxStore}
+func NewPlanService(repo domain.BillingRepository, txs TxRunner, outboxStore OutboxAppender) *PlanService {
+	return &PlanService{repo: repo, txs: txs, outbox: outboxStore}
 }
 
 func (s *PlanService) CreatePlan(ctx context.Context, dto CreatePlanDTO) (*domain.SubscriptionPlan, error) {

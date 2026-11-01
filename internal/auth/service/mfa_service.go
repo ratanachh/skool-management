@@ -11,6 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"go.uber.org/zap"
 )
@@ -57,8 +58,8 @@ type MFAEnrollDTO struct {
 }
 
 // isStaffRole reports whether a school's "require 2FA for staff" policy covers the role.
-func isStaffRole(role domain.Role) bool {
-	return role == domain.RoleTeacher || role == domain.RoleSchoolAdmin
+func isStaffRole(role rbac.Role) bool {
+	return role == rbac.RoleTeacher || role == rbac.RoleSchoolAdmin
 }
 
 // requiresMFA decides whether a user must pass 2FA. If the policy can't be read, staff can't sign in:
@@ -164,12 +165,12 @@ func (s *AuthService) CompleteMFALogin(ctx context.Context, dto MFALoginDTO, ipA
 
 // ResetUserMFA removes a staff member's authenticator so they can enroll a new one, for someone who
 // lost theirs. A school admin can only do this for users of their own school.
-func (s *AuthService) ResetUserMFA(ctx context.Context, operatorUserID string, operatorTenantID string, operatorRole domain.Role, targetUserID string, ipAddress string, userAgent string) error {
+func (s *AuthService) ResetUserMFA(ctx context.Context, operatorUserID string, operatorTenantID string, operatorRole rbac.Role, targetUserID string, ipAddress string, userAgent string) error {
 	user, err := s.userRepo.FindByID(ctx, targetUserID)
 	if err != nil {
 		return domain.ErrUserNotFound
 	}
-	if operatorRole != domain.RoleSuperAdmin && (operatorTenantID == "" || user.TenantID != operatorTenantID) {
+	if operatorRole != rbac.RoleSuperAdmin && (operatorTenantID == "" || user.TenantID != operatorTenantID) {
 		return domain.ErrUserNotFound
 	}
 	if user.ExternalID == "" {

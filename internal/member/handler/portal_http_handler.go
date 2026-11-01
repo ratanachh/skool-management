@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -23,28 +23,28 @@ func NewPortalHTTPHandler(svc *service.MemberService) *PortalHTTPHandler {
 
 func (h *PortalHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Student Portal: self profile
-	router.Get("/student/me", middleware.RequireRole(authDomain.RoleStudent), h.GetMyStudentProfile)
-	router.Get("/student/leave-requests", middleware.RequireRole(authDomain.RoleStudent), h.ListMyLeaveRequestsAsStudent)
+	router.Get("/student/me", middleware.RequireRole(rbac.RoleStudent), h.GetMyStudentProfile)
+	router.Get("/student/leave-requests", middleware.RequireRole(rbac.RoleStudent), h.ListMyLeaveRequestsAsStudent)
 
 	// Parent Portal: multi-child switcher
-	router.Get("/parent/children", middleware.RequireRole(authDomain.RoleParent), h.ListMyChildren)
-	router.Get("/parent/children/:studentId", middleware.RequireRole(authDomain.RoleParent), h.GetMyChild)
+	router.Get("/parent/children", middleware.RequireRole(rbac.RoleParent), h.ListMyChildren)
+	router.Get("/parent/children/:studentId", middleware.RequireRole(rbac.RoleParent), h.GetMyChild)
 
 	// Parent Portal: student leave / absence excuse requests
-	router.Post("/parent/children/:studentId/leave-requests", middleware.RequireRole(authDomain.RoleParent), h.ApplyStudentLeave)
-	router.Get("/parent/children/:studentId/leave-requests", middleware.RequireRole(authDomain.RoleParent), h.ListChildLeaveRequests)
+	router.Post("/parent/children/:studentId/leave-requests", middleware.RequireRole(rbac.RoleParent), h.ApplyStudentLeave)
+	router.Get("/parent/children/:studentId/leave-requests", middleware.RequireRole(rbac.RoleParent), h.ListChildLeaveRequests)
 
 	// School Admin / Teacher: leave request review queue
-	router.Get("/leave-requests", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ListLeaveRequestsForReview)
-	router.Patch("/leave-requests/:id/status", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ReviewStudentLeaveRequest)
+	router.Get("/leave-requests", middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin), h.ListLeaveRequestsForReview)
+	router.Patch("/leave-requests/:id/status", middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin), h.ReviewStudentLeaveRequest)
 
 	// Parent Portal: Parent-Teacher Meeting scheduling
-	router.Post("/parent/children/:studentId/ptm-appointments", middleware.RequireRole(authDomain.RoleParent), h.RequestPTMAppointment)
-	router.Get("/parent/ptm-appointments", middleware.RequireRole(authDomain.RoleParent), h.ListMyPTMAppointments)
+	router.Post("/parent/children/:studentId/ptm-appointments", middleware.RequireRole(rbac.RoleParent), h.RequestPTMAppointment)
+	router.Get("/parent/ptm-appointments", middleware.RequireRole(rbac.RoleParent), h.ListMyPTMAppointments)
 
 	// Teacher / School Admin: PTM appointment management
-	router.Get("/staff/ptm-appointments", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.ListStaffPTMAppointments)
-	router.Patch("/ptm-appointments/:id/status", middleware.RequireRole(authDomain.RoleTeacher, authDomain.RoleSchoolAdmin), h.RespondPTMAppointment)
+	router.Get("/staff/ptm-appointments", middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin), h.ListStaffPTMAppointments)
+	router.Patch("/ptm-appointments/:id/status", middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin), h.RespondPTMAppointment)
 }
 
 // RegisterInternalRoutes mounts the ownership resolver other services call through
@@ -56,8 +56,8 @@ func (h *PortalHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 }
 
 func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
-	schoolID, _ = c.Locals("tenant_id").(string)
-	userID, _ = c.Locals("user_id").(string)
+	schoolID = middleware.TenantID(c)
+	userID = middleware.UserID(c)
 	return schoolID, userID
 }
 
@@ -73,6 +73,7 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/me [get]
 func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -81,7 +82,7 @@ func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 
 	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, student)
 }
@@ -94,6 +95,7 @@ func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/leave-requests [get]
 func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -102,11 +104,11 @@ func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 
 	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, student.ID, c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, requests)
 }
@@ -123,6 +125,7 @@ func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children [get]
 func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -131,7 +134,7 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 
 	children, err := h.svc.ListMyChildren(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, children)
 }
@@ -145,6 +148,7 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId} [get]
 func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -153,7 +157,7 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 
 	student, err := h.svc.GetMyChild(ctx, schoolID, userID, c.Params("studentId"))
 	if err != nil {
-		return response.Error(c, fiber.StatusForbidden, err.Error())
+		return response.FromError(c, fiber.StatusForbidden, err)
 	}
 	return response.Success(c, student)
 }
@@ -174,6 +178,8 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/leave-requests [post]
 func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -187,7 +193,7 @@ func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 
 	leave, err := h.svc.ApplyStudentLeave(ctx, schoolID, userID, c.Params("studentId"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, leave)
 }
@@ -201,6 +207,7 @@ func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/leave-requests [get]
 func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -209,11 +216,11 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if _, err := h.svc.GetMyChild(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, fiber.StatusForbidden, err.Error())
+		return response.FromError(c, fiber.StatusForbidden, err)
 	}
 	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, studentID, c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, requests)
 }
@@ -231,6 +238,7 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (PENDING, APPROVED, REJECTED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /leave-requests [get]
 func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 	schoolID, _ := callerContext(c)
@@ -239,7 +247,7 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 
 	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, c.Query("student_id"), c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, requests)
 }
@@ -255,6 +263,8 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /leave-requests/{id}/status [patch]
 func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -268,7 +278,7 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 
 	leave, err := h.svc.ReviewStudentLeaveRequest(ctx, schoolID, c.Params("id"), userID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, leave)
 }
@@ -288,6 +298,8 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/ptm-appointments [post]
 func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -301,7 +313,7 @@ func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 
 	appointment, err := h.svc.RequestPTMAppointment(ctx, schoolID, userID, c.Params("studentId"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, appointment)
 }
@@ -314,6 +326,7 @@ func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -322,7 +335,7 @@ func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 
 	appointments, err := h.svc.ListMyPTMAppointments(ctx, schoolID, userID, c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, appointments)
 }
@@ -339,6 +352,7 @@ func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /staff/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -347,7 +361,7 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 
 	appointments, err := h.svc.ListStaffPTMAppointments(ctx, schoolID, userID, c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, appointments)
 }
@@ -363,6 +377,8 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /ptm-appointments/{id}/status [patch]
 func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 	schoolID, _ := callerContext(c)
@@ -376,7 +392,7 @@ func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 
 	appointment, err := h.svc.RespondPTMAppointment(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, appointment)
 }
@@ -398,9 +414,10 @@ func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /internal/students/authorized [get]
 func (h *PortalHTTPHandler) GetAuthorizedStudents(c *fiber.Ctx) error {
-	schoolID, _ := c.Locals("tenant_id").(string)
+	schoolID := middleware.TenantID(c)
 	userID := c.Query("user_id")
 	if schoolID == "" || userID == "" {
 		return response.Error(c, fiber.StatusBadRequest, "tenant and user_id are required")
@@ -411,7 +428,7 @@ func (h *PortalHTTPHandler) GetAuthorizedStudents(c *fiber.Ctx) error {
 
 	authorized, err := h.svc.ResolveAuthorizedStudents(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, authorized)
 }

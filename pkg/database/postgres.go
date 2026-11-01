@@ -12,16 +12,37 @@ type DB struct {
 	Pool *pgxpool.Pool
 }
 
-func ConnectPostgres(ctx context.Context, connString string) (*DB, error) {
+// PoolConfig sizes a service's connection pool. Every service shares one Postgres server's
+// max_connections, so MaxConns multiplied by the number of services has to stay below it. Zero
+// values keep pgx's defaults.
+type PoolConfig struct {
+	MaxConns        int32
+	MinConns        int32
+	MaxConnLifetime time.Duration
+	MaxConnIdleTime time.Duration
+}
+
+func ConnectPostgres(ctx context.Context, connString string, poolConfig PoolConfig) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(connString)
 	if err != nil {
 		return nil, fmt.Errorf("invalid postgres conn string: %w", err)
 	}
 
-	cfg.MaxConns = 50
-	cfg.MinConns = 5
-	cfg.MaxConnLifetime = 1 * time.Hour
-	cfg.MaxConnIdleTime = 15 * time.Minute
+	if poolConfig.MaxConns > 0 {
+		cfg.MaxConns = poolConfig.MaxConns
+	}
+	if poolConfig.MinConns > 0 {
+		cfg.MinConns = poolConfig.MinConns
+	}
+	if poolConfig.MaxConnLifetime > 0 {
+		cfg.MaxConnLifetime = poolConfig.MaxConnLifetime
+	}
+	if poolConfig.MaxConnIdleTime > 0 {
+		cfg.MaxConnIdleTime = poolConfig.MaxConnIdleTime
+	}
+	if cfg.MinConns > cfg.MaxConns {
+		return nil, fmt.Errorf("invalid postgres pool: min connections %d exceeds max connections %d", cfg.MinConns, cfg.MaxConns)
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

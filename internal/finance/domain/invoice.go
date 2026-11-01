@@ -1,17 +1,18 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrInvoiceNotFound         = errors.New("invoice not found")
-	ErrInvalidInvoice          = errors.New("school_id, student_id, and at least one line item are required")
-	ErrInvoiceAlreadyExists    = errors.New("an invoice already exists for this student and billing period")
-	ErrInvoiceAlreadyCancelled = errors.New("invoice is already cancelled")
-	ErrInvalidInvoiceCancel    = errors.New("a fully or partially paid invoice cannot be cancelled; refund payments first")
+	ErrInvoiceNotFound         = apperr.New("invoice not found")
+	ErrInvalidInvoice          = apperr.New("school_id, student_id, and at least one line item are required")
+	ErrInvoiceAlreadyExists    = apperr.New("an invoice already exists for this student and billing period")
+	ErrInvoiceAlreadyCancelled = apperr.New("invoice is already cancelled")
+	ErrInvalidInvoiceCancel    = apperr.New("a fully or partially paid invoice cannot be cancelled; refund payments first")
 )
 
 // InvoiceStatus represents the payment lifecycle state of an invoice
@@ -83,7 +84,7 @@ func (inv *Invoice) Validate() error {
 		return ErrInvalidInvoice
 	}
 	if inv.DueDate.Before(inv.IssueDate) {
-		return errors.New("due_date cannot be before issue_date")
+		return apperr.New("due_date cannot be before issue_date")
 	}
 	if inv.Status == "" {
 		inv.Status = InvoiceStatusPending

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"go.uber.org/zap"
 )
 
@@ -229,7 +230,7 @@ func (r *PostgresUserRepository) scanUser(row rowScanner) (*domain.UserAccount, 
 	if externalID != nil {
 		u.ExternalID = *externalID
 	}
-	u.Role = domain.Role(roleStr)
+	u.Role = rbac.Role(roleStr)
 	if lastLoginAt != nil {
 		u.LastLoginAt = *lastLoginAt
 	}

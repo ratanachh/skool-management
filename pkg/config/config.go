@@ -16,11 +16,9 @@ type Config struct {
 	AppEnv   string         `mapstructure:"app_env"`
 	Port     int            `mapstructure:"port"`
 	Database DatabaseConfig `mapstructure:"database"`
-	Redis    RedisConfig    `mapstructure:"redis"`
 	NATS     NATSConfig     `mapstructure:"nats"`
 	Zitadel  ZitadelConfig  `mapstructure:"zitadel"`
 	Services ServicesConfig `mapstructure:"services"`
-	L1Cache  L1CacheConfig  `mapstructure:"l1_cache"`
 	Storage  StorageConfig  `mapstructure:"storage"`
 	Proxy    ProxyConfig    `mapstructure:"proxy"`
 	Auth     AuthConfig     `mapstructure:"auth"`
@@ -49,6 +47,9 @@ type AuthConfig struct {
 type WebConfig struct {
 	// BaseURL is the web client's origin, e.g. "http://localhost:3000" (env WEB_BASE_URL).
 	BaseURL string `mapstructure:"base_url"`
+	// AllowedOrigins lists the browser origins allowed to call the API gateway, comma-separated (env
+	// CORS_ALLOWED_ORIGINS). Empty allows only BaseURL.
+	AllowedOrigins string `mapstructure:"allowed_origins"`
 }
 
 // SMTPConfig configures outgoing email (notification-service). An empty Host disables sending.
@@ -95,25 +96,15 @@ type DatabaseConfig struct {
 	MaxConnIdleTime time.Duration `mapstructure:"max_conn_idle_time"`
 }
 
-type RedisConfig struct {
-	Addr         string        `mapstructure:"addr"`
-	Password     string        `mapstructure:"password"`
-	DB           int           `mapstructure:"db"`
-	DialTimeout  time.Duration `mapstructure:"dial_timeout"`
-	ReadTimeout  time.Duration `mapstructure:"read_timeout"`
-	WriteTimeout time.Duration `mapstructure:"write_timeout"`
-}
-
 type NATSConfig struct {
 	URL                string        `mapstructure:"url"`
-	ClusterID          string        `mapstructure:"cluster_id"`
 	OutboxPollInterval time.Duration `mapstructure:"outbox_poll_interval"`
 	OutboxBatchSize    int           `mapstructure:"outbox_batch_size"`
 }
 
 // ZitadelConfig configures the Zitadel IAM provider (see pkg/zitadel.Client/JWTValidator).
 // MachineKeyPath/ClientID/ProjectID are populated by
-// cmd/zitadel-bootstrap's output file (deployments/zitadel-bootstrap.env in local dev);
+// cmd/bootstrap-service's output file (deployments/zitadel-bootstrap.env in local dev);
 // RedirectURI identifies the Application that bootstrap step creates. MachineKeyPath is required
 // by both auth-service (login/provisioning calls) and api-gateway (token-claim enrichment at
 // validation time, see pkg/zitadel/jwt.go) — each with its own service-account credentials.
@@ -128,8 +119,7 @@ type ZitadelConfig struct {
 	// URL. Zitadel resolves which instance a request belongs to by matching the Host header
 	// against the instance's registered ExternalDomain — not by whatever docker-network hostname
 	// URL actually uses — so any internal (non-localhost) URL needs this set to the registered
-	// ExternalDomain value, or every call 404s with "Instance not found" (confirmed empirically
-	// this session). See pkg/zitadel/transport.go's doc comment for the full story.
+	// ExternalDomain value, or every call 404s with "Instance not found" (verified against a live instance). See pkg/zitadel/transport.go's doc comment for the full story.
 	HostHeader string `mapstructure:"host_header"`
 	// Issuer is the "iss" claim access tokens must carry. Empty derives it from URL (and
 	// HostHeader), which is right whenever URL is the instance's external address.
@@ -167,21 +157,14 @@ type ServicesConfig struct {
 	TenantService       ServiceEndpoint `mapstructure:"tenant_service"`
 	AcademicService     ServiceEndpoint `mapstructure:"academic_service"`
 	MemberService       ServiceEndpoint `mapstructure:"member_service"`
-	PeopleService       ServiceEndpoint `mapstructure:"people_service"` // Backward compatibility alias
 	AssessmentService   ServiceEndpoint `mapstructure:"assessment_service"`
 	NotificationService ServiceEndpoint `mapstructure:"notification_service"`
 	FinanceService      ServiceEndpoint `mapstructure:"finance_service"`
 }
 
-type L1CacheConfig struct {
-	Enabled    bool          `mapstructure:"enabled"`
-	DefaultTTL time.Duration `mapstructure:"default_ttl"`
-	MaxCost    int64         `mapstructure:"max_cost"`
-}
-
 // LoadDotEnv loads .env the same way LoadConfig does (see its own first step), without pulling
 // in the rest of LoadConfig's Config-struct/Validate machinery. For standalone tools that don't
-// run as one of the services LoadConfig's Validate switches on — e.g. cmd/zitadel-bootstrap,
+// run as one of the services LoadConfig's Validate switches on — e.g. cmd/bootstrap-service,
 // whose own handful of ZITADEL_* env vars it reads directly — calling LoadConfig would either
 // fail validation outright (it requires fields this tool doesn't use, like a database URL) or
 // require inventing a fake service name just to satisfy it. This gives the same "pick up .env
@@ -191,8 +174,7 @@ func LoadDotEnv() {
 }
 
 // loadFirstExisting tries each candidate path in order and loads the first one that opens
-// successfully, then stops. gotenv.Load(filenames...) does NOT do this itself — confirmed by
-// reading its source this session: it opens each given filename in sequence and returns
+// successfully, then stops. gotenv.Load(filenames...) does NOT do this itself — confirmed by reading its source: it opens each given filename in sequence and returns
 // immediately on the first one that fails to open, so a candidate list like
 // gotenv.Load(".env", "../.env", "../../.env") only ever works if ".env" exists directly in the
 // current working directory; every fallback after the first failure is silently never attempted.
@@ -213,7 +195,7 @@ func loadFirstExisting(candidates ...string) {
 // directory fallback for any repo-root-relative path read directly by application code (not
 // through gotenv), rather than requiring every such path's consumer to know the caller's CWD.
 // ResolveExistingPath is used internally by LoadConfig (for ZitadelConfig.MachineKeyPath) and
-// exported for standalone tools outside LoadConfig's own flow (e.g. cmd/zitadel-bootstrap) that
+// exported for standalone tools outside LoadConfig's own flow (e.g. cmd/bootstrap-service) that
 // read a repo-root-relative path directly and hit the identical working-directory ambiguity
 // LoadConfig's own fields do — see LoadDotEnv's doc comment for why those tools can't just call
 // LoadConfig itself.
@@ -230,7 +212,7 @@ func ResolveExistingPath(path string) string {
 }
 
 // ResolveWritablePath is ResolveExistingPath's counterpart for a path that doesn't exist yet
-// because the caller is about to create it (e.g. cmd/zitadel-bootstrap writing its output env
+// because the caller is about to create it (e.g. cmd/bootstrap-service writing its output env
 // file) — os.Stat-ing the path itself would never find anything, so this instead checks each
 // candidate's containing directory, since that's what has to already exist for the write to
 // succeed. Falls back to path unchanged if no candidate's directory exists either (the eventual
@@ -249,7 +231,7 @@ func ResolveWritablePath(path string) string {
 
 // LoadConfig loads configuration purely from environment variables and .env file (12-Factor standard)
 func LoadConfig(serviceName string) (*Config, error) {
-	// 1. Automatically load cmd/zitadel-bootstrap's generated output (ZITADEL_CLIENT_ID/PROJECT_ID —
+	// 1. Automatically load cmd/bootstrap-service's generated output (ZITADEL_CLIENT_ID/PROJECT_ID —
 	// dynamically created at bootstrap time, so they can't be hardcoded in docker-compose.yml), plus
 	// .env file if present in root or parent directories. The generated file goes first because
 	// gotenv never overwrites a value that's already set: it describes the Zitadel instance that
@@ -270,7 +252,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 		"../deployments/zitadel-shared/zitadel-bootstrap.env",
 		// Two levels up: an IDE run config with no explicit working directory defaults to the
 		// package directory itself (e.g. cmd/auth-service), which is two levels below the repo
-		// root — confirmed empirically this session (GoLand run of auth-service hit this exact
+		// root — verified against a live instance (GoLand run of auth-service hit this exact
 		// case; the one-level-up candidate above only covers a working directory of the repo
 		// root's immediate children, not cmd/<service>).
 		"../../deployments/zitadel-shared/zitadel-bootstrap.env",
@@ -291,11 +273,13 @@ func LoadConfig(serviceName string) (*Config, error) {
 	// Explicit bindings for environment variables from .env
 	_ = v.BindEnv("app_env", "APP_ENV")
 	_ = v.BindEnv("port", "PORT")
+	_ = v.BindEnv("web.allowed_origins", "CORS_ALLOWED_ORIGINS")
 	_ = v.BindEnv("database.url", "DATABASE_URL")
-	_ = v.BindEnv("redis.addr", "REDIS_ADDR")
-	_ = v.BindEnv("redis.password", "REDIS_PASSWORD")
+	_ = v.BindEnv("database.max_connections", "DATABASE_MAX_CONNECTIONS")
+	_ = v.BindEnv("database.min_connections", "DATABASE_MIN_CONNECTIONS")
+	_ = v.BindEnv("database.max_conn_lifetime", "DATABASE_MAX_CONN_LIFETIME")
+	_ = v.BindEnv("database.max_conn_idle_time", "DATABASE_MAX_CONN_IDLE_TIME")
 	_ = v.BindEnv("nats.url", "NATS_URL")
-	_ = v.BindEnv("nats.cluster_id", "NATS_CLUSTER_ID")
 	_ = v.BindEnv("nats.outbox_poll_interval", "OUTBOX_POLL_INTERVAL")
 	_ = v.BindEnv("nats.outbox_batch_size", "OUTBOX_BATCH_SIZE")
 	_ = v.BindEnv("zitadel.url", "ZITADEL_URL")
@@ -332,9 +316,6 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.member_service.host", "MEMBER_SERVICE_HOST", "SERVICES_MEMBER_SERVICE_HOST")
 	_ = v.BindEnv("services.member_service.url", "MEMBER_SERVICE_URL", "SERVICES_MEMBER_SERVICE_URL")
 	_ = v.BindEnv("services.member_service.port", "MEMBER_SERVICE_PORT")
-	_ = v.BindEnv("services.people_service.host", "PEOPLE_SERVICE_HOST", "SERVICES_PEOPLE_SERVICE_HOST")
-	_ = v.BindEnv("services.people_service.url", "PEOPLE_SERVICE_URL", "SERVICES_PEOPLE_SERVICE_URL")
-	_ = v.BindEnv("services.people_service.port", "PEOPLE_SERVICE_PORT")
 	_ = v.BindEnv("services.assessment_service.host", "ASSESSMENT_SERVICE_HOST", "SERVICES_ASSESSMENT_SERVICE_HOST")
 	_ = v.BindEnv("services.assessment_service.url", "ASSESSMENT_SERVICE_URL", "SERVICES_ASSESSMENT_SERVICE_URL")
 	_ = v.BindEnv("services.assessment_service.port", "ASSESSMENT_SERVICE_PORT")
@@ -348,22 +329,16 @@ func LoadConfig(serviceName string) (*Config, error) {
 	// Operational Defaults (Pool limits & timeouts)
 	v.SetDefault("app_env", env)
 	v.SetDefault("port", 8000)
-	v.SetDefault("database.max_connections", 50)
-	v.SetDefault("database.min_connections", 5)
+	// 7 services share one Postgres (default max_connections 100) with Zitadel, so 7 x 10 leaves room.
+	v.SetDefault("database.max_connections", 10)
+	v.SetDefault("database.min_connections", 2)
 	v.SetDefault("database.max_conn_lifetime", "1h")
 	v.SetDefault("database.max_conn_idle_time", "15m")
-
-	v.SetDefault("redis.dial_timeout", "5s")
-	v.SetDefault("redis.read_timeout", "3s")
-	v.SetDefault("redis.write_timeout", "3s")
-
-	v.SetDefault("l1_cache.enabled", true)
-	v.SetDefault("l1_cache.default_ttl", "24h")
-	v.SetDefault("l1_cache.max_cost", 1000000000)
 
 	// Storage Defaults
 	v.SetDefault("auth.login_hint_secret", "")
 	v.SetDefault("web.base_url", "http://localhost:3000")
+	v.SetDefault("web.allowed_origins", "")
 	v.SetDefault("smtp.host", "")
 	v.SetDefault("smtp.port", 1025)
 	v.SetDefault("smtp.username", "")
@@ -403,8 +378,6 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("services.academic_service.port", 8083)
 	v.SetDefault("services.member_service.host", "127.0.0.1")
 	v.SetDefault("services.member_service.port", 8084)
-	v.SetDefault("services.people_service.host", "127.0.0.1")
-	v.SetDefault("services.people_service.port", 8084)
 	v.SetDefault("services.assessment_service.host", "127.0.0.1")
 	v.SetDefault("services.assessment_service.port", 8085)
 	v.SetDefault("services.notification_service.host", "127.0.0.1")
@@ -440,16 +413,12 @@ func LoadConfig(serviceName string) (*Config, error) {
 		if academicDB := os.Getenv("ACADEMIC_DATABASE_URL"); academicDB != "" {
 			cfg.Database.URL = academicDB
 		}
-	case "member-service", "people-service":
+	case "member-service":
 		if cfg.Services.MemberService.Port != 0 {
 			cfg.Port = cfg.Services.MemberService.Port
-		} else if cfg.Services.PeopleService.Port != 0 {
-			cfg.Port = cfg.Services.PeopleService.Port
 		}
 		if memberDB := os.Getenv("MEMBER_DATABASE_URL"); memberDB != "" {
 			cfg.Database.URL = memberDB
-		} else if peopleDB := os.Getenv("PEOPLE_DATABASE_URL"); peopleDB != "" {
-			cfg.Database.URL = peopleDB
 		}
 	case "assessment-service":
 		if cfg.Services.AssessmentService.Port != 0 {
@@ -507,8 +476,9 @@ func (c *Config) Validate(serviceName ...string) error {
 		missing = append(missing, fmt.Sprintf("port %d is invalid (must be 1-65535)", c.Port))
 	}
 
-	// Database URL is required for stateful microservices
-	if sName != "api-gateway" && sName != "notification-service" {
+	// Database URL is required for stateful microservices: every service but the gateway has its
+	// own database and won't start until its migrations have been applied there.
+	if sName != "api-gateway" {
 		if c.Database.URL == "" {
 			missing = append(missing, fmt.Sprintf("database URL is required for [%s]", sName))
 		}

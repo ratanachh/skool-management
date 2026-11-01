@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -24,7 +24,7 @@ func NewInvoiceHTTPHandler(invoiceSvc *service.InvoiceService, paymentSvc *servi
 }
 
 func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
-	admin := middleware.RequireRole(authDomain.RoleSchoolAdmin)
+	admin := middleware.RequireRole(rbac.RoleSchoolAdmin)
 
 	invoices := router.Group("/invoices", admin)
 	invoices.Post("/batch-generate", h.GenerateBatchInvoices)
@@ -67,6 +67,8 @@ func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/batch-generate [post]
 func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
@@ -77,9 +79,9 @@ func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	result, err := h.invoiceSvc.GenerateBatchInvoices(ctx, schoolIDFromCtx(c), dto)
+	result, err := h.invoiceSvc.GenerateBatchInvoices(ctx, middleware.TenantID(c), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, result)
 }
@@ -93,14 +95,15 @@ func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (PENDING, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices [get]
 func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.invoiceSvc.ListInvoices(ctx, schoolIDFromCtx(c), c.Query("student_id"), c.Query("class_id"), c.Query("status"))
+	list, err := h.invoiceSvc.ListInvoices(ctx, middleware.TenantID(c), c.Query("student_id"), c.Query("class_id"), c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -114,14 +117,15 @@ func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id} [get]
 func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	inv, err := h.invoiceSvc.GetInvoice(ctx, schoolIDFromCtx(c), c.Params("id"))
+	inv, err := h.invoiceSvc.GetInvoice(ctx, middleware.TenantID(c), c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, inv)
 }
@@ -137,6 +141,8 @@ func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/cancel [post]
 func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -147,9 +153,9 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	inv, err := h.invoiceSvc.CancelInvoice(ctx, schoolIDFromCtx(c), c.Params("id"), dto)
+	inv, err := h.invoiceSvc.CancelInvoice(ctx, middleware.TenantID(c), c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, inv)
 }
@@ -169,21 +175,23 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/offline [post]
 func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	userID, _ := c.Locals("user_id").(string)
+	userID := middleware.UserID(c)
 
 	var dto service.RecordOfflinePaymentDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	p, err := h.paymentSvc.RecordOfflinePayment(ctx, schoolIDFromCtx(c), c.Params("id"), userID, dto)
+	p, err := h.paymentSvc.RecordOfflinePayment(ctx, middleware.TenantID(c), c.Params("id"), userID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, p)
 }
@@ -199,6 +207,8 @@ func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/online [post]
 func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -209,9 +219,9 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	p, err := h.paymentSvc.InitiateOnlinePayment(ctx, schoolIDFromCtx(c), c.Params("id"), dto)
+	p, err := h.paymentSvc.InitiateOnlinePayment(ctx, middleware.TenantID(c), c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, p)
 }
@@ -227,6 +237,8 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id}/confirm [patch]
 func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -237,9 +249,9 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	p, err := h.paymentSvc.ConfirmOnlinePayment(ctx, schoolIDFromCtx(c), c.Params("id"), dto)
+	p, err := h.paymentSvc.ConfirmOnlinePayment(ctx, middleware.TenantID(c), c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, p)
 }
@@ -252,14 +264,15 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id} [get]
 func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	p, err := h.paymentSvc.GetPayment(ctx, schoolIDFromCtx(c), c.Params("id"))
+	p, err := h.paymentSvc.GetPayment(ctx, middleware.TenantID(c), c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, p)
 }
@@ -271,14 +284,15 @@ func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments [get]
 func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.paymentSvc.ListPaymentsByInvoice(ctx, schoolIDFromCtx(c), c.Params("id"))
+	list, err := h.paymentSvc.ListPaymentsByInvoice(ctx, middleware.TenantID(c), c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -292,14 +306,15 @@ func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payments [get]
 func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.paymentSvc.ListPayments(ctx, schoolIDFromCtx(c), c.Query("student_id"), c.Query("start_date"), c.Query("end_date"))
+	list, err := h.paymentSvc.ListPayments(ctx, middleware.TenantID(c), c.Query("student_id"), c.Query("start_date"), c.Query("end_date"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -319,21 +334,23 @@ func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [post]
 func (h *InvoiceHTTPHandler) SendReminder(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	userID, _ := c.Locals("user_id").(string)
+	userID := middleware.UserID(c)
 
 	var dto service.SendReminderDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	log, err := h.paymentSvc.SendReminder(ctx, schoolIDFromCtx(c), c.Params("id"), userID, dto)
+	log, err := h.paymentSvc.SendReminder(ctx, middleware.TenantID(c), c.Params("id"), userID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, log)
 }
@@ -345,14 +362,15 @@ func (h *InvoiceHTTPHandler) SendReminder(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [get]
 func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.paymentSvc.ListReminderLogs(ctx, schoolIDFromCtx(c), c.Params("id"))
+	list, err := h.paymentSvc.ListReminderLogs(ctx, middleware.TenantID(c), c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -370,14 +388,15 @@ func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/collection-summary [get]
 func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	summary, err := h.reportSvc.GetCollectionSummary(ctx, schoolIDFromCtx(c), c.Query("start_date"), c.Query("end_date"))
+	summary, err := h.reportSvc.GetCollectionSummary(ctx, middleware.TenantID(c), c.Query("start_date"), c.Query("end_date"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, summary)
 }
@@ -389,14 +408,16 @@ func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/refresh-overdue [post]
 func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Second)
 	defer cancel()
 
-	count, err := h.invoiceSvc.RefreshOverdueInvoices(ctx, schoolIDFromCtx(c))
+	count, err := h.invoiceSvc.RefreshOverdueInvoices(ctx, middleware.TenantID(c))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, fiber.Map{"refreshed_count": count})
 }
@@ -410,14 +431,15 @@ func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 // @Param        min_days_overdue query int false "Minimum days overdue"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/defaulters [get]
 func (h *InvoiceHTTPHandler) ListDefaulters(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.reportSvc.ListDefaulters(ctx, schoolIDFromCtx(c), c.Query("class_id"), c.QueryInt("min_days_overdue", 0))
+	list, err := h.reportSvc.ListDefaulters(ctx, middleware.TenantID(c), c.Query("class_id"), c.QueryInt("min_days_overdue", 0))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }

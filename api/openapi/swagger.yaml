@@ -719,20 +719,6 @@ definitions:
     x-enum-varnames:
     - ReminderChannelSMS
     - ReminderChannelEmail
-  domain.Role:
-    enum:
-    - SUPER_ADMIN
-    - SCHOOL_ADMIN
-    - TEACHER
-    - STUDENT
-    - PARENT
-    type: string
-    x-enum-varnames:
-    - RoleSuperAdmin
-    - RoleSchoolAdmin
-    - RoleTeacher
-    - RoleStudent
-    - RoleParent
   domain.SMSConfig:
     properties:
       account_sid:
@@ -1295,7 +1281,7 @@ definitions:
       last_login_at:
         type: string
       role:
-        $ref: '#/definitions/domain.Role'
+        $ref: '#/definitions/rbac.Role'
       subdomain:
         type: string
       tenant_id:
@@ -1523,6 +1509,20 @@ definitions:
         example: "2026-10-29T08:00:00Z"
         type: string
     type: object
+  rbac.Role:
+    enum:
+    - SUPER_ADMIN
+    - SCHOOL_ADMIN
+    - TEACHER
+    - STUDENT
+    - PARENT
+    type: string
+    x-enum-varnames:
+    - RoleSuperAdmin
+    - RoleSchoolAdmin
+    - RoleTeacher
+    - RoleStudent
+    - RoleParent
   response.APIResponse:
     properties:
       data: {}
@@ -2269,7 +2269,7 @@ definitions:
           type: string
         type: array
       role:
-        $ref: '#/definitions/domain.Role'
+        $ref: '#/definitions/rbac.Role'
       subdomain:
         type: string
       tenant_id:
@@ -3046,6 +3046,10 @@ paths:
                     $ref: '#/definitions/domain.GradeClass'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List grade classes
@@ -3078,6 +3082,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create a grade class
@@ -3106,6 +3118,10 @@ paths:
               type: object
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3140,6 +3156,10 @@ paths:
                     $ref: '#/definitions/domain.ClassSubjectMapping'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List curriculum mappings
@@ -3172,6 +3192,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign subject to class/section
@@ -3195,6 +3223,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3262,6 +3294,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create lesson plan
@@ -3287,6 +3327,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete lesson plan
@@ -3310,6 +3354,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3347,6 +3395,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3414,6 +3470,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Upload study material
@@ -3439,6 +3503,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete study material
@@ -3461,6 +3529,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3500,6 +3572,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update study material
@@ -3527,6 +3607,10 @@ paths:
                     $ref: '#/definitions/domain.Section'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List sections
@@ -3560,6 +3644,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create a class section
@@ -3590,6 +3682,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get section by ID
@@ -3613,6 +3709,10 @@ paths:
                     $ref: '#/definitions/domain.Subject'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List subject catalog
@@ -3645,6 +3745,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create a subject
@@ -3673,6 +3781,10 @@ paths:
               type: object
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3736,6 +3848,10 @@ paths:
                     $ref: '#/definitions/domain.AcademicTerm'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List academic terms
@@ -3766,6 +3882,14 @@ paths:
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3805,6 +3929,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3874,6 +4002,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create a timetable period
@@ -3897,6 +4033,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3926,6 +4066,10 @@ paths:
               type: object
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3969,6 +4113,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update timetable period
@@ -4008,6 +4160,10 @@ paths:
                     $ref: '#/definitions/domain.TimetableSlot'
                   type: array
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List timetable slots
@@ -4045,6 +4201,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign timetable slot
@@ -4068,6 +4228,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4099,6 +4263,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get timetable slot by ID
@@ -4128,6 +4296,10 @@ paths:
               type: object
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4192,6 +4364,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -4226,6 +4402,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get academic year by ID
@@ -4249,6 +4429,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4307,6 +4495,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Admit new student
@@ -4333,6 +4529,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4362,6 +4562,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create school announcement
@@ -4382,6 +4590,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete announcement
@@ -4399,6 +4611,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4426,6 +4642,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4903,6 +5127,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create homework assignment
@@ -4928,6 +5160,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete assignment
@@ -4950,6 +5186,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4982,6 +5222,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5041,6 +5289,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Submit student homework
@@ -5072,6 +5328,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5171,6 +5435,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -5337,6 +5605,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Query Security Audit Trails
@@ -5367,8 +5639,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Request a Password Reset Email
@@ -5622,8 +5902,16 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Request a parent account
@@ -5655,6 +5943,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "429":
@@ -5694,6 +5986,14 @@ paths:
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Refresh Access Token
@@ -5769,6 +6069,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5847,6 +6151,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Send a Password Reset Email to a User
@@ -5856,8 +6168,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Assigns custom permissions to a staff member overriding default
-        role template
+      description: Replaces a user's custom permissions, held on top of their role.
+        Changes apply at the gateway within about a minute. Callers other than a super
+        admin may only grant permissions they hold, to users of their own school.
       parameters:
       - description: User ID
         in: path
@@ -5894,6 +6207,18 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Grant Granular Permissions to a User
@@ -5915,6 +6240,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5939,6 +6268,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5973,6 +6306,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Cancel/void a platform invoice
@@ -5991,6 +6332,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6025,6 +6370,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Record an offline bank-transfer payment
@@ -6057,6 +6410,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Initiate an online recurring-billing gateway payment
@@ -6069,6 +6430,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6093,6 +6462,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6127,6 +6500,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Confirm/fail an online gateway payment
@@ -6143,6 +6524,14 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Batch-process dunning (retry/suspend overdue subscriptions)
@@ -6157,6 +6546,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6179,6 +6576,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6204,6 +6605,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6233,6 +6638,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Post announcement to class stream
@@ -6251,6 +6664,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6272,6 +6689,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get class stream post by ID
@@ -6289,6 +6710,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6319,6 +6744,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create a promotional coupon
@@ -6343,6 +6776,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Look up a coupon by its code
@@ -6365,6 +6802,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6398,6 +6839,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update a coupon
@@ -6419,6 +6868,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6449,6 +6902,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Grant a student discount/scholarship
@@ -6471,6 +6932,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6504,6 +6969,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update a student discount
@@ -6530,6 +7003,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6560,6 +7037,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create calendar event
@@ -6580,6 +7065,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete calendar event
@@ -6597,6 +7086,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6626,6 +7119,14 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update calendar event
@@ -6637,7 +7138,11 @@ paths:
         Calendar
       produces:
       - text/calendar
-      responses: {}
+      responses:
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       summary: Export syncable iCal calendar feed
       tags:
       - events
@@ -6657,6 +7162,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6686,6 +7195,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create examination term
@@ -6704,6 +7221,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6731,6 +7252,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6762,6 +7291,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6798,6 +7331,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Batch mark entry for exam paper
@@ -6826,6 +7367,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Query exam results and marksheet
@@ -6848,6 +7393,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6881,6 +7430,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Schedule exam paper for class and subject
@@ -6912,6 +7469,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Generate student term report card
@@ -6924,6 +7485,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6953,6 +7518,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create grading scale
@@ -6971,6 +7544,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7002,6 +7579,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List fee structures
@@ -7030,6 +7611,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Define a fee structure
@@ -7054,6 +7643,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete a fee structure
@@ -7075,6 +7668,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7108,6 +7705,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update a fee structure
@@ -7131,6 +7736,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7158,6 +7767,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Outstanding fee defaulters list
@@ -7174,6 +7787,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7194,6 +7815,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7223,6 +7848,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Create guardian profile
@@ -7246,6 +7879,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7293,6 +7930,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List invoices
@@ -7317,6 +7958,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7352,6 +7997,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Cancel/void an invoice
@@ -7370,6 +8023,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7404,6 +8061,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7441,6 +8106,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Initiate an online gateway payment
@@ -7459,6 +8132,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7494,6 +8171,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Trigger a fee defaulter reminder
@@ -7524,6 +8209,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Batch-generate invoices for a class
@@ -7547,6 +8240,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7583,6 +8280,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Approve or reject a student leave request
@@ -7615,6 +8320,14 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Send direct message
@@ -7633,6 +8346,14 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7656,6 +8377,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List messages in conversation
@@ -7668,6 +8393,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7688,6 +8417,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7714,6 +8447,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7750,6 +8487,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -7782,6 +8523,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -7827,6 +8572,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -7857,6 +8606,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -7892,6 +8645,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -7920,6 +8677,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7959,6 +8720,14 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Submit student leave / absence excuse
@@ -7993,6 +8762,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Request a Parent-Teacher Meeting appointment
@@ -8023,6 +8800,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -8046,6 +8827,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8075,6 +8860,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List payments
@@ -8097,6 +8886,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8133,6 +8926,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Confirm/fail an online gateway payment
@@ -8150,6 +8951,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8181,6 +8986,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Generate a batch payroll run
@@ -8203,6 +9016,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8231,6 +9048,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Approve a payroll run
@@ -8254,6 +9079,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8282,6 +9115,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Generate the bank disbursement report
@@ -8308,6 +9145,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Mark a payroll run as paid
@@ -8326,6 +9171,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8354,6 +9203,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Submit a payroll run for approval
@@ -8376,6 +9233,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8412,6 +9273,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Add a bonus, overtime, or manual adjustment to a payslip
@@ -8429,6 +9298,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8459,6 +9332,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Define a subscription plan
@@ -8483,6 +9364,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete a subscription plan
@@ -8504,6 +9389,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8535,6 +9424,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8656,6 +9553,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -8681,6 +9582,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.MaintenanceConfig'
               type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       summary: Get Public Maintenance Status Check
       tags:
       - Platform Settings & Analytics
@@ -8754,6 +9659,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -8790,6 +9699,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8843,6 +9760,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List salary structures
@@ -8872,6 +9793,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Define a staff member's salary structure
@@ -8896,6 +9825,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete a salary structure
@@ -8917,6 +9850,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8948,6 +9885,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9032,6 +9977,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Onboard new staff member
@@ -9057,6 +10010,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Deactivate staff member
@@ -9079,6 +10036,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9117,6 +10078,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update staff profile
@@ -9140,6 +10109,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9174,6 +10147,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Submit a staff leave request
@@ -9193,6 +10174,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9228,6 +10213,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Record staff performance appraisal
@@ -9251,6 +10244,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9291,6 +10288,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Approve or reject a staff leave request
@@ -9308,6 +10313,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9336,6 +10345,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get one of my payslips
@@ -9355,6 +10368,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9419,6 +10436,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -9447,6 +10468,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -9487,6 +10512,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -9515,6 +10544,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -9560,6 +10593,14 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -9586,6 +10627,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -9616,6 +10661,10 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "503":
           description: Service Unavailable
           schema:
@@ -9640,6 +10689,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List my leave requests
@@ -9658,6 +10711,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9684,6 +10741,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
         "503":
@@ -9718,6 +10779,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List enrolled students
@@ -9741,6 +10806,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9779,6 +10848,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update student profile
@@ -9798,6 +10875,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9832,6 +10913,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Link guardian to student
@@ -9851,6 +10940,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9886,6 +10979,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Promote student to next class
@@ -9919,6 +11020,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Retain student in current grade
@@ -9938,6 +11047,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9973,6 +11086,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Withdraw student and generate Transfer Certificate
@@ -10000,6 +11121,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -10058,6 +11187,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List tenant subscriptions
@@ -10086,6 +11219,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Start a tenant subscription
@@ -10108,6 +11249,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -10142,6 +11287,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Cancel a tenant subscription
@@ -10174,6 +11327,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -10215,6 +11376,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List School Tenants
@@ -10250,6 +11415,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -10330,6 +11503,14 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Advance Onboarding Wizard Step
@@ -10372,6 +11553,14 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -10451,6 +11640,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":

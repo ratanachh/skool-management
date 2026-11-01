@@ -1,17 +1,18 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrSubscriptionNotFound      = errors.New("tenant subscription not found")
-	ErrInvalidSubscription       = errors.New("tenant_id and plan_id are required")
-	ErrSubscriptionAlreadyExists = errors.New("tenant already has an active or trialing subscription")
-	ErrInvalidStatusTransition   = errors.New("invalid subscription status transition")
-	ErrSubscriptionCancelled     = errors.New("subscription is already cancelled")
+	ErrSubscriptionNotFound      = apperr.New("tenant subscription not found")
+	ErrInvalidSubscription       = apperr.New("tenant_id and plan_id are required")
+	ErrSubscriptionAlreadyExists = apperr.New("tenant already has an active or trialing subscription")
+	ErrInvalidStatusTransition   = apperr.New("invalid subscription status transition")
+	ErrSubscriptionCancelled     = apperr.New("subscription is already cancelled")
 )
 
 // SubscriptionStatus represents the billing lifecycle state of a tenant's platform subscription.
@@ -65,7 +66,7 @@ func (s *TenantSubscription) Validate() error {
 		return ErrInvalidBillingCycle
 	}
 	if s.CurrentPeriodEnd.Before(s.CurrentPeriodStart) {
-		return errors.New("current_period_end cannot be before current_period_start")
+		return apperr.New("current_period_end cannot be before current_period_start")
 	}
 	if s.Status == "" {
 		s.Status = SubscriptionStatusTrialing

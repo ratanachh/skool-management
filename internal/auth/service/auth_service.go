@@ -6,16 +6,19 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -47,20 +50,19 @@ type GrantPermissionDTO struct {
 }
 
 type CreateUserDTO struct {
-	TenantID    string      `json:"tenant_id"`
-	Subdomain   string      `json:"subdomain"`
-	Username    string      `json:"username"`
-	Email       string      `json:"email"`
-	FirstName   string      `json:"first_name"`
-	LastName    string      `json:"last_name"`
-	Password    string      `json:"password"`
-	Role        domain.Role `json:"role"`
-	Permissions []string    `json:"permissions,omitempty"`
+	TenantID    string    `json:"tenant_id"`
+	Subdomain   string    `json:"subdomain"`
+	Username    string    `json:"username"`
+	Email       string    `json:"email"`
+	FirstName   string    `json:"first_name"`
+	LastName    string    `json:"last_name"`
+	Password    string    `json:"password"`
+	Role        rbac.Role `json:"role"`
+	Permissions []string  `json:"permissions,omitempty"`
 }
 
 // AuthResponseDTO deliberately omits a refresh-token-expiry field: Zitadel's /oauth/v2/token
-// response never includes one (confirmed empirically — see iamclaims.TokenResponse's doc
-// comment), so there is no real value to surface here, and reporting a permanent "0" to callers
+// response never includes one (see iamclaims.TokenResponse's doc comment), so there is no real value to surface here, and reporting a permanent "0" to callers
 // would read as a bug rather than as "unknown/not applicable."
 type AuthResponseDTO struct {
 	AccessToken  string             `json:"access_token"`
@@ -83,11 +85,14 @@ type IdentityClient interface {
 	RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error)
 	EnsureUser(ctx context.Context, username, email, firstName, lastName, password string, role string, attributes map[string]any) (string, error)
 	// ListUsers and GetUserMetadata are used together by SyncInitialUsers to discover which
-	// application users already exist in the IdP (cmd/zitadel-bootstrap is what actually creates
+	// application users already exist in the IdP (cmd/bootstrap-service is what actually creates
 	// them — this service never does, no passwords are embedded here) and read the
 	// tenant_id/tenant_subdomain/role it wrote for each at provisioning time.
 	ListUsers(ctx context.Context) ([]map[string]any, error)
 	GetUserMetadata(ctx context.Context, userID string) (map[string]string, error)
+	// SetCustomPermissions replaces the custom permissions the IdP holds for userID, which is where
+	// the gateway reads them from to enforce them.
+	SetCustomPermissions(ctx context.Context, userID string, permissions []string) error
 	// GetUser returns one IdP user by its ID, shaped like a ListUsers entry. Used to sync a user
 	// on first login when they were created after SyncInitialUsers ran at startup.
 	GetUser(ctx context.Context, userID string) (map[string]any, error)
@@ -106,8 +111,15 @@ type IdentityClient interface {
 	RemoveTOTP(ctx context.Context, userID string) error
 }
 
+// TokenVerifier checks an access token's signature, issuer, audience and expiry and returns its
+// claims. Satisfied by *zitadel.TokenVerifier.
+type TokenVerifier interface {
+	Verify(ctx context.Context, tokenString string) (*iamclaims.TokenClaims, error)
+}
+
 type AuthService struct {
 	cfg            *config.Config
+	tokenVerifier  TokenVerifier
 	identityClient IdentityClient
 	userRepo       domain.UserRepository
 	auditRepo      domain.AuditLogRepository
@@ -150,6 +162,7 @@ func NewAuthService(
 	return &AuthService{
 		cfg:            cfg,
 		identityClient: client,
+		tokenVerifier:  zitadel.NewTokenVerifier(cfg.Zitadel.URL, cfg.Zitadel.Issuer, cfg.Zitadel.ProjectID, cfg.Zitadel.HostHeader),
 		userRepo:       userRepo,
 		auditRepo:      auditRepo,
 		txs:            txs,
@@ -164,6 +177,7 @@ func NewAuthService(
 func NewAuthServiceWithClient(
 	cfg *config.Config,
 	identityClient IdentityClient,
+	tokenVerifier TokenVerifier,
 	userRepo domain.UserRepository,
 	auditRepo domain.AuditLogRepository,
 	txs TxRunner,
@@ -172,6 +186,7 @@ func NewAuthServiceWithClient(
 	return &AuthService{
 		cfg:            cfg,
 		identityClient: identityClient,
+		tokenVerifier:  tokenVerifier,
 		userRepo:       userRepo,
 		auditRepo:      auditRepo,
 		txs:            txs,
@@ -230,10 +245,11 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 		return nil, fmt.Errorf("%w: %w", domain.ErrInvalidCredentials, err)
 	}
 
-	// 3. Parse real claims from the IdP's JWT Access Token
-	claims, err := iamclaims.ParseUnverifiedClaims(tokenResp.AccessToken)
+	// 3. Verify the IdP's JWT access token and read its claims
+	claims, err := s.tokenVerifier.Verify(ctx, tokenResp.AccessToken)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse IdP access token: %w", err)
+		logger.Error("Login failed: the IdP's access token did not verify", zap.Error(err))
+		return nil, fmt.Errorf("%w: access token did not verify: %w", domain.ErrIdentityProvider, err)
 	}
 
 	// 4. Find the local user (by username OR email — the caller may have logged in with either),
@@ -298,7 +314,7 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 	)
 
 	// Resolve Effective Permissions
-	effectivePerms := domain.DefaultRolePermissions[user.Role]
+	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
 
 	return &AuthResponseDTO{
@@ -316,10 +332,13 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	dto.Username = strings.TrimSpace(dto.Username)
 	dto.Email = strings.ToLower(strings.TrimSpace(dto.Email))
 	if dto.Username == "" || dto.Email == "" {
-		return nil, fmt.Errorf("username and email are required")
+		return nil, apperr.New("username and email are required")
 	}
 	if !dto.Role.IsValid() {
-		return nil, fmt.Errorf("invalid role: %s", dto.Role)
+		return nil, apperr.Newf("invalid role: %s", dto.Role)
+	}
+	if err := validatePermissions(dto.Permissions); err != nil {
+		return nil, err
 	}
 
 	// A user invited without a password gets an unguessable one, replaced through a reset email.
@@ -357,7 +376,7 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 		userAttrs,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("failed to provision user with the IdP: %w", err)
+		return nil, provisioningError(err)
 	}
 
 	// 4. Validate that returned externalID is not bound to a different database identity
@@ -368,6 +387,12 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	fullName := strings.TrimSpace(dto.FirstName + " " + dto.LastName)
 	if fullName == "" {
 		fullName = dto.Username
+	}
+
+	if len(dto.Permissions) > 0 {
+		if err := s.identityClient.SetCustomPermissions(ctx, externalID, dto.Permissions); err != nil {
+			return nil, fmt.Errorf("failed to store custom permissions with the IdP: %w", err)
+		}
 	}
 
 	// 5. Persist User Account in PostgreSQL with ExternalID foreign reference
@@ -413,6 +438,21 @@ func (s *AuthService) ProvisionUser(ctx context.Context, dto CreateUserDTO, oper
 	return user, nil
 }
 
+// provisioningError turns the IdP refusing a new user's details into errors the caller can act on.
+// Anything else is the IdP failing, which stays an internal error.
+func provisioningError(err error) error {
+	switch {
+	case errors.Is(err, iamclaims.ErrPasswordPolicyViolation):
+		return fmt.Errorf("%w: %w", domain.ErrWeakPassword, err)
+	case errors.Is(err, iamclaims.ErrInvalidUserDetails):
+		return fmt.Errorf("%w: %w", domain.ErrInvalidUserDetails, err)
+	case errors.Is(err, iamclaims.ErrUserAlreadyExists):
+		return fmt.Errorf("%w: %w", domain.ErrUserAlreadyExists, err)
+	default:
+		return fmt.Errorf("failed to provision user with the IdP: %w", err)
+	}
+}
+
 // generateInitialPassword returns a random password nobody is told, satisfying the IdP's complexity
 // policy with its fixed suffix.
 func generateInitialPassword() (string, error) {
@@ -428,12 +468,12 @@ func generateInitialPassword() (string, error) {
 // a machine/service account, like skool-bootstrap-sa) and has tenant_id metadata set (not one of
 // Zitadel's own built-in accounts, like the console admin start-from-init auto-creates — those
 // are never touched by EnsureUser, so they never get tenant_id/tenant_subdomain/role metadata,
-// unlike every user cmd/zitadel-bootstrap provisions). This service never creates IdP users
+// unlike every user cmd/bootstrap-service provisions). This service never creates IdP users
 // itself (no passwords are embedded here) — it only syncs rows for users that already exist.
 func (s *AuthService) SyncInitialUsers(ctx context.Context) {
 	zUsers, err := s.identityClient.ListUsers(ctx)
 	if err != nil {
-		logger.Warn("Notice: failed to list users from IdP during sync (has cmd/zitadel-bootstrap run yet?)", zap.Error(err))
+		logger.Warn("Notice: failed to list users from IdP during sync (has cmd/bootstrap-service run yet?)", zap.Error(err))
 		return
 	}
 
@@ -445,17 +485,56 @@ func (s *AuthService) SyncInitialUsers(ctx context.Context) {
 			}
 			continue
 		}
-		if _, err := s.upsertIdPUser(ctx, idpUser); err != nil {
+		user, err := s.upsertIdPUser(ctx, idpUser)
+		if err != nil {
 			logger.Warn("Notice: failed to save user synced from IdP",
 				zap.String("username", idpUser.Username),
 				zap.Error(err),
 			)
+			continue
 		}
+		s.reconcileCustomPermissions(ctx, user, idpUser.CustomPermissions)
 	}
 }
 
+// reconcileCustomPermissions makes the IdP, which enforcement reads from, match the database, which
+// records what was granted. They differ after the IdP's data is reset, after a failed rollback in
+// GrantCustomPermissions, and for grants made before enforcement read from the IdP.
+func (s *AuthService) reconcileCustomPermissions(ctx context.Context, user *domain.UserAccount, idpPermissions []string) {
+	if samePermissions(user.CustomPermissions, idpPermissions) {
+		return
+	}
+	if err := s.identityClient.SetCustomPermissions(ctx, user.ExternalID, user.CustomPermissions); err != nil {
+		logger.Warn("Notice: failed to restore custom permissions with the IdP",
+			zap.String("username", user.Username),
+			zap.Error(err),
+		)
+		return
+	}
+	logger.Info("Restored custom permissions with the IdP from the database",
+		zap.String("username", user.Username),
+		zap.Strings("permissions", user.CustomPermissions),
+	)
+}
+
+func samePermissions(a []string, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// validatePermissions rejects anything the platform doesn't define, so a typo fails at grant time
+// instead of quietly granting nothing.
+func validatePermissions(permissions []string) error {
+	for _, permission := range permissions {
+		if !rbac.IsPermission(permission) {
+			return apperr.WithDetail(domain.ErrInvalidInput, fmt.Sprintf("unknown permission %q", permission))
+		}
+	}
+	return nil
+}
+
 // errNotApplicationUser marks an IdP account this service deliberately doesn't sync: a machine
-// account, or a human without tenant_id metadata (e.g. Zitadel's own console admin).
+// account, a human without tenant_id metadata (e.g. Zitadel's own console admin), or one without a
+// valid role, who must get no access rather than a guessed role.
 var errNotApplicationUser = errors.New("not an application user")
 
 // SyncUserFromIdP fetches one user from the IdP by its ID and creates (or links) their local row.
@@ -521,13 +600,13 @@ func (s *AuthService) accountFromIdPUser(ctx context.Context, zUser map[string]a
 		return nil, errNotApplicationUser // e.g. Zitadel's own built-in console admin account
 	}
 
-	role := domain.Role(metadata["role"])
+	role := rbac.Role(metadata["role"])
 	if !role.IsValid() {
-		logger.Warn("IdP user has no valid role metadata; defaulting to STUDENT",
+		logger.Warn("IdP user has no valid role metadata; not syncing them",
 			zap.String("username", username),
 			zap.String("role", metadata["role"]),
 		)
-		role = domain.RoleStudent
+		return nil, errNotApplicationUser
 	}
 
 	email, fullName := humanProfileFromZitadelUser(zUser)
@@ -542,6 +621,8 @@ func (s *AuthService) accountFromIdPUser(ctx context.Context, zUser map[string]a
 		Email:      email,
 		FullName:   fullName,
 		Role:       role,
+		// Keeps grants when this user's local row has to be recreated.
+		CustomPermissions: iamclaims.DecodeCustomPermissions(metadata[iamclaims.MetadataKeyCustomPermissions]),
 	}, nil
 }
 
@@ -618,18 +699,21 @@ func humanProfileFromZitadelUser(zUser map[string]any) (email, fullName string) 
 // RefreshToken exchanges an OAuth2 refresh token for a fresh access token and user profile
 func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*AuthResponseDTO, error) {
 	if refreshToken == "" {
-		return nil, fmt.Errorf("refresh_token is required")
+		return nil, apperr.New("refresh_token is required")
 	}
 
 	tokenResp, err := s.identityClient.RefreshToken(ctx, refreshToken)
 	if err != nil {
+		if errors.Is(err, iamclaims.ErrInvalidRefreshToken) {
+			return nil, fmt.Errorf("%w: %w", domain.ErrInvalidRefreshToken, err)
+		}
 		return nil, fmt.Errorf("token refresh failed: %w", err)
 	}
 
-	// 1. Extract claims from refreshed access token
-	claims, err := iamclaims.ParseUnverifiedClaims(tokenResp.AccessToken)
+	// 1. Verify the refreshed access token and read its claims
+	claims, err := s.tokenVerifier.Verify(ctx, tokenResp.AccessToken)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse refreshed token claims: %w", err)
+		return nil, fmt.Errorf("refreshed access token did not verify: %w", err)
 	}
 
 	// 2. Resolve User Account Profile, syncing it from the IdP if it has no local row yet
@@ -645,7 +729,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 	}
 
 	// 4. Resolve Effective Permissions
-	effectivePerms := domain.DefaultRolePermissions[user.Role]
+	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
 
 	return &AuthResponseDTO{
@@ -660,9 +744,22 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 
 // GrantCustomPermissions assigns granular permission overrides to a user
 func (s *AuthService) GrantCustomPermissions(ctx context.Context, userID string, perms []string, operatorUserID string) (*domain.UserAccount, error) {
+	if err := validatePermissions(perms); err != nil {
+		return nil, err
+	}
 	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find user: %w", err)
+	}
+	if user.ExternalID == "" {
+		return nil, fmt.Errorf("user %s has no IdP account to enforce permissions on: %w", userID, domain.ErrInvalidInput)
+	}
+
+	// The IdP first: if it fails nothing has changed, so a failed revocation can't look successful
+	// in the database while the old permissions are still being enforced.
+	previous := user.CustomPermissions
+	if err := s.identityClient.SetCustomPermissions(ctx, user.ExternalID, perms); err != nil {
+		return nil, fmt.Errorf("failed to store custom permissions with the IdP: %w", err)
 	}
 
 	user.CustomPermissions = perms
@@ -675,6 +772,12 @@ func (s *AuthService) GrantCustomPermissions(ctx context.Context, userID string,
 		})
 	})
 	if err != nil {
+		if restoreErr := s.identityClient.SetCustomPermissions(ctx, user.ExternalID, previous); restoreErr != nil {
+			logger.Error("Failed to restore custom permissions after a failed update; the next auth-service start repairs them",
+				zap.String("user_id", userID),
+				zap.Error(restoreErr),
+			)
+		}
 		return nil, err
 	}
 

@@ -1,21 +1,22 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrFeeStructureNotFound    = errors.New("fee structure not found")
-	ErrInvalidFeeStructure     = errors.New("fee structure name, amount, and academic_year_id are required")
-	ErrInvalidFeeAmount        = errors.New("fee amount must be greater than 0")
-	ErrInvalidFeeCycle         = errors.New("invalid fee cycle: must be MONTHLY, TERMLY, ANNUAL, or ONE_TIME")
-	ErrInvalidLateFineType     = errors.New("invalid late fine type: must be FLAT or PERCENTAGE")
-	ErrStudentDiscountNotFound = errors.New("student discount not found")
-	ErrInvalidStudentDiscount  = errors.New("student_id, type, and value are required")
-	ErrInvalidDiscountType     = errors.New("invalid discount type: must be PERCENTAGE or FLAT")
-	ErrInvalidDiscountValue    = errors.New("discount value must be greater than 0 (and <= 100 for PERCENTAGE)")
+	ErrFeeStructureNotFound    = apperr.New("fee structure not found")
+	ErrInvalidFeeStructure     = apperr.New("fee structure name, amount, and academic_year_id are required")
+	ErrInvalidFeeAmount        = apperr.New("fee amount must be greater than 0")
+	ErrInvalidFeeCycle         = apperr.New("invalid fee cycle: must be MONTHLY, TERMLY, ANNUAL, or ONE_TIME")
+	ErrInvalidLateFineType     = apperr.New("invalid late fine type: must be FLAT or PERCENTAGE")
+	ErrStudentDiscountNotFound = apperr.New("student discount not found")
+	ErrInvalidStudentDiscount  = apperr.New("student_id, type, and value are required")
+	ErrInvalidDiscountType     = apperr.New("invalid discount type: must be PERCENTAGE or FLAT")
+	ErrInvalidDiscountValue    = apperr.New("discount value must be greater than 0 (and <= 100 for PERCENTAGE)")
 )
 
 // FeeHeadType categorizes what a fee is charged for
@@ -115,7 +116,7 @@ func (f *FeeStructure) Validate() error {
 		f.FeeHeadType = FeeHeadOther
 	}
 	if !IsValidFeeHeadType(f.FeeHeadType) {
-		return errors.New("invalid fee_head_type")
+		return apperr.New("invalid fee_head_type")
 	}
 	if f.Cycle == "" {
 		f.Cycle = FeeCycleTermly
@@ -127,13 +128,13 @@ func (f *FeeStructure) Validate() error {
 		return ErrInvalidLateFineType
 	}
 	if f.DueDayOffset < 0 {
-		return errors.New("due_day_offset cannot be negative")
+		return apperr.New("due_day_offset cannot be negative")
 	}
 	if f.LateFineGraceDays < 0 || f.EarlyBirdDiscountDeadlineDays < 0 {
-		return errors.New("grace/deadline day offsets cannot be negative")
+		return apperr.New("grace/deadline day offsets cannot be negative")
 	}
 	if f.EarlyBirdDiscountPercentage < 0 || f.EarlyBirdDiscountPercentage > 100 {
-		return errors.New("early_bird_discount_percentage must be between 0 and 100")
+		return apperr.New("early_bird_discount_percentage must be between 0 and 100")
 	}
 	return nil
 }
@@ -199,7 +200,7 @@ func (d *StudentDiscount) Validate() error {
 		return ErrInvalidDiscountValue
 	}
 	if d.ApplicableFeeHeadType != "" && !IsValidFeeHeadType(d.ApplicableFeeHeadType) {
-		return errors.New("invalid applicable_fee_head_type")
+		return apperr.New("invalid applicable_fee_head_type")
 	}
 	if d.Reason == "" {
 		d.Reason = DiscountReasonOther

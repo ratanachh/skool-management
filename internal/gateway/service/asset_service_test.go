@@ -89,13 +89,6 @@ func (m *mockStorageClient) AbortMultipart(ctx context.Context, bucket string, o
 	return nil
 }
 
-func (m *mockStorageClient) EnsureBuckets(ctx context.Context, buckets ...string) error {
-	if m.ensureBucketsFunc != nil {
-		return m.ensureBucketsFunc(ctx, buckets...)
-	}
-	return nil
-}
-
 func defaultTestAssetConfig() service.AssetServiceConfig {
 	return service.AssetServiceConfig{
 		PublicBucket:       "skool-public",

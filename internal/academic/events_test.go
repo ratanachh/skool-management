@@ -8,7 +8,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 const eventsTestSchoolID = "tenant-greenwood-uuid-001"
@@ -20,7 +19,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	newSvc := func() (*service.AcademicService, *mockOutboxAppender) {
 		repo := newMockAcademicRepository()
 		outboxMock := &mockOutboxAppender{}
-		svc := service.NewAcademicService(&config.Config{}, repo, &mockTxRunner{repo: repo}, outboxMock)
+		svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outboxMock)
 		return svc, outboxMock
 	}
 

@@ -5,8 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/ratanachh/skool-management/pkg/cache"
-	"github.com/ratanachh/skool-management/pkg/tenantresolver"
+	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 )
 
 var (
@@ -17,7 +16,7 @@ var (
 
 // TenantResolver loads a tenant by subdomain (satisfied by *tenantresolver.Resolver).
 type TenantResolver interface {
-	Resolve(ctx context.Context, subdomain string) (item cache.TenantCacheItem, fromCache bool, err error)
+	Resolve(ctx context.Context, subdomain string) (item tenantresolver.Tenant, fromCache bool, err error)
 }
 
 // TenantLookupDTO is the public school-discovery payload (branding for the login screen).

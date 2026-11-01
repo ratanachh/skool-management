@@ -1,25 +1,26 @@
 package domain
 
 import (
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // timezone validation must not depend on the host having zoneinfo installed
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrInvalidSMTPConfig         = errors.New("invalid SMTP configuration: host, port, and sender email are required")
-	ErrInvalidLocalization       = errors.New("invalid localization configuration: timezone and currency are required")
-	ErrInvalidBackupSchedule     = errors.New("invalid backup schedule: frequency must be DAILY, WEEKLY, or MONTHLY")
-	ErrInvalidSecurityPolicy     = errors.New("invalid security policy: minimum password length must be at least 8")
-	ErrInvalidStorageConfig      = errors.New("invalid storage configuration: max file upload size must be positive")
-	ErrInvalidSubscriptionConfig = errors.New("invalid subscription configuration: trial days must be at least 1")
-	ErrSettingsNotFound          = errors.New("platform settings not found")
-	ErrInvalidTimezone           = errors.New("invalid localization configuration: timezone must be an IANA zone such as Asia/Phnom_Penh")
-	ErrInvalidCurrency           = errors.New("invalid localization configuration: currency must be a 3-letter ISO 4217 code such as USD")
-	ErrInvalidDefaultLanguage    = errors.New("invalid localization configuration: default language must be one of the supported languages")
+	ErrInvalidSMTPConfig         = apperr.New("invalid SMTP configuration: host, port, and sender email are required")
+	ErrInvalidLocalization       = apperr.New("invalid localization configuration: timezone and currency are required")
+	ErrInvalidBackupSchedule     = apperr.New("invalid backup schedule: frequency must be DAILY, WEEKLY, or MONTHLY")
+	ErrInvalidSecurityPolicy     = apperr.New("invalid security policy: minimum password length must be at least 8")
+	ErrInvalidStorageConfig      = apperr.New("invalid storage configuration: max file upload size must be positive")
+	ErrInvalidSubscriptionConfig = apperr.New("invalid subscription configuration: trial days must be at least 1")
+	ErrSettingsNotFound          = apperr.New("platform settings not found")
+	ErrInvalidTimezone           = apperr.New("invalid localization configuration: timezone must be an IANA zone such as Asia/Phnom_Penh")
+	ErrInvalidCurrency           = apperr.New("invalid localization configuration: currency must be a 3-letter ISO 4217 code such as USD")
+	ErrInvalidDefaultLanguage    = apperr.New("invalid localization configuration: default language must be one of the supported languages")
 )
 
 // PlatformSettings represents global SaaS configurations for Super Admins
@@ -77,12 +78,12 @@ type StorageConfig struct {
 
 // SubscriptionDefaultsConfig holds default limits for new school tenant signups
 type SubscriptionDefaultsConfig struct {
-	DefaultTrialDays    int    `json:"default_trial_days"`
-	GracePeriodDays     int    `json:"grace_period_days"`
-	DefaultPlanID       string `json:"default_plan_id"`
-	DefaultMaxStudents  int    `json:"default_max_students"`
-	DefaultMaxTeachers  int    `json:"default_max_teachers"`
-	DefaultStorageMB    int64  `json:"default_storage_mb"`
+	DefaultTrialDays   int    `json:"default_trial_days"`
+	GracePeriodDays    int    `json:"grace_period_days"`
+	DefaultPlanID      string `json:"default_plan_id"`
+	DefaultMaxStudents int    `json:"default_max_students"`
+	DefaultMaxTeachers int    `json:"default_max_teachers"`
+	DefaultStorageMB   int64  `json:"default_storage_mb"`
 }
 
 // SMTPConfig holds outbound email provider details

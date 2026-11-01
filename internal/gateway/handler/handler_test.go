@@ -47,7 +47,7 @@ func TestAuthMiddleware(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 
-	ok := newApp(validator{claims: &iamclaims.TokenClaims{UserID: "u1", TenantID: "t1"}})
+	ok := newApp(validator{claims: &iamclaims.TokenClaims{UserID: "u1", TenantID: "t1", Roles: []string{"TEACHER"}}})
 	if code, body := do(ok, "/api/v1/secure", "Bearer x"); code != 200 || body != "u1|t1|u1" {
 		t.Errorf("authenticated: %d %q", code, body)
 	}
@@ -59,6 +59,14 @@ func TestAuthMiddleware(t *testing.T) {
 	}
 	if code, _ := do(newApp(validator{err: errors.New("expired")}), "/api/v1/secure", "Bearer x"); code != 401 {
 		t.Errorf("invalid token: %d", code)
+	}
+
+	noRole := newApp(validator{claims: &iamclaims.TokenClaims{UserID: "u2", TenantID: "t1"}})
+	if code, _ := do(noRole, "/api/v1/secure", "Bearer x"); code != 403 {
+		t.Errorf("valid token without a role: %d, want 403", code)
+	}
+	if code, body := do(noRole, "/api/v1/auth/login", "Bearer x"); code != 200 || body != "public" {
+		t.Errorf("public route must stay open to a user without a role: %d %q", code, body)
 	}
 }
 

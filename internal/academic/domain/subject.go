@@ -1,18 +1,19 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrSubjectNotFound       = errors.New("subject not found")
-	ErrDuplicateSubjectCode  = errors.New("subject code already exists for this school")
-	ErrInvalidSubjectCode    = errors.New("subject code and name are required")
-	ErrInvalidMarksThreshold = errors.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
-	ErrInvalidCreditHours    = errors.New("credit hours and weekly periods must be positive")
-	ErrMappingNotFound       = errors.New("curriculum mapping not found")
+	ErrSubjectNotFound       = apperr.New("subject not found")
+	ErrDuplicateSubjectCode  = apperr.New("subject code already exists for this school")
+	ErrInvalidSubjectCode    = apperr.New("subject code and name are required")
+	ErrInvalidMarksThreshold = apperr.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
+	ErrInvalidCreditHours    = apperr.New("credit hours and weekly periods must be positive")
+	ErrMappingNotFound       = apperr.New("curriculum mapping not found")
 )
 
 type SubjectType string

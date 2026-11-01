@@ -219,21 +219,6 @@ func (m *minioClient) AbortMultipart(ctx context.Context, bucket string, objectK
 	return nil
 }
 
-func (m *minioClient) EnsureBuckets(ctx context.Context, buckets ...string) error {
-	for _, b := range buckets {
-		exists, err := m.client.BucketExists(ctx, b)
-		if err != nil {
-			return fmt.Errorf("failed to check existence of bucket [%s]: %w", b, err)
-		}
-		if !exists {
-			if err := m.client.MakeBucket(ctx, b, minio.MakeBucketOptions{}); err != nil {
-				return fmt.Errorf("failed to create bucket [%s]: %w", b, err)
-			}
-		}
-	}
-	return nil
-}
-
 // rewriteToPublicEndpoint replaces internal host and scheme with configured public endpoint (Option 2).
 func (m *minioClient) rewriteToPublicEndpoint(rawURL string) string {
 	if m.publicEndpoint == nil {

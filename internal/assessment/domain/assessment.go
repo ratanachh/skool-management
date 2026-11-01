@@ -1,23 +1,24 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrAssignmentNotFound     = errors.New("assignment not found")
-	ErrSubmissionNotFound     = errors.New("assignment submission not found")
-	ErrGradingScaleNotFound   = errors.New("grading scale not found")
-	ErrExamNotFound           = errors.New("exam not found")
-	ErrExamScheduleNotFound   = errors.New("exam schedule not found")
-	ErrExamResultNotFound     = errors.New("exam result record not found")
-	ErrInvalidAssignmentTitle = errors.New("assignment title is required")
-	ErrInvalidExamName        = errors.New("exam name is required")
-	ErrInvalidMarks           = errors.New("marks must be greater than or equal to 0")
-	ErrDuplicateSubmission    = errors.New("student has already submitted this assignment")
-	ErrDuplicateExamResult    = errors.New("marks for this student and exam paper already entered")
+	ErrAssignmentNotFound     = apperr.New("assignment not found")
+	ErrSubmissionNotFound     = apperr.New("assignment submission not found")
+	ErrGradingScaleNotFound   = apperr.New("grading scale not found")
+	ErrExamNotFound           = apperr.New("exam not found")
+	ErrExamScheduleNotFound   = apperr.New("exam schedule not found")
+	ErrExamResultNotFound     = apperr.New("exam result record not found")
+	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
+	ErrInvalidExamName        = apperr.New("exam name is required")
+	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
+	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
+	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
 )
 
 type AssignmentStatus string
@@ -121,13 +122,13 @@ type Assignment struct {
 
 func (a *Assignment) Validate() error {
 	if strings.TrimSpace(a.SchoolID) == "" {
-		return errors.New("school_id is required")
+		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(a.Title) == "" {
 		return ErrInvalidAssignmentTitle
 	}
 	if strings.TrimSpace(a.ClassID) == "" || strings.TrimSpace(a.SubjectID) == "" || strings.TrimSpace(a.TeacherID) == "" {
-		return errors.New("class_id, subject_id, and teacher_id are required")
+		return apperr.New("class_id, subject_id, and teacher_id are required")
 	}
 	if a.MaxMarks <= 0 {
 		a.MaxMarks = 100.0
@@ -177,13 +178,13 @@ type Exam struct {
 
 func (e *Exam) Validate() error {
 	if strings.TrimSpace(e.SchoolID) == "" {
-		return errors.New("school_id is required")
+		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(e.Name) == "" {
 		return ErrInvalidExamName
 	}
 	if strings.TrimSpace(e.AcademicYearID) == "" {
-		return errors.New("academic_year_id is required")
+		return apperr.New("academic_year_id is required")
 	}
 	if e.ExamType == "" {
 		e.ExamType = ExamTypeMidTerm

@@ -12,7 +12,7 @@ func TestPaymentService_RecordOfflinePayment(t *testing.T) {
 	repo := newMockBillingRepository()
 	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 300})
 	subSvc := newTestSubscriptionService(t, repo, 10)
-	paymentSvc := billingService.NewPaymentService(nil, repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	paymentSvc := billingService.NewPaymentService(repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
 	ctx := context.Background()
 
 	if _, err := subSvc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID}); err != nil {
@@ -53,7 +53,7 @@ func TestPaymentService_ReactivatesSuspendedSubscriptionOnFullPayment(t *testing
 	repo := newMockBillingRepository()
 	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100})
 	subSvc := newTestSubscriptionService(t, repo, 10)
-	paymentSvc := billingService.NewPaymentService(nil, repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	paymentSvc := billingService.NewPaymentService(repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
 	ctx := context.Background()
 
 	sub, err := subSvc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})
@@ -100,7 +100,7 @@ func TestPaymentService_OnlinePaymentFailureAdvancesDunning(t *testing.T) {
 	repo := newMockBillingRepository()
 	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100})
 	subSvc := newTestSubscriptionService(t, repo, 10)
-	paymentSvc := billingService.NewPaymentService(nil, repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	paymentSvc := billingService.NewPaymentService(repo, subSvc, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
 	ctx := context.Background()
 
 	sub, err := subSvc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})

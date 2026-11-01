@@ -10,7 +10,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -29,8 +28,7 @@ func TestPostgresCommunicationIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresCommunicationRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
-	svc := service.NewCommunicationService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewCommunicationService(repo, repo, outbox.NewStore())
 
 	schoolID := "tenant-greenwood-uuid-001"
 

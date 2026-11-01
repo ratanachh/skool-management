@@ -11,6 +11,8 @@ import (
 var (
 	ErrMissingCredentials = errors.New("missing Authorization header")
 	ErrInvalidToken       = errors.New("invalid or expired token")
+	// ErrNoRole means the token is genuine but its user has no recognized role, so they get no access.
+	ErrNoRole = errors.New("user has no recognized role")
 )
 
 // TokenValidator verifies a bearer token (satisfied by *zitadel.JWTValidator). ctx matters here:
@@ -29,6 +31,9 @@ type Identity struct {
 	Roles           []string
 	TenantID        string
 	TenantSubdomain string
+	// Permissions are the user's custom permissions. They travel only in the signed assertion,
+	// never in ForwardHeaders.
+	Permissions []string
 }
 
 // ForwardHeaders lists the plain identity headers sent downstream alongside the signed identity
@@ -68,9 +73,14 @@ func (s *AuthService) Authenticate(ctx context.Context, authHeader string) (*Ide
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidToken, err)
 	}
+	role := claims.PrimaryRole()
+	if role == "" {
+		return nil, fmt.Errorf("%w: user %s", ErrNoRole, claims.UserID)
+	}
 	return &Identity{
 		UserID: claims.UserID, Username: claims.Username, Email: claims.Email,
-		Role: claims.PrimaryRole(), Roles: claims.Roles,
+		Role: role, Roles: claims.Roles,
 		TenantID: claims.TenantID, TenantSubdomain: claims.TenantSubdomain,
+		Permissions: claims.CustomPermissions,
 	}, nil
 }

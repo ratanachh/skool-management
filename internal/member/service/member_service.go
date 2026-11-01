@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -25,16 +25,14 @@ type OutboxAppender interface {
 }
 
 type MemberService struct {
-	cfg    *config.Config
 	repo   domain.MemberRepository
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
 }
 
-func NewMemberService(cfg *config.Config, repo domain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *MemberService {
+func NewMemberService(repo domain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *MemberService {
 	return &MemberService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,
@@ -467,7 +465,7 @@ func (s *MemberService) ListLeaves(ctx context.Context, schoolID string, staffID
 
 func (s *MemberService) ReviewLeave(ctx context.Context, schoolID string, id string, dto ReviewLeaveDTO) (*domain.StaffLeave, error) {
 	if dto.Status != domain.LeaveStatusApproved && dto.Status != domain.LeaveStatusRejected {
-		return nil, fmt.Errorf("invalid review status: must be APPROVED or REJECTED")
+		return nil, apperr.New("invalid review status: must be APPROVED or REJECTED")
 	}
 
 	var updated *domain.StaffLeave
@@ -666,7 +664,7 @@ func (s *MemberService) LinkGuardianUser(ctx context.Context, schoolID string, s
 	for _, guardian := range linked {
 		if strings.EqualFold(guardian.Email, email) {
 			if guardian.UserID != "" && guardian.UserID != userID {
-				return fmt.Errorf("guardian %s already has an account", guardian.ID)
+				return apperr.Newf("guardian %s already has an account", guardian.ID)
 			}
 			guardian.UserID = userID
 			guardian.UpdatedAt = time.Now()

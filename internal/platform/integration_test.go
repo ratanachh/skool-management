@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	"github.com/ratanachh/skool-management/internal/platform/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -28,8 +27,7 @@ func TestPostgresPlatformIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("Failed to initialize PostgresPlatformRepository: %v", err)
 	}
 
-	cfg := &config.Config{}
-	svc := service.NewPlatformService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore())
 
 	// 1. Seed initial platform settings on real PostgreSQL
 	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {

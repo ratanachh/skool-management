@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
@@ -57,7 +56,7 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 }
 
 // newTxRunner and newOutboxAppender are tiny convenience constructors so call sites read
-// `service.NewFeeService(cfg, repo, newTxRunner(repo), newOutboxAppender())`.
+// `service.NewFeeService(repo, newTxRunner(repo), newOutboxAppender())`.
 func newTxRunner(repo *mockFinanceRepository) *mockTxRunner { return &mockTxRunner{repo: repo} }
 func newOutboxAppender() *mockOutboxAppender                { return &mockOutboxAppender{} }
 
@@ -428,5 +427,5 @@ const testAcademicYearID = "year-2026"
 func newTestInvoiceService(t *testing.T, repo *mockFinanceRepository, students []memberclient.Student) *service.InvoiceService {
 	memberSrv := newFakeMemberService(t, students)
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
-	return service.NewInvoiceService(&config.Config{}, repo, memberClient, newTxRunner(repo), newOutboxAppender())
+	return service.NewInvoiceService(repo, memberClient, newTxRunner(repo), newOutboxAppender())
 }

@@ -182,6 +182,8 @@ services:
       ZITADEL_SMTP_SENDER_ADDRESS: no-reply@skoolsaas.com
       ZITADEL_SMTP_SENDER_NAME: Skool
       TENANT_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
+      ACADEMIC_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
+      MEMBER_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
     volumes:
       - ./zitadel-shared:/shared
     depends_on:

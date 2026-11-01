@@ -13,7 +13,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/handler"
 	"github.com/ratanachh/skool-management/internal/member/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -21,8 +20,7 @@ func setupTestMemberApp(repo domain.MemberRepository) *fiber.App {
 	app := fiber.New()
 	app.Use(testIdentity)
 
-	cfg := &config.Config{}
-	svc := newMemberServiceForTest(cfg, repo)
+	svc := newMemberServiceForTest(repo)
 	h := handler.NewMemberHTTPHandler(svc)
 
 	api := app.Group("/api/v1")
@@ -43,6 +41,9 @@ func testIdentity(c *fiber.Ctx) error {
 	if userID != "none" {
 		c.Locals("user_id", userID)
 		c.Locals("user_role", role)
+		if granted := c.Get("X-Test-Custom-Permission"); granted != "" {
+			c.Locals("custom_permissions", []string{granted})
+		}
 	}
 	return c.Next()
 }
@@ -158,8 +159,11 @@ func TestStaffBankDetails_OnlyForMemberWrite(t *testing.T) {
 		name       string
 		path       string
 		role       string
+		granted    string
 		wantSecret bool
 	}{
+		{name: "teacher with a member:write grant sees bank details", path: "/api/v1/staff/st-1", role: "TEACHER", granted: "member:write", wantSecret: true},
+		{name: "teacher with another grant doesn't", path: "/api/v1/staff/st-1", role: "TEACHER", granted: "audit:read"},
 		{name: "teacher list hides bank details", path: "/api/v1/staff", role: "TEACHER"},
 		{name: "admin list hides bank details", path: "/api/v1/staff", role: "SCHOOL_ADMIN"},
 		{name: "teacher profile hides bank details", path: "/api/v1/staff/st-1", role: "TEACHER"},
@@ -179,6 +183,9 @@ func TestStaffBankDetails_OnlyForMemberWrite(t *testing.T) {
 
 			req := httptest.NewRequest("GET", tt.path, nil)
 			req.Header.Set("X-User-Role", tt.role)
+			if tt.granted != "" {
+				req.Header.Set("X-Test-Custom-Permission", tt.granted)
+			}
 			resp, err := app.Test(req)
 			if err != nil || resp.StatusCode != 200 {
 				t.Fatalf("status = %v, err = %v", resp.StatusCode, err)

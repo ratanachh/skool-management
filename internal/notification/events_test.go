@@ -8,7 +8,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 const eventsTestSchoolID = "tenant-greenwood-uuid-001"
@@ -19,7 +18,7 @@ func TestCommunicationService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	newSvc := func() (*service.CommunicationService, *mockOutboxAppender) {
 		repo := newMockCommunicationRepository()
 		outboxMock := &mockOutboxAppender{}
-		svc := service.NewCommunicationService(&config.Config{}, repo, &mockTxRunner{repo: repo}, outboxMock)
+		svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, outboxMock)
 		return svc, outboxMock
 	}
 

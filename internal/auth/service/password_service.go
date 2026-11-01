@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"go.uber.org/zap"
 )
 
@@ -106,12 +107,12 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, tenantID string,
 // AdminRequestPasswordReset emails a reset link to targetUserID on an administrator's behalf.
 // School admins may only act on users in their own school; a user in another school is reported as
 // not found so its existence isn't revealed.
-func (s *AuthService) AdminRequestPasswordReset(ctx context.Context, operatorUserID string, operatorTenantID string, operatorRole domain.Role, targetUserID string, ipAddress string, userAgent string) error {
+func (s *AuthService) AdminRequestPasswordReset(ctx context.Context, operatorUserID string, operatorTenantID string, operatorRole rbac.Role, targetUserID string, ipAddress string, userAgent string) error {
 	user, err := s.userRepo.FindByID(ctx, targetUserID)
 	if err != nil {
 		return domain.ErrUserNotFound
 	}
-	if operatorRole != domain.RoleSuperAdmin && user.TenantID != operatorTenantID {
+	if operatorRole != rbac.RoleSuperAdmin && user.TenantID != operatorTenantID {
 		return domain.ErrUserNotFound
 	}
 	if user.ExternalID == "" {

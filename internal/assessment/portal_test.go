@@ -13,7 +13,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/handler"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 
@@ -96,9 +95,8 @@ func setupTestPortalAppWithMember(t *testing.T, assessRepo domain.AssessmentRepo
 		return c.Next()
 	})
 
-	cfg := &config.Config{}
-	attendanceSvc := newAttendanceServiceForTest(cfg, attendanceRepo)
-	assessmentSvc := newAssessmentServiceForTest(cfg, assessRepo, attendanceRepo)
+	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
+	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
 	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
 
 	memberClient := memberclienttest.NewClient(memberURL)

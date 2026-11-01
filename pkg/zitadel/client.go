@@ -2,12 +2,11 @@
 // authenticating a user by username/password from a backend (no browser redirect) and
 // provisioning users with tenant metadata. It satisfies
 // internal/auth/service.IdentityClient (see pkg/iamclaims for the shared, IdP-neutral
-// claim/token-response types) — this package replaced an earlier Keycloak-based implementation,
-// and the interface was kept provider-agnostic so a future provider swap stays a
-// constructor-level change only.
+// claim/token-response types). The interface is provider-agnostic so a future provider swap stays
+// a constructor-level change only.
 //
 // Zitadel has no OAuth2 Resource Owner Password Credentials (ROPC) grant — it is intentionally
-// unsupported (confirmed empirically against a live v4.19.4 instance: the token endpoint returns
+// unsupported (verified against a live v4.19.4 instance: the token endpoint returns
 // "unsupported_grant_type"/"password not supported"). The documented backend-driven equivalent
 // is a five-step dance implemented by LoginDirectGrant below:
 //  1. Mint a PKCE verifier/challenge and hit /oauth/v2/authorize to obtain a pending authRequestId
@@ -72,12 +71,10 @@ type Client struct {
 // Application's OIDC client_id and registered redirect URI, tokens mints the short-lived
 // service-user tokens used for admin-API calls (sessions, user provisioning) — Zitadel access
 // tokens last ~1h, so a long-running Client needs a token source, not a single static token like
-// a PAT (unlike Keycloak's master-admin-token flow, which fetched a fresh token lazily per call
-// instead) — and hostHeader, if non-empty, overrides the HTTP Host header on every request
+// a PAT — and hostHeader, if non-empty, overrides the HTTP Host header on every request
 // (baseURL still controls where the request is actually dialed). Needed whenever baseURL's own
 // hostname doesn't match Zitadel's registered ExternalDomain — see transport.go's doc comment
-// for why that's the normal case for any docker-network address, confirmed empirically this
-// session. Pass "" to leave the Host header as Go's default (matching the request URL).
+// for why that's the normal case for any docker-network address, verified against a live instance. Pass "" to leave the Host header as Go's default (matching the request URL).
 func NewClient(baseURL, orgID, projectID, clientID, redirectURI string, tokens TokenSource, hostHeader string) *Client {
 	base := strings.TrimRight(baseURL, "/")
 	httpClient := newHTTPClient(10*time.Second, hostHeader)
@@ -165,9 +162,7 @@ func (c *Client) beginAuthRequest(ctx context.Context, p *pkce) (string, error) 
 	q.Set("client_id", c.clientID)
 	q.Set("redirect_uri", c.redirectURI)
 	q.Set("response_type", "code")
-	// offline_access is required for Zitadel to issue a refresh token at all — confirmed
-	// empirically this session: without it, /oauth/v2/token returns refresh_token="" and
-	// refresh_expires_in=0 even though the Application's grantTypes already includes
+	// offline_access is required for Zitadel to issue a refresh token at all — verified against a live instance: without it, /oauth/v2/token returns refresh_token="" even though the Application's grantTypes already includes
 	// OIDC_GRANT_TYPE_REFRESH_TOKEN (that flag alone only permits the grant, it doesn't request it).
 	q.Set("scope", "openid profile email offline_access")
 	q.Set("code_challenge", p.challenge)
@@ -200,7 +195,7 @@ func (c *Client) beginAuthRequest(ctx context.Context, p *pkce) (string, error) 
 
 // extractAuthRequestID pulls the auth request ID off the Login-UI redirect URL's query string.
 //
-// Confirmed empirically against a live instance this session: the query parameter is named
+// Verified against a live instance: the query parameter is named
 // "authRequest", not "authRequestId", and its value carries a "V2_" prefix (e.g.
 // "Location: /ui/v2/login/login?authRequest=V2_395160915525238791") which must be passed through
 // unmodified — it's the literal ID the finalize call (POST /v2/oidc/auth_requests/{id}) expects,
@@ -340,7 +335,39 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (*iamcla
 	form.Set("grant_type", "refresh_token")
 	form.Set("client_id", c.clientID)
 	form.Set("refresh_token", refreshToken)
-	return c.doToken(ctx, form)
+	tokens, err := c.doToken(ctx, form)
+	if err != nil {
+		return nil, classifyRefreshError(err)
+	}
+	return tokens, nil
+}
+
+// tokenEndpointError is an error answer from the OAuth token endpoint.
+type tokenEndpointError struct {
+	statusCode  int
+	code        string
+	description string
+}
+
+func (e *tokenEndpointError) Error() string {
+	return fmt.Sprintf("zitadel token request failed (status %d): %s: %s", e.statusCode, e.code, e.description)
+}
+
+// classifyRefreshError separates a rejected refresh token from everything else, such as Zitadel being
+// down or this application being misconfigured (invalid_client), which isn't the user's doing.
+//
+// Zitadel v4.19.4 answers a bad token with 400 invalid_request and the description
+// Errors.User.RefreshToken.Invalid, verified against a live instance, rather than the invalid_grant
+// the OAuth spec names, so both are recognized.
+func classifyRefreshError(err error) error {
+	var tokenErr *tokenEndpointError
+	if !errors.As(err, &tokenErr) {
+		return err
+	}
+	if tokenErr.code == "invalid_grant" || strings.Contains(tokenErr.description, "RefreshToken") {
+		return fmt.Errorf("%w: %w", iamclaims.ErrInvalidRefreshToken, err)
+	}
+	return err
 }
 
 func (c *Client) doToken(ctx context.Context, form url.Values) (*iamclaims.TokenResponse, error) {
@@ -359,9 +386,12 @@ func (c *Client) doToken(ctx context.Context, form url.Values) (*iamclaims.Token
 
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		var errResp map[string]any
+		var errResp struct {
+			Error       string `json:"error"`
+			Description string `json:"error_description"`
+		}
 		_ = json.Unmarshal(bodyBytes, &errResp)
-		return nil, fmt.Errorf("zitadel token request failed (status %d): %v", resp.StatusCode, errResp["error_description"])
+		return nil, &tokenEndpointError{statusCode: resp.StatusCode, code: errResp.Error, description: errResp.Description}
 	}
 
 	var tokenResp iamclaims.TokenResponse
@@ -373,8 +403,7 @@ func (c *Client) doToken(ctx context.Context, form url.Values) (*iamclaims.Token
 
 // EnsureUser idempotently ensures a user exists in Zitadel with tenant_id/tenant_subdomain/role
 // set as user metadata — read back by JWTValidator at token-validation time (see jwt.go's doc
-// comment) to shape claims, reproducing Keycloak's custom-attribute approach without adopting
-// Zitadel's Organization-per-tenant model.
+// comment) to shape claims, without adopting Zitadel's Organization-per-tenant model.
 //
 // The role is also granted on the client's project (EnsureUserGrant), so it shows under the
 // user's Authorizations in the Zitadel Console. Metadata stays the source the backend reads.
@@ -480,14 +509,40 @@ func (c *Client) createUser(ctx context.Context, username, email, firstName, las
 		UserID string `json:"userId"`
 	}
 	if err := c.doJSON(ctx, http.MethodPost, "/v2/users/human", body, &result); err != nil {
-		return "", err
+		return "", classifyCreateUserError(err)
 	}
 	return result.UserID, nil
 }
 
+// classifyCreateUserError separates what's wrong with a new user's details, which the caller can fix,
+// from a failure of Zitadel itself. Verified against a live v4.19.4 instance: a weak password is a 400
+// with the ID COMMA-HuJf6, and a malformed email or a missing name is a 400 with no ID.
+func classifyCreateUserError(err error) error {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return err
+	}
+	switch {
+	case isPasswordPolicyErrorID(apiErr.ID):
+		return fmt.Errorf("%w: %w", iamclaims.ErrPasswordPolicyViolation, err)
+	case apiErr.StatusCode == http.StatusConflict:
+		return fmt.Errorf("%w: %w", iamclaims.ErrUserAlreadyExists, err)
+	case apiErr.StatusCode == http.StatusBadRequest:
+		return fmt.Errorf("%w: %w", iamclaims.ErrInvalidUserDetails, err)
+	default:
+		return err
+	}
+}
+
+// isPasswordPolicyErrorID recognizes complexity-rule failures, which Zitadel reports with a DOMAIN-
+// prefix when changing a password and COMMA-HuJf6 when creating a user.
+func isPasswordPolicyErrorID(id string) bool {
+	return strings.HasPrefix(id, "DOMAIN-") || id == "COMMA-HuJf6"
+}
+
 // setUserMetadata calls the Users v2 SetUserMetadata endpoint. Values must be base64-encoded.
 //
-// Body shape confirmed empirically against a live instance this session: {"metadata":
+// Body shape verified against a live instance: {"metadata":
 // [{"key":..., "value": <base64>}, ...]} — a flat array of entries, NOT the
 // {"metadata": {<key>: <base64 value>, ...}} map shape research initially suggested (that shape
 // 400s with "proto: syntax error ... unexpected token {"). Verified via a direct create-set-
@@ -508,16 +563,28 @@ func (c *Client) setUserMetadata(ctx context.Context, userID string, metadata ma
 	return c.doJSON(ctx, http.MethodPost, path, body, &result)
 }
 
+// SetCustomPermissions replaces the custom permissions JWTValidator reads for userID.
+func (c *Client) SetCustomPermissions(ctx context.Context, userID string, permissions []string) error {
+	encoded, err := iamclaims.EncodeCustomPermissions(permissions)
+	if err != nil {
+		return err
+	}
+	if err := c.setUserMetadata(ctx, userID, map[string]string{iamclaims.MetadataKeyCustomPermissions: encoded}); err != nil {
+		return fmt.Errorf("failed to set custom permissions for zitadel user %s: %w", userID, err)
+	}
+	return nil
+}
+
 // GetUserMetadata fetches a user's metadata (tenant_id/tenant_subdomain/role, set once at
 // provisioning time by EnsureUser) by user ID, decoding the base64-encoded values. Used by
 // JWTValidator to enrich token claims at validation time — see jwt.go's doc comment for why:
 // Zitadel's Actions V2 claims-shaping webhook (the originally planned mechanism) cannot be used,
-// since Zitadel refuses to call any Action Target on a private IP range (confirmed empirically
+// since Zitadel refuses to call any Action Target on a private IP range (verified
 // against a live instance — every docker-network/VPC-internal address is private), so the claim
 // shaping that was meant to happen at token-issuance time now happens here instead, at
 // validation time.
 //
-// Endpoint and response shape confirmed empirically against a live instance this session:
+// Endpoint and response shape verified against a live instance:
 // POST /v2/users/{user_id}/metadata/search returns
 // {"pagination": {...}, "metadata": [{"key":..., "value": <base64>, "creationDate":...,
 // "changeDate":...}, ...]} — the entries live under the top-level field "metadata", NOT
@@ -587,7 +654,7 @@ func (c *Client) GetUser(ctx context.Context, userID string) (map[string]any, er
 
 // GetUserByUsername looks up a user by username/loginName.
 //
-// Endpoint path confirmed empirically against a live instance this session: the correct Users v2
+// Endpoint path verified against a live instance: the correct Users v2
 // search call is POST /v2/users (ListUsers) — NOT "/v2/users/_search" or "/v2/users/search", both
 // of which the server rejects outright with 405 Method Not Allowed ("/_search" mirrors the
 // deprecated v1 management endpoint's path, which does not carry over to v2). This had been a
@@ -700,7 +767,7 @@ func newAPIError(method string, path string, statusCode int, body []byte) *APIEr
 // user a link built from urlTemplate. The template may use Zitadel's {{.UserID}}, {{.Code}} and
 // {{.OrgID}} placeholders. The code itself never leaves Zitadel except inside that email, so it is
 // never stored in this codebase's databases, logs, or event bus. Requires an active SMTP provider
-// on the instance (cmd/zitadel-bootstrap configures one).
+// on the instance (cmd/bootstrap-service configures one).
 func (c *Client) RequestPasswordReset(ctx context.Context, userID string, urlTemplate string) error {
 	path := fmt.Sprintf("/v2/users/%s/password_reset", url.PathEscape(userID))
 	body := map[string]any{
@@ -753,8 +820,7 @@ func classifyPasswordError(err error) error {
 		return fmt.Errorf("%w: %w", iamclaims.ErrInvalidVerificationCode, err)
 	case apiErr.ID == "COMMAND-3M0fs":
 		return fmt.Errorf("%w: %w", iamclaims.ErrInvalidCurrentPassword, err)
-	case strings.HasPrefix(apiErr.ID, "DOMAIN-"):
-		// DOMAIN-HuJf6 (too short) and the other complexity-rule failures.
+	case isPasswordPolicyErrorID(apiErr.ID):
 		return fmt.Errorf("%w: %w", iamclaims.ErrPasswordPolicyViolation, err)
 	default:
 		return err

@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/ratanachh/skool-management/pkg/cache"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -24,8 +23,23 @@ const (
 
 var ErrTenantNotFound = errors.New("tenant subdomain not found")
 
+// Tenant is what the gateway keeps about a school.
+type Tenant struct {
+	TenantID     string
+	Subdomain    string
+	Name         string
+	Status       string
+	LogoURL      string
+	PrimaryColor string
+	// ParentSelfRegistration lets the login page offer the sign-up link.
+	ParentSelfRegistration bool
+	// NotFound marks a negative entry: the subdomain was looked up in the database and does not
+	// exist, cached briefly so unknown subdomains cannot hammer the tenant service.
+	NotFound bool
+}
+
 type Resolver struct {
-	cache       *cache.L1TenantCache
+	cache       *tenantCache
 	baseURL     string
 	client      *http.Client
 	ttl         time.Duration
@@ -40,7 +54,7 @@ func New(baseURL string, ttl time.Duration) *Resolver {
 		ttl = DefaultTTL
 	}
 	return &Resolver{
-		cache:       cache.NewL1TenantCache(),
+		cache:       newTenantCache(defaultMaxCacheEntries, time.Now),
 		baseURL:     baseURL,
 		client:      &http.Client{Timeout: fetchTimeout},
 		ttl:         ttl,
@@ -50,22 +64,30 @@ func New(baseURL string, ttl time.Duration) *Resolver {
 
 // Resolve returns the tenant for a subdomain. fromCache reports whether the entry was served
 // from memory rather than freshly loaded from the database.
-func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item cache.TenantCacheItem, fromCache bool, err error) {
-	if cached, ok := r.cache.Lookup(subdomain); ok {
+func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item Tenant, fromCache bool, err error) {
+	if cached, ok := r.cache.lookup(subdomain); ok {
 		if cached.NotFound {
-			return cache.TenantCacheItem{}, true, ErrTenantNotFound
+			return Tenant{}, true, ErrTenantNotFound
 		}
 		return cached, true, nil
 	}
 
-	// Collapse concurrent misses for the same subdomain into one database round trip.
-	v, err, _ := r.group.Do(subdomain, func() (interface{}, error) {
-		return r.load(ctx, subdomain)
+	// Collapse concurrent misses for the same subdomain into one database round trip. The shared
+	// load outlives any one caller, so a caller that gives up can't fail the others waiting on it.
+	// It takes no caller's context at all, not even detached: a request's context may be recycled
+	// by the HTTP server once that caller has returned. load's own fetchTimeout bounds it.
+	result := r.group.DoChan(subdomain, func() (any, error) {
+		return r.load(context.Background(), subdomain)
 	})
-	if err != nil {
-		return cache.TenantCacheItem{}, false, err
+	select {
+	case <-ctx.Done():
+		return Tenant{}, false, ctx.Err()
+	case res := <-result:
+		if res.Err != nil {
+			return Tenant{}, false, res.Err
+		}
+		return res.Val.(Tenant), false, nil
 	}
-	return v.(cache.TenantCacheItem), false, nil
 }
 
 // ResolveTenantID satisfies middleware.TenantIDResolver.
@@ -77,28 +99,28 @@ func (r *Resolver) ResolveTenantID(ctx context.Context, subdomain string) (strin
 	return item.TenantID, true
 }
 
-func (r *Resolver) load(ctx context.Context, subdomain string) (cache.TenantCacheItem, error) {
+func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 
 	endpoint := fmt.Sprintf("%s/api/v1/tenants/public/%s", r.baseURL, url.PathEscape(subdomain))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return cache.TenantCacheItem{}, fmt.Errorf("failed to build tenant lookup request: %w", err)
+		return Tenant{}, fmt.Errorf("failed to build tenant lookup request: %w", err)
 	}
 	resp, err := r.client.Do(req)
 	if err != nil {
-		return cache.TenantCacheItem{}, fmt.Errorf("tenant service unreachable: %w", err)
+		return Tenant{}, fmt.Errorf("tenant service unreachable: %w", err)
 	}
 	defer resp.Body.Close()
 
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		r.cache.SetItem(cache.TenantCacheItem{Subdomain: subdomain, NotFound: true}, r.negativeTTL)
-		return cache.TenantCacheItem{}, ErrTenantNotFound
+		r.cache.store(Tenant{Subdomain: subdomain, NotFound: true}, r.negativeTTL)
+		return Tenant{}, ErrTenantNotFound
 	default:
-		return cache.TenantCacheItem{}, fmt.Errorf("tenant service returned status %d", resp.StatusCode)
+		return Tenant{}, fmt.Errorf("tenant service returned status %d", resp.StatusCode)
 	}
 
 	var body struct {
@@ -115,17 +137,17 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (cache.TenantCach
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return cache.TenantCacheItem{}, fmt.Errorf("failed to decode tenant lookup response: %w", err)
+		return Tenant{}, fmt.Errorf("failed to decode tenant lookup response: %w", err)
 	}
 	if body.Data.ID == "" {
-		return cache.TenantCacheItem{}, ErrTenantNotFound
+		return Tenant{}, ErrTenantNotFound
 	}
 
-	item := cache.TenantCacheItem{
+	item := Tenant{
 		TenantID: body.Data.ID, Subdomain: subdomain, Name: body.Data.Name, Status: body.Data.Status,
 		LogoURL: body.Data.Branding.LogoURL, PrimaryColor: body.Data.Branding.PrimaryColor,
 		ParentSelfRegistration: body.Data.ParentSelfRegistration,
 	}
-	r.cache.SetItem(item, r.ttl)
+	r.cache.store(item, r.ttl)
 	return item, nil
 }

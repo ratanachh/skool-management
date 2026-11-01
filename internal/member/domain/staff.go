@@ -1,20 +1,21 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrStaffNotFound         = errors.New("staff member not found")
-	ErrDuplicateEmployeeCode = errors.New("employee code already exists for this school")
-	ErrInvalidStaffName      = errors.New("staff first name, last name, and email are required")
-	ErrLeaveNotFound         = errors.New("leave request not found")
-	ErrInvalidLeaveDates     = errors.New("leave end date must be on or after start date")
-	ErrInvalidReviewRating   = errors.New("performance rating must be between 1 and 5")
-	ErrStudentNotFound       = errors.New("student not found")
-	ErrInvalidStudentName    = errors.New("student first name, last name, and admission number are required")
+	ErrStaffNotFound         = apperr.New("staff member not found")
+	ErrDuplicateEmployeeCode = apperr.New("employee code already exists for this school")
+	ErrInvalidStaffName      = apperr.New("staff first name, last name, and email are required")
+	ErrLeaveNotFound         = apperr.New("leave request not found")
+	ErrInvalidLeaveDates     = apperr.New("leave end date must be on or after start date")
+	ErrInvalidReviewRating   = apperr.New("performance rating must be between 1 and 5")
+	ErrStudentNotFound       = apperr.New("student not found")
+	ErrInvalidStudentName    = apperr.New("student first name, last name, and admission number are required")
 )
 
 type StaffStatus string
@@ -138,7 +139,7 @@ type StaffLeave struct {
 
 func (l *StaffLeave) Validate() error {
 	if l.StaffID == "" {
-		return errors.New("staff_id is required")
+		return apperr.New("staff_id is required")
 	}
 	if l.EndDate.Before(l.StartDate) {
 		return ErrInvalidLeaveDates
@@ -172,7 +173,7 @@ type PerformanceReview struct {
 
 func (r *PerformanceReview) Validate() error {
 	if r.StaffID == "" {
-		return errors.New("staff_id is required")
+		return apperr.New("staff_id is required")
 	}
 	if r.Rating < 1 || r.Rating > 5 {
 		return ErrInvalidReviewRating

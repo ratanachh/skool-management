@@ -1,0 +1,51 @@
+# Architecture and security boundaries, run with `make lint`. Only these rules are enabled for now:
+# the goal is to stop them regressing, and the codebase hasn't been cleaned up for the wider linters.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - depguard
+    - forbidigo
+  settings:
+    forbidigo:
+      forbid:
+        - pattern: ParseUnverified
+          msg: every token must be verified; use zitadel.TokenVerifier
+    depguard:
+      rules:
+        pkg-stays-standalone:
+          files:
+            - "**/pkg/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal
+              desc: pkg/ is shared by every service and must not depend on one; move the shared part into pkg/
+        pkg-does-not-ship-migrations:
+          files:
+            - "**/pkg/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/migrations
+              desc: a service's migrations are passed in by its cmd/ entrypoint
+        auth-domain-is-private:
+          files:
+            - "$all"
+            - "!**/internal/auth/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/auth/domain
+              desc: roles and permissions live in pkg/rbac; the rest of this package belongs to auth-service
+        domain-stays-pure:
+          files:
+            - "**/internal/*/domain/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/gofiber
+              desc: domain packages hold pure business rules, no HTTP framework
+            - pkg: github.com/jackc/pgx
+              desc: domain packages hold pure business rules, no database driver
+            - pkg: github.com/nats-io
+              desc: domain packages hold pure business rules, no message broker
+            - pkg: github.com/minio
+              desc: domain packages hold pure business rules, no storage client
+            - pkg: go.uber.org/zap
+              desc: domain packages hold pure business rules; log from the service layer

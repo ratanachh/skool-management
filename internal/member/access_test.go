@@ -14,7 +14,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/handler"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
@@ -29,7 +28,7 @@ func setupMemberServiceApp(t *testing.T, repo *mockMemberRepository) *fiber.App 
 	app := fiber.New()
 	app.Use(testIdentity)
 
-	svc := newMemberServiceForTest(&config.Config{}, repo)
+	svc := newMemberServiceForTest(repo)
 	httpHandler := handler.NewMemberHTTPHandler(svc)
 	portalHandler := handler.NewPortalHTTPHandler(svc)
 

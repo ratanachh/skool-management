@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ratanachh/skool-management/pkg/tenantresolver"
+	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 )
 
 // fakeTenantService stands in for tenant-service's public discovery endpoint (the database).
@@ -102,6 +102,62 @@ func TestResolver_UnreachableTenantService(t *testing.T) {
 	r := tenantresolver.New("http://127.0.0.1:1", time.Minute)
 	if _, ok := r.ResolveTenantID(context.Background(), "greenwood"); ok {
 		t.Fatal("unreachable tenant service must not resolve")
+	}
+}
+
+// A caller that gives up mid-load gets its own error straight away, while another caller sharing
+// that load still gets the tenant: the load must not be tied to whichever caller started it.
+func TestResolver_CallerGivingUpDoesNotFailOthersSharingTheLoad(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		_, _ = w.Write([]byte(`{"data":{"id":"tenant-1","subdomain":"greenwood","status":"ACTIVE"}}`))
+	}))
+	defer srv.Close()
+	r := tenantresolver.New(srv.URL, time.Minute)
+
+	firstCtx, cancelFirst := context.WithCancel(context.Background())
+	defer cancelFirst()
+	firstErr := make(chan error, 1)
+	go func() {
+		_, _, err := r.Resolve(firstCtx, "greenwood")
+		firstErr <- err
+	}()
+	<-started
+
+	secondID := make(chan string, 1)
+	go func() {
+		id, _ := r.ResolveTenantID(context.Background(), "greenwood")
+		secondID <- id
+	}()
+	time.Sleep(20 * time.Millisecond) // let the second caller join the load
+
+	cancelFirst()
+	select {
+	case err := <-firstErr:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("first caller: err = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("first caller must return as soon as its context ends, not wait for the load")
+	}
+
+	close(release)
+	select {
+	case id := <-secondID:
+		if id != "tenant-1" {
+			t.Errorf("second caller got %q, want tenant-1", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("second caller never got a result")
+	}
+	if hits.Load() != 1 {
+		t.Errorf("database hits = %d, want 1", hits.Load())
 	}
 }
 

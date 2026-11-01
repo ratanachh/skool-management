@@ -83,6 +83,12 @@ const docTemplateauth = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -124,8 +130,20 @@ const docTemplateauth = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -521,8 +539,20 @@ const docTemplateauth = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -569,6 +599,12 @@ const docTemplateauth = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -633,6 +669,18 @@ const docTemplateauth = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -757,6 +805,12 @@ const docTemplateauth = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -873,6 +927,18 @@ const docTemplateauth = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -884,7 +950,7 @@ const docTemplateauth = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Assigns custom permissions to a staff member overriding default role template",
+                "description": "Replaces a user's custom permissions, held on top of their role. Changes apply at the gateway within about a minute. Callers other than a super admin may only grant permissions they hold, to users of their own school.",
                 "consumes": [
                     "application/json"
                 ],
@@ -949,6 +1015,24 @@ const docTemplateauth = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -993,23 +1077,6 @@ const docTemplateauth = `{
                 }
             }
         },
-        "domain.Role": {
-            "type": "string",
-            "enum": [
-                "SUPER_ADMIN",
-                "SCHOOL_ADMIN",
-                "TEACHER",
-                "STUDENT",
-                "PARENT"
-            ],
-            "x-enum-varnames": [
-                "RoleSuperAdmin",
-                "RoleSchoolAdmin",
-                "RoleTeacher",
-                "RoleStudent",
-                "RoleParent"
-            ]
-        },
         "domain.UserAccount": {
             "type": "object",
             "properties": {
@@ -1048,7 +1115,7 @@ const docTemplateauth = `{
                     "type": "string"
                 },
                 "role": {
-                    "$ref": "#/definitions/domain.Role"
+                    "$ref": "#/definitions/rbac.Role"
                 },
                 "subdomain": {
                     "type": "string"
@@ -1063,6 +1130,23 @@ const docTemplateauth = `{
                     "type": "string"
                 }
             }
+        },
+        "rbac.Role": {
+            "type": "string",
+            "enum": [
+                "SUPER_ADMIN",
+                "SCHOOL_ADMIN",
+                "TEACHER",
+                "STUDENT",
+                "PARENT"
+            ],
+            "x-enum-varnames": [
+                "RoleSuperAdmin",
+                "RoleSchoolAdmin",
+                "RoleTeacher",
+                "RoleStudent",
+                "RoleParent"
+            ]
         },
         "response.APIResponse": {
             "type": "object",
@@ -1163,7 +1247,7 @@ const docTemplateauth = `{
                     }
                 },
                 "role": {
-                    "$ref": "#/definitions/domain.Role"
+                    "$ref": "#/definitions/rbac.Role"
                 },
                 "subdomain": {
                     "type": "string"

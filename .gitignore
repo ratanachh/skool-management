@@ -8,3 +8,8 @@ bin
 docs
 # Project exclude paths
 /client/web/static/js/vendor/
+
+# Credentials and IDs a Zitadel instance generates at first start or bootstrap writes. Each instance
+# has its own, and they must never be committed.
+deployments/zitadel-shared/*
+!deployments/zitadel-shared/.gitkeep

@@ -8,7 +8,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // TestMemberService_EventsAppendedForEveryWiredAction is a table-driven check that each of
@@ -22,7 +21,7 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	newSvc := func() (*service.MemberService, *mockOutboxAppender) {
 		repo := newMockMemberRepository()
 		outboxMock := &mockOutboxAppender{}
-		svc := service.NewMemberService(&config.Config{}, repo, &mockTxRunner{repo: repo}, outboxMock)
+		svc := service.NewMemberService(repo, &mockTxRunner{repo: repo}, outboxMock)
 		return svc, outboxMock
 	}
 
@@ -245,7 +244,7 @@ func TestMemberService_PortalEventsAppendedForEveryWiredAction(t *testing.T) {
 		repo := newMockMemberRepository()
 		student, guardian, staff := seedPortalFixtures(t, repo)
 		outboxMock := &mockOutboxAppender{}
-		svc := service.NewMemberService(&config.Config{}, repo, &mockTxRunner{repo: repo}, outboxMock)
+		svc := service.NewMemberService(repo, &mockTxRunner{repo: repo}, outboxMock)
 		return svc, outboxMock, repo, student, guardian, staff
 	}
 

@@ -3,6 +3,7 @@ package handler_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -11,7 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
-	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
@@ -30,7 +30,7 @@ func newAssertingGateway(t *testing.T, claims *iamclaims.TokenClaims) (*fiber.Ap
 	cfg.Services.MemberService.URL = member.URL
 	routing := service.NewRoutingService(cfg)
 	app := fiber.New()
-	app.Use(middleware.TenantResolutionMiddleware(nil))
+	app.Use(handler.TenantResolutionMiddleware(nil))
 	api := app.Group("/api/v1")
 	api.Use(handler.NewAuthMiddleware(service.NewAuthService(validator{claims: claims})))
 	handler.RegisterProxyRoutes(api, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
@@ -42,10 +42,10 @@ func TestProxyForwardsSignedIdentity(t *testing.T) {
 	teacher := &iamclaims.TokenClaims{
 		UserID: "kc-sarah", Username: "Sarah", Email: "sarah@greenwood.edu",
 		TenantID: "tenant-greenwood", TenantSubdomain: "greenwood",
-		RealmAccess: iamclaims.RealmAccess{Roles: []string{"TEACHER"}},
+		Roles: []string{"TEACHER"},
 	}
-	noTenantTeacher := &iamclaims.TokenClaims{UserID: "kc-drifter", RealmAccess: iamclaims.RealmAccess{Roles: []string{"TEACHER"}}}
-	superAdmin := &iamclaims.TokenClaims{UserID: "kc-root", RealmAccess: iamclaims.RealmAccess{Roles: []string{"SUPER_ADMIN"}}}
+	noTenantTeacher := &iamclaims.TokenClaims{UserID: "kc-drifter", Roles: []string{"TEACHER"}}
+	superAdmin := &iamclaims.TokenClaims{UserID: "kc-root", Roles: []string{"SUPER_ADMIN"}}
 
 	tests := []struct {
 		name       string
@@ -122,6 +122,43 @@ func TestProxyForwardsSignedIdentity(t *testing.T) {
 			}
 			if claims.UserID != tt.wantUser || claims.TenantID != tt.wantTenant {
 				t.Errorf("asserted user %q tenant %q, want %q %q", claims.UserID, claims.TenantID, tt.wantUser, tt.wantTenant)
+			}
+		})
+	}
+}
+
+func TestProxyAssertsCustomPermissions(t *testing.T) {
+	teacher := func(permissions ...string) *iamclaims.TokenClaims {
+		return &iamclaims.TokenClaims{
+			UserID: "kc-sarah", TenantID: "tenant-greenwood", CustomPermissions: permissions,
+			Roles: []string{"TEACHER"},
+		}
+	}
+	tests := []struct {
+		name   string
+		claims *iamclaims.TokenClaims
+		want   []string
+	}{
+		{name: "grants reach the service", claims: teacher("audit:read", "member:write"), want: []string{"audit:read", "member:write"}},
+		{name: "no grants", claims: teacher()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app, received := newAssertingGateway(t, tt.claims)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/students", nil)
+			req.Header.Set("Authorization", "Bearer x")
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			raw, _ := received.Load().(string)
+			claims, err := servicetoken.NewVerifier(testServiceSecret, "member-service").VerifyIdentity(raw)
+			if err != nil {
+				t.Fatalf("assertion does not verify: %v", err)
+			}
+			if !slices.Equal(claims.Permissions, tt.want) {
+				t.Errorf("asserted permissions = %v, want %v", claims.Permissions, tt.want)
 			}
 		})
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 )
 
@@ -45,15 +45,14 @@ type CancelInvoiceDTO struct {
 // -------------------------------------------------------------
 
 type InvoiceService struct {
-	cfg          *config.Config
 	repo         domain.FinanceRepository
 	memberClient *memberclient.Client
 	txs          TxRunner
 	outbox       OutboxAppender
 }
 
-func NewInvoiceService(cfg *config.Config, repo domain.FinanceRepository, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *InvoiceService {
-	return &InvoiceService{cfg: cfg, repo: repo, memberClient: memberClient, txs: txs, outbox: outboxStore}
+func NewInvoiceService(repo domain.FinanceRepository, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *InvoiceService {
+	return &InvoiceService{repo: repo, memberClient: memberClient, txs: txs, outbox: outboxStore}
 }
 
 // GenerateBatchInvoices creates one combined invoice per enrolled student in the target class/
@@ -62,7 +61,7 @@ func NewInvoiceService(cfg *config.Config, repo domain.FinanceRepository, member
 // and skipping any student who already has an invoice for the same academic year + period label.
 func (s *InvoiceService) GenerateBatchInvoices(ctx context.Context, schoolID string, dto GenerateBatchInvoicesDTO) (*BatchInvoiceResult, error) {
 	if dto.ClassID == "" || dto.PeriodLabel == "" || len(dto.FeeStructureIDs) == 0 {
-		return nil, fmt.Errorf("class_id, period_label, and at least one fee_structure_id are required")
+		return nil, apperr.New("class_id, period_label, and at least one fee_structure_id are required")
 	}
 
 	feeStructures := make([]*domain.FeeStructure, 0, len(dto.FeeStructureIDs))

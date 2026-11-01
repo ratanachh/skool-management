@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
 )
@@ -48,15 +47,13 @@ type BatchAttendanceResult struct {
 }
 
 type AttendanceService struct {
-	cfg    *config.Config
 	repo   domain.AttendanceRepository
 	txs    AttendanceTxRunner
 	outbox OutboxAppender
 }
 
-func NewAttendanceService(cfg *config.Config, repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
+func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
 	return &AttendanceService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,

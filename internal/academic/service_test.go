@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -49,8 +48,8 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newAcademicServiceForTest wires an AcademicService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newAcademicServiceForTest(cfg *config.Config, repo domain.AcademicRepository) *service.AcademicService {
-	return service.NewAcademicService(cfg, repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newAcademicServiceForTest(repo domain.AcademicRepository) *service.AcademicService {
+	return service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 type mockAcademicRepository struct {
@@ -607,8 +606,7 @@ func (m *mockAcademicRepository) IncrementMaterialDownloadCount(ctx context.Cont
 
 func TestAcademicService_AcademicYearFlow(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -651,8 +649,7 @@ func TestAcademicService_AcademicYearFlow(t *testing.T) {
 
 func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -699,8 +696,7 @@ func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
 
 func TestAcademicService_SubjectsAndCurriculum(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -754,8 +750,7 @@ func TestAcademicService_SubjectsAndCurriculum(t *testing.T) {
 
 func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -798,8 +793,7 @@ func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
 
 func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -893,8 +887,7 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 
 func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -959,8 +952,7 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 
 func TestAcademicService_LessonPlanningAndSyllabusProgress(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -1023,8 +1015,7 @@ func TestAcademicService_LessonPlanningAndSyllabusProgress(t *testing.T) {
 
 func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -1072,8 +1063,7 @@ func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 
 func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
 	repo := newMockAcademicRepository()
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 

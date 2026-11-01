@@ -5,38 +5,43 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/ratanachh/skool-management/internal/auth/domain"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 // resolveUserRoleAndPermissions reads the caller's role and custom permissions from the request
 // context, where the gateway's auth middleware or UserIdentityMiddleware put them after verifying
 // the bearer token. Raw headers and unverified tokens are never consulted.
-func resolveUserRoleAndPermissions(c *fiber.Ctx) (domain.Role, []string) {
-	userRole, _ := c.Locals("user_role").(string)
+func resolveUserRoleAndPermissions(c *fiber.Ctx) (rbac.Role, []string) {
+	userRole := UserRole(c)
+	effectivePerms := append([]string{}, rbac.DefaultRolePermissions[userRole]...)
+	effectivePerms = append(effectivePerms, CustomPermissions(c)...)
+	return userRole, effectivePerms
+}
 
-	var customPerms []string
-	if perms, ok := c.Locals("custom_permissions").([]string); ok {
-		customPerms = perms
+// HasPermission reports whether the caller holds permission, through their role or a custom grant.
+// Use it for decisions inside a handler; RequirePermission guards a whole route.
+func HasPermission(c *fiber.Ctx, permission string) bool {
+	userRole, effectivePerms := resolveUserRoleAndPermissions(c)
+	if userRole == rbac.RoleSuperAdmin {
+		return true
 	}
-
-	effectivePerms := append([]string{}, domain.DefaultRolePermissions[domain.Role(userRole)]...)
-	effectivePerms = append(effectivePerms, customPerms...)
-
-	return domain.Role(userRole), effectivePerms
+	return slices.ContainsFunc(effectivePerms, func(p string) bool {
+		return strings.EqualFold(p, permission)
+	})
 }
 
 // RequireRole creates a middleware that restricts route access to specified RBAC roles
-func RequireRole(allowedRoles ...domain.Role) fiber.Handler {
+func RequireRole(allowedRoles ...rbac.Role) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		if userID, _ := c.Locals("user_id").(string); userID == "" {
+		if UserID(c) == "" {
 			return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
 		}
 
 		userRole, _ := resolveUserRoleAndPermissions(c)
 
 		// SuperAdmin bypasses role-specific gates unless explicitly restricted
-		if userRole == domain.RoleSuperAdmin {
+		if userRole == rbac.RoleSuperAdmin {
 			return c.Next()
 		}
 
@@ -51,14 +56,14 @@ func RequireRole(allowedRoles ...domain.Role) fiber.Handler {
 // RequirePermission creates a declarative middleware restricting access by granular RBAC permission
 func RequirePermission(requiredPermission string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		if userID, _ := c.Locals("user_id").(string); userID == "" {
+		if UserID(c) == "" {
 			return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
 		}
 
 		userRole, effectivePerms := resolveUserRoleAndPermissions(c)
 
 		// SuperAdmin bypasses all permission gates
-		if userRole == domain.RoleSuperAdmin {
+		if userRole == rbac.RoleSuperAdmin {
 			return c.Next()
 		}
 
@@ -69,30 +74,5 @@ func RequirePermission(requiredPermission string) fiber.Handler {
 		}
 
 		return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient permissions for requested resource")
-	}
-}
-
-// RequireAnyPermission creates a middleware that allows access if user holds AT LEAST ONE of the listed permissions
-func RequireAnyPermission(requiredPermissions ...string) fiber.Handler {
-	return func(c *fiber.Ctx) error {
-		if userID, _ := c.Locals("user_id").(string); userID == "" {
-			return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
-		}
-
-		userRole, effectivePerms := resolveUserRoleAndPermissions(c)
-
-		if userRole == domain.RoleSuperAdmin {
-			return c.Next()
-		}
-
-		for _, req := range requiredPermissions {
-			for _, p := range effectivePerms {
-				if strings.EqualFold(p, req) {
-					return c.Next()
-				}
-			}
-		}
-
-		return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient permissions")
 	}
 }

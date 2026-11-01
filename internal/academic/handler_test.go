@@ -12,7 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/handler"
 	"github.com/ratanachh/skool-management/internal/academic/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -35,8 +34,7 @@ func setupTestAcademicApp(repo domain.AcademicRepository) *fiber.App {
 		return c.Next()
 	})
 
-	cfg := &config.Config{}
-	svc := newAcademicServiceForTest(cfg, repo)
+	svc := newAcademicServiceForTest(repo)
 	h := handler.NewAcademicHTTPHandler(svc)
 
 	api := app.Group("/api/v1")

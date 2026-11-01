@@ -1,16 +1,17 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrInvoiceNotFound         = errors.New("platform invoice not found")
-	ErrInvalidInvoice          = errors.New("tenant_id, subscription_id, and at least one line item are required")
-	ErrInvoiceAlreadyCancelled = errors.New("invoice is already cancelled")
-	ErrInvalidInvoiceCancel    = errors.New("a fully or partially paid invoice cannot be cancelled; refund payments first")
+	ErrInvoiceNotFound         = apperr.New("platform invoice not found")
+	ErrInvalidInvoice          = apperr.New("tenant_id, subscription_id, and at least one line item are required")
+	ErrInvoiceAlreadyCancelled = apperr.New("invoice is already cancelled")
+	ErrInvalidInvoiceCancel    = apperr.New("a fully or partially paid invoice cannot be cancelled; refund payments first")
 )
 
 // PlatformInvoiceStatus represents the payment lifecycle state of a platform subscription invoice.
@@ -66,7 +67,7 @@ func (inv *PlatformInvoice) Validate() error {
 		return ErrInvalidInvoice
 	}
 	if inv.DueDate.Before(inv.IssueDate) {
-		return errors.New("due_date cannot be before issue_date")
+		return apperr.New("due_date cannot be before issue_date")
 	}
 	if inv.Status == "" {
 		inv.Status = InvoiceStatusPending

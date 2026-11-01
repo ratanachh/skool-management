@@ -1,20 +1,21 @@
 package domain
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrAnnouncementNotFound   = errors.New("announcement not found")
-	ErrEventNotFound          = errors.New("calendar event not found")
-	ErrDirectMessageNotFound  = errors.New("direct message not found")
-	ErrStreamPostNotFound     = errors.New("class stream post not found")
-	ErrInvalidAnnouncement    = errors.New("announcement title and content are required")
-	ErrInvalidEventDates      = errors.New("event end time cannot be before start time")
-	ErrInvalidDirectMessage   = errors.New("message recipient and content are required")
+	ErrAnnouncementNotFound  = apperr.New("announcement not found")
+	ErrEventNotFound         = apperr.New("calendar event not found")
+	ErrDirectMessageNotFound = apperr.New("direct message not found")
+	ErrStreamPostNotFound    = apperr.New("class stream post not found")
+	ErrInvalidAnnouncement   = apperr.New("announcement title and content are required")
+	ErrInvalidEventDates     = apperr.New("event end time cannot be before start time")
+	ErrInvalidDirectMessage  = apperr.New("message recipient and content are required")
 )
 
 type Priority string
@@ -48,26 +49,26 @@ const (
 
 // Announcement represents a school-wide or targeted bulletin announcement
 type Announcement struct {
-	ID                 string         `json:"id"`
-	SchoolID           string         `json:"school_id"`
-	Title              string         `json:"title"`
-	Content            string         `json:"content"`
-	Priority           Priority       `json:"priority"`
-	TargetAudience     TargetAudience `json:"target_audience"`
-	ClassIDs           []string       `json:"class_ids"`
-	AttachmentURLs     []string       `json:"attachment_urls"`
-	PublishedByUserID  string         `json:"published_by_user_id"`
-	PublisherName      string         `json:"publisher_name,omitempty"`
-	IsPinned           bool           `json:"is_pinned"`
-	ExpiresAt          *time.Time     `json:"expires_at,omitempty"`
-	PublishedAt        time.Time      `json:"published_at"`
-	CreatedAt          time.Time      `json:"created_at"`
-	UpdatedAt          time.Time      `json:"updated_at"`
+	ID                string         `json:"id"`
+	SchoolID          string         `json:"school_id"`
+	Title             string         `json:"title"`
+	Content           string         `json:"content"`
+	Priority          Priority       `json:"priority"`
+	TargetAudience    TargetAudience `json:"target_audience"`
+	ClassIDs          []string       `json:"class_ids"`
+	AttachmentURLs    []string       `json:"attachment_urls"`
+	PublishedByUserID string         `json:"published_by_user_id"`
+	PublisherName     string         `json:"publisher_name,omitempty"`
+	IsPinned          bool           `json:"is_pinned"`
+	ExpiresAt         *time.Time     `json:"expires_at,omitempty"`
+	PublishedAt       time.Time      `json:"published_at"`
+	CreatedAt         time.Time      `json:"created_at"`
+	UpdatedAt         time.Time      `json:"updated_at"`
 }
 
 func (a *Announcement) Validate() error {
 	if strings.TrimSpace(a.SchoolID) == "" {
-		return errors.New("school_id is required")
+		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(a.Title) == "" || strings.TrimSpace(a.Content) == "" {
 		return ErrInvalidAnnouncement
@@ -106,10 +107,10 @@ type CalendarEvent struct {
 
 func (e *CalendarEvent) Validate() error {
 	if strings.TrimSpace(e.SchoolID) == "" {
-		return errors.New("school_id is required")
+		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(e.Title) == "" {
-		return errors.New("event title is required")
+		return apperr.New("event title is required")
 	}
 	if e.EndDateTime.Before(e.StartDateTime) {
 		return ErrInvalidEventDates

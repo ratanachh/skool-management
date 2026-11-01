@@ -13,7 +13,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/handler"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -34,9 +33,8 @@ func setupTestAssessmentApp(attRepo domain.AttendanceRepository, assessRepo doma
 		return c.Next()
 	})
 
-	cfg := &config.Config{}
-	attSvc := newAttendanceServiceForTest(cfg, attRepo)
-	assessSvc := newAssessmentServiceForTest(cfg, assessRepo, attRepo)
+	attSvc := newAttendanceServiceForTest(attRepo)
+	assessSvc := newAssessmentServiceForTest(assessRepo, attRepo)
 
 	attHandler := handler.NewAttendanceHTTPHandler(attSvc)
 	assessHandler := handler.NewAssessmentHTTPHandler(assessSvc)

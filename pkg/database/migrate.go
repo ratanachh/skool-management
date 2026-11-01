@@ -24,12 +24,12 @@ func RunMigrations(dbURL string, fs embed.FS, dir string) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize golang-migrate instance: %w", err)
 	}
-	defer func(m *migrate.Migrate) {
-		err, _ := m.Close()
-		if err != nil {
-
+	defer func() {
+		sourceErr, databaseErr := m.Close()
+		if err := errors.Join(sourceErr, databaseErr); err != nil {
+			logger.Warn("Failed to close the migration connection", zap.Error(err))
 		}
-	}(m)
+	}()
 
 	if err := m.Up(); err != nil {
 		if errors.Is(err, migrate.ErrNoChange) {
@@ -40,31 +40,5 @@ func RunMigrations(dbURL string, fs embed.FS, dir string) error {
 	}
 
 	logger.Info("Database schema migrations executed successfully", zap.String("dir", dir))
-	return nil
-}
-
-// RollbackMigration rolls back the previous database schema migration
-func RollbackMigration(dbURL string, fs embed.FS, dir string) error {
-	d, err := iofs.New(fs, dir)
-	if err != nil {
-		return fmt.Errorf("failed to load embedded migration files: %w", err)
-	}
-
-	m, err := migrate.NewWithSourceInstance("iofs", d, dbURL)
-	if err != nil {
-		return fmt.Errorf("failed to initialize golang-migrate instance: %w", err)
-	}
-	defer func(m *migrate.Migrate) {
-		err, _ := m.Close()
-		if err != nil {
-
-		}
-	}(m)
-
-	if err := m.Steps(-1); err != nil {
-		return fmt.Errorf("failed to rollback migration: %w", err)
-	}
-
-	logger.Info("Rolled back 1 database migration successfully")
 	return nil
 }

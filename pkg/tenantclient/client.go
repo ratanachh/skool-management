@@ -3,17 +3,20 @@ package tenantclient
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/internalhttp"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
 const (
 	tenantServiceAudience = "tenant-service"
-	requestTimeout        = 5 * time.Second
+
+	// Policies are read during sign-in, so a slow tenant-service may only delay a login this long.
+	attemptTimeout = 2 * time.Second
+	totalTimeout   = 5 * time.Second
 )
 
 // Policies are the access policies a school enforces for its own users.
@@ -22,45 +25,32 @@ type Policies struct {
 	ParentSelfRegistration bool `json:"parent_self_registration"`
 }
 
-// Client reads tenant data with a service token naming the tenant.
+// Client reads tenant data with a service token naming the tenant. Retries, timeouts and the
+// circuit breaker come from pkg/internalhttp.
 type Client struct {
-	baseURL    string
-	signer     *servicetoken.Signer
-	httpClient *http.Client
+	http *internalhttp.Client
 }
 
 // NewClient creates a Client for the tenant-service at baseURL.
-func NewClient(baseURL string, signer *servicetoken.Signer) *Client {
-	return &Client{baseURL: baseURL, signer: signer, httpClient: &http.Client{Timeout: requestTimeout}}
+func NewClient(baseURL string, signer *servicetoken.Signer, opts ...internalhttp.Option) *Client {
+	opts = append([]internalhttp.Option{internalhttp.WithTimeouts(attemptTimeout, totalTimeout)}, opts...)
+	return &Client{http: internalhttp.New(tenantServiceAudience, baseURL, signer, opts...)}
 }
 
 // GetPolicies returns a school's access policies. Callers enforcing a policy must treat an error as
 // "can't tell", never as "not required".
 func (c *Client) GetPolicies(ctx context.Context, tenantID string) (*Policies, error) {
-	token, err := c.signer.Sign(tenantServiceAudience, tenantID)
+	resp, err := c.http.Get(ctx, tenantID, "/tenant/policies", nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to authenticate call to tenant-service: %w", err)
+		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/api/v1/internal/tenant/policies", nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create tenant policies request: %w", err)
-	}
-	req.Header.Set(servicetoken.Header, token)
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("tenant-service is unreachable: %w", err)
-	}
-	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("tenant-service returned status %d for tenant policies", resp.StatusCode)
 	}
 
-	var body struct {
-		Data Policies `json:"data"`
+	var policies Policies
+	if err := resp.DecodeData(&policies); err != nil {
+		return nil, fmt.Errorf("failed to read tenant policies: %w", err)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, fmt.Errorf("failed to decode tenant policies: %w", err)
-	}
-	return &body.Data, nil
+	return &policies, nil
 }

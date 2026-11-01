@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/infrastructure"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -33,10 +32,9 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresAssessmentRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
 	outboxStore := outbox.NewStore()
-	attSvc := service.NewAttendanceService(cfg, attRepo, attRepo, outboxStore)
-	assessSvc := service.NewAssessmentService(cfg, assessRepo, attRepo, assessRepo, outboxStore)
+	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore)
+	assessSvc := service.NewAssessmentService(assessRepo, attRepo, assessRepo, outboxStore)
 
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -192,7 +190,7 @@ func TestPostgresSchoolAttendanceSummary_WithTestcontainers(t *testing.T) {
 		t.Fatalf("UpsertBatchAttendance failed: %v", err)
 	}
 
-	svc := newAttendanceServiceForTest(&config.Config{}, repo)
+	svc := newAttendanceServiceForTest(repo)
 	summary, err := svc.GetSchoolAttendanceSummary(ctx, schoolA, day)
 	if err != nil {
 		t.Fatalf("GetSchoolAttendanceSummary failed: %v", err)

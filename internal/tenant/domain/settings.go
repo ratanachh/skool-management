@@ -1,22 +1,23 @@
 package domain
 
 import (
-	"errors"
 	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrInvalidColor    = errors.New("colors must be hex values such as #2563EB")
-	ErrInvalidLogoURL  = errors.New("logo must be an uploaded asset path or an https URL")
-	ErrInvalidEmail    = errors.New("contact email is not a valid email address")
-	ErrInvalidTimezone = errors.New("timezone must be a valid IANA timezone such as Asia/Phnom_Penh")
-	ErrInvalidCurrency = errors.New("currency must be a three-letter ISO 4217 code such as USD")
-	ErrInvalidCountry  = errors.New("country must be a two-letter ISO 3166 code such as KH")
-	ErrInvalidLanguage = errors.New("default language must be en or km")
+	ErrInvalidColor    = apperr.New("colors must be hex values such as #2563EB")
+	ErrInvalidLogoURL  = apperr.New("logo must be an uploaded asset path or an https URL")
+	ErrInvalidEmail    = apperr.New("contact email is not a valid email address")
+	ErrInvalidTimezone = apperr.New("timezone must be a valid IANA timezone such as Asia/Phnom_Penh")
+	ErrInvalidCurrency = apperr.New("currency must be a three-letter ISO 4217 code such as USD")
+	ErrInvalidCountry  = apperr.New("country must be a two-letter ISO 3166 code such as KH")
+	ErrInvalidLanguage = apperr.New("default language must be en or km")
 )
 
 var (

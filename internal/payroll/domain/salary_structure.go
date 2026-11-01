@@ -1,16 +1,17 @@
 package domain
 
 import (
-	"errors"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrSalaryStructureNotFound = errors.New("salary structure not found")
-	ErrInvalidSalaryStructure  = errors.New("school_id, staff_id, and a positive base_salary are required")
-	ErrInvalidAllowanceType    = errors.New("invalid allowance type")
-	ErrInvalidDeductionType    = errors.New("invalid deduction type")
-	ErrInvalidComponentAmount  = errors.New("allowance/deduction amount must be greater than 0 (and <= 100 for a percentage deduction)")
+	ErrSalaryStructureNotFound = apperr.New("salary structure not found")
+	ErrInvalidSalaryStructure  = apperr.New("school_id, staff_id, and a positive base_salary are required")
+	ErrInvalidAllowanceType    = apperr.New("invalid allowance type")
+	ErrInvalidDeductionType    = apperr.New("invalid deduction type")
+	ErrInvalidComponentAmount  = apperr.New("allowance/deduction amount must be greater than 0 (and <= 100 for a percentage deduction)")
 )
 
 // AllowanceType categorizes a positive salary component.

@@ -1,18 +1,19 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPaymentNotFound      = errors.New("payment not found")
-	ErrInvalidPayment       = errors.New("invoice_id, tenant_id, and a positive amount are required")
-	ErrInvalidPaymentMode   = errors.New("invalid payment mode")
-	ErrPaymentExceedsDue    = errors.New("payment amount exceeds the invoice's outstanding amount due")
-	ErrInvoiceNotPayable    = errors.New("a cancelled invoice cannot accept payments")
-	ErrInvalidPaymentStatus = errors.New("invalid payment status transition")
+	ErrPaymentNotFound      = apperr.New("payment not found")
+	ErrInvalidPayment       = apperr.New("invoice_id, tenant_id, and a positive amount are required")
+	ErrInvalidPaymentMode   = apperr.New("invalid payment mode")
+	ErrPaymentExceedsDue    = apperr.New("payment amount exceeds the invoice's outstanding amount due")
+	ErrInvoiceNotPayable    = apperr.New("a cancelled invoice cannot accept payments")
+	ErrInvalidPaymentStatus = apperr.New("invalid payment status transition")
 )
 
 // PaymentMode identifies how a platform subscription payment was collected.

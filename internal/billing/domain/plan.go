@@ -1,17 +1,18 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPlanNotFound        = errors.New("subscription plan not found")
-	ErrInvalidPlan         = errors.New("plan name and academic pricing fields are required")
-	ErrInvalidPricingModel = errors.New("invalid pricing model: must be PER_STUDENT or FLAT_FEE")
-	ErrInvalidBillingCycle = errors.New("invalid billing cycle: must be MONTHLY or YEARLY")
-	ErrInvalidPlanPrice    = errors.New("plan price must be greater than 0")
+	ErrPlanNotFound        = apperr.New("subscription plan not found")
+	ErrInvalidPlan         = apperr.New("plan name and academic pricing fields are required")
+	ErrInvalidPricingModel = apperr.New("invalid pricing model: must be PER_STUDENT or FLAT_FEE")
+	ErrInvalidBillingCycle = apperr.New("invalid billing cycle: must be MONTHLY or YEARLY")
+	ErrInvalidPlanPrice    = apperr.New("plan price must be greater than 0")
 )
 
 // PricingModel defines how a subscription plan's price is computed

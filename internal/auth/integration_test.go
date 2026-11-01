@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/infrastructure"
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	authMigrations "github.com/ratanachh/skool-management/migrations/auth"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -32,7 +32,7 @@ func TestPostgresAuthIntegration_WithTestcontainers(t *testing.T) {
 	}
 	cfg := &config.Config{}
 	identityClient := newMockIdentityClient()
-	authSvc := service.NewAuthServiceWithClient(cfg, identityClient, userRepo, auditRepo, userRepo, outbox.NewStore())
+	authSvc := service.NewAuthServiceWithClient(cfg, identityClient, testTokenVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
 
 	// 1. Direct Grant Login with real PostgreSQL User Persistence
 	req := service.LoginRequestDTO{
@@ -50,7 +50,7 @@ func TestPostgresAuthIntegration_WithTestcontainers(t *testing.T) {
 	if resp.User.Username != "sarah.teacher" {
 		t.Errorf("Expected username sarah.teacher, got %s", resp.User.Username)
 	}
-	if resp.User.Role != domain.RoleTeacher {
+	if resp.User.Role != rbac.RoleTeacher {
 		t.Errorf("Expected role TEACHER, got %s", resp.User.Role)
 	}
 
@@ -72,8 +72,8 @@ func TestPostgresAuthIntegration_WithTestcontainers(t *testing.T) {
 		FirstName:   "David",
 		LastName:    "Beck",
 		Password:    "PhysicsPass2026!",
-		Role:        domain.RoleTeacher,
-		Permissions: []string{domain.PermGradesWrite},
+		Role:        rbac.RoleTeacher,
+		Permissions: []string{rbac.PermGradesWrite},
 	}
 
 	// Login as School Admin to provision user
@@ -107,11 +107,11 @@ func TestPostgresAuthIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 6. Grant Custom Permissions on real PostgreSQL (by School Admin)
-	updatedUser, err := authSvc.GrantCustomPermissions(ctx, provisioned.ID, []string{domain.PermAttendanceWrite}, adminResp.User.ID)
+	updatedUser, err := authSvc.GrantCustomPermissions(ctx, provisioned.ID, []string{rbac.PermAttendanceWrite}, adminResp.User.ID)
 	if err != nil {
 		t.Fatalf("GrantCustomPermissions failed on real postgres: %v", err)
 	}
-	if !updatedUser.HasPermission(domain.PermAttendanceWrite) {
+	if !updatedUser.HasPermission(rbac.PermAttendanceWrite) {
 		t.Errorf("Expected updated user to have PermAttendanceWrite")
 	}
 }

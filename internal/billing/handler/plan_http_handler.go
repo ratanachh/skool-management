@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/billing/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -23,7 +23,7 @@ func NewPlanHTTPHandler(svc *service.PlanService) *PlanHTTPHandler {
 }
 
 func (h *PlanHTTPHandler) RegisterRoutes(router fiber.Router) {
-	admin := middleware.RequireRole(authDomain.RoleSuperAdmin)
+	admin := middleware.RequireRole(rbac.RoleSuperAdmin)
 
 	plans := router.Group("/plans", admin)
 	plans.Post("", h.CreatePlan)
@@ -54,6 +54,8 @@ func (h *PlanHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /plans [post]
 func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -65,7 +67,7 @@ func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
 	}
 	plan, err := h.svc.CreatePlan(ctx, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, plan)
 }
@@ -77,6 +79,7 @@ func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active plans"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /plans [get]
 func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -84,7 +87,7 @@ func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListPlans(ctx, c.QueryBool("active_only", false))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -97,6 +100,7 @@ func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [get]
 func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -104,7 +108,7 @@ func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
 
 	plan, err := h.svc.GetPlan(ctx, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, plan)
 }
@@ -119,6 +123,8 @@ func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [put]
 func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -130,7 +136,7 @@ func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
 	}
 	plan, err := h.svc.UpdatePlan(ctx, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, plan)
 }
@@ -143,13 +149,14 @@ func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [delete]
 func (h *PlanHTTPHandler) DeletePlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeletePlan(ctx, c.Params("id")); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"deleted": true})
 }
@@ -168,6 +175,8 @@ func (h *PlanHTTPHandler) DeletePlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /coupons [post]
 func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -179,7 +188,7 @@ func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
 	}
 	coupon, err := h.svc.CreateCoupon(ctx, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, coupon)
 }
@@ -191,6 +200,7 @@ func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active coupons"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /coupons [get]
 func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -198,7 +208,7 @@ func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
 
 	list, err := h.svc.ListCoupons(ctx, c.QueryBool("active_only", false))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -211,6 +221,7 @@ func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{code} [get]
 func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -218,7 +229,7 @@ func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
 
 	coupon, err := h.svc.GetCouponByCode(ctx, c.Params("code"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, coupon)
 }
@@ -233,6 +244,8 @@ func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [put]
 func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -244,7 +257,7 @@ func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
 	}
 	coupon, err := h.svc.UpdateCoupon(ctx, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, coupon)
 }
@@ -257,13 +270,14 @@ func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [delete]
 func (h *PlanHTTPHandler) DeleteCoupon(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteCoupon(ctx, c.Params("id")); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"deleted": true})
 }

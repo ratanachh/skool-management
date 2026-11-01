@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -21,7 +21,7 @@ func NewSalaryHTTPHandler(svc *service.SalaryService) *SalaryHTTPHandler {
 }
 
 func (h *SalaryHTTPHandler) RegisterRoutes(router fiber.Router) {
-	admin := middleware.RequireRole(authDomain.RoleSchoolAdmin)
+	admin := middleware.RequireRole(rbac.RoleSchoolAdmin)
 
 	salaries := router.Group("/salary-structures", admin)
 	salaries.Post("", h.CreateSalaryStructure)
@@ -29,11 +29,6 @@ func (h *SalaryHTTPHandler) RegisterRoutes(router fiber.Router) {
 	salaries.Get("/:id", h.GetSalaryStructure)
 	salaries.Put("/:id", h.UpdateSalaryStructure)
 	salaries.Delete("/:id", h.DeleteSalaryStructure)
-}
-
-func callerSchoolID(c *fiber.Ctx) string {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	return schoolID
 }
 
 // CreateSalaryStructure godoc
@@ -46,9 +41,11 @@ func callerSchoolID(c *fiber.Ctx) string {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures [post]
 func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -58,7 +55,7 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 	}
 	ss, err := h.svc.CreateSalaryStructure(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, ss)
 }
@@ -71,15 +68,16 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active structures"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures [get]
 func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListSalaryStructures(ctx, schoolID, c.Query("staff_id"), c.QueryBool("active_only", false))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -92,15 +90,16 @@ func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [get]
 func (h *SalaryHTTPHandler) GetSalaryStructure(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	ss, err := h.svc.GetSalaryStructure(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, ss)
 }
@@ -115,9 +114,11 @@ func (h *SalaryHTTPHandler) GetSalaryStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [put]
 func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -127,7 +128,7 @@ func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 	}
 	ss, err := h.svc.UpdateSalaryStructure(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, ss)
 }
@@ -140,14 +141,15 @@ func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [delete]
 func (h *SalaryHTTPHandler) DeleteSalaryStructure(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	if err := h.svc.DeleteSalaryStructure(ctx, schoolID, c.Params("id")); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"deleted": true})
 }

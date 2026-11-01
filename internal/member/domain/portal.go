@@ -1,19 +1,20 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrLeaveRequestNotFound    = errors.New("student leave request not found")
-	ErrInvalidLeaveRequest     = errors.New("student_id, start_date, end_date, and reason are required")
-	ErrInvalidLeaveReview      = errors.New("review status must be APPROVED or REJECTED")
-	ErrPTMAppointmentNotFound  = errors.New("parent-teacher meeting appointment not found")
-	ErrInvalidPTMRequest       = errors.New("student_id, staff_id, and requested_at are required")
-	ErrInvalidPTMReview        = errors.New("review status must be CONFIRMED, DECLINED, or COMPLETED")
-	ErrNotAuthorizedForStudent = errors.New("caller is not authorized to access this student's records")
+	ErrLeaveRequestNotFound    = apperr.New("student leave request not found")
+	ErrInvalidLeaveRequest     = apperr.New("student_id, start_date, end_date, and reason are required")
+	ErrInvalidLeaveReview      = apperr.New("review status must be APPROVED or REJECTED")
+	ErrPTMAppointmentNotFound  = apperr.New("parent-teacher meeting appointment not found")
+	ErrInvalidPTMRequest       = apperr.New("student_id, staff_id, and requested_at are required")
+	ErrInvalidPTMReview        = apperr.New("review status must be CONFIRMED, DECLINED, or COMPLETED")
+	ErrNotAuthorizedForStudent = apperr.New("caller is not authorized to access this student's records")
 )
 
 // LeaveRequestStatus represents the lifecycle state of a student leave / absence excuse request

@@ -10,8 +10,7 @@ import (
 //
 // This exists because Zitadel's instance-resolution middleware matches an incoming request
 // against the instance's registered ExternalDomain by HTTP Host header — not by whatever
-// docker-network hostname was actually used to reach the container. Confirmed empirically this
-// session: renaming the Zitadel service from "zitadel" to "zitadel-api" in docker-compose.yml
+// docker-network hostname was actually used to reach the container. Verified against a live instance: renaming the Zitadel service from "zitadel" to "zitadel-api" in docker-compose.yml
 // broke every internal caller with "Instance not found", even on a freshly bootstrapped instance
 // with identical config and even when a throwaway container was named exactly "zitadel" again —
 // a fresh instance's projections.instance_domains table only ever contains the literal

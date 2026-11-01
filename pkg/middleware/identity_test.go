@@ -9,9 +9,9 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
@@ -19,8 +19,8 @@ const identityTestSecret = "identity-test-internal-service-secret-0123456789"
 
 // zitadelLikeToken is a bearer token shaped like a real Zitadel access token: a subject and
 // project roles, but no tenant, email or name.
-func zitadelLikeToken(userID string, role domain.Role) string {
-	claims := iamclaims.TokenClaims{UserID: userID, RealmAccess: iamclaims.RealmAccess{Roles: []string{string(role)}}}
+func zitadelLikeToken(userID string, role rbac.Role) string {
+	claims := iamclaims.TokenClaims{UserID: userID, Roles: []string{string(role)}}
 	s, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(mockSigningSecret))
 	return "Bearer " + s
 }
@@ -52,7 +52,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		UserID: "kc-sarah.teacher", Email: "sarah.jenkins@greenwood.edu", Name: "Sarah Jenkins",
 		TenantID: "tenant-greenwood-uuid-001", TenantSubdomain: "greenwood",
 	}
-	sarahToken := zitadelLikeToken("kc-sarah.teacher", domain.RoleTeacher)
+	sarahToken := zitadelLikeToken("kc-sarah.teacher", rbac.RoleTeacher)
 	serviceToken, err := gateway.Sign("member-service", "tenant-greenwood-uuid-001")
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +96,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		{
 			name:       "token claims fill in when there is no assertion",
 			path:       "/api/v1/things",
-			headers:    map[string]string{"Authorization": generateMockBearerToken(domain.RoleTeacher, "sarah.teacher")},
+			headers:    map[string]string{"Authorization": generateMockBearerToken(rbac.RoleTeacher, "sarah.teacher")},
 			wantStatus: 200,
 			want: map[string]string{
 				"user_id": "kc-sarah.teacher", "user_role": "TEACHER", "user_email": "sarah.teacher@greenwood.edu",
@@ -107,7 +107,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 			name: "super admin's tenant choice comes through the assertion",
 			path: "/api/v1/things",
 			headers: map[string]string{
-				"Authorization":            zitadelLikeToken("kc-root", domain.RoleSuperAdmin),
+				"Authorization":            zitadelLikeToken("kc-root", rbac.RoleSuperAdmin),
 				servicetoken.GatewayHeader: assert(gateway, "member-service", servicetoken.Identity{UserID: "kc-root", TenantID: "tenant-picked"}),
 			},
 			wantStatus: 200,
@@ -116,7 +116,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		{
 			name:       "assertion for a different user than the token is rejected",
 			path:       "/api/v1/things",
-			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", domain.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", rbac.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
 			wantStatus: 401,
 		},
 		{
@@ -124,6 +124,25 @@ func TestUserIdentityMiddleware(t *testing.T) {
 			path:       "/api/v1/things",
 			headers:    map[string]string{"Authorization": sarahToken, "X-User-ID": "kc-superadmin"},
 			wantStatus: 401,
+		},
+		{
+			name:       "valid token without a role is forbidden",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-no-role", rbac.Role(""))},
+			wantStatus: 403,
+		},
+		{
+			name:       "valid token with an unknown role is forbidden",
+			path:       "/api/v1/things",
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-wizard", rbac.Role("WIZARD"))},
+			wantStatus: 403,
+		},
+		{
+			name:       "public route with a role-less token continues anonymously",
+			path:       "/api/v1/auth/login",
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-no-role", rbac.Role(""))},
+			wantStatus: 200,
+			want:       map[string]string{},
 		},
 		{
 			name:       "forged token is rejected",
@@ -191,7 +210,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		{
 			name:       "public route with a mismatched assertion continues anonymously",
 			path:       "/api/v1/auth/login",
-			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", domain.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
+			headers:    map[string]string{"Authorization": zitadelLikeToken("kc-mallory", rbac.RoleTeacher), servicetoken.GatewayHeader: assert(gateway, "member-service", sarah)},
 			wantStatus: 200,
 			want:       map[string]string{},
 		},

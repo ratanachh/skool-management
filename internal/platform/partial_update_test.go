@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	"github.com/ratanachh/skool-management/internal/platform/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -93,7 +92,7 @@ func TestUpdateSettings_OnlyChangesSentSections(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newMockPlatformRepository()
-			svc := newPlatformServiceForTest(&config.Config{}, repo)
+			svc := newPlatformServiceForTest(repo)
 			ctx := context.Background()
 			if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
 				t.Fatal(err)
@@ -119,7 +118,7 @@ func TestUpdateSettings_ValidatesMergedResult(t *testing.T) {
 
 	t.Run("sent section that is invalid is rejected and nothing is saved", func(t *testing.T) {
 		repo := newMockPlatformRepository()
-		svc := newPlatformServiceForTest(&config.Config{}, repo)
+		svc := newPlatformServiceForTest(repo)
 		_ = svc.SyncInitialPlatformSettings(ctx)
 		before := storedSettings(t, repo)
 
@@ -134,7 +133,7 @@ func TestUpdateSettings_ValidatesMergedResult(t *testing.T) {
 
 	t.Run("first save with nothing stored still needs localization", func(t *testing.T) {
 		repo := newMockPlatformRepository()
-		svc := newPlatformServiceForTest(&config.Config{}, repo)
+		svc := newPlatformServiceForTest(repo)
 		_, err := svc.UpdateSettings(ctx, service.UpdatePlatformSettingsDTO{General: &domain.GeneralConfig{PlatformName: "X"}}, "admin", "Admin")
 		if !errors.Is(err, domain.ErrInvalidLocalization) {
 			t.Fatalf("err = %v, want ErrInvalidLocalization", err)
@@ -153,7 +152,7 @@ func TestUpdateSettings_PartialUpdateOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.NewPlatformService(&config.Config{}, repo, repo, outbox.NewStore())
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore())
 	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
 		t.Fatal(err)
 	}

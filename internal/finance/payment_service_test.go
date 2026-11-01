@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 func seedInvoice(t *testing.T, repo *mockFinanceRepository, amountPaid float64) *domain.Invoice {
@@ -36,7 +35,7 @@ func seedInvoice(t *testing.T, repo *mockFinanceRepository, amountPaid float64) 
 
 func TestPaymentService_RecordOfflinePayment(t *testing.T) {
 	repo := newMockFinanceRepository()
-	svc := service.NewPaymentService(&config.Config{}, repo, newTxRunner(repo), newOutboxAppender())
+	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
 	ctx := context.Background()
 	inv := seedInvoice(t, repo, 0)
 
@@ -97,7 +96,7 @@ func TestPaymentService_RecordOfflinePayment(t *testing.T) {
 
 func TestPaymentService_OnlinePaymentLifecycle(t *testing.T) {
 	repo := newMockFinanceRepository()
-	svc := service.NewPaymentService(&config.Config{}, repo, newTxRunner(repo), newOutboxAppender())
+	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
 	ctx := context.Background()
 
 	t.Run("happy - initiate then confirm applies the payment", func(t *testing.T) {
@@ -185,7 +184,7 @@ func TestPaymentService_OnlinePaymentLifecycle(t *testing.T) {
 
 func TestPaymentService_SendReminder(t *testing.T) {
 	repo := newMockFinanceRepository()
-	svc := service.NewPaymentService(&config.Config{}, repo, newTxRunner(repo), newOutboxAppender())
+	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
 	ctx := context.Background()
 	inv := seedInvoice(t, repo, 0)
 

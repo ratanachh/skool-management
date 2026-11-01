@@ -4,14 +4,13 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
@@ -146,15 +145,13 @@ type OutboxAppender interface {
 }
 
 type AcademicService struct {
-	cfg    *config.Config
 	repo   domain.AcademicRepository
 	txs    TxRunner
 	outbox OutboxAppender
 }
 
-func NewAcademicService(cfg *config.Config, repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender) *AcademicService {
+func NewAcademicService(repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender) *AcademicService {
 	return &AcademicService{
-		cfg:    cfg,
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,
@@ -580,7 +577,7 @@ func (s *AcademicService) ListClassSubjectMappings(ctx context.Context, schoolID
 
 func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID string, dto AssignClassSubjectDTO) (*domain.ClassSubjectMapping, error) {
 	if dto.ClassID == "" || dto.SubjectID == "" {
-		return nil, errors.New("class_id and subject_id are required")
+		return nil, apperr.New("class_id and subject_id are required")
 	}
 
 	mapping := &domain.ClassSubjectMapping{
@@ -773,13 +770,13 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto A
 	if conflict != nil && conflict.HasConflict {
 		switch conflict.ConflictType {
 		case "TEACHER":
-			return nil, fmt.Errorf("%w: %s", domain.ErrTeacherConflict, conflict.Message)
+			return nil, apperr.WithDetail(domain.ErrTeacherConflict, conflict.Message)
 		case "ROOM":
-			return nil, fmt.Errorf("%w: %s", domain.ErrRoomConflict, conflict.Message)
+			return nil, apperr.WithDetail(domain.ErrRoomConflict, conflict.Message)
 		case "CLASS":
-			return nil, fmt.Errorf("%w: %s", domain.ErrClassSlotConflict, conflict.Message)
+			return nil, apperr.WithDetail(domain.ErrClassSlotConflict, conflict.Message)
 		default:
-			return nil, fmt.Errorf("scheduling conflict detected: %s", conflict.Message)
+			return nil, apperr.Newf("scheduling conflict detected: %s", conflict.Message)
 		}
 	}
 

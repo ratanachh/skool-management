@@ -52,8 +52,8 @@ func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	outboxStore := outbox.NewStore()
-	salarySvc := service.NewSalaryService(nil, repo, memberRepo, repo, outboxStore)
-	payrollSvc := service.NewPayrollService(nil, repo, memberRepo, repo, outboxStore)
+	salarySvc := service.NewSalaryService(repo, memberRepo, repo, outboxStore)
+	payrollSvc := service.NewPayrollService(repo, memberRepo, repo, outboxStore)
 
 	// Salary structures: JSONB round trip + one-active-per-staff supersession.
 	ss, err := salarySvc.CreateSalaryStructure(ctx, schoolID, service.CreateSalaryStructureDTO{

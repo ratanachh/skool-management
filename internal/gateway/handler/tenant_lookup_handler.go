@@ -50,7 +50,7 @@ func (h *TenantLookupHandler) Lookup(c *fiber.Ctx) error {
 	case err == nil:
 		return response.Success(c, tenant)
 	case errors.Is(err, service.ErrSubdomainRequired):
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.Error(c, fiber.StatusBadRequest, service.ErrSubdomainRequired.Error())
 	case errors.Is(err, service.ErrTenantNotFound):
 		return response.Error(c, fiber.StatusNotFound, "School subdomain not found")
 	default:

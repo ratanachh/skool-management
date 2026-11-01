@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -27,16 +27,16 @@ func NewPortalHTTPHandler(invoiceSvc *service.InvoiceService, paymentSvc *servic
 }
 
 func (h *PortalHTTPHandler) RegisterRoutes(router fiber.Router) {
-	router.Get("/student/invoices", middleware.RequireRole(authDomain.RoleStudent), h.ListMyInvoices)
-	router.Get("/student/invoices/:invoiceId", middleware.RequireRole(authDomain.RoleStudent), h.GetMyInvoice)
+	router.Get("/student/invoices", middleware.RequireRole(rbac.RoleStudent), h.ListMyInvoices)
+	router.Get("/student/invoices/:invoiceId", middleware.RequireRole(rbac.RoleStudent), h.GetMyInvoice)
 
-	router.Get("/parent/children/:studentId/invoices", middleware.RequireRole(authDomain.RoleParent), h.ListChildInvoices)
-	router.Get("/parent/children/:studentId/invoices/:invoiceId", middleware.RequireRole(authDomain.RoleParent), h.GetChildInvoice)
+	router.Get("/parent/children/:studentId/invoices", middleware.RequireRole(rbac.RoleParent), h.ListChildInvoices)
+	router.Get("/parent/children/:studentId/invoices/:invoiceId", middleware.RequireRole(rbac.RoleParent), h.GetChildInvoice)
 }
 
 func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
-	schoolID = schoolIDFromCtx(c)
-	userID, _ = c.Locals("user_id").(string)
+	schoolID = middleware.TenantID(c)
+	userID = middleware.UserID(c)
 	return schoolID, userID
 }
 
@@ -65,6 +65,7 @@ func accessErrorStatus(err error) int {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/invoices [get]
 func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -73,11 +74,11 @@ func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	list, err := h.invoiceSvc.ListInvoices(ctx, schoolID, studentID, "", c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -91,6 +92,7 @@ func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/invoices/{invoiceId} [get]
 func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -99,7 +101,7 @@ func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondInvoiceIfOwnedBy(c, ctx, schoolID, studentID)
 }
@@ -118,6 +120,7 @@ func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/invoices [get]
 func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -126,11 +129,11 @@ func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	list, err := h.invoiceSvc.ListInvoices(ctx, schoolID, studentID, "", c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -145,6 +148,7 @@ func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/invoices/{invoiceId} [get]
 func (h *PortalHTTPHandler) GetChildInvoice(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -153,7 +157,7 @@ func (h *PortalHTTPHandler) GetChildInvoice(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondInvoiceIfOwnedBy(c, ctx, schoolID, studentID)
 }
@@ -167,7 +171,7 @@ func (h *PortalHTTPHandler) resolveOwnStudentID(ctx context.Context, schoolID st
 	if err != nil {
 		return "", err
 	}
-	if authorized.Role != "STUDENT" || len(authorized.StudentIDs) == 0 {
+	if authorized.Role != string(rbac.RoleStudent) || len(authorized.StudentIDs) == 0 {
 		return "", memberclient.ErrAccessDenied
 	}
 	return authorized.StudentIDs[0], nil
@@ -183,7 +187,7 @@ func (h *PortalHTTPHandler) verifyChildAccess(ctx context.Context, schoolID stri
 func (h *PortalHTTPHandler) respondInvoiceIfOwnedBy(c *fiber.Ctx, ctx context.Context, schoolID string, studentID string) error {
 	inv, err := h.invoiceSvc.GetInvoice(ctx, schoolID, c.Params("invoiceId"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	if inv.StudentID != studentID {
 		return response.Error(c, fiber.StatusForbidden, "invoice does not belong to this student")

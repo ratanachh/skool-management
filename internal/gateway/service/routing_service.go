@@ -104,15 +104,11 @@ type RoutingService struct {
 }
 
 func NewRoutingService(cfg *config.Config) *RoutingService {
-	memberURL := cfg.Services.MemberService.TargetURL("127.0.0.1", 8084)
-	if cfg.Services.MemberService.Host == "" && cfg.Services.MemberService.Port == 0 && cfg.Services.PeopleService.Port != 0 {
-		memberURL = cfg.Services.PeopleService.TargetURL("127.0.0.1", 8084)
-	}
 	return &RoutingService{baseURLs: map[ServiceName]string{
 		ServiceAuth:         cfg.Services.AuthService.TargetURL("127.0.0.1", 8081),
 		ServiceTenant:       cfg.Services.TenantService.TargetURL("127.0.0.1", 8082),
 		ServiceAcademic:     cfg.Services.AcademicService.TargetURL("127.0.0.1", 8083),
-		ServiceMember:       memberURL,
+		ServiceMember:       cfg.Services.MemberService.TargetURL("127.0.0.1", 8084),
 		ServiceAssessment:   cfg.Services.AssessmentService.TargetURL("127.0.0.1", 8085),
 		ServiceNotification: cfg.Services.NotificationService.TargetURL("127.0.0.1", 8086),
 		ServiceFinance:      cfg.Services.FinanceService.TargetURL("127.0.0.1", 8087),

@@ -10,7 +10,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"go.uber.org/zap"
@@ -60,7 +59,6 @@ type ChangePlanResult struct {
 // -------------------------------------------------------------
 
 type SubscriptionService struct {
-	cfg          *config.Config
 	repo         domain.BillingRepository
 	tenantSvc    *tenantService.TenantService
 	memberClient *memberclient.Client
@@ -68,8 +66,8 @@ type SubscriptionService struct {
 	outbox       OutboxAppender
 }
 
-func NewSubscriptionService(cfg *config.Config, repo domain.BillingRepository, tenantSvc *tenantService.TenantService, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *SubscriptionService {
-	return &SubscriptionService{cfg: cfg, repo: repo, tenantSvc: tenantSvc, memberClient: memberClient, txs: txs, outbox: outboxStore}
+func NewSubscriptionService(repo domain.BillingRepository, tenantSvc *tenantService.TenantService, memberClient *memberclient.Client, txs TxRunner, outboxStore OutboxAppender) *SubscriptionService {
+	return &SubscriptionService{repo: repo, tenantSvc: tenantSvc, memberClient: memberClient, txs: txs, outbox: outboxStore}
 }
 
 // CreateSubscription starts a tenant on a plan. If TrialDays > 0 the subscription starts TRIALING

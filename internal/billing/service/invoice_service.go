@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // CancelInvoiceDTO carries the reason a platform invoice is being voided.
@@ -19,14 +18,13 @@ type CancelInvoiceDTO struct {
 // cancellation. Generation lives on SubscriptionService, which owns the billing-cycle lifecycle
 // that invoices are a product of.
 type InvoiceService struct {
-	cfg    *config.Config
 	repo   domain.BillingRepository
 	txs    TxRunner
 	outbox OutboxAppender
 }
 
-func NewInvoiceService(cfg *config.Config, repo domain.BillingRepository, txs TxRunner, outboxStore OutboxAppender) *InvoiceService {
-	return &InvoiceService{cfg: cfg, repo: repo, txs: txs, outbox: outboxStore}
+func NewInvoiceService(repo domain.BillingRepository, txs TxRunner, outboxStore OutboxAppender) *InvoiceService {
+	return &InvoiceService{repo: repo, txs: txs, outbox: outboxStore}
 }
 
 // GetInvoice returns a single platform invoice, auto-refreshing its OVERDUE status as of now

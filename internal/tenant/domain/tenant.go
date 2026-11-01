@@ -1,20 +1,21 @@
 package domain
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrInvalidSubdomain      = errors.New("subdomain must be 3-63 characters, alphanumeric and hyphens only")
-	ErrSubdomainAlreadyTaken = errors.New("subdomain is already registered")
-	ErrTenantNotFound        = errors.New("tenant not found")
-	ErrQuotaExceeded         = errors.New("tenant quota limit exceeded for current subscription plan")
-	ErrInvalidStatusChange   = errors.New("invalid tenant status transition")
-	ErrInvalidOnboardingStep = errors.New("invalid onboarding step")
+	ErrInvalidSubdomain      = apperr.New("subdomain must be 3-63 characters, alphanumeric and hyphens only")
+	ErrSubdomainAlreadyTaken = apperr.New("subdomain is already registered")
+	ErrTenantNotFound        = apperr.New("tenant not found")
+	ErrQuotaExceeded         = apperr.New("tenant quota limit exceeded for current subscription plan")
+	ErrInvalidStatusChange   = apperr.New("invalid tenant status transition")
+	ErrInvalidOnboardingStep = apperr.New("invalid onboarding step")
 )
 
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)
@@ -105,10 +106,10 @@ func (t *SchoolTenant) Public() PublicTenant {
 // Validate performs structural domain validation on a tenant
 func (t *SchoolTenant) Validate() error {
 	if strings.TrimSpace(t.Name) == "" {
-		return errors.New("school name is required")
+		return apperr.New("school name is required")
 	}
 	if strings.TrimSpace(t.Email) == "" {
-		return errors.New("official admin email is required")
+		return apperr.New("official admin email is required")
 	}
 	t.Subdomain = strings.ToLower(strings.TrimSpace(t.Subdomain))
 	if !subdomainRegex.MatchString(t.Subdomain) {

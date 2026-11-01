@@ -64,9 +64,6 @@ type Client interface {
 
 	// AbortMultipart cancels a multipart upload session and purges uploaded chunks.
 	AbortMultipart(ctx context.Context, bucket string, objectKey string, uploadID string) error
-
-	// EnsureBuckets checks and creates the specified buckets if they do not exist.
-	EnsureBuckets(ctx context.Context, buckets ...string) error
 }
 
 // BuildPublicKey constructs an object key adhering to:

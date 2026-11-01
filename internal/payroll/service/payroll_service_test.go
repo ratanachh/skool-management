@@ -266,8 +266,8 @@ func newFixture(t *testing.T) *fixture {
 	txs := &fakeTxRunner{repo: repo}
 	return &fixture{
 		repo: repo, members: members, outbox: outboxMock,
-		salary:  service.NewSalaryService(nil, repo, members, txs, outboxMock),
-		payroll: service.NewPayrollService(nil, repo, members, txs, outboxMock),
+		salary:  service.NewSalaryService(repo, members, txs, outboxMock),
+		payroll: service.NewPayrollService(repo, members, txs, outboxMock),
 	}
 }
 

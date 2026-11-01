@@ -100,10 +100,6 @@ func (m *mockStorageClient) AbortMultipart(ctx context.Context, bucket string, o
 	return nil
 }
 
-func (m *mockStorageClient) EnsureBuckets(ctx context.Context, buckets ...string) error {
-	return nil
-}
-
 func setupTestApp(mockCli *mockStorageClient, authTenantID string) *fiber.App {
 	app := fiber.New()
 	assetSvc := service.NewAssetService(mockCli, service.AssetServiceConfig{

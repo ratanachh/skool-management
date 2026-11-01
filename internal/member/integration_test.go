@@ -10,7 +10,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -29,8 +28,7 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresMemberRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
-	svc := service.NewMemberService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// 1. Seed Initial Staff & Students
@@ -195,8 +193,7 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresMemberRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
-	svc := service.NewMemberService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// 1. Admit a student with a linked user account and a guardian, in real Postgres
@@ -429,7 +426,7 @@ func TestPostgresGuardianClaim_WithTestcontainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to initialize repository: %v", err)
 	}
-	svc := service.NewMemberService(&config.Config{}, repo, repo, outbox.NewStore())
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
 
 	const schoolA, schoolB = "claim-school-a", "claim-school-b"
 	birth := time.Date(2012, 5, 1, 0, 0, 0, 0, time.UTC)

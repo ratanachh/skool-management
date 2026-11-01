@@ -18,8 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // ErrDisabled is returned by Send when no SMTP host is configured.
@@ -34,12 +32,24 @@ type Message struct {
 	HTMLBody string
 }
 
-// SMTPMailer sends Messages through one SMTP server.
-type SMTPMailer struct {
-	cfg config.SMTPConfig
+// Config locates one SMTP server and the sender identity. An empty Host disables sending.
+type Config struct {
+	Host        string
+	Port        int
+	Username    string
+	Password    string
+	FromAddress string
+	FromName    string
+	// StartTLS requires upgrading the connection with STARTTLS before authenticating.
+	StartTLS bool
 }
 
-func NewSMTPMailer(cfg config.SMTPConfig) *SMTPMailer {
+// SMTPMailer sends Messages through one SMTP server.
+type SMTPMailer struct {
+	cfg Config
+}
+
+func NewSMTPMailer(cfg Config) *SMTPMailer {
 	return &SMTPMailer{cfg: cfg}
 }
 

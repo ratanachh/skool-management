@@ -18,6 +18,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // mockTxRunner runs fn directly against the wrapped domain.UserRepository with a nil pgx.Tx —
@@ -55,7 +56,21 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 // newAuthServiceForTest wires an AuthService against the given repos with no-frills tx/outbox
 // mocks, for tests that only care about repository-visible side effects.
 func newAuthServiceForTest(cfg *config.Config, identityClient service.IdentityClient, userRepo domain.UserRepository, auditRepo domain.AuditLogRepository) *service.AuthService {
-	return service.NewAuthServiceWithClient(cfg, identityClient, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, &mockOutboxAppender{})
+	return service.NewAuthServiceWithClient(cfg, identityClient, testTokenVerifier{}, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, &mockOutboxAppender{})
+}
+
+// testTokenVerifier checks what mockIdentityClient signs, as the real verifier checks Zitadel's keys.
+type testTokenVerifier struct{}
+
+func (testTokenVerifier) Verify(_ context.Context, tokenString string) (*iamclaims.TokenClaims, error) {
+	claims := &iamclaims.TokenClaims{}
+	_, err := jwt.ParseWithClaims(strings.TrimPrefix(tokenString, "Bearer "), claims, func(*jwt.Token) (any, error) {
+		return []byte("test-mock-secret-key-123456789012"), nil
+	}, jwt.WithValidMethods([]string{"HS256"}))
+	if err != nil {
+		return nil, err
+	}
+	return claims, nil
 }
 
 // mockTOTPCode is the only authenticator code mockIdentityClient accepts.
@@ -63,9 +78,10 @@ const mockTOTPCode = "123456"
 
 // mockIdentityClient mocks the IAM provider client for isolated unit testing
 type mockIdentityClient struct {
-	totpEnrolled map[string]bool
-	mu           sync.RWMutex
-	users        map[string]string // username -> externalID
+	ensureUserErr error
+	totpEnrolled  map[string]bool
+	mu            sync.RWMutex
+	users         map[string]string // username -> externalID
 
 	// Password flows (see password_test.go).
 	resetRequests     []resetRequest
@@ -107,19 +123,16 @@ func (m *mockIdentityClient) LoginDirectGrant(ctx context.Context, username, pas
 		Name:            username,
 		TenantID:        "tenant-greenwood-uuid-001",
 		TenantSubdomain: "greenwood",
-		RealmAccess: iamclaims.RealmAccess{
-			Roles: []string{role},
-		},
+		Roles:           []string{role},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	tokenString, _ := token.SignedString([]byte("test-mock-secret-key-123456789012"))
 
 	return &iamclaims.TokenResponse{
-		AccessToken:      tokenString,
-		RefreshToken:     fmt.Sprintf("mock.refresh.%s", username),
-		ExpiresIn:        3600,
-		RefreshExpiresIn: 86400,
-		TokenType:        "Bearer",
+		AccessToken:  tokenString,
+		RefreshToken: fmt.Sprintf("mock.refresh.%s", username),
+		ExpiresIn:    3600,
+		TokenType:    "Bearer",
 	}, nil
 }
 
@@ -150,6 +163,9 @@ func (m *mockIdentityClient) CheckTOTP(ctx context.Context, userID string, code 
 	return nil
 }
 
+func (m *mockIdentityClient) SetCustomPermissions(ctx context.Context, userID string, permissions []string) error {
+	return nil
+}
 func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -174,23 +190,23 @@ func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken stri
 		Name:            username,
 		TenantID:        "tenant-greenwood-uuid-001",
 		TenantSubdomain: "greenwood",
-		RealmAccess: iamclaims.RealmAccess{
-			Roles: []string{"TEACHER"},
-		},
+		Roles:           []string{"TEACHER"},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	tokenString, _ := token.SignedString([]byte("test-mock-secret-key-123456789012"))
 
 	return &iamclaims.TokenResponse{
-		AccessToken:      tokenString,
-		RefreshToken:     refreshToken,
-		ExpiresIn:        3600,
-		RefreshExpiresIn: 86400,
-		TokenType:        "Bearer",
+		AccessToken:  tokenString,
+		RefreshToken: refreshToken,
+		ExpiresIn:    3600,
+		TokenType:    "Bearer",
 	}, nil
 }
 
 func (m *mockIdentityClient) EnsureUser(ctx context.Context, username, email, firstName, lastName, password string, role string, attributes map[string]any) (string, error) {
+	if m.ensureUserErr != nil {
+		return "", m.ensureUserErr
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if id, exists := m.users[username]; exists {
@@ -270,7 +286,7 @@ func newMockUserRepository() *mockUserRepository {
 		Username:   "superadmin",
 		Email:      "superadmin@skoolsaas.com",
 		FullName:   "Global Administrator",
-		Role:       domain.RoleSuperAdmin,
+		Role:       rbac.RoleSuperAdmin,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -282,7 +298,7 @@ func newMockUserRepository() *mockUserRepository {
 		Username:   "greenwood.admin",
 		Email:      "principal@greenwood.edu",
 		FullName:   "Robert Greenwood",
-		Role:       domain.RoleSchoolAdmin,
+		Role:       rbac.RoleSchoolAdmin,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -294,7 +310,7 @@ func newMockUserRepository() *mockUserRepository {
 		Username:   "sarah.teacher",
 		Email:      "sarah.jenkins@greenwood.edu",
 		FullName:   "Sarah Jenkins",
-		Role:       domain.RoleTeacher,
+		Role:       rbac.RoleTeacher,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -306,7 +322,7 @@ func newMockUserRepository() *mockUserRepository {
 		Username:   "alex.student",
 		Email:      "alex.morgan@student.greenwood.edu",
 		FullName:   "Alex Morgan",
-		Role:       domain.RoleStudent,
+		Role:       rbac.RoleStudent,
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
@@ -434,14 +450,14 @@ func (m *mockAuditLogRepository) ListByTenant(ctx context.Context, tenantID stri
 }
 
 func TestRBACPermissionMatrix(t *testing.T) {
-	superAdmin := &domain.UserAccount{Role: domain.RoleSuperAdmin}
+	superAdmin := &domain.UserAccount{Role: rbac.RoleSuperAdmin}
 	teacher := &domain.UserAccount{
-		Role: domain.RoleTeacher,
+		Role: rbac.RoleTeacher,
 		CustomPermissions: []string{
-			domain.PermSettingsWrite, // Custom override
+			rbac.PermSettingsWrite, // Custom override
 		},
 	}
-	student := &domain.UserAccount{Role: domain.RoleStudent}
+	student := &domain.UserAccount{Role: rbac.RoleStudent}
 
 	tests := []struct {
 		name       string
@@ -449,15 +465,15 @@ func TestRBACPermissionMatrix(t *testing.T) {
 		permission string
 		expected   bool
 	}{
-		{"superadmin has tenant write", superAdmin, domain.PermTenantWrite, true},
+		{"superadmin has tenant write", superAdmin, rbac.PermTenantWrite, true},
 		{"superadmin has all permissions", superAdmin, "non_existent:action", true},
-		{"teacher has grades write", teacher, domain.PermGradesWrite, true},
-		{"teacher has attendance write", teacher, domain.PermAttendanceWrite, true},
-		{"teacher has custom settings write", teacher, domain.PermSettingsWrite, true},
-		{"teacher cannot delete tenants", teacher, domain.PermTenantDelete, false},
-		{"student has academic read", student, domain.PermAcademicRead, true},
-		{"student cannot write grades", student, domain.PermGradesWrite, false},
-		{"student cannot write attendance", student, domain.PermAttendanceWrite, false},
+		{"teacher has grades write", teacher, rbac.PermGradesWrite, true},
+		{"teacher has attendance write", teacher, rbac.PermAttendanceWrite, true},
+		{"teacher has custom settings write", teacher, rbac.PermSettingsWrite, true},
+		{"teacher cannot delete tenants", teacher, rbac.PermTenantDelete, false},
+		{"student has academic read", student, rbac.PermAcademicRead, true},
+		{"student cannot write grades", student, rbac.PermGradesWrite, false},
+		{"student cannot write attendance", student, rbac.PermAttendanceWrite, false},
 	}
 
 	for _, tt := range tests {
@@ -483,7 +499,7 @@ func TestDirectGrantLoginAndAuditTrail(t *testing.T) {
 		name      string
 		req       service.LoginRequestDTO
 		wantErr   bool
-		checkRole domain.Role
+		checkRole rbac.Role
 	}{
 		{
 			name: "login with seeded teacher account",
@@ -494,7 +510,7 @@ func TestDirectGrantLoginAndAuditTrail(t *testing.T) {
 				Subdomain: "greenwood",
 			},
 			wantErr:   false,
-			checkRole: domain.RoleTeacher,
+			checkRole: rbac.RoleTeacher,
 		},
 		{
 			name: "login with seeded student account",
@@ -505,7 +521,7 @@ func TestDirectGrantLoginAndAuditTrail(t *testing.T) {
 				Subdomain: "greenwood",
 			},
 			wantErr:   false,
-			checkRole: domain.RoleStudent,
+			checkRole: rbac.RoleStudent,
 		},
 		{
 			name: "empty credentials rejection",
@@ -557,8 +573,8 @@ func TestUserProvisioningWithExternalID(t *testing.T) {
 		FirstName:   "Emma",
 		LastName:    "Watson",
 		Password:    "SecureTeacherPass2026!",
-		Role:        domain.RoleTeacher,
-		Permissions: []string{domain.PermGradesWrite},
+		Role:        rbac.RoleTeacher,
+		Permissions: []string{rbac.PermGradesWrite},
 	}
 
 	user, err := authSvc.ProvisionUser(ctx, dto, "usr-greenwood-admin-002")
@@ -732,14 +748,14 @@ func TestGrantCustomPermissionsAndAudit(t *testing.T) {
 	updatedUser, err := authSvc.GrantCustomPermissions(
 		ctx,
 		"usr-greenwood-student-004",
-		[]string{domain.PermAttendanceWrite},
+		[]string{rbac.PermAttendanceWrite},
 		"usr-greenwood-admin-002",
 	)
 	if err != nil {
 		t.Fatalf("GrantCustomPermissions() failed: %v", err)
 	}
 
-	if !updatedUser.HasPermission(domain.PermAttendanceWrite) {
+	if !updatedUser.HasPermission(rbac.PermAttendanceWrite) {
 		t.Errorf("Expected student to have granted permission PermAttendanceWrite")
 	}
 
@@ -842,7 +858,7 @@ func TestAuthUnhappyFlows(t *testing.T) {
 	t.Run("ProvisionUser - missing username", func(t *testing.T) {
 		dto := service.CreateUserDTO{
 			Email:    "test@school.edu",
-			Role:     domain.RoleTeacher,
+			Role:     rbac.RoleTeacher,
 			TenantID: "tenant-greenwood-uuid-001",
 		}
 		_, err := authSvc.ProvisionUser(ctx, dto, "usr-greenwood-admin-002")
@@ -854,7 +870,7 @@ func TestAuthUnhappyFlows(t *testing.T) {
 	t.Run("ProvisionUser - missing email", func(t *testing.T) {
 		dto := service.CreateUserDTO{
 			Username: "test.user",
-			Role:     domain.RoleTeacher,
+			Role:     rbac.RoleTeacher,
 			TenantID: "tenant-greenwood-uuid-001",
 		}
 		_, err := authSvc.ProvisionUser(ctx, dto, "usr-greenwood-admin-002")
@@ -867,7 +883,7 @@ func TestAuthUnhappyFlows(t *testing.T) {
 		dto := service.CreateUserDTO{
 			Username: "test.user",
 			Email:    "test@school.edu",
-			Role:     domain.Role("INVALID_HACKER_ROLE"),
+			Role:     rbac.Role("INVALID_HACKER_ROLE"),
 			TenantID: "tenant-greenwood-uuid-001",
 		}
 		_, err := authSvc.ProvisionUser(ctx, dto, "usr-greenwood-admin-002")
@@ -877,7 +893,7 @@ func TestAuthUnhappyFlows(t *testing.T) {
 	})
 
 	t.Run("GrantCustomPermissions - target user not found", func(t *testing.T) {
-		_, err := authSvc.GrantCustomPermissions(ctx, "non-existent-user-uuid", []string{domain.PermAttendanceWrite}, "usr-greenwood-admin-002")
+		_, err := authSvc.GrantCustomPermissions(ctx, "non-existent-user-uuid", []string{rbac.PermAttendanceWrite}, "usr-greenwood-admin-002")
 		if err == nil {
 			t.Errorf("Expected error when target user does not exist")
 		}
@@ -926,7 +942,7 @@ func TestRefreshToken_ReturnsPopulatedUserProfileAndPermissions(t *testing.T) {
 	if resp.User.Username != "sarah.teacher" {
 		t.Errorf("Expected User.Username to be sarah.teacher, got %s", resp.User.Username)
 	}
-	if resp.User.Role != domain.RoleTeacher {
+	if resp.User.Role != rbac.RoleTeacher {
 		t.Errorf("Expected User.Role to be TEACHER, got %s", resp.User.Role)
 	}
 	if resp.User.TenantID != "tenant-greenwood-uuid-001" {
@@ -937,13 +953,13 @@ func TestRefreshToken_ReturnsPopulatedUserProfileAndPermissions(t *testing.T) {
 	if len(resp.Permissions) == 0 {
 		t.Errorf("Expected non-empty effective permissions list")
 	}
-	if !resp.User.HasPermission(domain.PermGradesWrite) {
+	if !resp.User.HasPermission(rbac.PermGradesWrite) {
 		var hasPerm bool
-		if slices.Contains(resp.Permissions, domain.PermGradesWrite) {
+		if slices.Contains(resp.Permissions, rbac.PermGradesWrite) {
 			hasPerm = true
 		}
 		if !hasPerm {
-			t.Errorf("Expected permissions to include %s", domain.PermGradesWrite)
+			t.Errorf("Expected permissions to include %s", rbac.PermGradesWrite)
 		}
 	}
 }
@@ -974,12 +990,12 @@ func (m *realisticIdentityClient) LoginDirectGrant(ctx context.Context, identifi
 		Name:            m.username,
 		TenantID:        "tenant-greenwood-uuid-001",
 		TenantSubdomain: "greenwood",
-		RealmAccess:     iamclaims.RealmAccess{Roles: []string{"TEACHER"}},
+		Roles:           []string{"TEACHER"},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	tokenString, _ := token.SignedString([]byte("test-mock-secret-key-123456789012"))
 	return &iamclaims.TokenResponse{
-		AccessToken: tokenString, RefreshToken: "mock-refresh", ExpiresIn: 3600, RefreshExpiresIn: 86400, TokenType: "Bearer",
+		AccessToken: tokenString, RefreshToken: "mock-refresh", ExpiresIn: 3600,
 	}, nil
 }
 
@@ -1046,12 +1062,12 @@ func TestAuthService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		userRepo := newMockUserRepository()
 		auditRepo := newMockAuditLogRepository()
 		outboxMock := &mockOutboxAppender{}
-		authSvc := service.NewAuthServiceWithClient(cfg, identityClient, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, outboxMock)
+		authSvc := service.NewAuthServiceWithClient(cfg, identityClient, testTokenVerifier{}, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, outboxMock)
 		ctx := context.Background()
 
 		user, err := authSvc.ProvisionUser(ctx, service.CreateUserDTO{
 			TenantID: "tenant-greenwood-uuid-001", Username: "nora.finch", Email: "nora.finch@greenwood.edu",
-			FirstName: "Nora", LastName: "Finch", Password: "SecurePass2026!", Role: domain.RoleTeacher,
+			FirstName: "Nora", LastName: "Finch", Password: "SecurePass2026!", Role: rbac.RoleTeacher,
 		}, "usr-greenwood-admin-002")
 		if err != nil {
 			t.Fatalf("ProvisionUser() failed: %v", err)
@@ -1075,10 +1091,10 @@ func TestAuthService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		userRepo := newMockUserRepository()
 		auditRepo := newMockAuditLogRepository()
 		outboxMock := &mockOutboxAppender{}
-		authSvc := service.NewAuthServiceWithClient(cfg, identityClient, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, outboxMock)
+		authSvc := service.NewAuthServiceWithClient(cfg, identityClient, testTokenVerifier{}, userRepo, auditRepo, &mockTxRunner{repo: userRepo}, outboxMock)
 		ctx := context.Background()
 
-		if _, err := authSvc.GrantCustomPermissions(ctx, "usr-greenwood-student-004", []string{domain.PermAttendanceWrite}, "usr-greenwood-admin-002"); err != nil {
+		if _, err := authSvc.GrantCustomPermissions(ctx, "usr-greenwood-student-004", []string{rbac.PermAttendanceWrite}, "usr-greenwood-admin-002"); err != nil {
 			t.Fatalf("GrantCustomPermissions() failed: %v", err)
 		}
 
@@ -1090,7 +1106,7 @@ func TestAuthService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
 			t.Fatalf("failed to unmarshal payload: %v", err)
 		}
-		if payload.UserID != "usr-greenwood-student-004" || len(payload.GrantedPermissions) != 1 || payload.GrantedPermissions[0] != domain.PermAttendanceWrite {
+		if payload.UserID != "usr-greenwood-student-004" || len(payload.GrantedPermissions) != 1 || payload.GrantedPermissions[0] != rbac.PermAttendanceWrite {
 			t.Errorf("unexpected payload: %+v", payload)
 		}
 	})
@@ -1112,6 +1128,9 @@ func (f *fakeListUsersClient) CheckTOTP(ctx context.Context, userID string, code
 	return nil
 }
 
+func (f *fakeListUsersClient) SetCustomPermissions(ctx context.Context, userID string, permissions []string) error {
+	return nil
+}
 func (f *fakeListUsersClient) RemoveTOTP(ctx context.Context, userID string) error {
 	return nil
 }

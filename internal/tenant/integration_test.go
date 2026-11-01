@@ -9,7 +9,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -27,8 +26,7 @@ func TestPostgresTenantIntegration_WithTestcontainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to initialize PostgresTenantRepository: %v", err)
 	}
-	cfg := &config.Config{}
-	svc := service.NewTenantService(cfg, repo, repo, outbox.NewStore())
+	svc := service.NewTenantService(repo, repo, outbox.NewStore())
 
 	// 1. Register a new tenant
 	tenant, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{
@@ -110,7 +108,7 @@ func TestPostgresTenantSettings_WithTestcontainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to initialize PostgresTenantRepository: %v", err)
 	}
-	svc := service.NewTenantService(&config.Config{}, repo, repo, outbox.NewStore())
+	svc := service.NewTenantService(repo, repo, outbox.NewStore())
 
 	schoolA, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "School A", Subdomain: "school-a", AdminEmail: "a@school.edu", PlanTier: "growth"})
 	if err != nil {

@@ -13,7 +13,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/finance/domain"
 	"github.com/ratanachh/skool-management/internal/finance/handler"
 	"github.com/ratanachh/skool-management/internal/finance/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -49,11 +48,10 @@ func setupTestFinanceApp(t *testing.T, repo *mockFinanceRepository, authorizedBy
 	t.Cleanup(memberSrv.Close)
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
 
-	cfg := &config.Config{}
-	feeSvc := service.NewFeeService(cfg, repo, newTxRunner(repo), newOutboxAppender())
-	invoiceSvc := service.NewInvoiceService(cfg, repo, memberClient, newTxRunner(repo), newOutboxAppender())
-	paymentSvc := service.NewPaymentService(cfg, repo, newTxRunner(repo), newOutboxAppender())
-	reportSvc := service.NewReportService(cfg, repo)
+	feeSvc := service.NewFeeService(repo, newTxRunner(repo), newOutboxAppender())
+	invoiceSvc := service.NewInvoiceService(repo, memberClient, newTxRunner(repo), newOutboxAppender())
+	paymentSvc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+	reportSvc := service.NewReportService(repo)
 
 	api := app.Group("/api/v1")
 	handler.NewFeeHTTPHandler(feeSvc).RegisterRoutes(api)

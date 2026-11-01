@@ -23,7 +23,7 @@ func setupTestBillingApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
 		return c.Next()
 	})
 
-	planSvc := billingService.NewPlanService(nil, repo, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	planSvc := billingService.NewPlanService(repo, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
 
 	api := app.Group("/api/v1")
 	handler.NewPlanHTTPHandler(planSvc).RegisterRoutes(api)

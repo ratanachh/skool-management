@@ -7,7 +7,6 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // TestPortalService_ListStudentHomework_MergesSubmissionStatus verifies the application-layer
@@ -43,9 +42,8 @@ func TestPortalService_ListStudentHomework_MergesSubmissionStatus(t *testing.T) 
 		t.Fatalf("failed to seed submission: %v", err)
 	}
 
-	cfg := &config.Config{}
-	assessmentSvc := newAssessmentServiceForTest(cfg, assessRepo, attendanceRepo)
-	attendanceSvc := newAttendanceServiceForTest(cfg, attendanceRepo)
+	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
+	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
 	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
 
 	items, err := portalSvc.ListStudentHomework(ctx, schoolID, "std-1", "cls-g10", "", "")
@@ -91,9 +89,8 @@ func TestPortalService_GetStudentAttendanceView_DefaultsDateRange(t *testing.T) 
 		t.Fatalf("failed to seed attendance: %v", err)
 	}
 
-	cfg := &config.Config{}
-	assessmentSvc := newAssessmentServiceForTest(cfg, assessRepo, attendanceRepo)
-	attendanceSvc := newAttendanceServiceForTest(cfg, attendanceRepo)
+	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
+	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
 	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
 
 	view, err := portalSvc.GetStudentAttendanceView(ctx, schoolID, "std-1", "", "")

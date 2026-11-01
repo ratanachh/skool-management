@@ -9,14 +9,13 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/health"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
-	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
-	"github.com/ratanachh/skool-management/pkg/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -24,6 +23,7 @@ import (
 // GatewayServer wires the gateway's services and handlers into a Fiber application. All routing,
 // authentication, documentation, and tenant-lookup logic lives in the service and handler packages.
 type GatewayServer struct {
+	web config.WebConfig
 	app *fiber.App
 
 	routing      *service.RoutingService
@@ -31,7 +31,7 @@ type GatewayServer struct {
 	docs         *service.DocsService
 	auth         *service.AuthService
 	tenantLookup *service.TenantLookupService
-	tenantIDs    middleware.TenantIDResolver
+	tenantIDs    handler.TenantIDResolver
 	assets       *service.AssetService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.Signer
@@ -103,6 +103,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	}
 
 	return &GatewayServer{
+		web:          cfg.Web,
 		app:          app,
 		routing:      routing,
 		resilience:   resilience,
@@ -148,10 +149,9 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
 	s.app.Use(cors.New(cors.Config{
-		AllowOriginsFunc: func(origin string) bool { return true },
+		AllowOriginsFunc: allowedOrigins(s.web),
 		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Tenant-ID, X-Tenant-Subdomain",
-		AllowCredentials: true,
 	}))
 	// The gateway's readiness deliberately has no downstream checks: one unhealthy microservice
 	// must not take the whole gateway out of rotation. Per-service readiness lives on each service.
@@ -159,7 +159,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	// Registered before tenant resolution so probes never trigger a tenant-service lookup.
 	probes.RegisterRoutes(s.app)
 
-	s.app.Use(middleware.TenantResolutionMiddleware(s.tenantIDs))
+	s.app.Use(handler.TenantResolutionMiddleware(s.tenantIDs))
 	handler.NewDocsHandler(s.docs).RegisterRoutes(s.app)
 
 	api := s.app.Group("/api/v1")

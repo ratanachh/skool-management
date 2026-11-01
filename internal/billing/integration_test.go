@@ -13,7 +13,6 @@ import (
 	tenantInfra "github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -43,8 +42,7 @@ func TestPostgresBillingIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("NewPostgresBillingRepository() failed: %v", err)
 	}
 
-	cfg := &config.Config{}
-	tenantSvc := tenantService.NewTenantService(cfg, tenantRepo, tenantRepo, outbox.NewStore())
+	tenantSvc := tenantService.NewTenantService(tenantRepo, tenantRepo, outbox.NewStore())
 
 	students := make([]memberclient.Student, 50)
 	for i := range students {
@@ -59,9 +57,9 @@ func TestPostgresBillingIntegration_WithTestcontainers(t *testing.T) {
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
 
 	outboxStore := outbox.NewStore()
-	planSvc := billingService.NewPlanService(cfg, billingRepo, billingRepo, outboxStore)
-	subscriptionSvc := billingService.NewSubscriptionService(cfg, billingRepo, tenantSvc, memberClient, billingRepo, outboxStore)
-	paymentSvc := billingService.NewPaymentService(cfg, billingRepo, subscriptionSvc, billingRepo, outboxStore)
+	planSvc := billingService.NewPlanService(billingRepo, billingRepo, outboxStore)
+	subscriptionSvc := billingService.NewSubscriptionService(billingRepo, tenantSvc, memberClient, billingRepo, outboxStore)
+	paymentSvc := billingService.NewPaymentService(billingRepo, subscriptionSvc, billingRepo, outboxStore)
 
 	// 1. Register a real tenant in real Postgres (subscription creation depends on it existing).
 	tenant, err := tenantSvc.RegisterTenant(ctx, tenantService.RegisterTenantDTO{

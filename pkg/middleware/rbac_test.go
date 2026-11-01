@@ -9,9 +9,9 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 const mockSigningSecret = "mock-secret-signing-key-123456789012"
@@ -47,22 +47,20 @@ func newRBACApp() *fiber.App {
 
 // forgedBearerToken is well formed and claims SUPER_ADMIN, but isn't signed with the real secret.
 func forgedBearerToken() string {
-	claims := iamclaims.TokenClaims{UserID: "kc-mallory", RealmAccess: iamclaims.RealmAccess{Roles: []string{string(domain.RoleSuperAdmin)}}}
+	claims := iamclaims.TokenClaims{UserID: "kc-mallory", Roles: []string{string(rbac.RoleSuperAdmin)}}
 	tokenString, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte("attacker-chosen-secret-0123456789"))
 	return "Bearer " + tokenString
 }
 
 // generateMockBearerToken creates a validly signed JWT token with role claims for middleware testing
-func generateMockBearerToken(role domain.Role, username string) string {
+func generateMockBearerToken(role rbac.Role, username string) string {
 	claims := iamclaims.TokenClaims{
 		UserID:          "kc-" + username,
 		Username:        username,
 		Email:           username + "@greenwood.edu",
 		TenantID:        "tenant-greenwood-uuid-001",
 		TenantSubdomain: "greenwood",
-		RealmAccess: iamclaims.RealmAccess{
-			Roles: []string{string(role)},
-		},
+		Roles:           []string{string(role)},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	tokenString, _ := token.SignedString([]byte(mockSigningSecret))
@@ -73,7 +71,7 @@ func TestRequireRole_UnhappyAndHappyFlows(t *testing.T) {
 	app := newRBACApp()
 
 	// Protected endpoint: Super Admin only
-	app.Post("/super-admin/tenants", middleware.RequireRole(domain.RoleSuperAdmin), func(c *fiber.Ctx) error {
+	app.Post("/super-admin/tenants", middleware.RequireRole(rbac.RoleSuperAdmin), func(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	})
 
@@ -90,22 +88,22 @@ func TestRequireRole_UnhappyAndHappyFlows(t *testing.T) {
 		},
 		{
 			name:           "unhappy - student attempting super admin action",
-			authHeader:     generateMockBearerToken(domain.RoleStudent, "alex.student"),
+			authHeader:     generateMockBearerToken(rbac.RoleStudent, "alex.student"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "unhappy - teacher attempting super admin action",
-			authHeader:     generateMockBearerToken(domain.RoleTeacher, "sarah.teacher"),
+			authHeader:     generateMockBearerToken(rbac.RoleTeacher, "sarah.teacher"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "unhappy - school admin attempting super admin action",
-			authHeader:     generateMockBearerToken(domain.RoleSchoolAdmin, "greenwood.admin"),
+			authHeader:     generateMockBearerToken(rbac.RoleSchoolAdmin, "greenwood.admin"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "happy - super admin permitted",
-			authHeader:     generateMockBearerToken(domain.RoleSuperAdmin, "superadmin"),
+			authHeader:     generateMockBearerToken(rbac.RoleSuperAdmin, "superadmin"),
 			expectedStatus: http.StatusOK, // 200
 		},
 		{
@@ -115,13 +113,13 @@ func TestRequireRole_UnhappyAndHappyFlows(t *testing.T) {
 		},
 		{
 			name:           "unhappy - super admin claimed in headers without a token",
-			headers:        map[string]string{"X-User-ID": "kc-mallory", "X-User-Role": string(domain.RoleSuperAdmin)},
+			headers:        map[string]string{"X-User-ID": "kc-mallory", "X-User-Role": string(rbac.RoleSuperAdmin)},
 			expectedStatus: http.StatusUnauthorized,
 		},
 		{
 			name:           "unhappy - role header can't raise a student's role",
-			authHeader:     generateMockBearerToken(domain.RoleStudent, "alex.student"),
-			headers:        map[string]string{"X-User-ID": "kc-alex.student", "X-User-Role": string(domain.RoleSuperAdmin)},
+			authHeader:     generateMockBearerToken(rbac.RoleStudent, "alex.student"),
+			headers:        map[string]string{"X-User-ID": "kc-alex.student", "X-User-Role": string(rbac.RoleSuperAdmin)},
 			expectedStatus: http.StatusForbidden,
 		},
 	}
@@ -149,13 +147,13 @@ func TestRequireRole_UnhappyAndHappyFlows(t *testing.T) {
 func TestRequirePermission_UnhappyAndHappyFlows(t *testing.T) {
 	app := newRBACApp()
 
-	// Protected endpoint: requires PermPeopleWrite (User Provisioning)
-	app.Post("/users/provision", middleware.RequirePermission(domain.PermPeopleWrite), func(c *fiber.Ctx) error {
+	// Protected endpoint: requires PermMemberWrite (User Provisioning)
+	app.Post("/users/provision", middleware.RequirePermission(rbac.PermMemberWrite), func(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusCreated)
 	})
 
 	// Protected endpoint: requires PermGradesWrite
-	app.Post("/academics/grades", middleware.RequirePermission(domain.PermGradesWrite), func(c *fiber.Ctx) error {
+	app.Post("/academics/grades", middleware.RequirePermission(rbac.PermGradesWrite), func(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	})
 
@@ -174,37 +172,37 @@ func TestRequirePermission_UnhappyAndHappyFlows(t *testing.T) {
 		{
 			name:           "unhappy - student attempting to provision users",
 			endpoint:       "/users/provision",
-			authHeader:     generateMockBearerToken(domain.RoleStudent, "alex.student"),
+			authHeader:     generateMockBearerToken(rbac.RoleStudent, "alex.student"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "unhappy - teacher attempting to provision users",
 			endpoint:       "/users/provision",
-			authHeader:     generateMockBearerToken(domain.RoleTeacher, "sarah.teacher"),
+			authHeader:     generateMockBearerToken(rbac.RoleTeacher, "sarah.teacher"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "unhappy - student attempting to submit grades",
 			endpoint:       "/academics/grades",
-			authHeader:     generateMockBearerToken(domain.RoleStudent, "alex.student"),
+			authHeader:     generateMockBearerToken(rbac.RoleStudent, "alex.student"),
 			expectedStatus: http.StatusForbidden, // 403
 		},
 		{
 			name:           "happy - teacher permitted to submit grades",
 			endpoint:       "/academics/grades",
-			authHeader:     generateMockBearerToken(domain.RoleTeacher, "sarah.teacher"),
+			authHeader:     generateMockBearerToken(rbac.RoleTeacher, "sarah.teacher"),
 			expectedStatus: http.StatusOK, // 200
 		},
 		{
 			name:           "happy - school admin permitted to provision users",
 			endpoint:       "/users/provision",
-			authHeader:     generateMockBearerToken(domain.RoleSchoolAdmin, "greenwood.admin"),
+			authHeader:     generateMockBearerToken(rbac.RoleSchoolAdmin, "greenwood.admin"),
 			expectedStatus: http.StatusCreated, // 201
 		},
 		{
 			name:           "happy - super admin bypasses all permission gates",
 			endpoint:       "/users/provision",
-			authHeader:     generateMockBearerToken(domain.RoleSuperAdmin, "superadmin"),
+			authHeader:     generateMockBearerToken(rbac.RoleSuperAdmin, "superadmin"),
 			expectedStatus: http.StatusCreated, // 201
 		},
 	}

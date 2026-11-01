@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -22,23 +22,18 @@ func NewFeeHTTPHandler(svc *service.FeeService) *FeeHTTPHandler {
 }
 
 func (h *FeeHTTPHandler) RegisterRoutes(router fiber.Router) {
-	feeStructures := router.Group("/fee-structures", middleware.RequireRole(authDomain.RoleSchoolAdmin))
+	feeStructures := router.Group("/fee-structures", middleware.RequireRole(rbac.RoleSchoolAdmin))
 	feeStructures.Post("", h.CreateFeeStructure)
 	feeStructures.Get("", h.ListFeeStructures)
 	feeStructures.Get("/:id", h.GetFeeStructure)
 	feeStructures.Put("/:id", h.UpdateFeeStructure)
 	feeStructures.Delete("/:id", h.DeleteFeeStructure)
 
-	discounts := router.Group("/discounts", middleware.RequireRole(authDomain.RoleSchoolAdmin))
+	discounts := router.Group("/discounts", middleware.RequireRole(rbac.RoleSchoolAdmin))
 	discounts.Post("", h.CreateStudentDiscount)
 	discounts.Get("", h.ListStudentDiscounts)
 	discounts.Put("/:id", h.UpdateStudentDiscount)
 	discounts.Delete("/:id", h.DeleteStudentDiscount)
-}
-
-func schoolIDFromCtx(c *fiber.Ctx) string {
-	schoolID, _ := c.Locals("tenant_id").(string)
-	return schoolID
 }
 
 // -------------------------------------------------------------
@@ -55,6 +50,8 @@ func schoolIDFromCtx(c *fiber.Ctx) string {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [post]
 func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -65,9 +62,9 @@ func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	fs, err := h.svc.CreateFeeStructure(ctx, schoolIDFromCtx(c), dto)
+	fs, err := h.svc.CreateFeeStructure(ctx, middleware.TenantID(c), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, fs)
 }
@@ -82,14 +79,15 @@ func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active fee structures"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [get]
 func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.svc.ListFeeStructures(ctx, schoolIDFromCtx(c), c.Query("academic_year_id"), c.Query("class_id"), c.QueryBool("active_only", false))
+	list, err := h.svc.ListFeeStructures(ctx, middleware.TenantID(c), c.Query("academic_year_id"), c.Query("class_id"), c.QueryBool("active_only", false))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -102,14 +100,15 @@ func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [get]
 func (h *FeeHTTPHandler) GetFeeStructure(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	fs, err := h.svc.GetFeeStructure(ctx, schoolIDFromCtx(c), c.Params("id"))
+	fs, err := h.svc.GetFeeStructure(ctx, middleware.TenantID(c), c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fs)
 }
@@ -124,6 +123,8 @@ func (h *FeeHTTPHandler) GetFeeStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [put]
 func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -134,9 +135,9 @@ func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	fs, err := h.svc.UpdateFeeStructure(ctx, schoolIDFromCtx(c), c.Params("id"), dto)
+	fs, err := h.svc.UpdateFeeStructure(ctx, middleware.TenantID(c), c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, fs)
 }
@@ -149,13 +150,14 @@ func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [delete]
 func (h *FeeHTTPHandler) DeleteFeeStructure(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteFeeStructure(ctx, schoolIDFromCtx(c), c.Params("id")); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+	if err := h.svc.DeleteFeeStructure(ctx, middleware.TenantID(c), c.Params("id")); err != nil {
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"deleted": true})
 }
@@ -174,6 +176,8 @@ func (h *FeeHTTPHandler) DeleteFeeStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /discounts [post]
 func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -184,9 +188,9 @@ func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	d, err := h.svc.CreateStudentDiscount(ctx, schoolIDFromCtx(c), dto)
+	d, err := h.svc.CreateStudentDiscount(ctx, middleware.TenantID(c), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, d)
 }
@@ -199,14 +203,15 @@ func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active discounts"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /discounts [get]
 func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.svc.ListStudentDiscounts(ctx, schoolIDFromCtx(c), c.Query("student_id"), c.QueryBool("active_only", false))
+	list, err := h.svc.ListStudentDiscounts(ctx, middleware.TenantID(c), c.Query("student_id"), c.QueryBool("active_only", false))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -221,6 +226,8 @@ func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [put]
 func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -231,9 +238,9 @@ func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	d, err := h.svc.UpdateStudentDiscount(ctx, schoolIDFromCtx(c), c.Params("id"), dto)
+	d, err := h.svc.UpdateStudentDiscount(ctx, middleware.TenantID(c), c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, d)
 }
@@ -246,13 +253,14 @@ func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [delete]
 func (h *FeeHTTPHandler) DeleteStudentDiscount(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteStudentDiscount(ctx, schoolIDFromCtx(c), c.Params("id")); err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+	if err := h.svc.DeleteStudentDiscount(ctx, middleware.TenantID(c), c.Params("id")); err != nil {
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"deleted": true})
 }

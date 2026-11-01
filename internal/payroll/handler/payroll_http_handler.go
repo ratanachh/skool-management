@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -22,7 +22,7 @@ func NewPayrollHTTPHandler(svc *service.PayrollService) *PayrollHTTPHandler {
 }
 
 func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
-	admin := middleware.RequireRole(authDomain.RoleSchoolAdmin)
+	admin := middleware.RequireRole(rbac.RoleSchoolAdmin)
 
 	runs := router.Group("/payroll-runs", admin)
 	runs.Post("", h.GenerateBatchPayrollRun)
@@ -40,7 +40,7 @@ func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
 	payslips.Post("/:id/adjustments", h.AddPayslipAdjustment)
 
 	// Staff Self-Service (Payslip Portal)
-	staff := middleware.RequireRole(authDomain.RoleTeacher)
+	staff := middleware.RequireRole(rbac.RoleTeacher)
 	router.Get("/staff/payslips", staff, h.GetMyPayslips)
 	router.Get("/staff/payslips/:id", staff, h.GetMyPayslip)
 }
@@ -59,10 +59,12 @@ func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs [post]
 func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -74,7 +76,7 @@ func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 
 	result, err := h.svc.GenerateBatchPayrollRun(ctx, schoolID, dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, result)
 }
@@ -86,15 +88,16 @@ func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (DRAFT, PENDING_APPROVAL, APPROVED, PAID, CANCELLED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs [get]
 func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListPayrollRuns(ctx, schoolID, c.Query("status"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -107,15 +110,16 @@ func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id} [get]
 func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.GetPayrollRun(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, run)
 }
@@ -129,15 +133,17 @@ func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/submit [post]
 func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.SubmitForApproval(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, run)
 }
@@ -151,16 +157,18 @@ func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/approve [post]
 func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.ApprovePayrollRun(ctx, schoolID, c.Params("id"), userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, run)
 }
@@ -174,15 +182,17 @@ func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/mark-paid [post]
 func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.MarkPayrollRunPaid(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, run)
 }
@@ -196,15 +206,17 @@ func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/cancel [post]
 func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	run, err := h.svc.CancelPayrollRun(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, run)
 }
@@ -216,15 +228,16 @@ func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
 // @Param        id path string true "Payroll Run ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/payslips [get]
 func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.ListPayslipsByRun(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, list)
 }
@@ -238,15 +251,16 @@ func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/disbursement-report [get]
 func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	report, err := h.svc.GenerateBankDisbursementReport(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, report)
 }
@@ -263,15 +277,16 @@ func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error 
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payslips/{id} [get]
 func (h *PayrollHTTPHandler) GetPayslip(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	payslip, err := h.svc.GetPayslip(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, payslip)
 }
@@ -287,9 +302,11 @@ func (h *PayrollHTTPHandler) GetPayslip(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /payslips/{id}/adjustments [post]
 func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
+	schoolID := middleware.TenantID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
@@ -299,7 +316,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 	}
 	payslip, err := h.svc.AddPayslipAdjustment(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, payslip)
 }
@@ -316,16 +333,17 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /staff/payslips [get]
 func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	list, err := h.svc.GetMyPayslips(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, list)
 }
@@ -339,16 +357,17 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /staff/payslips/{id} [get]
 func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
-	schoolID := callerSchoolID(c)
-	userID, _ := c.Locals("user_id").(string)
+	schoolID := middleware.TenantID(c)
+	userID := middleware.UserID(c)
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
 	payslip, err := h.svc.GetMyPayslip(ctx, schoolID, userID, c.Params("id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusForbidden, err.Error())
+		return response.FromError(c, fiber.StatusForbidden, err)
 	}
 	return response.Success(c, payslip)
 }

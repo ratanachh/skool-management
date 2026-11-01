@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 // -------------------------------------------------------------
@@ -55,14 +55,13 @@ type SendReminderDTO struct {
 // -------------------------------------------------------------
 
 type PaymentService struct {
-	cfg    *config.Config
 	repo   domain.FinanceRepository
 	txs    TxRunner
 	outbox OutboxAppender
 }
 
-func NewPaymentService(cfg *config.Config, repo domain.FinanceRepository, txs TxRunner, outboxStore OutboxAppender) *PaymentService {
-	return &PaymentService{cfg: cfg, repo: repo, txs: txs, outbox: outboxStore}
+func NewPaymentService(repo domain.FinanceRepository, txs TxRunner, outboxStore OutboxAppender) *PaymentService {
+	return &PaymentService{repo: repo, txs: txs, outbox: outboxStore}
 }
 
 // RecordOfflinePayment logs a cash/bank-transfer receipt and immediately applies it to the
@@ -244,7 +243,7 @@ func (s *PaymentService) ListPayments(ctx context.Context, schoolID string, stud
 
 func (s *PaymentService) SendReminder(ctx context.Context, schoolID string, invoiceID string, triggeredByUserID string, dto SendReminderDTO) (*domain.FeeReminderLog, error) {
 	if !domain.IsValidReminderChannel(dto.Channel) {
-		return nil, fmt.Errorf("invalid reminder channel: must be SMS or EMAIL")
+		return nil, apperr.New("invalid reminder channel: must be SMS or EMAIL")
 	}
 	inv, err := s.repo.GetInvoice(ctx, schoolID, invoiceID)
 	if err != nil {
@@ -256,7 +255,7 @@ func (s *PaymentService) SendReminder(ctx context.Context, schoolID string, invo
 		contact = inv.GuardianPhone
 	}
 	if contact == "" {
-		return nil, fmt.Errorf("no guardian %s contact on file for this invoice", dto.Channel)
+		return nil, apperr.Newf("no guardian %s contact on file for this invoice", dto.Channel)
 	}
 
 	log := &domain.FeeReminderLog{

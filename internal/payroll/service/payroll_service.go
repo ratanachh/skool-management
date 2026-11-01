@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 // -------------------------------------------------------------
@@ -63,15 +63,14 @@ type DisbursementEntry struct {
 // bank disbursement export. Like SalaryService, it depends directly on member-service's own
 // repository (same process/database).
 type PayrollService struct {
-	cfg        *config.Config
 	repo       domain.PayrollRepository
 	memberRepo memberDomain.MemberRepository
 	txs        TxRunner
 	outbox     OutboxAppender
 }
 
-func NewPayrollService(cfg *config.Config, repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *PayrollService {
-	return &PayrollService{cfg: cfg, repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
+func NewPayrollService(repo domain.PayrollRepository, memberRepo memberDomain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *PayrollService {
+	return &PayrollService{repo: repo, memberRepo: memberRepo, txs: txs, outbox: outboxStore}
 }
 
 // GenerateBatchPayrollRun creates a new DRAFT payroll run and one DRAFT payslip per targeted staff
@@ -446,7 +445,7 @@ func (s *PayrollService) GenerateBankDisbursementReport(ctx context.Context, sch
 		return nil, err
 	}
 	if run.Status != domain.PayrollRunStatusApproved && run.Status != domain.PayrollRunStatusPaid {
-		return nil, fmt.Errorf("a bank disbursement report is only available for an APPROVED or PAID payroll run (current status: %s)", run.Status)
+		return nil, apperr.Newf("a bank disbursement report is only available for an APPROVED or PAID payroll run (current status: %s)", run.Status)
 	}
 
 	payslips, err := s.repo.ListPayslipsByRun(ctx, schoolID, runID)

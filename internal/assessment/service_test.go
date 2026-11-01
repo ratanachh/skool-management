@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -55,12 +54,12 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newAttendanceServiceForTest / newAssessmentServiceForTest wire a service against an in-memory
 // repo with no-frills tx/outbox mocks, for tests that only care about repository-visible effects.
-func newAttendanceServiceForTest(cfg *config.Config, repo domain.AttendanceRepository) *service.AttendanceService {
-	return service.NewAttendanceService(cfg, repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
+func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.AttendanceService {
+	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
-func newAssessmentServiceForTest(cfg *config.Config, repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(cfg, repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
+func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 type mockAttendanceRepository struct {
@@ -540,8 +539,7 @@ func (m *mockAssessmentRepository) GetClassExamResults(ctx context.Context, scho
 
 func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
 	repo := newMockAttendanceRepository()
-	cfg := &config.Config{}
-	svc := newAttendanceServiceForTest(cfg, repo)
+	svc := newAttendanceServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -587,8 +585,7 @@ func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
 
 func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
 	repo := newMockAttendanceRepository()
-	cfg := &config.Config{}
-	svc := newAttendanceServiceForTest(cfg, repo)
+	svc := newAttendanceServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -622,8 +619,7 @@ func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
 
 func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 	repo := newMockAttendanceRepository()
-	cfg := &config.Config{}
-	svc := newAttendanceServiceForTest(cfg, repo)
+	svc := newAttendanceServiceForTest(repo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -660,8 +656,7 @@ func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 	repo := newMockAssessmentRepository()
 	attRepo := newMockAttendanceRepository()
-	cfg := &config.Config{}
-	svc := newAssessmentServiceForTest(cfg, repo, attRepo)
+	svc := newAssessmentServiceForTest(repo, attRepo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -715,8 +710,7 @@ func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	repo := newMockAssessmentRepository()
 	attRepo := newMockAttendanceRepository()
-	cfg := &config.Config{}
-	svc := newAssessmentServiceForTest(cfg, repo, attRepo)
+	svc := newAssessmentServiceForTest(repo, attRepo)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 

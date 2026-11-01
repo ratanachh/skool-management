@@ -1,18 +1,19 @@
 package domain
 
 import (
-	"errors"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrPayrollRunNotFound      = errors.New("payroll run not found")
-	ErrInvalidPayrollRun       = errors.New("school_id, period_label, period_start, and period_end are required")
-	ErrPayrollRunAlreadyExists = errors.New("a payroll run already exists for this period")
-	ErrInvalidPayrollRunPeriod = errors.New("period_end cannot be before period_start")
-	ErrInvalidRunStatusChange  = errors.New("invalid payroll run status transition")
-	ErrPayrollRunNotEditable   = errors.New("payslips can only be adjusted while the payroll run is in DRAFT")
-	ErrPayrollRunAlreadyPaid   = errors.New("payroll run is already marked paid")
+	ErrPayrollRunNotFound      = apperr.New("payroll run not found")
+	ErrInvalidPayrollRun       = apperr.New("school_id, period_label, period_start, and period_end are required")
+	ErrPayrollRunAlreadyExists = apperr.New("a payroll run already exists for this period")
+	ErrInvalidPayrollRunPeriod = apperr.New("period_end cannot be before period_start")
+	ErrInvalidRunStatusChange  = apperr.New("invalid payroll run status transition")
+	ErrPayrollRunNotEditable   = apperr.New("payslips can only be adjusted while the payroll run is in DRAFT")
+	ErrPayrollRunAlreadyPaid   = apperr.New("payroll run is already marked paid")
 )
 
 // PayrollRunStatus represents the approval/disbursement lifecycle of a monthly payroll batch.

@@ -1,17 +1,18 @@
 package domain
 
 import (
-	"errors"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrLessonPlanNotFound          = errors.New("lesson plan not found")
-	ErrInvalidLessonPlanTitle      = errors.New("lesson plan title, teacher, subject, class, and academic year are required")
-	ErrInvalidCompletionPercentage = errors.New("completion percentage must be between 0 and 100")
-	ErrMaterialNotFound            = errors.New("study material not found")
-	ErrInvalidMaterialTitle        = errors.New("study material title, file URL, subject, and teacher are required")
+	ErrLessonPlanNotFound          = apperr.New("lesson plan not found")
+	ErrInvalidLessonPlanTitle      = apperr.New("lesson plan title, teacher, subject, class, and academic year are required")
+	ErrInvalidCompletionPercentage = apperr.New("completion percentage must be between 0 and 100")
+	ErrMaterialNotFound            = apperr.New("study material not found")
+	ErrInvalidMaterialTitle        = apperr.New("study material title, file URL, subject, and teacher are required")
 )
 
 type LessonPlanStatus string

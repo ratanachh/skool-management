@@ -31,6 +31,7 @@ import (
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/zitadel"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	zitadelClient "github.com/ratanachh/skool-management/pkg/zitadel"
 )
 
@@ -111,8 +112,8 @@ func main() {
 		log.Fatalf("bootstrap-service: %v", err)
 	}
 
-	for _, role := range []string{"SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT"} {
-		if err := ensureProjectRole(ctx, baseURL, token, projectID, role); err != nil {
+	for _, role := range rbac.Roles() {
+		if err := ensureProjectRole(ctx, baseURL, token, projectID, string(role)); err != nil {
 			log.Fatalf("bootstrap-service: failed to ensure role %s: %v", role, err)
 		}
 	}
@@ -120,6 +121,10 @@ func main() {
 	// Demo users provisioned in Zitadel
 	if err := ensureSeedUsers(ctx, baseURL, projectID, zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeaderOverride)); err != nil {
 		log.Printf("bootstrap-service: warning: failed to ensure seed users: %v", err)
+	}
+
+	if err := ensureDemoSchoolData(ctx, envOr("ACADEMIC_DATABASE_URL", ""), envOr("MEMBER_DATABASE_URL", "")); err != nil {
+		log.Printf("bootstrap-service: warning: failed to ensure demo school data: %v", err)
 	}
 
 	// Database provisions (Tenants & Platform Settings)

@@ -7,9 +7,9 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
-	authDomain "github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -35,23 +35,23 @@ func NewPortalHTTPHandler(assessmentSvc *service.AssessmentService, portalSvc *s
 
 func (h *PortalHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Student Portal: own records
-	router.Get("/student/attendance", middleware.RequireRole(authDomain.RoleStudent), h.GetMyAttendance)
-	router.Get("/student/homework", middleware.RequireRole(authDomain.RoleStudent), h.ListMyHomework)
-	router.Get("/student/homework/:assignmentId/submission", middleware.RequireRole(authDomain.RoleStudent), h.GetMySubmission)
-	router.Post("/student/homework/:assignmentId/submissions", middleware.RequireRole(authDomain.RoleStudent), h.SubmitMyHomework)
-	router.Get("/student/exams/:examId/results", middleware.RequireRole(authDomain.RoleStudent), h.GetMyExamResults)
-	router.Get("/student/report-cards/:examId", middleware.RequireRole(authDomain.RoleStudent), h.GetMyReportCard)
+	router.Get("/student/attendance", middleware.RequireRole(rbac.RoleStudent), h.GetMyAttendance)
+	router.Get("/student/homework", middleware.RequireRole(rbac.RoleStudent), h.ListMyHomework)
+	router.Get("/student/homework/:assignmentId/submission", middleware.RequireRole(rbac.RoleStudent), h.GetMySubmission)
+	router.Post("/student/homework/:assignmentId/submissions", middleware.RequireRole(rbac.RoleStudent), h.SubmitMyHomework)
+	router.Get("/student/exams/:examId/results", middleware.RequireRole(rbac.RoleStudent), h.GetMyExamResults)
+	router.Get("/student/report-cards/:examId", middleware.RequireRole(rbac.RoleStudent), h.GetMyReportCard)
 
 	// Parent Portal: linked child records
-	router.Get("/parent/children/:studentId/attendance", middleware.RequireRole(authDomain.RoleParent), h.GetChildAttendance)
-	router.Get("/parent/children/:studentId/homework", middleware.RequireRole(authDomain.RoleParent), h.ListChildHomework)
-	router.Get("/parent/children/:studentId/exams/:examId/results", middleware.RequireRole(authDomain.RoleParent), h.GetChildExamResults)
-	router.Get("/parent/children/:studentId/report-cards/:examId", middleware.RequireRole(authDomain.RoleParent), h.GetChildReportCard)
+	router.Get("/parent/children/:studentId/attendance", middleware.RequireRole(rbac.RoleParent), h.GetChildAttendance)
+	router.Get("/parent/children/:studentId/homework", middleware.RequireRole(rbac.RoleParent), h.ListChildHomework)
+	router.Get("/parent/children/:studentId/exams/:examId/results", middleware.RequireRole(rbac.RoleParent), h.GetChildExamResults)
+	router.Get("/parent/children/:studentId/report-cards/:examId", middleware.RequireRole(rbac.RoleParent), h.GetChildReportCard)
 }
 
 func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
-	schoolID, _ = c.Locals("tenant_id").(string)
-	userID, _ = c.Locals("user_id").(string)
+	schoolID = middleware.TenantID(c)
+	userID = middleware.UserID(c)
 	return schoolID, userID
 }
 
@@ -61,7 +61,7 @@ func (h *PortalHTTPHandler) resolveOwnStudentID(ctx context.Context, schoolID st
 	if err != nil {
 		return "", err
 	}
-	if authorized.Role != "STUDENT" || len(authorized.StudentIDs) == 0 {
+	if authorized.Role != string(rbac.RoleStudent) || len(authorized.StudentIDs) == 0 {
 		return "", memberclient.ErrAccessDenied
 	}
 	return authorized.StudentIDs[0], nil
@@ -99,6 +99,7 @@ func accessErrorStatus(err error) int {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/attendance [get]
 func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -107,7 +108,7 @@ func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondAttendance(c, ctx, schoolID, studentID)
 }
@@ -124,6 +125,7 @@ func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/attendance [get]
 func (h *PortalHTTPHandler) GetChildAttendance(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -132,7 +134,7 @@ func (h *PortalHTTPHandler) GetChildAttendance(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondAttendance(c, ctx, schoolID, studentID)
 }
@@ -140,7 +142,7 @@ func (h *PortalHTTPHandler) GetChildAttendance(c *fiber.Ctx) error {
 func (h *PortalHTTPHandler) respondAttendance(c *fiber.Ctx, ctx context.Context, schoolID string, studentID string) error {
 	view, err := h.portalSvc.GetStudentAttendanceView(ctx, schoolID, studentID, c.Query("start_date"), c.Query("end_date"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, view)
 }
@@ -161,6 +163,7 @@ func (h *PortalHTTPHandler) respondAttendance(c *fiber.Ctx, ctx context.Context,
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/homework [get]
 func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -169,7 +172,7 @@ func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondHomework(c, ctx, schoolID, studentID)
 }
@@ -187,6 +190,7 @@ func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/homework [get]
 func (h *PortalHTTPHandler) ListChildHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -195,7 +199,7 @@ func (h *PortalHTTPHandler) ListChildHomework(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	return h.respondHomework(c, ctx, schoolID, studentID)
 }
@@ -208,7 +212,7 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 
 	items, err := h.portalSvc.ListStudentHomework(ctx, schoolID, studentID, classID, c.Query("section_id"), c.Query("subject_id"))
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, items)
 }
@@ -223,6 +227,7 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/homework/{assignmentId}/submission [get]
 func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -231,12 +236,12 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 
 	sub, err := h.assessmentSvc.GetSubmissionByStudent(ctx, schoolID, c.Params("assignmentId"), studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, sub)
 }
@@ -254,6 +259,8 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/homework/{assignmentId}/submissions [post]
 func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -262,7 +269,7 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 
 	var dto service.SubmitAssignmentDTO
@@ -275,7 +282,7 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 
 	sub, err := h.assessmentSvc.SubmitAssignment(ctx, schoolID, c.Params("assignmentId"), dto)
 	if err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sub)
 }
@@ -294,6 +301,7 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/exams/{examId}/results [get]
 func (h *PortalHTTPHandler) GetMyExamResults(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -302,11 +310,11 @@ func (h *PortalHTTPHandler) GetMyExamResults(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	results, err := h.assessmentSvc.ListExamResults(ctx, schoolID, c.Params("examId"), "", studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, results)
 }
@@ -322,6 +330,7 @@ func (h *PortalHTTPHandler) GetMyExamResults(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/exams/{examId}/results [get]
 func (h *PortalHTTPHandler) GetChildExamResults(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -330,11 +339,11 @@ func (h *PortalHTTPHandler) GetChildExamResults(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	results, err := h.assessmentSvc.ListExamResults(ctx, schoolID, c.Params("examId"), "", studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, results)
 }
@@ -349,6 +358,7 @@ func (h *PortalHTTPHandler) GetChildExamResults(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /student/report-cards/{examId} [get]
 func (h *PortalHTTPHandler) GetMyReportCard(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -357,11 +367,11 @@ func (h *PortalHTTPHandler) GetMyReportCard(c *fiber.Ctx) error {
 
 	studentID, err := h.resolveOwnStudentID(ctx, schoolID, userID)
 	if err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	card, err := h.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, c.Params("examId"), studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, card)
 }
@@ -377,6 +387,7 @@ func (h *PortalHTTPHandler) GetMyReportCard(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/report-cards/{examId} [get]
 func (h *PortalHTTPHandler) GetChildReportCard(c *fiber.Ctx) error {
 	schoolID, userID := callerContext(c)
@@ -385,11 +396,11 @@ func (h *PortalHTTPHandler) GetChildReportCard(c *fiber.Ctx) error {
 
 	studentID := c.Params("studentId")
 	if err := h.verifyChildAccess(ctx, schoolID, userID, studentID); err != nil {
-		return response.Error(c, accessErrorStatus(err), err.Error())
+		return response.FromError(c, accessErrorStatus(err), err)
 	}
 	card, err := h.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, c.Params("examId"), studentID)
 	if err != nil {
-		return response.Error(c, fiber.StatusNotFound, err.Error())
+		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, card)
 }

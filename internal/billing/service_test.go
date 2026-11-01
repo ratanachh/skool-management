@@ -16,7 +16,6 @@ import (
 	billingService "github.com/ratanachh/skool-management/internal/billing/service"
 	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
@@ -525,8 +524,7 @@ const testTenantID = "tenant-greenwood-uuid-001"
 func newTestSubscriptionService(t *testing.T, billingRepo *mockBillingRepository, studentCount int) *billingService.SubscriptionService {
 	t.Helper()
 	tenantRepo := newMockTenantRepository()
-	cfg := &config.Config{}
-	tenantSvc := tenantService.NewTenantService(cfg, tenantRepo, &mockTenantTxRunner{repo: tenantRepo}, &mockOutboxAppender{})
+	tenantSvc := tenantService.NewTenantService(tenantRepo, &mockTenantTxRunner{repo: tenantRepo}, &mockOutboxAppender{})
 
 	if err := tenantRepo.Save(context.Background(), &tenantDomain.SchoolTenant{
 		ID: testTenantID, Name: "Greenwood Academy", Subdomain: "greenwood", Email: "admin@greenwood.edu",
@@ -538,7 +536,7 @@ func newTestSubscriptionService(t *testing.T, billingRepo *mockBillingRepository
 	memberSrv := newFakeMemberService(t, studentCount)
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
 
-	return billingService.NewSubscriptionService(cfg, billingRepo, tenantSvc, memberClient, &mockBillingTxRunner{repo: billingRepo}, &mockOutboxAppender{})
+	return billingService.NewSubscriptionService(billingRepo, tenantSvc, memberClient, &mockBillingTxRunner{repo: billingRepo}, &mockOutboxAppender{})
 }
 
 func seedPlan(t *testing.T, repo *mockBillingRepository, plan *domain.SubscriptionPlan) *domain.SubscriptionPlan {

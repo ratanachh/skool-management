@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -41,11 +41,11 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 	authGroup.Post("/me/password", h.ChangePassword)
 
 	// RBAC-Guarded Routes (Declarative Route-Level Middlewares)
-	authGroup.Post("/users", middleware.RequirePermission(domain.PermPeopleWrite), h.ProvisionUser)
-	authGroup.Post("/users/:id/permissions", middleware.RequirePermission(domain.PermSettingsWrite), h.GrantPermissions)
-	authGroup.Post("/users/:id/password-reset", middleware.RequirePermission(domain.PermPeopleWrite), h.AdminRequestPasswordReset)
-	authGroup.Delete("/users/:id/mfa", middleware.RequirePermission(domain.PermPeopleWrite), h.ResetUserMFA)
-	authGroup.Get("/audit-logs", middleware.RequirePermission(domain.PermAuditRead), h.GetAuditLogs)
+	authGroup.Post("/users", middleware.RequirePermission(rbac.PermMemberWrite), h.ProvisionUser)
+	authGroup.Post("/users/:id/permissions", middleware.RequirePermission(rbac.PermSettingsWrite), h.GrantPermissions)
+	authGroup.Post("/users/:id/password-reset", middleware.RequirePermission(rbac.PermMemberWrite), h.AdminRequestPasswordReset)
+	authGroup.Delete("/users/:id/mfa", middleware.RequirePermission(rbac.PermMemberWrite), h.ResetUserMFA)
+	authGroup.Get("/audit-logs", middleware.RequirePermission(rbac.PermAuditRead), h.GetAuditLogs)
 }
 
 // Login godoc
@@ -96,6 +96,8 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // @Param        payload body service.RefreshTokenDTO true "Refresh Token Payload"
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 	var dto service.RefreshTokenDTO
@@ -105,7 +107,7 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 
 	resp, err := h.svc.RefreshToken(c.Context(), dto.RefreshToken)
 	if err != nil {
-		return response.Error(c, fiber.StatusUnauthorized, err.Error())
+		return response.FromError(c, fiber.StatusUnauthorized, err)
 	}
 	return response.Success(c, resp)
 }
@@ -123,9 +125,10 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/users [post]
 func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
-	operatorID, _ := c.Locals("user_id").(string)
+	operatorID := middleware.UserID(c)
 	if operatorID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to provision users")
 	}
@@ -136,14 +139,16 @@ func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
 	}
 
 	// Only a super admin chooses the tenant, a platform role or custom permissions. A school admin
-	// creates ordinary users in their own school, whatever the request body says.
-	if domain.Role(localString(c, "user_role")) != domain.RoleSuperAdmin {
-		tenantID := localString(c, "tenant_id")
-		if tenantID == "" || dto.Role == domain.RoleSuperAdmin {
+	// creates ordinary users in their own school, whatever the request body says. Anyone else
+	// holding this route's permission through a custom grant can't create a school admin, which
+	// would hand them more authority than they were granted.
+	if operatorRole := middleware.UserRole(c); operatorRole != rbac.RoleSuperAdmin {
+		tenantID := middleware.TenantID(c)
+		if tenantID == "" || dto.Role == rbac.RoleSuperAdmin || (dto.Role == rbac.RoleSchoolAdmin && operatorRole != rbac.RoleSchoolAdmin) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to provision users")
 		}
 		dto.TenantID = tenantID
-		dto.Subdomain = localString(c, "tenant_subdomain")
+		dto.Subdomain = middleware.TenantSubdomain(c)
 		dto.Permissions = nil
 	}
 
@@ -153,9 +158,9 @@ func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to provision users")
 		}
 		if errors.Is(err, domain.ErrUserAlreadyExists) || errors.Is(err, domain.ErrEmailAlreadyExists) {
-			return response.Error(c, fiber.StatusConflict, err.Error())
+			return response.FromError(c, fiber.StatusConflict, err)
 		}
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, user)
 }
@@ -171,7 +176,7 @@ func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse
 // @Router       /auth/me [get]
 func (h *AuthHandler) GetCurrentUser(c *fiber.Ctx) error {
-	userID, _ := c.Locals("user_id").(string)
+	userID := middleware.UserID(c)
 	if userID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required: missing or invalid token")
 	}
@@ -187,7 +192,7 @@ func (h *AuthHandler) GetCurrentUser(c *fiber.Ctx) error {
 
 // GrantPermissions godoc
 // @Summary      Grant Granular Permissions to a User
-// @Description  Assigns custom permissions to a staff member overriding default role template
+// @Description  Replaces a user's custom permissions, held on top of their role. Changes apply at the gateway within about a minute. Callers other than a super admin may only grant permissions they hold, to users of their own school.
 // @Tags         RBAC & User Management (School Admin)
 // @Security     BearerAuth
 // @Accept       json
@@ -198,9 +203,12 @@ func (h *AuthHandler) GetCurrentUser(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/users/{id}/permissions [post]
 func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
-	operatorID, _ := c.Locals("user_id").(string)
+	operatorID := middleware.UserID(c)
 	if operatorID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to grant permissions")
 	}
@@ -211,14 +219,14 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid payload")
 	}
 
-	// A school admin may only grant what a school admin holds, to users of their own school.
-	if domain.Role(localString(c, "user_role")) != domain.RoleSuperAdmin {
+	// Anyone but a super admin may only grant what they hold themselves, to users of their own school.
+	if middleware.UserRole(c) != rbac.RoleSuperAdmin {
 		target, err := h.svc.GetUserByID(c.Context(), id)
-		if err != nil || target.TenantID == "" || target.TenantID != localString(c, "tenant_id") {
+		if err != nil || target.TenantID == "" || target.TenantID != middleware.TenantID(c) {
 			return response.Error(c, fiber.StatusNotFound, "User not found")
 		}
 		for _, permission := range dto.Permissions {
-			if !slices.Contains(domain.DefaultRolePermissions[domain.RoleSchoolAdmin], permission) {
+			if !middleware.HasPermission(c, permission) {
 				return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to grant custom permissions")
 			}
 		}
@@ -229,7 +237,7 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 		if errors.Is(err, domain.ErrPermissionDenied) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to grant custom permissions")
 		}
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
 }
@@ -246,18 +254,19 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=[]domain.AuditLog}
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/audit-logs [get]
 func (h *AuthHandler) GetAuditLogs(c *fiber.Ctx) error {
-	userID, _ := c.Locals("user_id").(string)
+	userID := middleware.UserID(c)
 	if userID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to query audit trails")
 	}
 
-	tenantID, _ := c.Locals("tenant_id").(string)
-	userRole, _ := c.Locals("user_role").(string)
+	tenantID := middleware.TenantID(c)
+	userRole := string(middleware.UserRole(c))
 
 	// Prevent other user beside superadmin role to access another tenant
-	if domain.Role(userRole) == domain.RoleSuperAdmin {
+	if rbac.Role(userRole) == rbac.RoleSuperAdmin {
 		if queryTenant := c.Query("tenant_id"); queryTenant != "" {
 			tenantID = queryTenant
 		}
@@ -270,18 +279,10 @@ func (h *AuthHandler) GetAuditLogs(c *fiber.Ctx) error {
 
 	logs, total, err := h.svc.GetAuditLogs(c.Context(), tenantID, page, pageSize)
 	if err != nil {
-		return response.Error(c, fiber.StatusInternalServerError, err.Error())
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 
-	return c.Status(fiber.StatusOK).JSON(fiber.Map{
-		"success": true,
-		"data":    logs,
-		"meta": fiber.Map{
-			"total":     total,
-			"page":      page,
-			"page_size": pageSize,
-		},
-	})
+	return response.Paginated(c, logs, total, page, pageSize)
 }
 
 // passwordResetAcceptedMessage is returned whether or not the email has an account, so the
@@ -298,6 +299,8 @@ const passwordResetAcceptedMessage = "If an account with that email exists at th
 // @Success      202 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/forgot-password [post]
 func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -308,15 +311,12 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	tenantID, _ := c.Locals("tenant_id").(string)
-	subdomain, _ := c.Locals("tenant_subdomain").(string)
+	tenantID := middleware.TenantID(c)
+	subdomain := middleware.TenantSubdomain(c)
 	if err := h.svc.RequestPasswordReset(ctx, tenantID, subdomain, dto.Email, c.IP(), c.Get("User-Agent")); err != nil {
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	return c.Status(fiber.StatusAccepted).JSON(response.APIResponse{
-		Success: true,
-		Data:    fiber.Map{"message": passwordResetAcceptedMessage},
-	})
+	return response.Accepted(c, fiber.Map{"message": passwordResetAcceptedMessage})
 }
 
 // ResetPassword godoc
@@ -339,8 +339,8 @@ func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	tenantID, _ := c.Locals("tenant_id").(string)
-	subdomain, _ := c.Locals("tenant_subdomain").(string)
+	tenantID := middleware.TenantID(c)
+	subdomain := middleware.TenantSubdomain(c)
 	if err := h.svc.ResetPassword(ctx, tenantID, subdomain, dto, c.IP(), c.Get("User-Agent")); err != nil {
 		return passwordErrorResponse(c, err)
 	}
@@ -363,7 +363,7 @@ func (h *AuthHandler) ChangePassword(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	userID, _ := c.Locals("user_id").(string)
+	userID := middleware.UserID(c)
 	if userID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to change password")
 	}
@@ -394,29 +394,28 @@ func (h *AuthHandler) ChangePassword(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/users/{id}/password-reset [post]
 func (h *AuthHandler) AdminRequestPasswordReset(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	operatorID, _ := c.Locals("user_id").(string)
+	operatorID := middleware.UserID(c)
 	if operatorID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to reset passwords")
 	}
-	operatorTenantID, _ := c.Locals("tenant_id").(string)
-	operatorRole, _ := c.Locals("user_role").(string)
+	operatorTenantID := middleware.TenantID(c)
+	operatorRole := string(middleware.UserRole(c))
 
-	err := h.svc.AdminRequestPasswordReset(ctx, operatorID, operatorTenantID, domain.Role(operatorRole), c.Params("id"), c.IP(), c.Get("User-Agent"))
+	err := h.svc.AdminRequestPasswordReset(ctx, operatorID, operatorTenantID, rbac.Role(operatorRole), c.Params("id"), c.IP(), c.Get("User-Agent"))
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) {
 			return response.Error(c, fiber.StatusNotFound, "User not found")
 		}
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	return c.Status(fiber.StatusAccepted).JSON(response.APIResponse{
-		Success: true,
-		Data:    fiber.Map{"message": "A password reset link has been emailed to the user."},
-	})
+	return response.Accepted(c, fiber.Map{"message": "A password reset link has been emailed to the user."})
 }
 
 // CompleteMFALogin godoc
@@ -507,7 +506,7 @@ func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	err := h.svc.ResetUserMFA(ctx, localString(c, "user_id"), localString(c, "tenant_id"), domain.Role(localString(c, "user_role")), c.Params("id"), c.IP(), c.Get("User-Agent"))
+	err := h.svc.ResetUserMFA(ctx, middleware.UserID(c), middleware.TenantID(c), middleware.UserRole(c), c.Params("id"), c.IP(), c.Get("User-Agent"))
 	if errors.Is(err, domain.ErrUserNotFound) {
 		return response.Error(c, fiber.StatusNotFound, "User not found")
 	}
@@ -528,6 +527,8 @@ func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /auth/parent-registration [post]
 func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
@@ -537,14 +538,14 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
-	err := h.svc.RequestParentRegistration(ctx, localString(c, "tenant_id"), localString(c, "tenant_subdomain"), dto)
+	err := h.svc.RequestParentRegistration(ctx, middleware.TenantID(c), middleware.TenantSubdomain(c), dto)
 	switch {
 	case err == nil:
-		return c.Status(fiber.StatusAccepted).JSON(response.APIResponse{Success: true, Data: fiber.Map{"message": "If these details match our records, a registration link has been emailed."}})
+		return response.Accepted(c, fiber.Map{"message": "If these details match our records, a registration link has been emailed."})
 	case errors.Is(err, domain.ErrRegistrationDisabled):
 		return response.Error(c, fiber.StatusNotFound, domain.ErrRegistrationDisabled.Error())
 	case errors.Is(err, domain.ErrInvalidInput):
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Could not process the request, please try again later")
 	}
@@ -562,6 +563,7 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Router       /auth/parent-registration/confirm [post]
 func (h *AuthHandler) ConfirmParentRegistration(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 15*time.Second)
@@ -571,30 +573,24 @@ func (h *AuthHandler) ConfirmParentRegistration(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
-	err := h.svc.ConfirmParentRegistration(ctx, localString(c, "tenant_id"), dto)
+	err := h.svc.ConfirmParentRegistration(ctx, middleware.TenantID(c), dto)
 	switch {
 	case err == nil:
 		return response.Created(c, fiber.Map{"message": "Your account has been created."})
 	case errors.Is(err, domain.ErrRegistrationDisabled):
 		return response.Error(c, fiber.StatusNotFound, domain.ErrRegistrationDisabled.Error())
-	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidRegistrationLink), errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrGuardianLinkFailed):
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidUserDetails), errors.Is(err, domain.ErrInvalidRegistrationLink), errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrGuardianLinkFailed):
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Could not create the account, please try again later")
 	}
-}
-
-// localString reads a verified identity value put in the request context by the identity middleware.
-func localString(c *fiber.Ctx, key string) string {
-	value, _ := c.Locals(key).(string)
-	return value
 }
 
 func passwordErrorResponse(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidResetCode),
 		errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrInvalidPassword):
-		return response.Error(c, fiber.StatusBadRequest, err.Error())
+		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Could not update the password, please try again later")
 	}
@@ -613,8 +609,8 @@ func (h *AuthHandler) ResolveLoginHint(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), 10*time.Second)
 	defer cancel()
 
-	tenantID, _ := c.Locals("tenant_id").(string)
-	subdomain, _ := c.Locals("tenant_subdomain").(string)
+	tenantID := middleware.TenantID(c)
+	subdomain := middleware.TenantSubdomain(c)
 	hint, err := h.svc.ResolveLoginHint(ctx, tenantID, subdomain, c.Query("token"))
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, service.ErrInvalidLoginHint.Error())

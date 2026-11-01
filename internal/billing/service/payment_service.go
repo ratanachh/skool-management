@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
-	"github.com/ratanachh/skool-management/pkg/config"
 )
 
 // -------------------------------------------------------------
@@ -46,15 +45,14 @@ type ConfirmOnlinePaymentDTO struct {
 // PaymentService collects payments against platform invoices and, on full settlement or failure,
 // drives the owning subscription's dunning state machine (SubscriptionService).
 type PaymentService struct {
-	cfg             *config.Config
 	repo            domain.BillingRepository
 	subscriptionSvc *SubscriptionService
 	txs             TxRunner
 	outbox          OutboxAppender
 }
 
-func NewPaymentService(cfg *config.Config, repo domain.BillingRepository, subscriptionSvc *SubscriptionService, txs TxRunner, outboxStore OutboxAppender) *PaymentService {
-	return &PaymentService{cfg: cfg, repo: repo, subscriptionSvc: subscriptionSvc, txs: txs, outbox: outboxStore}
+func NewPaymentService(repo domain.BillingRepository, subscriptionSvc *SubscriptionService, txs TxRunner, outboxStore OutboxAppender) *PaymentService {
+	return &PaymentService{repo: repo, subscriptionSvc: subscriptionSvc, txs: txs, outbox: outboxStore}
 }
 
 // RecordOfflinePayment logs a bank-transfer receipt and immediately applies it to the invoice's

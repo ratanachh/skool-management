@@ -10,7 +10,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/internal/platform/service"
-	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -48,8 +47,8 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newPlatformServiceForTest wires a PlatformService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newPlatformServiceForTest(cfg *config.Config, repo domain.PlatformRepository) *service.PlatformService {
-	return service.NewPlatformService(cfg, repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newPlatformServiceForTest(repo domain.PlatformRepository) *service.PlatformService {
+	return service.NewPlatformService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 type mockPlatformRepository struct {
@@ -121,8 +120,7 @@ func (m *mockPlatformRepository) ListActivities(ctx context.Context, offset, lim
 
 func TestPlatformSettingsLifecycle(t *testing.T) {
 	repo := newMockPlatformRepository()
-	cfg := &config.Config{}
-	svc := newPlatformServiceForTest(cfg, repo)
+	svc := newPlatformServiceForTest(repo)
 	ctx := context.Background()
 
 	// 1. Initial Sync / Seeding
@@ -194,8 +192,7 @@ func TestPlatformSettingsLifecycle(t *testing.T) {
 
 func TestPlatformSettingsValidation_UnhappyFlows(t *testing.T) {
 	repo := newMockPlatformRepository()
-	cfg := &config.Config{}
-	svc := newPlatformServiceForTest(cfg, repo)
+	svc := newPlatformServiceForTest(repo)
 	ctx := context.Background()
 
 	_ = svc.SyncInitialPlatformSettings(ctx)
@@ -301,8 +298,7 @@ func TestPlatformSettingsValidation_UnhappyFlows(t *testing.T) {
 
 func TestPlatformDashboardAndActivities(t *testing.T) {
 	repo := newMockPlatformRepository()
-	cfg := &config.Config{}
-	svc := newPlatformServiceForTest(cfg, repo)
+	svc := newPlatformServiceForTest(repo)
 	ctx := context.Background()
 
 	// Seed activity event
@@ -326,8 +322,7 @@ func TestPlatformDashboardAndActivities(t *testing.T) {
 
 func TestMaintenanceModeToggle(t *testing.T) {
 	repo := newMockPlatformRepository()
-	cfg := &config.Config{}
-	svc := newPlatformServiceForTest(cfg, repo)
+	svc := newPlatformServiceForTest(repo)
 	ctx := context.Background()
 
 	_ = svc.SyncInitialPlatformSettings(ctx)

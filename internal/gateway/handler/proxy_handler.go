@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/proxy"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	pkgLogger "github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/valyala/fasthttp"
@@ -30,13 +31,10 @@ func RegisterProxyRoutes(router fiber.Router, routing *service.RoutingService, r
 // middleware, the tenant from tenant resolution) for the one service it is forwarded to. It
 // returns "" when there is nothing to assert: an anonymous request with no tenant.
 func identityAssertion(c *fiber.Ctx, signer *servicetoken.Signer, audience string) (string, error) {
-	local := func(key string) string {
-		v, _ := c.Locals(key).(string)
-		return v
-	}
 	id := servicetoken.Identity{
-		UserID: local("user_id"), Email: local("user_email"), Name: local("user_name"),
-		TenantID: local("tenant_id"), TenantSubdomain: local("tenant_subdomain"),
+		UserID: middleware.UserID(c), Email: middleware.UserEmail(c), Name: middleware.UserName(c),
+		TenantID: middleware.TenantID(c), TenantSubdomain: middleware.TenantSubdomain(c),
+		Permissions: middleware.CustomPermissions(c),
 	}
 	if id.UserID == "" && id.TenantID == "" {
 		return "", nil
@@ -87,7 +85,7 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 			if errors.Is(err, fasthttp.ErrTimeout) {
 				return response.Error(c, fiber.StatusGatewayTimeout, fmt.Sprintf("Service %s did not respond within %s", name, resilience.Timeout()))
 			}
-			return response.Error(c, fiber.StatusBadGateway, fmt.Sprintf("Downstream service at %s is unreachable: %v", targetBaseURL, err))
+			return response.Error(c, fiber.StatusBadGateway, fmt.Sprintf("Service %s is unreachable", name))
 		}
 
 		done(!service.IsUnhealthyResponse(c.Response().StatusCode()))

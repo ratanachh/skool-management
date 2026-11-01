@@ -15,6 +15,14 @@ var (
 	ErrPasswordPolicyViolation = errors.New("password does not meet the password policy")
 	// ErrInvalidCurrentPassword means the current password supplied for a change is wrong.
 	ErrInvalidCurrentPassword = errors.New("current password is incorrect")
+	// ErrInvalidRefreshToken means the IdP rejected a refresh token: it's expired, revoked or unknown,
+	// so the user has to sign in again. An IdP outage or misconfiguration is a different error.
+	ErrInvalidRefreshToken = errors.New("refresh token is invalid or expired")
+	// ErrInvalidUserDetails means the IdP rejected the details of a new user, such as a malformed
+	// email address or a missing name.
+	ErrInvalidUserDetails = errors.New("user details are invalid")
+	// ErrUserAlreadyExists means the IdP already has a user with these details.
+	ErrUserAlreadyExists = errors.New("user already exists")
 	// ErrInvalidOTP means a code from the user's authenticator app is wrong.
 	ErrInvalidOTP = errors.New("authenticator code is incorrect")
 )

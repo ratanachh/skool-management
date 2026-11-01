@@ -12,6 +12,7 @@ import (
 	authMigrations "github.com/ratanachh/skool-management/migrations/auth"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -38,9 +39,9 @@ func TestPasswordResetIntegration_WithTestcontainers(t *testing.T) {
 	// The same parent email at two schools, plus a platform admin with no tenant-db row.
 	now := time.Now()
 	seed := []*domain.UserAccount{
-		{ID: "u-green", ExternalID: "ext-green", TenantID: "tenant-greenwood", Subdomain: "greenwood", Username: "mary.green", Email: "Mary@Example.com", FullName: "Mary G", Role: domain.RoleParent, IsLocked: true, FailedLoginAttempts: 5, CreatedAt: now, UpdatedAt: now},
-		{ID: "u-oak", ExternalID: "ext-oak", TenantID: "tenant-oakridge", Subdomain: "oakridge", Username: "mary.oak", Email: "mary@example.com", FullName: "Mary O", Role: domain.RoleParent, CreatedAt: now, UpdatedAt: now},
-		{ID: "u-admin", ExternalID: "ext-admin", TenantID: "system-global", Subdomain: "admin", Username: "root", Email: "root@skoolsaas.com", FullName: "Root", Role: domain.RoleSuperAdmin, CreatedAt: now, UpdatedAt: now},
+		{ID: "u-green", ExternalID: "ext-green", TenantID: "tenant-greenwood", Subdomain: "greenwood", Username: "mary.green", Email: "Mary@Example.com", FullName: "Mary G", Role: rbac.RoleParent, IsLocked: true, FailedLoginAttempts: 5, CreatedAt: now, UpdatedAt: now},
+		{ID: "u-oak", ExternalID: "ext-oak", TenantID: "tenant-oakridge", Subdomain: "oakridge", Username: "mary.oak", Email: "mary@example.com", FullName: "Mary O", Role: rbac.RoleParent, CreatedAt: now, UpdatedAt: now},
+		{ID: "u-admin", ExternalID: "ext-admin", TenantID: "system-global", Subdomain: "admin", Username: "root", Email: "root@skoolsaas.com", FullName: "Root", Role: rbac.RoleSuperAdmin, CreatedAt: now, UpdatedAt: now},
 	}
 	for _, u := range seed {
 		if err := userRepo.Save(ctx, u); err != nil {
@@ -81,7 +82,7 @@ func TestPasswordResetIntegration_WithTestcontainers(t *testing.T) {
 
 	t.Run("reset unlocks the account and writes the outbox event in the same transaction", func(t *testing.T) {
 		idp := newMockIdentityClient()
-		svc := service.NewAuthServiceWithClient(&config.Config{}, idp, userRepo, auditRepo, userRepo, outbox.NewStore())
+		svc := service.NewAuthServiceWithClient(&config.Config{}, idp, testTokenVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
 
 		err := svc.ResetPassword(ctx, "tenant-greenwood", "", service.ResetPasswordDTO{
 			UserID: "ext-green", Code: "ABC123", NewPassword: "N3w-Passw0rd!",
