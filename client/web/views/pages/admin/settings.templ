@@ -234,6 +234,7 @@ templ SchoolLogoManager(lang string, logoURL string) {
 					hx-target="#school-logo-manager"
 					hx-swap="outerHTML"
 					hx-indicator="#settings-spinner"
+					novalidate
 					class="space-y-3"
 				>
 					<div class="flex flex-wrap items-center gap-2">
@@ -248,8 +249,7 @@ templ SchoolLogoManager(lang string, logoURL string) {
 								name="logo"
 								accept="image/png,image/jpeg,image/webp"
 								@change="onFileSelected($event)"
-								class="hidden"
-								required
+								class="sr-only"
 							/>
 						</label>
 
@@ -293,5 +293,15 @@ templ SchoolLogoManager(lang string, logoURL string) {
 templ SchoolLogoSaved(lang string, logoURL string, message string) {
 	@SchoolLogoManager(lang, logoURL)
 	@navigation.SidebarBrandIcon(logoURL, "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20", "book-open", true)
-	@SettingsToast(true, message)
+	<div id="settings-result" hx-swap-oob="innerHTML">
+		@SettingsToast(true, message)
+	</div>
+}
+
+// SchoolLogoError replaces the logo manager retaining current logo and emits an error toast.
+templ SchoolLogoError(lang string, currentLogo string, message string) {
+	@SchoolLogoManager(lang, currentLogo)
+	<div id="settings-result" hx-swap-oob="innerHTML">
+		@SettingsToast(false, message)
+	</div>
 }

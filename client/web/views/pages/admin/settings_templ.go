@@ -841,7 +841,7 @@ func SchoolLogoManager(lang string, logoURL string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, "</span></div></template></div><!-- Upload Form & File Controls --><div class=\"flex-1 min-w-0 w-full space-y-3\"><form hx-post=\"/admin/settings/logo\" hx-encoding=\"multipart/form-data\" hx-target=\"#school-logo-manager\" hx-swap=\"outerHTML\" hx-indicator=\"#settings-spinner\" class=\"space-y-3\"><div class=\"flex flex-wrap items-center gap-2\"><label class=\"cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs font-semibold transition-all border border-white/10 shadow-sm active:scale-95\"><svg class=\"w-4 h-4 text-zinc-400\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12\"></path></svg> <span x-text=\"previewUrl ? 'Change Selected File' : (currentLogo ? 'Choose New Logo' : 'Select Logo Image')\"></span> <input id=\"field-logo-file\" type=\"file\" name=\"logo\" accept=\"image/png,image/jpeg,image/webp\" @change=\"onFileSelected($event)\" class=\"hidden\" required></label><template x-if=\"previewUrl\"><button type=\"button\" @click=\"clearPreview()\" class=\"px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors active:scale-95 cursor-pointer\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 56, "</span></div></template></div><!-- Upload Form & File Controls --><div class=\"flex-1 min-w-0 w-full space-y-3\"><form hx-post=\"/admin/settings/logo\" hx-encoding=\"multipart/form-data\" hx-target=\"#school-logo-manager\" hx-swap=\"outerHTML\" hx-indicator=\"#settings-spinner\" novalidate class=\"space-y-3\"><div class=\"flex flex-wrap items-center gap-2\"><label class=\"cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs font-semibold transition-all border border-white/10 shadow-sm active:scale-95\"><svg class=\"w-4 h-4 text-zinc-400\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12\"></path></svg> <span x-text=\"previewUrl ? 'Change Selected File' : (currentLogo ? 'Choose New Logo' : 'Select Logo Image')\"></span> <input id=\"field-logo-file\" type=\"file\" name=\"logo\" accept=\"image/png,image/jpeg,image/webp\" @change=\"onFileSelected($event)\" class=\"sr-only\"></label><template x-if=\"previewUrl\"><button type=\"button\" @click=\"clearPreview()\" class=\"px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors active:scale-95 cursor-pointer\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -914,7 +914,53 @@ func SchoolLogoSaved(lang string, logoURL string, message string) templ.Componen
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 60, "<div id=\"settings-result\" hx-swap-oob=\"innerHTML\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
 		templ_7745c5c3_Err = SettingsToast(true, message).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 61, "</div>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// SchoolLogoError replaces the logo manager retaining current logo and emits an error toast.
+func SchoolLogoError(lang string, currentLogo string, message string) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = SchoolLogoManager(lang, currentLogo).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 62, "<div id=\"settings-result\" hx-swap-oob=\"innerHTML\">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = SettingsToast(false, message).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 63, "</div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

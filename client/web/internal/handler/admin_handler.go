@@ -722,28 +722,33 @@ func (h *PageHandler) AdminUploadLogo(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	tenantID, _ := c.Locals("tenantID").(string)
 
+	currentLogo := ""
+	if school, err := h.client.GetMySchool(ctx, token, tenantID); err == nil && school != nil {
+		currentLogo = school.SafeLogoURL()
+	}
+
 	header, err := c.FormFile("logo")
 	if err != nil {
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.settings.logoRequired")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.settings.logoRequired")))
 	}
 	if header.Size > maxLogoUploadBytes {
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.settings.logoTooLarge")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.settings.logoTooLarge")))
 	}
 	file, err := header.Open()
 	if err != nil {
 		log.Printf("[admin] open logo upload: %v", err)
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.saveFailed")))
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxLogoUploadBytes+1))
 	if err != nil || len(data) > maxLogoUploadBytes {
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.settings.logoTooLarge")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.settings.logoTooLarge")))
 	}
 
 	contentType := http.DetectContentType(data)
 	extension, allowed := allowedLogoTypes[contentType]
 	if !allowed {
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.settings.logoType")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.settings.logoType")))
 	}
 
 	baseName := strings.TrimSuffix(header.Filename, extensionOf(header.Filename))
@@ -754,14 +759,14 @@ func (h *PageHandler) AdminUploadLogo(c *fiber.Ctx) error {
 	asset, err := h.client.UploadPublicImage(ctx, token, fileName+extension, contentType, data)
 	if err != nil {
 		log.Printf("[admin] upload logo: %v", err)
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.saveFailed")))
 	}
 	if _, err := h.client.UpdateMySchool(ctx, token, tenantID, domain.TenantSettingsUpdate{LogoURL: &asset.URL}); err != nil {
 		if message, ok := client.ValidationMessage(err); ok {
-			return Render(c, admin.SettingsToast(false, message))
+			return Render(c, admin.SchoolLogoError(lang, currentLogo, message))
 		}
 		log.Printf("[admin] save logo: %v", err)
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.saveFailed")))
 	}
 	return Render(c, admin.SchoolLogoSaved(lang, asset.URL, i18n.T(lang, "admin.settings.logoSaved")))
 }
@@ -782,13 +787,18 @@ func (h *PageHandler) AdminDeleteLogo(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	tenantID, _ := c.Locals("tenantID").(string)
 
+	currentLogo := ""
+	if school, err := h.client.GetMySchool(ctx, token, tenantID); err == nil && school != nil {
+		currentLogo = school.SafeLogoURL()
+	}
+
 	emptyLogo := ""
 	if _, err := h.client.UpdateMySchool(ctx, token, tenantID, domain.TenantSettingsUpdate{LogoURL: &emptyLogo}); err != nil {
 		if message, ok := client.ValidationMessage(err); ok {
-			return Render(c, admin.SettingsToast(false, message))
+			return Render(c, admin.SchoolLogoError(lang, currentLogo, message))
 		}
 		log.Printf("[admin] delete logo: %v", err)
-		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
+		return Render(c, admin.SchoolLogoError(lang, currentLogo, i18n.T(lang, "admin.saveFailed")))
 	}
 	return Render(c, admin.SchoolLogoSaved(lang, "", i18n.T(lang, "admin.settings.logoRemoved")))
 }

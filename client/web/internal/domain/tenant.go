@@ -1,5 +1,7 @@
 package domain
 
+import "strings"
+
 // TenantData represents the branding and configuration of a school/tenant.
 type TenantData struct {
 	IsCachedInRAM bool   `json:"is_cached_in_ram"`
@@ -53,6 +55,14 @@ type SchoolTenant struct {
 	TrialEndsAt    string         `json:"trial_ends_at,omitempty"`
 	CreatedAt      string         `json:"created_at,omitempty"`
 	UpdatedAt      string         `json:"updated_at,omitempty"`
+}
+
+// SafeLogoURL returns the school's logo if it is an uploaded asset or an https URL.
+func (s SchoolTenant) SafeLogoURL() string {
+	if strings.HasPrefix(s.Branding.LogoURL, "/api/v1/assets/") || strings.HasPrefix(s.Branding.LogoURL, "https://") {
+		return s.Branding.LogoURL
+	}
+	return ""
 }
 
 // TenantListMeta contains pagination metadata
