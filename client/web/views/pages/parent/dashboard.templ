@@ -15,7 +15,6 @@ templ Dashboard(lang string, userName ...string) {
 			@ui.StatCard(i18n.T(lang, "parent.stats.attendance"), "99.1%", "No unexcused absences", true, "clipboard-check", "blue")
 			@ui.StatCard(i18n.T(lang, "parent.stats.outstandingTuition"), "$0.00", "All fees settled", true, "credit-card", "purple")
 		</div>
-
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 			<!-- Child Profile Overview -->
 			<div class="lg:col-span-2">
@@ -42,7 +41,6 @@ templ Dashboard(lang string, userName ...string) {
 					</div>
 				}
 			</div>
-
 			<!-- Recent Activity -->
 			<div>
 				@ui.Card("School Notices", "Important updates from school administration") {

@@ -10,13 +10,11 @@ import (
 templ Subscriptions(lang string, user navigation.UserInfo, schoolName ...string) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.subscriptions"), "subscriptions", lang, user, schoolName...) {
 		@ui.PageHeader(i18n.T(lang, "superadmin.subscriptions.title"), i18n.T(lang, "superadmin.subscriptions.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard(i18n.T(lang, "superadmin.stats.mrr"), "$184,500", "+9.4% MoM growth", true, "credit-card", "emerald")
 			@ui.StatCard("Annual Contract Value", "$2.21M", "100% renewals in Q3", true, "credit-card", "blue")
 			@ui.StatCard("Net Revenue Retention", "118%", "Strong tier expansion", true, "chart-bar", "purple")
 		</div>
-
 		<!-- Plan Tiers Breakdown -->
 		<div class="grid grid-cols-1 md:grid-cols-3 gap-6">
 			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 space-y-4">
@@ -27,7 +25,6 @@ templ Subscriptions(lang string, user navigation.UserInfo, schoolName ...string)
 				<div class="text-2xl font-extrabold text-white">$499 <span class="text-xs font-normal text-zinc-400">/ mo</span></div>
 				<p class="text-xs text-zinc-400">Up to 300 students, standard support, core academic modules.</p>
 			</div>
-
 			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 space-y-4">
 				<div class="flex items-center justify-between">
 					<h3 class="font-bold text-white text-base">Growth Tier</h3>
@@ -36,7 +33,6 @@ templ Subscriptions(lang string, user navigation.UserInfo, schoolName ...string)
 				<div class="text-2xl font-extrabold text-white">$1,199 <span class="text-xs font-normal text-zinc-400">/ mo</span></div>
 				<p class="text-xs text-zinc-400">Up to 1,000 students, priority support, parent & teacher portals.</p>
 			</div>
-
 			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 space-y-4">
 				<div class="flex items-center justify-between">
 					<h3 class="font-bold text-white text-base">Enterprise Tier</h3>

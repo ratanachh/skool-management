@@ -9,13 +9,11 @@ import (
 templ Assignments(lang string, userName ...string) {
 	@layouts.StudentLayout(i18n.T(lang, "nav.assignments"), "assignments", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "student.assignments.title"), i18n.T(lang, "student.assignments.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard(i18n.T(lang, "common.pending"), "3 Tasks", "Due this week", false, "document-text", "amber")
 			@ui.StatCard(i18n.T(lang, "common.completed"), "24 Tasks", "Submitted on time", true, "clipboard-check", "emerald")
 			@ui.StatCard("Average Score", "95.2%", "Top percentile", true, "chart-bar", "indigo")
 		</div>
-
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 			<div class="overflow-x-auto">
 				<table class="w-full text-left text-sm text-zinc-300">

@@ -4,6 +4,7 @@
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
 
 TEMPL_VERSION ?= $(shell go list -m -f '{{.Version}}' github.com/a-h/templ 2>/dev/null || echo "v0.3.1100")
+TEMPL_BIN ?= $(shell which templ 2>/dev/null || echo "go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION)")
 
 all: build
 
@@ -15,11 +16,11 @@ dev: build
 	@which air >/dev/null 2>&1 || go install github.com/air-verse/air@latest
 	@trap 'kill 0' EXIT INT TERM; \
 	npx @tailwindcss/cli -i ./static/css/input.css -o ./static/css/output.css --watch & \
-	go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION) generate --watch --proxy="http://127.0.0.1:3000" --proxyport="3001" --open-browser=false & \
+	$(TEMPL_BIN) generate --watch --proxy="http://127.0.0.1:3000" --proxyport="3001" --open-browser=false & \
 	air -c .air.toml
 
 templ:
-	go run github.com/a-h/templ/cmd/templ@$(TEMPL_VERSION) generate
+	$(TEMPL_BIN) generate
 
 tailwind:
 	npx @tailwindcss/cli -i ./static/css/input.css -o ./static/css/output.css --minify

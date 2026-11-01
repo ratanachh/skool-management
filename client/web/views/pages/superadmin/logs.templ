@@ -10,13 +10,11 @@ import (
 templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemLogs"), "logs", lang, user, schoolName...) {
 		@ui.PageHeader(i18n.T(lang, "superadmin.logs.title"), i18n.T(lang, "superadmin.logs.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard("Gateway Latency", "12ms P95", "100% operational", true, "server", "emerald")
 			@ui.StatCard("Security Audits", "0 Breach Attempts", "WAF Rules Active", true, "clipboard-check", "blue")
 			@ui.StatCard("Background Workers", "16 / 16 Healthy", "Queue latency: 0.1s", true, "terminal", "purple")
 		</div>
-
 		<!-- Log Stream Card with Alpine.js filtering & horizontal scroll for mobile -->
 		<div
 			x-data="{ filter: 'all', search: '' }"
@@ -31,7 +29,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 						<p class="text-xs text-zinc-400 mt-0.5">Real-time audit trails across microservices</p>
 					</div>
 				</div>
-
 				<div class="flex flex-wrap items-center gap-2">
 					<!-- Filter tabs -->
 					<div class="flex items-center p-1 bg-zinc-900 border border-white/10 rounded-xl text-xs font-medium">
@@ -68,13 +65,11 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							WARN
 						</button>
 					</div>
-
 					<span class="text-xs text-zinc-400 font-mono px-2.5 py-1 bg-zinc-900/60 rounded-lg border border-white/5">
 						10 events / sec
 					</span>
 				</div>
 			</div>
-
 			<!-- Mobile Horizontal Scroll Hint (visible on small screens) -->
 			<div class="sm:hidden px-4 py-2 bg-zinc-900/40 border-b border-white/5 flex items-center justify-between text-[11px] text-zinc-400">
 				<span class="flex items-center gap-1.5">
@@ -85,7 +80,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 				</span>
 				<span class="text-zinc-500 font-mono">swipe &rarr;</span>
 			</div>
-
 			<!-- Horizontally Scrollable Table Wrapper -->
 			<div class="overflow-x-auto w-full overscroll-x-contain">
 				<table class="w-full text-left text-xs font-mono min-w-[820px] whitespace-nowrap">
@@ -113,7 +107,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							<td class="px-4 py-3 text-zinc-200">User sarah.teacher (TEACHER) authenticated via JWT token</td>
 							<td class="px-4 py-3 text-right text-emerald-400 font-medium">200 OK • 14ms</td>
 						</tr>
-
 						<!-- Row 2: Gateway Info -->
 						<tr x-show="filter === 'all' || filter === 'info'" class="hover:bg-white/[0.02] transition-colors">
 							<td class="px-4 py-3 text-zinc-500 font-mono">12:21:49.034</td>
@@ -127,7 +120,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							<td class="px-4 py-3 text-zinc-200">Route GET /api/v1/auth/me completed proxy dispatch</td>
 							<td class="px-4 py-3 text-right text-emerald-400 font-medium">200 OK • 11ms</td>
 						</tr>
-
 						<!-- Row 3: Audit Event -->
 						<tr x-show="filter === 'all' || filter === 'audit'" class="hover:bg-white/[0.02] transition-colors">
 							<td class="px-4 py-3 text-zinc-500 font-mono">12:20:12.791</td>
@@ -141,7 +133,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							<td class="px-4 py-3 text-zinc-200">Lookup subdomain [greenwood] resolved to tenant-greenwood-uuid-001</td>
 							<td class="px-4 py-3 text-right text-blue-400 font-medium">CACHE_HIT • 2ms</td>
 						</tr>
-
 						<!-- Row 4: Warn Event -->
 						<tr x-show="filter === 'all' || filter === 'warn'" class="hover:bg-white/[0.02] transition-colors">
 							<td class="px-4 py-3 text-zinc-500 font-mono">12:19:05.410</td>
@@ -155,7 +146,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							<td class="px-4 py-3 text-zinc-200">Invalid password attempt for account principal@oakridge.edu</td>
 							<td class="px-4 py-3 text-right text-amber-400 font-medium">401 AuthFail • 38ms</td>
 						</tr>
-
 						<!-- Row 5: Cron Info -->
 						<tr x-show="filter === 'all' || filter === 'info'" class="hover:bg-white/[0.02] transition-colors">
 							<td class="px-4 py-3 text-zinc-500 font-mono">12:18:30.002</td>
@@ -169,7 +159,6 @@ templ Logs(lang string, user navigation.UserInfo, schoolName ...string) {
 							<td class="px-4 py-3 text-zinc-200">Nightly database snapshot for 124 tenants completed</td>
 							<td class="px-4 py-3 text-right text-emerald-400 font-medium">SUCCESS • 42.1s</td>
 						</tr>
-
 						<!-- Row 6: Platform Audit -->
 						<tr x-show="filter === 'all' || filter === 'audit'" class="hover:bg-white/[0.02] transition-colors">
 							<td class="px-4 py-3 text-zinc-500 font-mono">12:15:10.553</td>

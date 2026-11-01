@@ -2,15 +2,15 @@ package ui
 
 // Badge renders a status chip with refined color variants and rounded pill styling.
 templ Badge(text string, variant string) {
-	<span class={ 
-		"inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide",
+	<span
+		class={ "inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide",
 		templ.KV("bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", variant == "success"),
 		templ.KV("bg-amber-500/10 text-amber-400 border border-amber-500/20", variant == "warning"),
 		templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger"),
 		templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info"),
 		templ.KV("bg-purple-500/10 text-purple-400 border border-purple-500/20", variant == "purple"),
-		templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "")
-	}>
+		templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "") }
+	>
 		{ text }
 	</span>
 }

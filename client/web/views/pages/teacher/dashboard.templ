@@ -15,7 +15,6 @@ templ Dashboard(lang string, userName ...string) {
 			@ui.StatCard(i18n.T(lang, "teacher.stats.pendingGrading"), "18", "Due Friday", false, "check-circle", "amber")
 			@ui.StatCard(i18n.T(lang, "teacher.stats.attendanceRate"), "97.8%", "+1.2% this week", true, "clipboard-check", "purple")
 		</div>
-
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
 			<!-- Today's Schedule -->
 			<div class="lg:col-span-2">
@@ -34,7 +33,6 @@ templ Dashboard(lang string, userName ...string) {
 							</div>
 							@ui.Badge("Starting Soon", "success")
 						</div>
-
 						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
 							<div class="flex items-center gap-4">
 								<div class="w-12 h-12 rounded-xl bg-zinc-800 text-zinc-400 flex flex-col items-center justify-center shrink-0 border border-zinc-700">
@@ -48,7 +46,6 @@ templ Dashboard(lang string, userName ...string) {
 							</div>
 							@ui.Badge("Upcoming", "neutral")
 						</div>
-
 						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
 							<div class="flex items-center gap-4">
 								<div class="w-12 h-12 rounded-xl bg-zinc-800 text-zinc-400 flex flex-col items-center justify-center shrink-0 border border-zinc-700">
@@ -65,7 +62,6 @@ templ Dashboard(lang string, userName ...string) {
 					</div>
 				}
 			</div>
-
 			<!-- Action Items -->
 			<div>
 				@ui.Card("Action Items", "Pending student evaluations and attendance") {
@@ -79,7 +75,6 @@ templ Dashboard(lang string, userName ...string) {
 							<p class="text-xs text-zinc-400 mt-0.5">Section A • Due Oct 14</p>
 							<a href="/teacher/grading" class="inline-block mt-3 text-xs font-bold text-amber-400 hover:text-amber-300">Open Grading Queue →</a>
 						</div>
-
 						<div class="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20">
 							<div class="flex items-center justify-between">
 								<span class="text-xs font-bold text-blue-400 uppercase tracking-wider">Attendance Call</span>

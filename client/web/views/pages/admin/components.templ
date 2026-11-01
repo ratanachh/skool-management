@@ -18,9 +18,7 @@ templ FormError(message string) {
 
 // SettingsToast reports the result of saving settings.
 templ SettingsToast(isSuccess bool, message string) {
-	{{
-		scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message)
-	}}
+	{{ scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message) }}
 	<div data-toast-success={ fmt.Sprintf("%t", isSuccess) } data-toast-message={ message } style="display: none;">
 		@templ.Raw("<script>" + scriptContent + "</script>")
 	</div>

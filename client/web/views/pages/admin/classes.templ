@@ -17,7 +17,6 @@ templ Classes(page layouts.AdminContext, data ClassesData) {
 					<button type="button" @click="showAddClass = true" class={ primaryButtonClass }>{ i18n.T(lang, "admin.classes.addClass") }</button>
 				</div>
 			}
-
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 				if data.Loaded {
 					@ui.StatCard(i18n.T(lang, "admin.stats.classes"), formatCount(len(data.Classes)), "", true, "book-open", "amber")
@@ -32,7 +31,6 @@ templ Classes(page layouts.AdminContext, data ClassesData) {
 					@ui.StatCard(i18n.T(lang, "admin.classes.statEnrolled"), "—", i18n.T(lang, "admin.unavailableShort"), false, "users", "emerald")
 				}
 			</div>
-
 			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 				if !data.Loaded {
 					@unavailableNotice(lang)
@@ -83,7 +81,6 @@ templ Classes(page layouts.AdminContext, data ClassesData) {
 					</div>
 				}
 			</div>
-
 			@modal("showAddClass", i18n.T(lang, "admin.classes.addClass")) {
 				<form hx-post="/admin/classes" hx-target="#add-class-error" class="space-y-4">
 					<div id="add-class-error"></div>
@@ -96,7 +93,6 @@ templ Classes(page layouts.AdminContext, data ClassesData) {
 					@formActions(lang, "showAddClass")
 				</form>
 			}
-
 			@modal("showAddSection", i18n.T(lang, "admin.classes.addSection")) {
 				<form hx-post="/admin/sections" hx-target="#add-section-error" class="space-y-4">
 					<div id="add-section-error"></div>

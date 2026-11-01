@@ -9,13 +9,11 @@ import (
 templ Grades(lang string, userName ...string) {
 	@layouts.StudentLayout(i18n.T(lang, "nav.grades"), "grades", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "student.grades.title"), i18n.T(lang, "student.grades.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard("Cumulative GPA", "3.92", "4.00 Scale", true, "academic-cap", "indigo")
 			@ui.StatCard("Credits Earned", "48 / 60", "On track for graduation", true, "book-open", "blue")
 			@ui.StatCard("Semester Standing", "Dean's List", "Top 5% Cohort", true, "chart-bar", "emerald")
 		</div>
-
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 			<div class="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between">
 				<h3 class="text-base font-bold text-white">Fall Semester 2026 Report Card</h3>

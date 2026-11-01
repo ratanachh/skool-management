@@ -9,13 +9,11 @@ import (
 templ Progress(lang string, userName ...string) {
 	@layouts.ParentLayout(i18n.T(lang, "nav.progress"), "progress", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "parent.progress.title"), i18n.T(lang, "parent.progress.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard("Overall Average", "97.2%", "Letter Grade: A+", true, "academic-cap", "emerald")
 			@ui.StatCard("Cohort Ranking", "#4 of 325", "Top 1.5%", true, "chart-bar", "indigo")
 			@ui.StatCard("Credits In Progress", "18.0", "Fall Semester", true, "book-open", "blue")
 		</div>
-
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 			<div class="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between">
 				<h3 class="text-base font-bold text-white">Subject Grades for Alex Morgan</h3>

@@ -9,7 +9,6 @@ import (
 templ Schedule(lang string, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.schedule"), "schedule", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "teacher.schedule.title"), i18n.T(lang, "teacher.schedule.subtitle"))
-
 		<!-- Weekly Grid Container -->
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl p-4 sm:p-6 space-y-4">
 			<div class="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -27,7 +26,6 @@ templ Schedule(lang string, userName ...string) {
 						<p class="text-zinc-400 text-[11px]">Faculty Office 12</p>
 					</div>
 				</div>
-
 				<!-- Tuesday -->
 				<div class="bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3">
 					<div class="font-bold text-white text-sm border-b border-white/5 pb-2 text-center">Tuesday</div>
@@ -37,7 +35,6 @@ templ Schedule(lang string, userName ...string) {
 						<p class="text-zinc-400 text-[11px]">Room 405</p>
 					</div>
 				</div>
-
 				<!-- Wednesday -->
 				<div class="bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3">
 					<div class="font-bold text-white text-sm border-b border-white/5 pb-2 text-center">Wednesday</div>
@@ -52,7 +49,6 @@ templ Schedule(lang string, userName ...string) {
 						<p class="text-zinc-400 text-[11px]">Science Lab B</p>
 					</div>
 				</div>
-
 				<!-- Thursday -->
 				<div class="bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3">
 					<div class="font-bold text-white text-sm border-b border-white/5 pb-2 text-center">Thursday</div>
@@ -62,7 +58,6 @@ templ Schedule(lang string, userName ...string) {
 						<p class="text-zinc-400 text-[11px]">Room 405</p>
 					</div>
 				</div>
-
 				<!-- Friday -->
 				<div class="bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3">
 					<div class="font-bold text-white text-sm border-b border-white/5 pb-2 text-center">Friday</div>

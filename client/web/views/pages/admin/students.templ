@@ -18,14 +18,12 @@ templ Students(page layouts.AdminContext, data StudentsData) {
 			@ui.PageHeader(i18n.T(lang, "admin.students.title"), i18n.T(lang, "admin.students.subtitle")) {
 				@addButton(lang, "showAdd")
 			}
-
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 				@studentStatCard(lang, "ENROLLED", "users", "blue", data.Stats)
 				@studentStatCard(lang, "SUSPENDED", "clipboard-check", "amber", data.Stats)
 				@studentStatCard(lang, "GRADUATED", "academic-cap", "emerald", data.Stats)
 				@studentStatCard(lang, "WITHDRAWN", "document-text", "rose", data.Stats)
 			</div>
-
 			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 				<form hx-get={ studentsTableBase } hx-trigger="input delay:300ms, submit" hx-target="#students-table" class="p-4 sm:p-6 border-b border-white/5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
 					<input type="search" name="q" value={ data.Filter.Query } aria-label={ i18n.T(lang, "common.search") } placeholder={ i18n.T(lang, "common.search") } class={ inputClass + " sm:max-w-md" }/>
@@ -46,7 +44,6 @@ templ Students(page layouts.AdminContext, data StudentsData) {
 					@StudentsTable(lang, data.Page, data.Filter, data.Names)
 				</div>
 			</div>
-
 			@modal("showAdd", i18n.T(lang, "admin.students.addTitle")) {
 				<form hx-post="/admin/students" hx-target="#add-student-error" class="space-y-4">
 					<div id="add-student-error"></div>

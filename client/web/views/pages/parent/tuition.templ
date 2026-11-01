@@ -9,13 +9,11 @@ import (
 templ Tuition(lang string, userName ...string) {
 	@layouts.ParentLayout(i18n.T(lang, "nav.tuition"), "tuition", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "parent.tuition.title"), i18n.T(lang, "parent.tuition.subtitle"))
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard("Outstanding Balance", "$0.00", "All terms paid in full", true, "credit-card", "emerald")
 			@ui.StatCard("Total Paid This Year", "$3,850.00", "Fall 2026 Term", true, "credit-card", "blue")
 			@ui.StatCard("Upcoming Term Due", "Jan 15, 2027", "Spring 2027 Term", false, "calendar", "amber")
 		</div>
-
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 			<div class="overflow-x-auto">
 				<table class="w-full text-left text-sm text-zinc-300">

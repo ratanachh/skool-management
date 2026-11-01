@@ -13,13 +13,11 @@ templ Attendance(lang string, userName ...string) {
 				Submit Absence Excuse
 			</button>
 		}
-
 		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
 			@ui.StatCard("Attendance Rate", "99.1%", "48 of 49 days attended", true, "clipboard-check", "emerald")
 			@ui.StatCard("Excused Leaves", "1 Day", "Medical leave approved", true, "document-text", "blue")
 			@ui.StatCard("Unexcused Absences", "0 Days", "Perfect record", true, "check-circle", "indigo")
 		</div>
-
 		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
 			<div class="overflow-x-auto">
 				<table class="w-full text-left text-sm text-zinc-300">
