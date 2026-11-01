@@ -306,3 +306,203 @@ func TestSuperAdmin_ClusterStream(t *testing.T) {
 		}
 	})
 }
+
+func TestSuperAdmin_Logs(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	gateway := func(w http.ResponseWriter, r *http.Request) {
+		path := r.URL.Path
+		switch {
+		case path == "/api/v1/auth/me":
+			authHdr := r.Header.Get("Authorization")
+			role := "SUPER_ADMIN"
+			user := "superadmin"
+			if strings.Contains(authHdr, "teacher") {
+				role = "TEACHER"
+				user = "teacher"
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"id":        "usr-" + user,
+					"email":     user + "@skoolsaas.com",
+					"full_name": user,
+					"role":      role,
+				},
+			})
+		case path == "/api/v1/auth/audit-logs":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []domain.AuditLog{
+					{
+						ID:        "log-1",
+						TenantID:  "greenwood",
+						Username:  "sarah.teacher",
+						Action:    "USER_LOGIN",
+						Resource:  "auth/token",
+						IPAddress: "192.168.1.50",
+					},
+					{
+						ID:        "log-2",
+						TenantID:  "oakridge",
+						Username:  "bad.actor",
+						Action:    "LOGIN_FAILED",
+						Resource:  "auth/login",
+						IPAddress: "203.0.113.1",
+					},
+				},
+				"meta": map[string]any{
+					"total":       2,
+					"page":        1,
+					"page_size":   20,
+					"total_pages": 1,
+				},
+			})
+		case path == "/api/v1/tenants":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []domain.SchoolTenant{
+					{ID: "t-1", Name: "Greenwood Academy", Subdomain: "greenwood"},
+				},
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}
+
+	app := superAdminApp(t, gateway, true)
+
+	t.Run("GET /superadmin/logs renders full page with live stats and logs", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		for _, want := range []string{
+			"Live Cluster Event Stream",
+			"Gateway Latency",
+			"Security Audits",
+			"Cluster Services",
+			"sarah.teacher",
+			"USER_LOGIN",
+			"Export CSV",
+			"logs-table-container",
+		} {
+			if !strings.Contains(html, want) {
+				t.Errorf("GET /superadmin/logs missing expected content: %q", want)
+			}
+		}
+	})
+
+	t.Run("GET /superadmin/logs/table returns HTMX table fragment", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/table", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+		req.Header.Set("HX-Request", "true")
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "sarah.teacher") {
+			t.Errorf("HTMX partial missing log entry sarah.teacher")
+		}
+		if !strings.Contains(html, "Showing") {
+			t.Errorf("HTMX partial missing pagination footer")
+		}
+	})
+
+	t.Run("GET /superadmin/logs/table with level filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/table?level=warn", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "bad.actor") {
+			t.Errorf("expected warn level log 'bad.actor' in filtered table")
+		}
+		if strings.Contains(html, "sarah.teacher") {
+			t.Errorf("did not expect info level log 'sarah.teacher' when filtering by warn")
+		}
+	})
+
+	t.Run("GET /superadmin/logs/export returns CSV file", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/export", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		contentType := resp.Header.Get("Content-Type")
+		if !strings.Contains(contentType, "text/csv") {
+			t.Errorf("Content-Type = %q, want text/csv", contentType)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		csvContent := string(body)
+
+		if !strings.Contains(csvContent, "ID,Timestamp,Level,Tenant,Username,Action,Resource,IPAddress,UserAgent") {
+			t.Errorf("CSV missing header row, got:\n%s", csvContent)
+		}
+		if !strings.Contains(csvContent, "sarah.teacher") {
+			t.Errorf("CSV missing log entry data, got:\n%s", csvContent)
+		}
+	})
+
+	t.Run("Unauthorized Non-SuperAdmin returns 404 Page Not Found", func(t *testing.T) {
+		testApp := setupTestApp()
+		teacherToken := makeHandlerTestJWT("teacher", "teacher-uuid-1", "Teacher User")
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: teacherToken})
+
+		resp, err := testApp.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("status = %d, want 404", resp.StatusCode)
+		}
+	})
+}

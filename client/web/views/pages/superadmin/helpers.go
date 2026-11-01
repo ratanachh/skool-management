@@ -1,6 +1,7 @@
 package superadmin
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -42,21 +43,6 @@ func formatPlan(plan string) string {
 	}
 }
 
-// planColor maps plan tier to UI badge color style.
-func planColor(plan string) string {
-	clean := strings.ToLower(strings.TrimSpace(plan))
-	switch {
-	case strings.Contains(clean, "enterprise"):
-		return "purple"
-	case strings.Contains(clean, "growth"):
-		return "blue"
-	case strings.Contains(clean, "starter"):
-		return "emerald"
-	default:
-		return "zinc"
-	}
-}
-
 // nextStatus returns the inverse status for toggling.
 func nextStatus(status string) string {
 	if strings.EqualFold(status, "ACTIVE") {
@@ -68,11 +54,6 @@ func nextStatus(status string) string {
 // ClusterOverallStatus summarizes the overall status of the cluster probes.
 func ClusterOverallStatus(services []domain.ClusterServiceStatus) (string, string) {
 	return clusterOverallStatus(services)
-}
-
-// PulseColor maps the badge type to a status pulse color class.
-func PulseColor(badge string) string {
-	return pulseColor(badge)
 }
 
 // clusterOverallStatus summarizes the overall status of the cluster probes.
@@ -98,33 +79,14 @@ func clusterOverallStatus(services []domain.ClusterServiceStatus) (string, strin
 	return "100%", fmt.Sprintf("All %d services healthy", len(services))
 }
 
-// pulseColor maps the badge type to a status pulse color class.
-func pulseColor(badge string) string {
-	switch strings.ToLower(badge) {
-	case "danger":
-		return "bg-rose-500"
-	case "warning":
-		return "bg-amber-400"
-	default:
-		return "bg-emerald-400"
+// FormatLogDetails converts map[string]interface{} to indented JSON string.
+func FormatLogDetails(details map[string]interface{}) string {
+	if len(details) == 0 {
+		return ""
 	}
-}
-
-// activityEventPulse maps event type string to an indicator dot color class.
-func activityEventPulse(eventType string) string {
-	clean := strings.ToUpper(strings.TrimSpace(eventType))
-	switch {
-	case strings.Contains(clean, "PROVISION"):
-		return "bg-emerald-400"
-	case strings.Contains(clean, "SETTINGS") || strings.Contains(clean, "UPDATE"):
-		return "bg-blue-400"
-	case strings.Contains(clean, "SECURITY") || strings.Contains(clean, "MFA") || strings.Contains(clean, "ALERT"):
-		return "bg-rose-400"
-	case strings.Contains(clean, "BACKUP") || strings.Contains(clean, "SYNC"):
-		return "bg-purple-400"
-	case strings.Contains(clean, "PLAN") || strings.Contains(clean, "PAYMENT") || strings.Contains(clean, "INVOICE"):
-		return "bg-amber-400"
-	default:
-		return "bg-zinc-400"
+	bytes, err := json.MarshalIndent(details, "", "  ")
+	if err != nil {
+		return ""
 	}
+	return string(bytes)
 }

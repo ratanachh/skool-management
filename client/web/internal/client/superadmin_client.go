@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -405,6 +406,72 @@ var platformServiceProbes = []serviceProbeSpec{
 		EnvVar:      "FINANCE_SERVICE_URL",
 		DefaultURL:  "http://localhost:8087",
 	},
+}
+
+// ListSuperAdminAuditLogs fetches paginated multi-tenant audit logs for superadmin via GET /api/v1/auth/audit-logs.
+func (c *GatewayClient) ListSuperAdminAuditLogs(ctx context.Context, token string, filter domain.SuperAdminLogFilter) (*domain.AuditLogPage, error) {
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
+	}
+
+	path := fmt.Sprintf("/api/v1/auth/audit-logs?page=%d&page_size=%d", page, pageSize)
+	if filter.TenantID != "" && filter.TenantID != "all" {
+		path += "&tenant_id=" + url.QueryEscape(filter.TenantID)
+	}
+
+	var logs []domain.AuditLog
+	var meta domain.PageMeta
+	if err := c.callJSON(ctx, token, http.MethodGet, path, nil, &logs, &meta); err != nil {
+		return nil, err
+	}
+
+	total := meta.Total
+	if total == 0 && len(logs) > 0 {
+		total = len(logs)
+	}
+	totalPages := meta.TotalPages
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	// Filter in-memory if level or search keyword are specified
+	if filter.Level != "" && filter.Level != "all" {
+		var filtered []domain.AuditLog
+		for _, l := range logs {
+			if strings.EqualFold(l.Level(), filter.Level) {
+				filtered = append(filtered, l)
+			}
+		}
+		logs = filtered
+	}
+
+	if filter.Search != "" {
+		q := strings.ToLower(filter.Search)
+		var filtered []domain.AuditLog
+		for _, l := range logs {
+			if strings.Contains(strings.ToLower(l.Username), q) ||
+				strings.Contains(strings.ToLower(l.Action), q) ||
+				strings.Contains(strings.ToLower(l.Resource), q) ||
+				strings.Contains(strings.ToLower(l.IPAddress), q) ||
+				strings.Contains(strings.ToLower(l.TenantID), q) {
+				filtered = append(filtered, l)
+			}
+		}
+		logs = filtered
+	}
+
+	return &domain.AuditLogPage{
+		Logs:       logs,
+		Total:      total,
+		Page:       page,
+		PageSize:   pageSize,
+		TotalPages: totalPages,
+	}, nil
 }
 
 // GetClusterHealth probes the live microservice health and dependency endpoints via real GET /ready probes.

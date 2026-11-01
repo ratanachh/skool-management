@@ -313,3 +313,133 @@ func TestGatewayClient_ToggleMaintenance(t *testing.T) {
 	})
 }
 
+func TestGatewayClient_ListSuperAdminAuditLogs(t *testing.T) {
+	t.Run("Happy path with tenant query and pagination", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/auth/audit-logs" {
+				t.Fatalf("expected /api/v1/auth/audit-logs, got %s", r.URL.Path)
+			}
+			if r.Header.Get("Authorization") != "Bearer test-token" {
+				t.Fatalf("expected Bearer token, got %s", r.Header.Get("Authorization"))
+			}
+			if r.URL.Query().Get("tenant_id") != "greenwood" {
+				t.Fatalf("expected tenant_id=greenwood, got %s", r.URL.Query().Get("tenant_id"))
+			}
+			if r.URL.Query().Get("page") != "1" || r.URL.Query().Get("page_size") != "20" {
+				t.Fatalf("unexpected pagination params: %s", r.URL.RawQuery)
+			}
+
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []domain.AuditLog{
+					{
+						ID:        "log-1",
+						TenantID:  "greenwood",
+						Username:  "sarah.teacher",
+						Action:    "USER_LOGIN",
+						Resource:  "auth/token",
+						IPAddress: "192.168.1.10",
+					},
+					{
+						ID:        "log-2",
+						TenantID:  "greenwood",
+						Username:  "principal",
+						Action:    "LOGIN_FAILED",
+						Resource:  "auth/login",
+						IPAddress: "192.168.1.20",
+					},
+				},
+				"meta": map[string]any{
+					"total":       2,
+					"page":        1,
+					"page_size":   20,
+					"total_pages": 1,
+				},
+			})
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		resp, err := gc.ListSuperAdminAuditLogs(context.Background(), "test-token", domain.SuperAdminLogFilter{
+			TenantID: "greenwood",
+			Page:     1,
+			PageSize: 20,
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp == nil || len(resp.Logs) != 2 {
+			t.Fatalf("expected 2 logs, got %+v", resp)
+		}
+		if resp.Total != 2 || resp.Page != 1 {
+			t.Errorf("unexpected pagination meta: total=%d, page=%d", resp.Total, resp.Page)
+		}
+	})
+
+	t.Run("Level filtering isolates warn logs", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []domain.AuditLog{
+					{ID: "log-1", Username: "user1", Action: "USER_LOGIN"},
+					{ID: "log-2", Username: "user2", Action: "LOGIN_FAILED"},
+				},
+				"meta": map[string]any{"total": 2, "page": 1, "page_size": 20, "total_pages": 1},
+			})
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		resp, err := gc.ListSuperAdminAuditLogs(context.Background(), "test-token", domain.SuperAdminLogFilter{
+			Level: "warn",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(resp.Logs) != 1 || resp.Logs[0].Action != "LOGIN_FAILED" {
+			t.Fatalf("expected only LOGIN_FAILED in warn filter, got %+v", resp.Logs)
+		}
+	})
+
+	t.Run("Search filtering matches keyword", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": []domain.AuditLog{
+					{ID: "log-1", Username: "sarah.teacher", Action: "USER_LOGIN"},
+					{ID: "log-2", Username: "admin.principal", Action: "SETTINGS_UPDATE"},
+				},
+				"meta": map[string]any{"total": 2, "page": 1, "page_size": 20, "total_pages": 1},
+			})
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		resp, err := gc.ListSuperAdminAuditLogs(context.Background(), "test-token", domain.SuperAdminLogFilter{
+			Search: "principal",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(resp.Logs) != 1 || resp.Logs[0].Username != "admin.principal" {
+			t.Fatalf("expected only admin.principal matching keyword, got %+v", resp.Logs)
+		}
+	})
+
+	t.Run("Gateway failure returns error", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		_, err := gc.ListSuperAdminAuditLogs(context.Background(), "test-token", domain.SuperAdminLogFilter{})
+		if err == nil {
+			t.Fatalf("expected error from 500 gateway response, got nil")
+		}
+	})
+}
+

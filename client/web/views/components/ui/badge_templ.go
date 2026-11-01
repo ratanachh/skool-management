@@ -9,6 +9,8 @@ package ui
 import "github.com/a-h/templ"
 import templruntime "github.com/a-h/templ/runtime"
 
+import "strings"
+
 // Badge renders a status chip with refined color variants and rounded pill styling.
 func Badge(text string, variant string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -36,12 +38,12 @@ func Badge(text string, variant string) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var2 = []any{"inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide",
-				templ.KV("bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", variant == "success"),
-				templ.KV("bg-amber-500/10 text-amber-400 border border-amber-500/20", variant == "warning"),
-				templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger"),
-				templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info"),
+				templ.KV("bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", variant == "success" || variant == "emerald"),
+				templ.KV("bg-amber-500/10 text-amber-400 border border-amber-500/20", variant == "warning" || variant == "amber"),
+				templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger" || variant == "rose"),
+				templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info" || variant == "blue"),
 				templ.KV("bg-purple-500/10 text-purple-400 border border-purple-500/20", variant == "purple"),
-				templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "")}
+				templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "zinc" || variant == "")}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var2...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -76,7 +78,7 @@ func Badge(text string, variant string) templ.Component {
 		var templ_7745c5c3_Var4 string
 		templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(text)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 14, Col: 8}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 16, Col: 8}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 		if templ_7745c5c3_Err != nil {
@@ -88,6 +90,136 @@ func Badge(text string, variant string) templ.Component {
 		}
 		return nil
 	})
+}
+
+// PlanBadge renders a styled badge corresponding to a subscription plan tier.
+func PlanBadge(plan string) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		label, variant := formatPlanDetails(plan)
+		templ_7745c5c3_Err = Badge(label, variant).Render(ctx, templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// LogBadge renders an audit/system log severity level badge.
+func LogBadge(level string) templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		ctx = templ.ClearChildren(ctx)
+		lvl := strings.ToUpper(strings.TrimSpace(level))
+		badgeStyle := "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
+		switch lvl {
+		case "WARN", "ERROR":
+			badgeStyle = "bg-amber-500/15 text-amber-400 border-amber-500/20"
+		case "AUDIT":
+			badgeStyle = "bg-blue-500/15 text-blue-400 border-blue-500/20"
+		}
+		{
+			templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
+			templ_7745c5c3_Buffer := templ.GetBuffer()
+			var templ_7745c5c3_ElementScripts []templ.ComponentScript
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<span class=\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var7 = []any{"inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border " + badgeStyle}
+			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var7...)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			var templ_7745c5c3_Var8 string
+			templ_7745c5c3_Var8, templ_7745c5c3_Err = templruntime.NewAttributeExpression(templ.CSSClasses(templ_7745c5c3_Var7).String()).Resolve(ctx)
+			if templ_7745c5c3_Err != nil {
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 1, Col: 0}
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var8)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\"")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templ.RenderScriptItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_ElementScripts...)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteTo(templ_7745c5c3_ElementWriter)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ.ReleaseBuffer(templ_7745c5c3_Buffer)
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, ">")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		var templ_7745c5c3_Var9 string
+		templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(lvl)
+		if templ_7745c5c3_Err != nil {
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/components/ui/badge.templ`, Line: 41, Col: 7}
+		}
+		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "</span>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// formatPlanDetails parses plan identifier into human label and UI badge variant.
+func formatPlanDetails(plan string) (string, string) {
+	clean := strings.ToLower(strings.TrimSpace(plan))
+	switch {
+	case strings.Contains(clean, "enterprise"):
+		return "Enterprise", "purple"
+	case strings.Contains(clean, "growth"):
+		return "Growth", "blue"
+	case strings.Contains(clean, "starter"):
+		return "Starter", "emerald"
+	case strings.Contains(clean, "prof"):
+		return "Professional", "blue"
+	default:
+		if clean == "" {
+			return "Standard", "zinc"
+		}
+		return strings.ToUpper(clean[:1]) + clean[1:], "zinc"
+	}
 }
 
 var _ = templruntime.GeneratedTemplate

@@ -269,8 +269,10 @@ func (h *AuthHandler) GetAuditLogs(c *fiber.Ctx) error {
 
 	// Prevent other user beside superadmin role to access another tenant
 	if rbac.Role(userRole) == rbac.RoleSuperAdmin {
-		if queryTenant := c.Query("tenant_id"); queryTenant != "" {
+		if queryTenant := c.Query("tenant_id"); queryTenant != "" && queryTenant != "all" {
 			tenantID = queryTenant
+		} else {
+			tenantID = ""
 		}
 	} else if tenantID == "" {
 		return response.Error(c, fiber.StatusForbidden, "Tenant context is required to query audit trails")

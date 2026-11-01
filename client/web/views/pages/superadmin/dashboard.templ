@@ -188,7 +188,7 @@ templ Dashboard(
 									<div class="p-2.5 sm:p-3 rounded-xl bg-zinc-900/60 border border-white/5">
 										<div class="flex items-center justify-between">
 											<span class="font-bold text-white text-sm truncate mr-2">{ tenant.Name }</span>
-											@ui.Badge(formatPlan(tenant.PlanID), planColor(tenant.PlanID))
+											@ui.PlanBadge(tenant.PlanID)
 										</div>
 										<p class="text-xs text-zinc-400 mt-1 font-mono truncate">{ tenant.Subdomain }.skool.app</p>
 										<p class="text-[11px] text-zinc-500 mt-0.5">{ fmt.Sprintf("%d", tenant.Quota.MaxStudents) } student capacity</p>
@@ -256,7 +256,7 @@ templ ActivityFeedPartial(activities domain.PlatformActivitiesData, lang string)
 			for _, act := range activities.Events {
 				<div class="py-3 flex items-start justify-between gap-4 transition-colors hover:bg-white/[0.02] px-2 rounded-lg">
 					<div class="flex items-start gap-3 min-w-0">
-						<div class={ "w-2.5 h-2.5 rounded-full mt-1.5 shrink-0" , activityEventPulse(act.EventType) }></div>
+						@ui.ActivityDot(act.EventType)
 						<div class="min-w-0">
 							<p class="text-sm font-medium text-white truncate">{ act.Description }</p>
 							<div class="flex flex-wrap items-center gap-2 mt-1 text-xs text-zinc-400">
@@ -281,91 +281,18 @@ templ ActivityFeedPartial(activities domain.PlatformActivitiesData, lang string)
 			}
 		</div>
 		<!-- Pagination Controls -->
-		<div
-			class="mt-4 pt-4 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-400"
-		>
-			<div>
-				{{
-					startItem := (activities.Page-1)*activities.PageSize + 1
-					endItem := activities.Page * activities.PageSize
-					if int64(endItem) > activities.Total {
-						endItem = int(activities.Total)
-					}
-					if activities.Total == 0 {
-						startItem = 0
-					}
-				}}
-				<span>
-					Showing <strong class="text-white">{ fmt.Sprintf("%d", startItem) }</strong> to <strong
-	class="text-white"
->{ fmt.Sprintf("%d", endItem) }</strong> of 
-					<strong class="text-white">
-						{ fmt.Sprintf("%d", activities.Total) }
-					</strong> events
-				</span>
-			</div>
-			<div class="flex items-center gap-2">
-				<!-- Previous Button -->
-				if activities.Page > 1 {
-					<button
-						type="button"
-						hx-get={ fmt.Sprintf("/superadmin/activities?page=%d&page_size=%d", activities.Page-1,
-            activities.PageSize) }
-						hx-target="#activity-feed-container"
-						hx-swap="innerHTML"
-						hx-indicator="#activity-feed-spinner"
-						class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-white hover:bg-white/10 transition-colors font-medium flex items-center gap-1 cursor-pointer"
-					>
-						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-						</svg>
-						<span>Previous</span>
-					</button>
-				} else {
-					<button
-						type="button"
-						disabled
-						class="px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-white/5 text-zinc-600 cursor-not-allowed font-medium flex items-center gap-1"
-					>
-						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
-						</svg>
-						<span>Previous</span>
-					</button>
-				}
-				<!-- Page Indicator -->
-				<span class="px-2.5 py-1 text-xs font-mono text-zinc-300">
-					Page { fmt.Sprintf("%d", activities.Page) } of { fmt.Sprintf("%d", activities.TotalPages) }
-				</span>
-				<!-- Next Button -->
-				if activities.Page < activities.TotalPages {
-					<button
-						type="button"
-						hx-get={ fmt.Sprintf("/superadmin/activities?page=%d&page_size=%d", activities.Page+1, activities.PageSize) }
-						hx-target="#activity-feed-container"
-						hx-swap="innerHTML"
-						hx-indicator="#activity-feed-spinner"
-						class="px-3 py-1.5 rounded-lg bg-zinc-900 border border-white/10 text-white hover:bg-white/10 transition-colors font-medium flex items-center gap-1 cursor-pointer"
-					>
-						<span>Next</span>
-						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-						</svg>
-					</button>
-				} else {
-					<button
-						type="button"
-						disabled
-						class="px-3 py-1.5 rounded-lg bg-zinc-900/50 border border-white/5 text-zinc-600 cursor-not-allowed font-medium flex items-center gap-1"
-					>
-						<span>Next</span>
-						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-						</svg>
-					</button>
-				}
-			</div>
-		</div>
+		@ui.Pagination(ui.PaginationProps{
+			Page:       activities.Page,
+			PageSize:   activities.PageSize,
+			Total:      activities.Total,
+			TotalPages: activities.TotalPages,
+			BaseURL:    "/superadmin/activities",
+			Target:     "#activity-feed-container",
+			Swap:       "innerHTML",
+			Indicator:  "#activity-feed-spinner",
+			ItemLabel:  "events",
+			Class:      "mt-4 pt-4 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-400",
+		})
 	}
 }
 
@@ -389,7 +316,7 @@ templ ClusterStatusGrid(clusterHealth []domain.ClusterServiceStatus) {
 			for _, svc := range clusterHealth {
 				<div class="p-2 sm:p-2.5 lg:p-3 rounded-lg sm:rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between gap-2">
 					<div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
-						<div class={ "w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full animate-pulse shrink-0" , pulseColor(svc.BadgeType) }></div>
+						@ui.PulseDot(svc.BadgeType)
 						<div class="min-w-0">
 							<div class="font-bold text-white text-xs truncate">{ svc.Name }</div>
 							<div class="text-[10px] sm:text-[11px] text-zinc-400 truncate">{ svc.Latency } • { svc.Description }</div>

@@ -280,13 +280,62 @@ type CollectionSummary struct {
 	PaymentCount     int     `json:"payment_count"`
 }
 
-// AuditLog is an entry of a school's security audit trail.
+// AuditLog is an entry of a school or platform security audit trail.
 type AuditLog struct {
-	ID        string    `json:"id"`
-	Username  string    `json:"username"`
-	Action    string    `json:"action"`
-	Resource  string    `json:"resource"`
-	Timestamp time.Time `json:"timestamp"`
+	ID        string                 `json:"id"`
+	TenantID  string                 `json:"tenant_id,omitempty"`
+	UserID    string                 `json:"user_id,omitempty"`
+	Username  string                 `json:"username"`
+	Action    string                 `json:"action"`
+	Resource  string                 `json:"resource"`
+	IPAddress string                 `json:"ip_address,omitempty"`
+	UserAgent string                 `json:"user_agent,omitempty"`
+	Details   map[string]interface{} `json:"details,omitempty"`
+	Timestamp time.Time              `json:"timestamp"`
+}
+
+// Level returns a severity category ("WARN", "AUDIT", "INFO") for the audit entry.
+func (l AuditLog) Level() string {
+	act := strings.ToUpper(l.Action)
+	if strings.Contains(act, "FAIL") || strings.Contains(act, "WARN") || strings.Contains(act, "LOCK") || strings.Contains(act, "ERROR") {
+		return "WARN"
+	}
+	if strings.Contains(act, "ROLE") || strings.Contains(act, "PERMISSION") || strings.Contains(act, "UPDATE") ||
+		strings.Contains(act, "DELETE") || strings.Contains(act, "SETTINGS") || strings.Contains(act, "OVERRIDE") ||
+		strings.Contains(act, "MFA") || strings.Contains(act, "AUDIT") {
+		return "AUDIT"
+	}
+	return "INFO"
+}
+
+// SuperAdminLogFilter holds filter criteria for querying audit logs.
+type SuperAdminLogFilter struct {
+	TenantID string
+	Level    string // "all", "info", "audit", "warn"
+	Action   string
+	Search   string
+	Page     int
+	PageSize int
+}
+
+// AuditLogPage holds a paginated list of audit logs and pagination meta.
+type AuditLogPage struct {
+	Logs       []AuditLog
+	Total      int
+	Page       int
+	PageSize   int
+	TotalPages int
+}
+
+// LogSystemStats holds summary statistics for the logs page top cards.
+type LogSystemStats struct {
+	GatewayLatency  string
+	GatewayStatus   string
+	SecurityAudits  int
+	SecuritySubtext string
+	HealthyServices int
+	TotalServices   int
+	WorkersSubtext  string
 }
 
 // UploadedAsset is the part of an asset upload response the admin pages need.

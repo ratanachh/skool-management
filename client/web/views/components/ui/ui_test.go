@@ -46,3 +46,105 @@ func TestUI_PageHeaderRender(t *testing.T) {
 		t.Errorf("PageHeader missing title or subtitle")
 	}
 }
+
+func TestUI_PlanBadge(t *testing.T) {
+	plans := []struct {
+		input       string
+		expectLabel string
+		expectColor string
+	}{
+		{"enterprise", "Enterprise", "purple"},
+		{"growth-tier", "Growth", "blue"},
+		{"starter_plan", "Starter", "emerald"},
+		{"professional", "Professional", "blue"},
+		{"unknown", "Unknown", "zinc"},
+	}
+
+	for _, p := range plans {
+		var buf bytes.Buffer
+		err := ui.PlanBadge(p.input).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render plan badge for %s: %v", p.input, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, p.expectLabel) {
+			t.Errorf("PlanBadge(%s) missing label %s in output: %s", p.input, p.expectLabel, out)
+		}
+	}
+}
+
+func TestUI_LogBadge(t *testing.T) {
+	levels := []struct {
+		input       string
+		expectClass string
+	}{
+		{"INFO", "text-emerald-400"},
+		{"AUDIT", "text-blue-400"},
+		{"WARN", "text-amber-400"},
+		{"ERROR", "text-amber-400"},
+	}
+
+	for _, l := range levels {
+		var buf bytes.Buffer
+		err := ui.LogBadge(l.input).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render log badge for %s: %v", l.input, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, l.input) {
+			t.Errorf("LogBadge(%s) missing text in output: %s", l.input, out)
+		}
+		if !strings.Contains(out, l.expectClass) {
+			t.Errorf("LogBadge(%s) missing class %s in output: %s", l.input, l.expectClass, out)
+		}
+	}
+}
+
+func TestUI_PulseDot(t *testing.T) {
+	tests := []struct {
+		badgeType   string
+		expectColor string
+	}{
+		{"danger", "bg-rose-500"},
+		{"warning", "bg-amber-400"},
+		{"healthy", "bg-emerald-400"},
+	}
+
+	for _, tt := range tests {
+		var buf bytes.Buffer
+		err := ui.PulseDot(tt.badgeType).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render pulse dot for %s: %v", tt.badgeType, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, tt.expectColor) {
+			t.Errorf("PulseDot(%s) expected %s in output: %s", tt.badgeType, tt.expectColor, out)
+		}
+	}
+}
+
+func TestUI_ActivityDot(t *testing.T) {
+	tests := []struct {
+		eventType   string
+		expectColor string
+	}{
+		{"PROVISION_TENANT", "bg-emerald-400"},
+		{"UPDATE_SETTINGS", "bg-blue-400"},
+		{"SECURITY_ALERT", "bg-rose-400"},
+		{"SYNC_DATABASE", "bg-purple-400"},
+		{"INVOICE_PAID", "bg-amber-400"},
+		{"OTHER_ACTION", "bg-zinc-400"},
+	}
+
+	for _, tt := range tests {
+		var buf bytes.Buffer
+		err := ui.ActivityDot(tt.eventType).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render activity dot for %s: %v", tt.eventType, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, tt.expectColor) {
+			t.Errorf("ActivityDot(%s) expected %s in output: %s", tt.eventType, tt.expectColor, out)
+		}
+	}
+}

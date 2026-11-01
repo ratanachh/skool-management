@@ -5,38 +5,134 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
 func TestLogs_Render(t *testing.T) {
-	var buf bytes.Buffer
 	user := navigation.NewSuperAdminUser("Super Admin", "en")
-	err := superadmin.Logs("en", user, "Skool Cloud").Render(context.Background(), &buf)
-	if err != nil {
-		t.Fatalf("failed to render superadmin Logs: %v", err)
+	testLogs := []domain.AuditLog{
+		{
+			ID:        "log-1",
+			TenantID:  "greenwood",
+			Username:  "sarah.teacher",
+			Action:    "USER_LOGIN",
+			Resource:  "auth-service",
+			IPAddress: "192.168.1.10",
+			Timestamp: time.Now(),
+		},
+		{
+			ID:        "log-2",
+			TenantID:  "greenwood",
+			Username:  "gateway-proxy",
+			Action:    "ROUTE_DISPATCH",
+			Resource:  "gateway-proxy",
+			IPAddress: "10.0.0.1",
+			Timestamp: time.Now(),
+		},
+		{
+			ID:        "log-3",
+			TenantID:  "system",
+			Username:  "tenant-service",
+			Action:    "SUBDOMAIN_LOOKUP",
+			Resource:  "tenant-service",
+			Timestamp: time.Now(),
+		},
 	}
 
-	html := buf.String()
-	for _, want := range []string{
-		"Live Cluster Event Stream",
-		"overflow-x-auto",
-		"min-w-[820px]",
-		"Timestamp",
-		"Level",
-		"Service",
-		"Tenant",
-		"Event Message",
-		"Status / Latency",
-		"auth-service",
-		"gateway-proxy",
-		"tenant-service",
-		"Scroll horizontally to view details",
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("rendered superadmin Logs missing %q", want)
+	logsPage := domain.AuditLogPage{
+		Logs:       testLogs,
+		Total:      3,
+		Page:       1,
+		PageSize:   20,
+		TotalPages: 1,
+	}
+
+	stats := domain.LogSystemStats{
+		GatewayLatency:  "12ms P95",
+		GatewayStatus:   "100% operational",
+		SecurityAudits:  42,
+		SecuritySubtext: "42 Security Events Recorded",
+		HealthyServices: 11,
+		TotalServices:   11,
+		WorkersSubtext:  "11 / 11 Healthy • Cluster Optimal",
+	}
+
+	tenants := []domain.SchoolTenant{
+		{ID: "t-1", Name: "Greenwood Academy", Subdomain: "greenwood"},
+	}
+
+	t.Run("Full Page Render", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.Logs("en", logsPage, stats, tenants, user, "Skool Cloud").Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render superadmin Logs: %v", err)
 		}
-	}
-}
 
+		html := buf.String()
+		for _, want := range []string{
+			"Live Cluster Event Stream",
+			"overflow-x-auto",
+			"min-w-[820px]",
+			"Timestamp",
+			"Level",
+			"Service / Resource",
+			"Tenant",
+			"Event Message",
+			"Actor &amp; IP",
+			"sarah.teacher",
+			"auth-service",
+			"gateway-proxy",
+			"tenant-service",
+			"Export CSV",
+			"Gateway Latency",
+			"12ms P95",
+			"Security Audits",
+			"Cluster Services",
+			"Scroll horizontally to view details",
+		} {
+			if !strings.Contains(html, want) {
+				t.Errorf("rendered superadmin Logs missing %q", want)
+			}
+		}
+	})
+
+	t.Run("Empty Logs Page Render", func(t *testing.T) {
+		var buf bytes.Buffer
+		emptyPage := domain.AuditLogPage{
+			Logs:       nil,
+			Total:      0,
+			Page:       1,
+			PageSize:   20,
+			TotalPages: 1,
+		}
+		err := superadmin.Logs("en", emptyPage, stats, tenants, user, "Skool Cloud").Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render empty superadmin Logs: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, "No audit log events found") {
+			t.Errorf("expected empty state message in rendered HTML")
+		}
+	})
+
+	t.Run("LogsTablePartial Render", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.LogsTablePartial("en", logsPage).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render LogsTablePartial: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, "sarah.teacher") {
+			t.Errorf("expected sarah.teacher in LogsTablePartial HTML")
+		}
+		if !strings.Contains(html, "Page 1 of 1") {
+			t.Errorf("expected pagination indicator in LogsTablePartial HTML")
+		}
+	})
+}

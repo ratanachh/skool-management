@@ -133,10 +133,29 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 	case strings.HasPrefix(path, "/auth/users/") && strings.HasSuffix(path, "/password-reset") && post:
 		writeMockData(w, http.StatusAccepted, map[string]string{"message": "A password reset link has been emailed to the user."}, nil)
 	case path == "/auth/audit-logs" && get:
-		writeMockData(w, http.StatusOK, []domain.AuditLog{
-			{ID: "log-1", Username: "sarah@greenwood.edu", Action: "USER_LOGIN", Timestamp: time.Now().Add(-15 * time.Minute)},
-			{ID: "log-2", Username: "michael@greenwood.edu", Action: "USER_PROVISIONED", Timestamp: time.Now().Add(-2 * time.Hour)},
-		}, nil)
+		allLogs := []domain.AuditLog{
+			{ID: "log-1", TenantID: "greenwood", Username: "sarah.teacher", Action: "USER_LOGIN", Resource: "auth/token", IPAddress: "192.168.1.42", UserAgent: "Mozilla/5.0", Timestamp: time.Now().Add(-2 * time.Minute)},
+			{ID: "log-2", TenantID: "greenwood", Username: "gateway-proxy", Action: "ROUTE_DISPATCH", Resource: "api/v1/auth/me", IPAddress: "10.0.0.1", UserAgent: "Gateway/1.0", Timestamp: time.Now().Add(-5 * time.Minute)},
+			{ID: "log-3", TenantID: "system", Username: "tenant-service", Action: "SUBDOMAIN_RESOLVED", Resource: "tenants/greenwood", IPAddress: "127.0.0.1", Timestamp: time.Now().Add(-8 * time.Minute)},
+			{ID: "log-4", TenantID: "oakridge", Username: "principal@oakridge.edu", Action: "LOGIN_FAILED", Resource: "auth/login", IPAddress: "203.0.113.195", UserAgent: "Chrome/120", Timestamp: time.Now().Add(-14 * time.Minute)},
+			{ID: "log-5", TenantID: "system", Username: "cron-scheduler", Action: "DB_SNAPSHOT_COMPLETED", Resource: "db/backup", IPAddress: "127.0.0.1", Timestamp: time.Now().Add(-25 * time.Minute)},
+			{ID: "log-6", TenantID: "system", Username: "superadmin", Action: "SETTINGS_UPDATED", Resource: "platform/settings", IPAddress: "192.168.1.10", Timestamp: time.Now().Add(-42 * time.Minute)},
+			{ID: "log-7", TenantID: "greenwood", Username: "michael.chen", Action: "MFA_ENABLED", Resource: "auth/mfa", IPAddress: "192.168.1.45", Timestamp: time.Now().Add(-1 * time.Hour)},
+			{ID: "log-8", TenantID: "oakridge", Username: "admin@oakridge.edu", Action: "ROLE_ASSIGNED", Resource: "auth/roles", IPAddress: "203.0.113.195", Timestamp: time.Now().Add(-2 * time.Hour)},
+		}
+		tenantQuery := r.URL.Query().Get("tenant_id")
+		var filtered []domain.AuditLog
+		for _, l := range allLogs {
+			if tenantQuery == "" || tenantQuery == "all" || l.TenantID == tenantQuery {
+				filtered = append(filtered, l)
+			}
+		}
+		writeMockData(w, http.StatusOK, filtered, domain.PageMeta{
+			Total:      len(filtered),
+			Page:       1,
+			PageSize:   20,
+			TotalPages: 1,
+		})
 
 	case path == "/academic/classes" && get:
 		writeMockData(w, http.StatusOK, mockClasses, nil)

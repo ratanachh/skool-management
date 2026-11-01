@@ -83,6 +83,8 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	superGroup.Delete("/tenants/:id/settings/:section", h.SuperAdminResetTenantSettingsSection)
 	superGroup.Get("/subscriptions", h.SuperAdminSubscriptions)
 	superGroup.Get("/logs", h.SuperAdminLogs)
+	superGroup.Get("/logs/table", h.SuperAdminLogsTable)
+	superGroup.Get("/logs/export", h.SuperAdminExportLogs)
 	superGroup.Get("/settings", h.SuperAdminSettings)
 	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
 	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)

@@ -409,7 +409,7 @@ templ TenantRow(lang string, tenant domain.SchoolTenant) {
 			</div>
 		</td>
 		<td class="px-2.5 py-3.5 whitespace-nowrap">
-			@ui.Badge(formatPlan(tenant.PlanID), planColor(tenant.PlanID))
+			@ui.PlanBadge(tenant.PlanID)
 		</td>
 		<td class="px-2.5 py-3.5 whitespace-nowrap">
 			<div class="font-semibold text-white text-xs">{ fmt.Sprintf("%d", tenant.Quota.MaxStudents) } { i18n.T(lang, "superadmin.tenants.studentsCount") }</div>

@@ -1,16 +1,63 @@
 package ui
 
+import "strings"
+
 // Badge renders a status chip with refined color variants and rounded pill styling.
 templ Badge(text string, variant string) {
 	<span
 		class={ "inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold tracking-wide",
-		templ.KV("bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", variant == "success"),
-		templ.KV("bg-amber-500/10 text-amber-400 border border-amber-500/20", variant == "warning"),
-		templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger"),
-		templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info"),
+		templ.KV("bg-emerald-500/10 text-emerald-400 border border-emerald-500/20", variant == "success" || variant == "emerald"),
+		templ.KV("bg-amber-500/10 text-amber-400 border border-amber-500/20", variant == "warning" || variant == "amber"),
+		templ.KV("bg-rose-500/10 text-rose-400 border border-rose-500/20", variant == "danger" || variant == "rose"),
+		templ.KV("bg-blue-500/10 text-blue-400 border border-blue-500/20", variant == "info" || variant == "blue"),
 		templ.KV("bg-purple-500/10 text-purple-400 border border-purple-500/20", variant == "purple"),
-		templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "") }
+		templ.KV("bg-zinc-800 text-zinc-300 border border-zinc-700/60", variant == "neutral" || variant == "zinc" || variant == "") }
 	>
 		{ text }
 	</span>
+}
+
+// PlanBadge renders a styled badge corresponding to a subscription plan tier.
+templ PlanBadge(plan string) {
+	{{
+		label, variant := formatPlanDetails(plan)
+	}}
+	@Badge(label, variant)
+}
+
+// LogBadge renders an audit/system log severity level badge.
+templ LogBadge(level string) {
+	{{
+		lvl := strings.ToUpper(strings.TrimSpace(level))
+		badgeStyle := "bg-emerald-500/15 text-emerald-400 border-emerald-500/20"
+		switch lvl {
+		case "WARN", "ERROR":
+			badgeStyle = "bg-amber-500/15 text-amber-400 border-amber-500/20"
+		case "AUDIT":
+			badgeStyle = "bg-blue-500/15 text-blue-400 border-blue-500/20"
+		}
+	}}
+	<span class={ "inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border " + badgeStyle }>
+		{ lvl }
+	</span>
+}
+
+// formatPlanDetails parses plan identifier into human label and UI badge variant.
+func formatPlanDetails(plan string) (string, string) {
+	clean := strings.ToLower(strings.TrimSpace(plan))
+	switch {
+	case strings.Contains(clean, "enterprise"):
+		return "Enterprise", "purple"
+	case strings.Contains(clean, "growth"):
+		return "Growth", "blue"
+	case strings.Contains(clean, "starter"):
+		return "Starter", "emerald"
+	case strings.Contains(clean, "prof"):
+		return "Professional", "blue"
+	default:
+		if clean == "" {
+			return "Standard", "zinc"
+		}
+		return strings.ToUpper(clean[:1]) + clean[1:], "zinc"
+	}
 }

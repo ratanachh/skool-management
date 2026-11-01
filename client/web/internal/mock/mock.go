@@ -562,3 +562,176 @@ func GetMockPlatformActivities(page int, pageSize int) domain.PlatformActivities
 		TotalPages: totalPages,
 	}
 }
+
+var allMockSuperAdminAuditLogs = []domain.AuditLog{
+	{
+		ID:        "log-101",
+		TenantID:  "greenwood",
+		Username:  "sarah.teacher",
+		Action:    "USER_LOGIN",
+		Resource:  "auth-service",
+		IPAddress: "192.168.1.42",
+		UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+		Details:   map[string]interface{}{"method": "PASSWORD", "auth_provider": "local", "risk": "low"},
+		Timestamp: time.Now().Add(-2 * time.Minute),
+	},
+	{
+		ID:        "log-102",
+		TenantID:  "greenwood",
+		Username:  "gateway-proxy",
+		Action:    "ROUTE_DISPATCH",
+		Resource:  "gateway-proxy",
+		IPAddress: "10.0.0.1",
+		UserAgent: "Gateway/1.0",
+		Details:   map[string]interface{}{"path": "/api/v1/auth/me", "latency_ms": 11, "status": 200},
+		Timestamp: time.Now().Add(-5 * time.Minute),
+	},
+	{
+		ID:        "log-103",
+		TenantID:  "system",
+		Username:  "tenant-service",
+		Action:    "SUBDOMAIN_RESOLVED",
+		Resource:  "tenant-service",
+		IPAddress: "127.0.0.1",
+		UserAgent: "Internal/RPC",
+		Details:   map[string]interface{}{"subdomain": "greenwood", "tenant_id": "tenant-greenwood-uuid-001", "cache": "HIT"},
+		Timestamp: time.Now().Add(-8 * time.Minute),
+	},
+	{
+		ID:        "log-104",
+		TenantID:  "oakridge",
+		Username:  "principal@oakridge.edu",
+		Action:    "LOGIN_FAILED",
+		Resource:  "auth-service",
+		IPAddress: "203.0.113.195",
+		UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
+		Details:   map[string]interface{}{"reason": "invalid_credentials", "attempt": 3, "ip_blocked": false},
+		Timestamp: time.Now().Add(-14 * time.Minute),
+	},
+	{
+		ID:        "log-105",
+		TenantID:  "system",
+		Username:  "cron-scheduler",
+		Action:    "DB_SNAPSHOT_COMPLETED",
+		Resource:  "cron-scheduler",
+		IPAddress: "127.0.0.1",
+		UserAgent: "System/Worker",
+		Details:   map[string]interface{}{"tenants_count": 124, "duration_sec": 42.1, "status": "SUCCESS"},
+		Timestamp: time.Now().Add(-25 * time.Minute),
+	},
+	{
+		ID:        "log-106",
+		TenantID:  "system",
+		Username:  "superadmin",
+		Action:    "SETTINGS_UPDATED",
+		Resource:  "platform-settings",
+		IPAddress: "192.168.1.10",
+		UserAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/122.0.0.0",
+		Details:   map[string]interface{}{"section": "rate_limiter", "threshold": 120, "updated_by": "superadmin"},
+		Timestamp: time.Now().Add(-42 * time.Minute),
+	},
+	{
+		ID:        "log-107",
+		TenantID:  "greenwood",
+		Username:  "michael.chen",
+		Action:    "MFA_ENABLED",
+		Resource:  "auth-service",
+		IPAddress: "192.168.1.45",
+		UserAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+		Details:   map[string]interface{}{"mfa_type": "TOTP", "verified": true},
+		Timestamp: time.Now().Add(-1 * time.Hour),
+	},
+	{
+		ID:        "log-108",
+		TenantID:  "oakridge",
+		Username:  "admin@oakridge.edu",
+		Action:    "ROLE_ASSIGNED",
+		Resource:  "auth-service",
+		IPAddress: "203.0.113.195",
+		UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0",
+		Details:   map[string]interface{}{"target_user": "john.doe@oakridge.edu", "role": "TEACHER", "previous_role": "STAFF"},
+		Timestamp: time.Now().Add(-2 * time.Hour),
+	},
+	{
+		ID:        "log-109",
+		TenantID:  "oakridge",
+		Username:  "hacker@suspicious.net",
+		Action:    "ACCOUNT_LOCKED",
+		Resource:  "auth-service",
+		IPAddress: "198.51.100.77",
+		UserAgent: "curl/7.68.0",
+		Details:   map[string]interface{}{"target": "finance@oakridge.edu", "reason": "repeated_failed_attempts", "duration": "30m"},
+		Timestamp: time.Now().Add(-3 * time.Hour),
+	},
+}
+
+// GetMockSuperAdminAuditLogs returns filtered, paginated mock audit logs.
+func GetMockSuperAdminAuditLogs(filter domain.SuperAdminLogFilter) *domain.AuditLogPage {
+	var filtered []domain.AuditLog
+	for _, l := range allMockSuperAdminAuditLogs {
+		// Filter Tenant
+		if filter.TenantID != "" && !strings.EqualFold(filter.TenantID, "all") {
+			if !strings.EqualFold(l.TenantID, filter.TenantID) {
+				continue
+			}
+		}
+		// Filter Level
+		if filter.Level != "" && !strings.EqualFold(filter.Level, "all") {
+			if !strings.EqualFold(l.Level(), filter.Level) {
+				continue
+			}
+		}
+		// Filter Search Keyword
+		if filter.Search != "" {
+			q := strings.ToLower(strings.TrimSpace(filter.Search))
+			match := strings.Contains(strings.ToLower(l.Username), q) ||
+				strings.Contains(strings.ToLower(l.Action), q) ||
+				strings.Contains(strings.ToLower(l.Resource), q) ||
+				strings.Contains(strings.ToLower(l.IPAddress), q) ||
+				strings.Contains(strings.ToLower(l.TenantID), q)
+			if !match {
+				continue
+			}
+		}
+		filtered = append(filtered, l)
+	}
+
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	pageSize := filter.PageSize
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
+	total := len(filtered)
+	totalPages := (total + pageSize - 1) / pageSize
+	if totalPages < 1 {
+		totalPages = 1
+	}
+
+	start := (page - 1) * pageSize
+	if start >= total {
+		return &domain.AuditLogPage{
+			Logs:       []domain.AuditLog{},
+			Page:       page,
+			PageSize:   pageSize,
+			Total:      total,
+			TotalPages: totalPages,
+		}
+	}
+
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+
+	return &domain.AuditLogPage{
+		Logs:       filtered[start:end],
+		Page:       page,
+		PageSize:   pageSize,
+		Total:      total,
+		TotalPages: totalPages,
+	}
+}

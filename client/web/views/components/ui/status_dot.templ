@@ -1,0 +1,47 @@
+package ui
+
+import "strings"
+
+// PulseDot renders a status dot with animation for cluster probes and service health.
+templ PulseDot(badgeType string, customClass ...string) {
+	{{
+		colorClass := "bg-emerald-400"
+		switch strings.ToLower(strings.TrimSpace(badgeType)) {
+		case "danger":
+			colorClass = "bg-rose-500"
+		case "warning":
+			colorClass = "bg-amber-400"
+		}
+		baseClass := "w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full animate-pulse shrink-0 " + colorClass
+		if len(customClass) > 0 && customClass[0] != "" {
+			baseClass = customClass[0] + " " + colorClass
+		}
+	}}
+	<div class={ baseClass }></div>
+}
+
+// ActivityDot renders a color-coded indicator dot for activity events.
+templ ActivityDot(eventType string, customClass ...string) {
+	{{
+		colorClass := "bg-zinc-400"
+		clean := strings.ToUpper(strings.TrimSpace(eventType))
+		switch {
+		case strings.Contains(clean, "PROVISION"):
+			colorClass = "bg-emerald-400"
+		case strings.Contains(clean, "SETTINGS") || strings.Contains(clean, "UPDATE"):
+			colorClass = "bg-blue-400"
+		case strings.Contains(clean, "SECURITY") || strings.Contains(clean, "MFA") || strings.Contains(clean, "ALERT"):
+			colorClass = "bg-rose-400"
+		case strings.Contains(clean, "BACKUP") || strings.Contains(clean, "SYNC"):
+			colorClass = "bg-purple-400"
+		case strings.Contains(clean, "PLAN") || strings.Contains(clean, "PAYMENT") || strings.Contains(clean, "INVOICE"):
+			colorClass = "bg-amber-400"
+		}
+		baseClass := "w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 " + colorClass
+		if len(customClass) > 0 && customClass[0] != "" {
+			baseClass = customClass[0] + " " + colorClass
+		}
+	}}
+	<div class={ baseClass }></div>
+}
+
