@@ -95,9 +95,9 @@ func (s *PlatformService) publish(ctx context.Context, tx pgx.Tx, eventType stri
 
 // SyncInitialPlatformSettings seeds initial default configuration if not already present
 func (s *PlatformService) SyncInitialPlatformSettings(ctx context.Context) error {
-	existing, err := s.repo.GetSettings(ctx)
-	if err == nil && existing != nil {
-		return nil
+	// Seed only when nothing is stored. Saving defaults after a failed read would overwrite real settings.
+	if _, err := s.repo.GetSettings(ctx); !errors.Is(err, domain.ErrSettingsNotFound) {
+		return err
 	}
 
 	var defaults domain.PlatformSettings
@@ -148,38 +148,44 @@ func (s *PlatformService) GetSettings(ctx context.Context) (*domain.PlatformSett
 		return nil, err
 	}
 
-	// Mask sensitive credentials
-	safeSettings := *settings
-	if safeSettings.SMTP.Password != "" {
-		safeSettings.SMTP.Password = "********"
-	}
-	if safeSettings.SMS.AuthToken != "" {
-		safeSettings.SMS.AuthToken = "********"
-	}
-	if safeSettings.Storage.SecretKey != "" {
-		safeSettings.Storage.SecretKey = "********"
-	}
-
-	return &safeSettings, nil
+	return maskedSettings(settings), nil
 }
 
 // GetSMTPForDelivery returns the outgoing email settings with the password decrypted, for the services
-// that send mail. Unlike GetSettings it must never reach a user: see the internal route guarding it.
-func (s *PlatformService) GetSMTPForDelivery(ctx context.Context) (*domain.SMTPConfig, error) {
-	settings, err := s.repo.GetSettings(ctx)
+// that send mail: the school's own settings if it has them, otherwise the global ones. An empty tenantID
+// means the global settings. Unlike GetSettings it must never reach a user: see the internal route
+// guarding it.
+func (s *PlatformService) GetSMTPForDelivery(ctx context.Context, tenantID string) (*domain.SMTPConfig, error) {
+	smtp, err := s.storedSMTP(ctx, tenantID)
 	if err != nil {
-		if errors.Is(err, domain.ErrSettingsNotFound) {
-			return &domain.SMTPConfig{}, nil
-		}
 		return nil, err
 	}
-	smtp := settings.SMTP
 	password, err := s.secrets.Open(smtp.Password)
 	if err != nil {
 		return nil, fmt.Errorf("failed to decrypt SMTP password: %w", err)
 	}
 	smtp.Password = password
 	return &smtp, nil
+}
+
+func (s *PlatformService) storedSMTP(ctx context.Context, tenantID string) (domain.SMTPConfig, error) {
+	if tenantID != "" {
+		overrides, err := s.repo.GetTenantOverrides(ctx, tenantID)
+		if err != nil {
+			return domain.SMTPConfig{}, err
+		}
+		if overrides.SMTP != nil {
+			return *overrides.SMTP, nil
+		}
+	}
+	settings, err := s.repo.GetSettings(ctx)
+	if err != nil {
+		if errors.Is(err, domain.ErrSettingsNotFound) {
+			return domain.SMTPConfig{}, nil
+		}
+		return domain.SMTPConfig{}, err
+	}
+	return settings.SMTP, nil
 }
 
 // sealIfNeeded encrypts a newly entered password. stored is the value already in the database: keeping
@@ -246,6 +252,11 @@ func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatform
 		if settings.SMS.AuthToken == "********" || settings.SMS.AuthToken == "" {
 			settings.SMS.AuthToken = current.SMS.AuthToken
 		}
+		sealed, err := s.sealIfNeeded(settings.SMS.AuthToken, current.SMS.AuthToken)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encrypt SMS auth token: %w", err)
+		}
+		settings.SMS.AuthToken = sealed
 	}
 	if dto.Localization != nil {
 		settings.Localization = *dto.Localization

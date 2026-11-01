@@ -43,6 +43,10 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.handleTenantSettings(w, r, path) {
+		return
+	}
+
 	switch {
 	// Tenant Lookup: GET /api/v1/tenants/public/lookup
 	case strings.HasSuffix(path, "/tenants/public/lookup") && r.Method == http.MethodGet:

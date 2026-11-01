@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
+	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
@@ -113,19 +115,20 @@ func TestEnsureDemoSMTP(t *testing.T) {
 	defer cleanup()
 	url := pool.Config().ConnString()
 
-	save := func(t *testing.T, smtp string) {
+	repo, err := platformInfra.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := func(t *testing.T, smtp platformDomain.SMTPConfig) {
 		t.Helper()
-		if _, err := pool.Exec(ctx, `
-			INSERT INTO platform_settings (id, general, security_policy, storage_config, subscription_defaults, feature_flags, smtp_config, sms_config, localization, maintenance, backup_schedule, updated_at)
-			VALUES ('global_settings', '{}', '{}', '{}', '{}', '{}', $1, '{}', '{}', '{}', '{}', NOW())
-			ON CONFLICT (id) DO UPDATE SET smtp_config = EXCLUDED.smtp_config`, smtp); err != nil {
+		if err := repo.SaveSettings(ctx, &platformDomain.PlatformSettings{SMTP: smtp}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	host := func(t *testing.T) string {
 		t.Helper()
 		var value string
-		if err := pool.QueryRow(ctx, `SELECT smtp_config->>'host' FROM platform_settings WHERE id = 'global_settings'`).Scan(&value); err != nil {
+		if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings WHERE tenant_id IS NULL AND section = 'smtp' AND field_name = 'host'`).Scan(&value); err != nil {
 			t.Fatal(err)
 		}
 		return value
@@ -133,12 +136,12 @@ func TestEnsureDemoSMTP(t *testing.T) {
 
 	tests := []struct {
 		name string
-		smtp string
+		smtp platformDomain.SMTPConfig
 		want string
 	}{
-		{name: "disabled seed settings are replaced", smtp: `{"host":"smtp.sendgrid.net","is_enabled":false,"password":""}`, want: "mailpit"},
-		{name: "real enabled settings are kept", smtp: `{"host":"real.example.com","is_enabled":true,"password":""}`, want: "real.example.com"},
-		{name: "disabled settings with a saved password are kept", smtp: `{"host":"real.example.com","is_enabled":false,"password":"enc:v1:abc"}`, want: "real.example.com"},
+		{name: "disabled seed settings are replaced", smtp: platformDomain.SMTPConfig{Host: "smtp.sendgrid.net"}, want: "mailpit"},
+		{name: "real enabled settings are kept", smtp: platformDomain.SMTPConfig{Host: "real.example.com", IsEnabled: true}, want: "real.example.com"},
+		{name: "disabled settings with a saved password are kept", smtp: platformDomain.SMTPConfig{Host: "real.example.com", Password: "enc:v1:abc"}, want: "real.example.com"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

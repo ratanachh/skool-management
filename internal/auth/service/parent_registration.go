@@ -29,9 +29,10 @@ type GuardianDirectory interface {
 	LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error
 }
 
-// RegistrationMailer sends the registration link. Satisfied by *mailer.Dynamic.
+// RegistrationMailer sends the registration link with the school's mail settings. Satisfied by
+// *mailer.TenantDynamic.
 type RegistrationMailer interface {
-	Send(ctx context.Context, msg mailer.Message) error
+	SendForTenant(ctx context.Context, tenantID string, msg mailer.Message) error
 }
 
 // RequestParentRegistrationDTO is what a parent knows that proves the link to their child. A student
@@ -105,11 +106,11 @@ func (s *AuthService) RequestParentRegistration(ctx context.Context, tenantID st
 		logger.Error("Could not create a parent registration link", zap.Error(err))
 		return nil
 	}
-	go s.sendParentRegistrationEmail(email, subdomain, token)
+	go s.sendParentRegistrationEmail(tenantID, email, subdomain, token)
 	return nil
 }
 
-func (s *AuthService) sendParentRegistrationEmail(email string, subdomain string, token string) {
+func (s *AuthService) sendParentRegistrationEmail(tenantID string, email string, subdomain string, token string) {
 	ctx, cancel := context.WithTimeout(context.Background(), registrationEmailTimeout)
 	defer cancel()
 
@@ -123,7 +124,7 @@ func (s *AuthService) sendParentRegistrationEmail(email string, subdomain string
 	}
 	link := strings.TrimRight(base, "/") + "/register/parent/confirm?" + query.Encode()
 
-	err := s.registrationMail.Send(ctx, mailer.Message{
+	err := s.registrationMail.SendForTenant(ctx, tenantID, mailer.Message{
 		To:       email,
 		Subject:  "Create your parent account",
 		TextBody: "Use this link within 24 hours to create your parent account:\n\n" + link + "\n\nIf you didn't ask for this, you can ignore this email.",

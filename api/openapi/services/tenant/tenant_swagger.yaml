@@ -417,6 +417,19 @@ definitions:
       timezone:
         type: string
     type: object
+  domain.TenantSettingsOverrides:
+    properties:
+      feature_flags:
+        additionalProperties:
+          type: boolean
+        type: object
+      security:
+        $ref: '#/definitions/domain.SecurityPolicyConfig'
+      sms:
+        $ref: '#/definitions/domain.SMSConfig'
+      smtp:
+        $ref: '#/definitions/domain.SMTPConfig'
+    type: object
   domain.TenantSettingsUpdate:
     properties:
       accent_color:
@@ -621,6 +634,24 @@ definitions:
         type: string
       subdomain:
         type: string
+    type: object
+  service.SchoolEffectiveSettingsDTO:
+    properties:
+      feature_flags:
+        additionalProperties:
+          type: boolean
+        type: object
+      security:
+        $ref: '#/definitions/domain.SecurityPolicyConfig'
+    type: object
+  service.TenantSettingsDTO:
+    properties:
+      effective:
+        $ref: '#/definitions/domain.TenantSettingsOverrides'
+      global:
+        $ref: '#/definitions/domain.TenantSettingsOverrides'
+      overrides:
+        $ref: '#/definitions/domain.TenantSettingsOverrides'
     type: object
   service.ToggleMaintenanceDTO:
     properties:
@@ -1611,6 +1642,200 @@ paths:
       security:
       - BearerAuth: []
       summary: Update Global Platform Configuration
+      tags:
+      - Platform Settings & Analytics
+  /platform/settings/effective:
+    get:
+      description: Returns the feature flags and security policy in effect for the
+        caller's school. Mail and SMS settings are not included.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SchoolEffectiveSettingsDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get My School's Effective Settings
+      tags:
+      - Platform Settings & Analytics
+  /platform/tenants/{id}/settings:
+    get:
+      description: Returns the school's overrides, the global values it inherits otherwise,
+        and the effective result for feature flags, security, SMTP and SMS. Credentials
+        are masked.
+      parameters:
+      - description: School (tenant) ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.TenantSettingsDTO'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get a School's Settings Overrides
+      tags:
+      - Platform Settings & Analytics
+    put:
+      consumes:
+      - application/json
+      description: Each section in the payload replaces the school's override for
+        it, and omitted sections are unchanged. Only feature_flags, security, smtp
+        and sms can be overridden; any other field is rejected. A masked or empty
+        credential keeps the school's stored one.
+      parameters:
+      - description: School (tenant) ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Sections to override
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TenantSettingsOverrides'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.TenantSettingsDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a School's Settings Overrides
+      tags:
+      - Platform Settings & Analytics
+  /platform/tenants/{id}/settings/{section}:
+    delete:
+      description: Removes the school's override for one section (feature_flags, security,
+        smtp or sms), including any stored credential, so it inherits the global value.
+      parameters:
+      - description: School (tenant) ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Section
+        enum:
+        - feature_flags
+        - security
+        - smtp
+        - sms
+        in: path
+        name: section
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.TenantSettingsDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Reset a School's Settings Section to Global
       tags:
       - Platform Settings & Analytics
   /subscriptions:

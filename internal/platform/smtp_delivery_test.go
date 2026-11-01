@@ -57,7 +57,7 @@ func TestSMTPPassword_IsEncryptedAndOnlyReadableForDelivery(t *testing.T) {
 	}
 	delivered := func(t *testing.T) string {
 		t.Helper()
-		smtp, err := svc.GetSMTPForDelivery(ctx)
+		smtp, err := svc.GetSMTPForDelivery(ctx, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +118,7 @@ func TestSMTPPassword_FromBeforeEncryption(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	smtp, err := svc.GetSMTPForDelivery(ctx)
+	smtp, err := svc.GetSMTPForDelivery(ctx, "")
 	if err != nil || smtp.Password != "legacy-plain" {
 		t.Fatalf("password = %v, err = %v: an old row must keep working", smtp, err)
 	}
@@ -132,7 +132,7 @@ func TestSMTPPassword_FromBeforeEncryption(t *testing.T) {
 	if !strings.HasPrefix(settings.SMTP.Password, "enc:v1:") {
 		t.Errorf("stored = %q, want it encrypted on next save", settings.SMTP.Password)
 	}
-	if smtp, err = svc.GetSMTPForDelivery(ctx); err != nil || smtp.Password != "legacy-plain" {
+	if smtp, err = svc.GetSMTPForDelivery(ctx, ""); err != nil || smtp.Password != "legacy-plain" {
 		t.Errorf("password = %+v, err = %v", smtp, err)
 	}
 }
@@ -231,13 +231,13 @@ func TestSMTPPassword_RealColumnHasNoReadablePassword(t *testing.T) {
 	}
 
 	var column string
-	if err := pool.QueryRow(ctx, `SELECT smtp_config::text FROM platform_settings WHERE id = 'global_settings'`).Scan(&column); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings WHERE tenant_id IS NULL AND section = 'smtp' AND field_name = 'password'`).Scan(&column); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(column, smtpTestPassword) || !strings.Contains(column, "enc:v1:") {
-		t.Errorf("smtp_config = %s", column)
+		t.Errorf("stored password = %s", column)
 	}
-	smtp, err := svc.GetSMTPForDelivery(ctx)
+	smtp, err := svc.GetSMTPForDelivery(ctx, "")
 	if err != nil || smtp.Password != smtpTestPassword {
 		t.Errorf("password = %+v, err = %v", smtp, err)
 	}
@@ -247,7 +247,7 @@ func TestSMTPPassword_RealColumnHasNoReadablePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := service.NewPlatformService(repo, repo, outbox.NewStore(), wrongKey)
-	if _, err := other.GetSMTPForDelivery(ctx); err == nil {
+	if _, err := other.GetSMTPForDelivery(ctx, ""); err == nil {
 		t.Error("a wrong key must be an error rather than a garbled password")
 	}
 }

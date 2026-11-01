@@ -33,9 +33,9 @@ type passwordChangedPayload struct {
 	LoginHint string `json:"login_hint"`
 }
 
-// Mailer is satisfied by *mailer.Dynamic.
+// Mailer sends with the mail settings of the given school. Satisfied by *mailer.TenantDynamic.
 type Mailer interface {
-	Send(ctx context.Context, msg mailer.Message) error
+	SendForTenant(ctx context.Context, tenantID string, msg mailer.Message) error
 }
 
 // AccountNotifier emails users about security-relevant changes to their own account. It replaces
@@ -72,7 +72,7 @@ func (n *AccountNotifier) HandleAuthEvent(ctx context.Context, evt eventbus.Even
 	if err != nil {
 		return eventbus.Permanent(fmt.Errorf("failed to render password-changed email for user %s: %w", p.UserID, err))
 	}
-	if err := n.mailer.Send(ctx, msg); err != nil {
+	if err := n.mailer.SendForTenant(ctx, p.TenantID, msg); err != nil {
 		// Retrying can't help until someone turns email on, and this event shouldn't wait for that.
 		if errors.Is(err, mailer.ErrDisabled) {
 			logger.Warn("Email is turned off in platform settings: password-changed email not sent", zap.String("user_id", p.UserID))

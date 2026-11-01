@@ -36,6 +36,8 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 	platform.Get("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.GetSettings)
 	platform.Put("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.UpdateSettings)
 	platform.Patch("/maintenance", middleware.RequireRole(rbac.RoleSuperAdmin), h.ToggleMaintenance)
+
+	h.registerTenantOverrideRoutes(platform)
 }
 
 // smtpReaders are the services allowed to read the SMTP password: the ones that send mail.
@@ -55,7 +57,12 @@ func (h *PlatformHandler) GetSMTPForDelivery(c *fiber.Ctx) error {
 	}
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
-	smtp, err := h.svc.GetSMTPForDelivery(ctx)
+	// The tenant comes from the service token. The platform itself has only the global settings.
+	tenantID := middleware.TenantID(c)
+	if tenantID == rbac.PlatformTenantID {
+		tenantID = ""
+	}
+	smtp, err := h.svc.GetSMTPForDelivery(ctx, tenantID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}

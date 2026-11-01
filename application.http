@@ -389,6 +389,28 @@ Authorization: Bearer {{access_token}}
   }
 }
 
+
+### 8.4.1 Get a School's Settings Overrides (Super Admin)
+GET {{base_url}}/api/v1/platform/tenants/{{tenant_id}}/settings
+Authorization: Bearer {{access_token}}
+
+### 8.4.2 Override Settings for a School: feature_flags, security, smtp, sms (Super Admin)
+PUT {{base_url}}/api/v1/platform/tenants/{{tenant_id}}/settings
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{
+  "feature_flags": { "enable_khqr_payments": false }
+}
+
+### 8.4.3 Reset a School's Settings Section to Global (Super Admin)
+DELETE {{base_url}}/api/v1/platform/tenants/{{tenant_id}}/settings/feature_flags
+Authorization: Bearer {{access_token}}
+
+### 8.4.4 Get My School's Effective Settings (School Admin)
+GET {{base_url}}/api/v1/platform/settings/effective
+Authorization: Bearer {{access_token}}
+
 ### 8.5 Toggle Maintenance Mode (Super Admin)
 PATCH {{base_url}}/api/v1/platform/maintenance
 Content-Type: application/json

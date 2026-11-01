@@ -60,10 +60,12 @@ func (f *fakeGuardians) LinkGuardianUser(ctx context.Context, schoolID string, s
 
 // fakeMailer records the registration emails sent.
 type fakeMailer struct {
-	sent chan mailer.Message
+	sent    chan mailer.Message
+	tenants chan string
 }
 
-func (f *fakeMailer) Send(ctx context.Context, msg mailer.Message) error {
+func (f *fakeMailer) SendForTenant(ctx context.Context, tenantID string, msg mailer.Message) error {
+	f.tenants <- tenantID
 	f.sent <- msg
 	return nil
 }
@@ -81,7 +83,7 @@ func newPolicyFixture(t *testing.T, policies tenantclient.Policies) *policyFixtu
 		passwordFixture: newPasswordFixture(t, &config.Config{Internal: config.InternalConfig{ServiceSecret: "policy-test-secret"}}),
 		policies:        &fakePolicies{policies: policies},
 		guardians:       &fakeGuardians{},
-		mail:            &fakeMailer{sent: make(chan mailer.Message, 4)},
+		mail:            &fakeMailer{sent: make(chan mailer.Message, 4), tenants: make(chan string, 4)},
 	}
 	f.svc.UseAccessPolicies(f.policies, f.guardians, f.mail)
 	return f
@@ -327,6 +329,9 @@ func TestParentRegistration(t *testing.T) {
 					t.Fatalf("must answer the same either way, err = %v", err)
 				}
 				if tt.wantMail {
+					if tenantID := <-f.mail.tenants; tenantID != policyTenant {
+						t.Errorf("sent with the settings of tenant %q", tenantID)
+					}
 					if msg := <-f.mail.sent; msg.To != "parent@example.com" {
 						t.Errorf("mail to %q", msg.To)
 					}

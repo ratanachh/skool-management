@@ -3,13 +3,15 @@ package main
 import (
 	"context"
 	"embed"
-	"encoding/json"
+	"errors"
 	"fmt"
 
 	academicInfra "github.com/ratanachh/skool-management/internal/academic/infrastructure"
 	academicService "github.com/ratanachh/skool-management/internal/academic/service"
 	memberInfra "github.com/ratanachh/skool-management/internal/member/infrastructure"
 	memberService "github.com/ratanachh/skool-management/internal/member/service"
+	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
+	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
 	"github.com/ratanachh/skool-management/pkg/database"
@@ -82,19 +84,25 @@ func ensureDemoSMTP(ctx context.Context, dbURL string) error {
 		return err
 	}
 	defer db.Close()
-	smtp, err := json.Marshal(map[string]any{
-		"provider": "CUSTOM_SMTP", "host": "mailpit", "port": 1025, "username": "", "password": "",
-		"from_email": "no-reply@skoolsaas.com", "from_name": "Skool", "encryption": "NONE", "is_enabled": true,
-	})
+	repo, err := platformInfra.NewPostgresPlatformRepository(ctx, db.Pool)
 	if err != nil {
-		return fmt.Errorf("failed to encode demo SMTP settings: %w", err)
+		return fmt.Errorf("failed to set up platform settings repository: %w", err)
 	}
-	_, err = db.Pool.Exec(ctx, `
-		UPDATE platform_settings SET smtp_config = $1, updated_at = NOW()
-		WHERE id = 'global_settings'
-		  AND COALESCE((smtp_config->>'is_enabled')::boolean, false) = false
-		  AND COALESCE(smtp_config->>'password', '') = ''`, smtp)
+	settings, err := repo.GetSettings(ctx)
+	if errors.Is(err, platformDomain.ErrSettingsNotFound) {
+		return nil
+	}
 	if err != nil {
+		return fmt.Errorf("failed to read SMTP settings: %w", err)
+	}
+	if settings.SMTP.IsEnabled || settings.SMTP.Password != "" {
+		return nil
+	}
+	settings.SMTP = platformDomain.SMTPConfig{
+		Provider: "CUSTOM_SMTP", Host: "mailpit", Port: 1025,
+		FromEmail: "no-reply@skoolsaas.com", FromName: "Skool", Encryption: platformDomain.SMTPEncryptionNone, IsEnabled: true,
+	}
+	if err := repo.SaveSettings(ctx, settings); err != nil {
 		return fmt.Errorf("failed to save demo SMTP settings: %w", err)
 	}
 	return nil

@@ -1,0 +1,263 @@
+package superadmin
+
+import (
+	"fmt"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+const (
+	overrideLabelClass = "block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1.5"
+	overrideInputClass = "w-full px-3.5 py-2.5 bg-zinc-900 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+	overrideSaveClass  = "px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer"
+	overrideResetClass = "px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+)
+
+// TenantSettings is the page where a super admin overrides platform settings for one school.
+templ TenantSettings(lang string, tenantID string, tenantName string, view domain.TenantSettingsView, user navigation.UserInfo, schoolName ...string) {
+	@layouts.SuperAdminLayout(i18n.T(lang, "superadmin.tenantSettings.title"), "tenants", lang, user, schoolName...) {
+		<div class="space-y-6">
+			<a href="/superadmin/tenants" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition-colors">
+				<span aria-hidden="true">&larr;</span>
+				{ i18n.T(lang, "superadmin.tenantSettings.back") }
+			</a>
+			@ui.PageHeader(i18n.T(lang, "superadmin.tenantSettings.title")+": "+tenantName, i18n.T(lang, "superadmin.tenantSettings.subtitle"))
+			<div id="settings-toast-container" class="empty:hidden"></div>
+			<div id="tenant-settings-sections" class="space-y-6">
+				@TenantSettingsSections(lang, tenantID, view)
+			</div>
+		</div>
+	}
+}
+
+// TenantSettingsSaved replaces the sections after a save and shows the confirmation.
+templ TenantSettingsSaved(lang string, tenantID string, view domain.TenantSettingsView, message string) {
+	@TenantSettingsSections(lang, tenantID, view)
+	@SettingsToast(true, message)
+}
+
+templ TenantSettingsSections(lang string, tenantID string, view domain.TenantSettingsView) {
+	@tenantFeatureFlagsCard(lang, tenantID, view)
+	@tenantSecurityCard(lang, tenantID, view)
+	@tenantSMTPCard(lang, tenantID, view)
+	@tenantSMSCard(lang, tenantID, view)
+}
+
+// overrideStatus says whether a section is the school's own or inherited.
+templ overrideStatus(lang string, overridden bool) {
+	if overridden {
+		@ui.Badge(i18n.T(lang, "superadmin.tenantSettings.overridden"), "warning")
+	} else {
+		@ui.Badge(i18n.T(lang, "superadmin.tenantSettings.usingGlobal"), "success")
+	}
+}
+
+// overrideActions is the bottom of a section's form: reset, when there's something to reset, and save.
+templ overrideActions(lang string, tenantID string, section string, overridden bool) {
+	<div class="pt-3 border-t border-white/5 flex flex-wrap items-center justify-between gap-3">
+		@overrideStatus(lang, overridden)
+		<div class="flex flex-wrap items-center gap-3">
+			if overridden {
+				<button
+					type="button"
+					hx-delete={ "/superadmin/tenants/" + tenantID + "/settings/" + section }
+					hx-params="none"
+					hx-target="#tenant-settings-sections"
+					hx-confirm={ i18n.T(lang, "superadmin.tenantSettings.resetConfirm") }
+					class={ overrideResetClass }
+				>
+					{ i18n.T(lang, "superadmin.tenantSettings.reset") }
+				</button>
+			}
+			<button type="submit" class={ overrideSaveClass }>{ i18n.T(lang, "superadmin.tenantSettings.save") }</button>
+		</div>
+	</div>
+}
+
+templ tenantFeatureFlagsCard(lang string, tenantID string, view domain.TenantSettingsView) {
+	@ui.Card(i18n.T(lang, "superadmin.settings.features.title"), i18n.T(lang, "superadmin.tenantSettings.flagsHint")) {
+		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+			<input type="hidden" name="section" value={ domain.OverrideSectionFeatureFlags }/>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+				for _, name := range overrideFlagNames(view) {
+					<div class="flex items-center justify-between gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5">
+						<label for={ "flag-" + name } class="text-xs font-mono text-white break-all">{ name }</label>
+						<select id={ "flag-" + name } name={ FlagFieldPrefix + name } class="shrink-0 px-2.5 py-1.5 bg-zinc-900 border border-white/10 rounded-lg text-xs text-white focus:outline-none focus:ring-2 focus:ring-rose-500">
+							<option value={ flagInherit } selected?={ flagChoice(view, name) == flagInherit }>
+								if view.Global.FeatureFlags[name] {
+									{ i18n.T(lang, "superadmin.tenantSettings.inheritOn") }
+								} else {
+									{ i18n.T(lang, "superadmin.tenantSettings.inheritOff") }
+								}
+							</option>
+							<option value={ FlagOn } selected?={ flagChoice(view, name) == FlagOn }>{ i18n.T(lang, "superadmin.tenantSettings.flagOn") }</option>
+							<option value={ FlagOff } selected?={ flagChoice(view, name) == FlagOff }>{ i18n.T(lang, "superadmin.tenantSettings.flagOff") }</option>
+						</select>
+					</div>
+				}
+			</div>
+			@overrideActions(lang, tenantID, domain.OverrideSectionFeatureFlags, view.Overrides.FeatureFlags != nil)
+		</form>
+	}
+}
+
+templ tenantSecurityCard(lang string, tenantID string, view domain.TenantSettingsView) {
+	{{ security := valueOrEmpty(view.Effective.Security) }}
+	@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.tenantSettings.securityHint")) {
+		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+			<input type="hidden" name="section" value={ domain.OverrideSectionSecurity }/>
+			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.minPasswordLength") }</label>
+					<input type="number" name="min_password_length" value={ fmt.Sprintf("%d", security.MinPasswordLength) } min="8" class={ overrideInputClass } required/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.maxLoginAttempts") }</label>
+					<input type="number" name="max_login_attempts" value={ fmt.Sprintf("%d", security.MaxLoginAttempts) } min="1" class={ overrideInputClass } required/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.lockoutDuration") }</label>
+					<input type="number" name="lockout_duration_mins" value={ fmt.Sprintf("%d", security.LockoutDurationMins) } min="1" class={ overrideInputClass } required/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.sessionTimeout") }</label>
+					<input type="number" name="session_timeout_mins" value={ fmt.Sprintf("%d", security.SessionTimeoutMins) } min="5" class={ overrideInputClass } required/>
+				</div>
+				<div class="sm:col-span-2">
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.security.mfaPolicy") }</label>
+					<select name="mfa_enforcement" class={ overrideInputClass }>
+						<option value="OPTIONAL" selected?={ security.MFAEnforcement == "OPTIONAL" }>{ i18n.T(lang, "superadmin.settings.security.mfaOptional") }</option>
+						<option value="REQUIRED_FOR_ADMINS" selected?={ security.MFAEnforcement == "REQUIRED_FOR_ADMINS" }>{ i18n.T(lang, "superadmin.settings.security.mfaAdmins") }</option>
+						<option value="REQUIRED_FOR_ALL" selected?={ security.MFAEnforcement == "REQUIRED_FOR_ALL" }>{ i18n.T(lang, "superadmin.settings.security.mfaAll") }</option>
+					</select>
+				</div>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+				<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer text-xs font-medium text-white">
+					<input type="checkbox" name="require_uppercase" value="true" checked?={ security.RequireUppercase } class="w-4 h-4 accent-rose-600 rounded"/>
+					{ i18n.T(lang, "superadmin.settings.security.requireUppercase") }
+				</label>
+				<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer text-xs font-medium text-white">
+					<input type="checkbox" name="require_numbers" value="true" checked?={ security.RequireNumbers } class="w-4 h-4 accent-rose-600 rounded"/>
+					{ i18n.T(lang, "superadmin.settings.security.requireNumbers") }
+				</label>
+				<label class="flex items-center gap-3 p-3 bg-zinc-900/60 rounded-xl border border-white/5 cursor-pointer text-xs font-medium text-white">
+					<input type="checkbox" name="require_special_chars" value="true" checked?={ security.RequireSpecialChars } class="w-4 h-4 accent-rose-600 rounded"/>
+					{ i18n.T(lang, "superadmin.settings.security.requireSpecialChars") }
+				</label>
+			</div>
+			@overrideActions(lang, tenantID, domain.OverrideSectionSecurity, view.Overrides.Security != nil)
+		</form>
+	}
+}
+
+templ tenantSMTPCard(lang string, tenantID string, view domain.TenantSettingsView) {
+	{{ smtp := valueOrEmpty(view.Effective.SMTP) }}
+	@ui.Card(i18n.T(lang, "superadmin.settings.comms.smtpTitle"), i18n.T(lang, "superadmin.tenantSettings.smtpHint")) {
+		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+			<input type="hidden" name="section" value={ domain.OverrideSectionSMTP }/>
+			<label class="flex items-center justify-between gap-3 pb-3 border-b border-white/5 cursor-pointer text-sm font-medium text-white">
+				{ i18n.T(lang, "superadmin.settings.comms.enableSmtp") }
+				<input type="checkbox" name="smtp_enabled" value="true" checked?={ smtp.IsEnabled } class="w-4 h-4 accent-rose-600 rounded"/>
+			</label>
+			<div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpProvider") }</label>
+					<select name="smtp_provider" class={ overrideInputClass }>
+						<option value="SENDGRID" selected?={ smtp.Provider == "SENDGRID" }>SendGrid</option>
+						<option value="RESEND" selected?={ smtp.Provider == "RESEND" }>Resend</option>
+						<option value="AWS_SES" selected?={ smtp.Provider == "AWS_SES" }>Amazon SES</option>
+						<option value="CUSTOM_SMTP" selected?={ smtp.Provider == "CUSTOM_SMTP" }>Custom SMTP</option>
+					</select>
+				</div>
+				<div class="sm:col-span-2">
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpHost") }</label>
+					<input type="text" name="smtp_host" value={ smtp.Host } class={ overrideInputClass }/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpPort") }</label>
+					<input type="number" name="smtp_port" value={ fmt.Sprintf("%d", smtp.Port) } class={ overrideInputClass }/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpEncryption") }</label>
+					<select name="smtp_encryption" class={ overrideInputClass }>
+						<option value="TLS" selected?={ smtp.Encryption == "TLS" }>TLS</option>
+						<option value="SSL" selected?={ smtp.Encryption == "SSL" }>SSL</option>
+						<option value="NONE" selected?={ smtp.Encryption == "NONE" }>None</option>
+					</select>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpUsername") }</label>
+					<input type="text" name="smtp_username" value={ smtp.Username } class={ overrideInputClass }/>
+				</div>
+				<div class="sm:col-span-2">
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpPassword") }</label>
+					@tenantSecretInput(lang, "smtp_password", view.Overrides.SMTP != nil && view.Overrides.SMTP.Password != "")
+				</div>
+				<div class="sm:col-span-2">
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smtpFromEmail") }</label>
+					<input type="email" name="smtp_from_email" value={ smtp.FromEmail } class={ overrideInputClass }/>
+				</div>
+				<div class="sm:col-span-2">
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.tenantSettings.fromName") }</label>
+					<input type="text" name="smtp_from_name" value={ smtp.FromName } class={ overrideInputClass }/>
+				</div>
+			</div>
+			<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.tenantSettings.resetMailHint") }</p>
+			@overrideActions(lang, tenantID, domain.OverrideSectionSMTP, view.Overrides.SMTP != nil)
+		</form>
+	}
+}
+
+templ tenantSMSCard(lang string, tenantID string, view domain.TenantSettingsView) {
+	{{ sms := valueOrEmpty(view.Effective.SMS) }}
+	@ui.Card(i18n.T(lang, "superadmin.settings.comms.smsTitle"), i18n.T(lang, "superadmin.tenantSettings.smsHint")) {
+		<form hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+			<input type="hidden" name="section" value={ domain.OverrideSectionSMS }/>
+			<label class="flex items-center justify-between gap-3 pb-3 border-b border-white/5 cursor-pointer text-sm font-medium text-white">
+				{ i18n.T(lang, "superadmin.settings.comms.enableSms") }
+				<input type="checkbox" name="sms_enabled" value="true" checked?={ sms.IsEnabled } class="w-4 h-4 accent-rose-600 rounded"/>
+			</label>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smsProvider") }</label>
+					<select name="sms_provider" class={ overrideInputClass }>
+						<option value="TWILIO" selected?={ sms.Provider == "TWILIO" }>Twilio</option>
+						<option value="AWS_SNS" selected?={ sms.Provider == "AWS_SNS" }>Amazon SNS</option>
+						<option value="LOCAL_GATEWAY" selected?={ sms.Provider == "LOCAL_GATEWAY" }>Local Telecom Gateway</option>
+					</select>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smsSenderId") }</label>
+					<input type="text" name="sms_sender_id" value={ sms.SenderID } class={ overrideInputClass }/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smsAccountSid") }</label>
+					<input type="text" name="sms_account_sid" value={ sms.AccountSID } class={ overrideInputClass }/>
+				</div>
+				<div>
+					<label class={ overrideLabelClass }>{ i18n.T(lang, "superadmin.settings.comms.smsAuthToken") }</label>
+					@tenantSecretInput(lang, "sms_auth_token", view.Overrides.SMS != nil && view.Overrides.SMS.AuthToken != "")
+				</div>
+			</div>
+			@overrideActions(lang, tenantID, domain.OverrideSectionSMS, view.Overrides.SMS != nil)
+		</form>
+	}
+}
+
+// tenantSecretInput never prefills a credential. The hint matters: the global credential isn't carried
+// over, so a school using its own server needs its own.
+templ tenantSecretInput(lang string, name string, hasOwn bool) {
+	<input type="password" name={ name } autocomplete="new-password" class={ overrideInputClass }/>
+	<p class="mt-1.5 text-xs text-zinc-500">
+		if hasOwn {
+			{ i18n.T(lang, "superadmin.tenantSettings.secretKept") }
+		} else {
+			{ i18n.T(lang, "superadmin.tenantSettings.secretNotInherited") }
+		}
+	</p>
+}

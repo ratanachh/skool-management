@@ -15,18 +15,20 @@ import (
 )
 
 type recordingMailer struct {
-	mu   sync.Mutex
-	sent []mailer.Message
-	err  error
+	mu      sync.Mutex
+	sent    []mailer.Message
+	tenants []string
+	err     error
 }
 
-func (m *recordingMailer) Send(ctx context.Context, msg mailer.Message) error {
+func (m *recordingMailer) SendForTenant(ctx context.Context, tenantID string, msg mailer.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.err != nil {
 		return m.err
 	}
 	m.sent = append(m.sent, msg)
+	m.tenants = append(m.tenants, tenantID)
 	return nil
 }
 
@@ -88,6 +90,9 @@ func TestAccountNotifier_PasswordChangedEmail(t *testing.T) {
 			}
 			if len(m.sent) != 1 {
 				t.Fatalf("sent %d emails, want 1", len(m.sent))
+			}
+			if m.tenants[0] != "tenant-greenwood-uuid-001" {
+				t.Errorf("sent with the settings of tenant %q, want the user's school", m.tenants[0])
 			}
 			msg := m.sent[0]
 			if msg.To != "mary.morgan@gmail.com" || msg.Subject == "" {

@@ -77,9 +77,10 @@ func (s *SMTPSync) Sync(ctx context.Context) error {
 	}, s.fingerprintKey)
 }
 
-// HandlePlatformEvent syncs when settings change. A failure is returned so the event is redelivered.
+// HandlePlatformEvent syncs when the global settings change. A school's overrides don't matter here:
+// Zitadel has one mail server for all schools. A failure is returned so the event is redelivered.
 func (s *SMTPSync) HandlePlatformEvent(ctx context.Context, evt eventbus.Event) error {
-	if evt.Type != eventPlatformSettingsUpdated {
+	if evt.Type != eventPlatformSettingsUpdated || evt.TenantID != "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, smtpSyncTimeout)

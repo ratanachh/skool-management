@@ -10560,6 +10560,312 @@
                 }
             }
         },
+        "/platform/settings/effective": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the feature flags and security policy in effect for the caller's school. Mail and SMS settings are not included.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Get My School's Effective Settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.SchoolEffectiveSettingsDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/platform/tenants/{id}/settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the school's overrides, the global values it inherits otherwise, and the effective result for feature flags, security, SMTP and SMS. Credentials are masked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Get a School's Settings Overrides",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "School (tenant) ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.TenantSettingsDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Each section in the payload replaces the school's override for it, and omitted sections are unchanged. Only feature_flags, security, smtp and sms can be overridden; any other field is rejected. A masked or empty credential keeps the school's stored one.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Update a School's Settings Overrides",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "School (tenant) ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Sections to override",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.TenantSettingsOverrides"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.TenantSettingsDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/platform/tenants/{id}/settings/{section}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the school's override for one section (feature_flags, security, smtp or sms), including any stored credential, so it inherits the global value.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Reset a School's Settings Section to Global",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "School (tenant) ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "feature_flags",
+                            "security",
+                            "smtp",
+                            "sms"
+                        ],
+                        "type": "string",
+                        "description": "Section",
+                        "name": "section",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.TenantSettingsDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/ptm-appointments/{id}/status": {
             "patch": {
                 "security": [
@@ -15354,6 +15660,26 @@
                 }
             }
         },
+        "domain.TenantSettingsOverrides": {
+            "type": "object",
+            "properties": {
+                "feature_flags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                },
+                "security": {
+                    "$ref": "#/definitions/domain.SecurityPolicyConfig"
+                },
+                "sms": {
+                    "$ref": "#/definitions/domain.SMSConfig"
+                },
+                "smtp": {
+                    "$ref": "#/definitions/domain.SMTPConfig"
+                }
+            }
+        },
         "domain.TenantSettingsUpdate": {
             "type": "object",
             "properties": {
@@ -17590,6 +17916,20 @@
                 }
             }
         },
+        "service.SchoolEffectiveSettingsDTO": {
+            "type": "object",
+            "properties": {
+                "feature_flags": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "boolean"
+                    }
+                },
+                "security": {
+                    "$ref": "#/definitions/domain.SecurityPolicyConfig"
+                }
+            }
+        },
         "service.SendDirectMessageDTO": {
             "type": "object",
             "properties": {
@@ -17678,6 +18018,20 @@
                 },
                 "tenant_id": {
                     "type": "string"
+                }
+            }
+        },
+        "service.TenantSettingsDTO": {
+            "type": "object",
+            "properties": {
+                "effective": {
+                    "$ref": "#/definitions/domain.TenantSettingsOverrides"
+                },
+                "global": {
+                    "$ref": "#/definitions/domain.TenantSettingsOverrides"
+                },
+                "overrides": {
+                    "$ref": "#/definitions/domain.TenantSettingsOverrides"
                 }
             }
         },

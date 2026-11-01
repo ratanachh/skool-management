@@ -114,6 +114,19 @@ func TestSMTPSync_HandlePlatformEvent(t *testing.T) {
 			t.Errorf("synced = %+v", provider.synced)
 		}
 	})
+	t.Run("a school's override doesn't touch Zitadel's mail server", func(t *testing.T) {
+		source := &fakeSMTPSource{settings: enabledSMTP("TLS")}
+		evt, err := eventbus.NewEvent("platform.settings.updated.v1", "tenant-a", "platform-service", json.RawMessage(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := service.NewSMTPSync(source, &fakeSMTPProvider{}, "", "fp-key").HandlePlatformEvent(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		if source.reads != 0 {
+			t.Errorf("reads = %d", source.reads)
+		}
+	})
 	t.Run("other events are ignored", func(t *testing.T) {
 		source := &fakeSMTPSource{settings: enabledSMTP("TLS")}
 		sync := service.NewSMTPSync(source, &fakeSMTPProvider{}, "", "fp-key")

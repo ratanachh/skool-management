@@ -41,6 +41,35 @@ func TestGetSMTP(t *testing.T) {
 	}
 }
 
+func TestGetTenantSMTP_SignsTheSchoolIntoTheToken(t *testing.T) {
+	verifier := servicetoken.NewVerifier(testSecret, "tenant-service")
+	var seen string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claims, err := verifier.Verify(r.Header.Get(servicetoken.Header))
+		if err != nil {
+			t.Errorf("token: %v", err)
+			return
+		}
+		seen = claims.TenantID
+		_, _ = w.Write([]byte(`{"success":true,"data":{"host":"h","is_enabled":false}}`))
+	}))
+	defer srv.Close()
+	client := platformclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "notification-service"))
+
+	tests := []struct{ tenantID, want string }{
+		{"tenant-a", "tenant-a"},
+		{"", rbac.PlatformTenantID},
+	}
+	for _, tt := range tests {
+		if _, err := client.TenantMailerSource()(context.Background(), tt.tenantID); err != nil {
+			t.Fatal(err)
+		}
+		if seen != tt.want {
+			t.Errorf("tenant %q: token carried %q, want %q", tt.tenantID, seen, tt.want)
+		}
+	}
+}
+
 func TestGetSMTP_Failures(t *testing.T) {
 	tests := []struct {
 		name   string

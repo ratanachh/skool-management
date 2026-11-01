@@ -62,7 +62,7 @@ func main() {
 	authSvc := service.NewAuthService(cfg, userRepo, auditRepo, userRepo, rt.Outbox)
 	serviceSigner := rt.ServiceTokenSigner()
 	platformSettings := platformclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner)
-	registrationMailer := mailer.NewDynamic(platformSettings.MailerSource())
+	registrationMailer := mailer.NewTenantDynamic(platformSettings.TenantMailerSource())
 	authSvc.UseAccessPolicies(
 		tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner),
 		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),

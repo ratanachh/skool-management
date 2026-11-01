@@ -9,7 +9,8 @@ const (
 	EventMaintenanceModeToggled  = "platform.maintenance_mode.toggled.v1"
 )
 
-// SettingsUpdatedPayload backs EventPlatformSettingsUpdated.
+// SettingsUpdatedPayload backs EventPlatformSettingsUpdated. The event's tenant is empty for a change to
+// the global settings and is the school's ID for a change to its overrides.
 type SettingsUpdatedPayload struct {
 	OperatorID string `json:"operator_id,omitempty"`
 }

@@ -69,9 +69,18 @@ func NewClient(baseURL string, signer *servicetoken.Signer, opts ...internalhttp
 	return &Client{http: internalhttp.New(tenantServiceAudience, baseURL, signer, opts...)}
 }
 
-// GetSMTP returns the current outgoing email settings.
+// GetSMTP returns the current global outgoing email settings.
 func (c *Client) GetSMTP(ctx context.Context) (*SMTPSettings, error) {
-	resp, err := c.http.Get(ctx, rbac.PlatformTenantID, "/platform/smtp", nil)
+	return c.GetTenantSMTP(ctx, rbac.PlatformTenantID)
+}
+
+// GetTenantSMTP returns the outgoing email settings for a school: its own if it has them, otherwise the
+// global ones. The school is carried by the service token, as on every internal call.
+func (c *Client) GetTenantSMTP(ctx context.Context, tenantID string) (*SMTPSettings, error) {
+	if tenantID == "" {
+		tenantID = rbac.PlatformTenantID
+	}
+	resp, err := c.http.Get(ctx, tenantID, "/platform/smtp", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -85,10 +94,21 @@ func (c *Client) GetSMTP(ctx context.Context) (*SMTPSettings, error) {
 	return &settings, nil
 }
 
-// MailerSource adapts the client for mailer.NewDynamic.
+// MailerSource adapts the client for mailer.NewDynamic, using the global settings.
 func (c *Client) MailerSource() mailer.ConfigSource {
 	return func(ctx context.Context) (mailer.Config, error) {
 		settings, err := c.GetSMTP(ctx)
+		if err != nil {
+			return mailer.Config{}, err
+		}
+		return settings.MailerConfig(), nil
+	}
+}
+
+// TenantMailerSource adapts the client for mailer.NewTenantDynamic.
+func (c *Client) TenantMailerSource() mailer.TenantConfigSource {
+	return func(ctx context.Context, tenantID string) (mailer.Config, error) {
+		settings, err := c.GetTenantSMTP(ctx, tenantID)
 		if err != nil {
 			return mailer.Config{}, err
 		}

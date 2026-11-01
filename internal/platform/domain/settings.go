@@ -109,7 +109,7 @@ type SMTPConfig struct {
 	IsEnabled  bool   `json:"is_enabled"`
 }
 
-// SMSConfig holds SMS gateway configurations
+// SMSConfig holds SMS gateway configurations. Stored, AuthToken is encrypted.
 type SMSConfig struct {
 	Provider   string `json:"provider"` // TWILIO, AWS_SNS, LOCAL_GATEWAY
 	AccountSID string `json:"account_sid,omitempty"`
@@ -146,8 +146,11 @@ type BackupScheduleConfig struct {
 
 // Validate validates global settings structure
 func (s *PlatformSettings) Validate() error {
-	if s.Security.MinPasswordLength > 0 && s.Security.MinPasswordLength < 8 {
-		return ErrInvalidSecurityPolicy
+	if err := s.Security.Validate(); err != nil {
+		return err
+	}
+	if err := validateFeatureFlagNames(s.FeatureFlags); err != nil {
+		return err
 	}
 	if s.Storage.MaxUploadSizeMB < 0 {
 		return ErrInvalidStorageConfig
@@ -155,15 +158,8 @@ func (s *PlatformSettings) Validate() error {
 	if s.Subscription.DefaultTrialDays < 0 {
 		return ErrInvalidSubscriptionConfig
 	}
-	if s.SMTP.IsEnabled {
-		if strings.TrimSpace(s.SMTP.Host) == "" || s.SMTP.Port <= 0 || strings.TrimSpace(s.SMTP.FromEmail) == "" {
-			return ErrInvalidSMTPConfig
-		}
-		switch s.SMTP.Encryption {
-		case SMTPEncryptionTLS, SMTPEncryptionSSL, SMTPEncryptionNone:
-		default:
-			return ErrInvalidSMTPEncryption
-		}
+	if err := s.SMTP.Validate(); err != nil {
+		return err
 	}
 	if err := s.Localization.Validate(); err != nil {
 		return err
@@ -175,6 +171,29 @@ func (s *PlatformSettings) Validate() error {
 		}
 	}
 	return nil
+}
+
+// Validate checks the minimum password length, when one is set.
+func (c SecurityPolicyConfig) Validate() error {
+	if c.MinPasswordLength > 0 && c.MinPasswordLength < 8 {
+		return ErrInvalidSecurityPolicy
+	}
+	return nil
+}
+
+// Validate checks what's needed to send mail. Disabled settings can be incomplete.
+func (c SMTPConfig) Validate() error {
+	if !c.IsEnabled {
+		return nil
+	}
+	if strings.TrimSpace(c.Host) == "" || c.Port <= 0 || strings.TrimSpace(c.FromEmail) == "" {
+		return ErrInvalidSMTPConfig
+	}
+	switch c.Encryption {
+	case SMTPEncryptionTLS, SMTPEncryptionSSL, SMTPEncryptionNone:
+		return nil
+	}
+	return ErrInvalidSMTPEncryption
 }
 
 var currencyCodePattern = regexp.MustCompile(`^[A-Z]{3}$`)

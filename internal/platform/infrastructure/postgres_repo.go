@@ -58,118 +58,138 @@ func (r *PostgresPlatformRepository) RunInTx(ctx context.Context, fn func(ctx co
 	return nil
 }
 
+// GetSettings reads the global settings: the rows with no tenant.
 func (r *PostgresPlatformRepository) GetSettings(ctx context.Context) (*domain.PlatformSettings, error) {
-	query := `
-		SELECT id, general, security_policy, storage_config, subscription_defaults, feature_flags,
-		       smtp_config, sms_config, localization, maintenance, backup_schedule, updated_at
-		FROM platform_settings
-		WHERE id = $1
-	`
-	var (
-		id            string
-		generalBytes  []byte
-		securityBytes []byte
-		storageBytes  []byte
-		subBytes      []byte
-		flagsBytes    []byte
-		smtpBytes     []byte
-		smsBytes      []byte
-		locBytes      []byte
-		maintBytes    []byte
-		backupBytes   []byte
-		updatedAt     time.Time
-	)
-
-	err := r.db.QueryRow(ctx, query, GlobalSettingsID).Scan(
-		&id,
-		&generalBytes,
-		&securityBytes,
-		&storageBytes,
-		&subBytes,
-		&flagsBytes,
-		&smtpBytes,
-		&smsBytes,
-		&locBytes,
-		&maintBytes,
-		&backupBytes,
-		&updatedAt,
-	)
+	var updatedAt *time.Time
+	err := r.db.QueryRow(ctx, `SELECT MAX(updated_at) FROM platform_settings WHERE tenant_id IS NULL`).Scan(&updatedAt)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrSettingsNotFound
-		}
 		return nil, fmt.Errorf("failed to query platform settings: %w", err)
 	}
-
-	settings := &domain.PlatformSettings{
-		ID:           id,
-		FeatureFlags: make(map[string]bool),
-		UpdatedAt:    updatedAt,
+	if updatedAt == nil {
+		return nil, domain.ErrSettingsNotFound
 	}
 
-	_ = json.Unmarshal(generalBytes, &settings.General)
-	_ = json.Unmarshal(securityBytes, &settings.Security)
-	_ = json.Unmarshal(storageBytes, &settings.Storage)
-	_ = json.Unmarshal(subBytes, &settings.Subscription)
-	_ = json.Unmarshal(flagsBytes, &settings.FeatureFlags)
-	_ = json.Unmarshal(smtpBytes, &settings.SMTP)
-	_ = json.Unmarshal(smsBytes, &settings.SMS)
-	_ = json.Unmarshal(locBytes, &settings.Localization)
-	_ = json.Unmarshal(maintBytes, &settings.Maintenance)
-	_ = json.Unmarshal(backupBytes, &settings.BackupSchedule)
-
+	fields, err := r.queryFields(ctx, `
+		SELECT section, field_name, field_value, value_type
+		FROM platform_settings
+		WHERE tenant_id IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := domain.SettingsFromFields(fields)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read platform settings: %w", err)
+	}
+	settings.ID = GlobalSettingsID
+	settings.UpdatedAt = *updatedAt
 	return settings, nil
 }
 
+// SaveSettings stores the global settings.
 func (r *PostgresPlatformRepository) SaveSettings(ctx context.Context, settings *domain.PlatformSettings) error {
-	generalBytes, _ := json.Marshal(settings.General)
-	securityBytes, _ := json.Marshal(settings.Security)
-	storageBytes, _ := json.Marshal(settings.Storage)
-	subBytes, _ := json.Marshal(settings.Subscription)
-	flagsBytes, _ := json.Marshal(settings.FeatureFlags)
-	smtpBytes, _ := json.Marshal(settings.SMTP)
-	smsBytes, _ := json.Marshal(settings.SMS)
-	locBytes, _ := json.Marshal(settings.Localization)
-	maintBytes, _ := json.Marshal(settings.Maintenance)
-	backupBytes, _ := json.Marshal(settings.BackupSchedule)
-
-	query := `
-		INSERT INTO platform_settings (
-			id, general, security_policy, storage_config, subscription_defaults, feature_flags,
-			smtp_config, sms_config, localization, maintenance, backup_schedule, updated_at
-		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
-		ON CONFLICT (id) DO UPDATE SET
-			general = EXCLUDED.general,
-			security_policy = EXCLUDED.security_policy,
-			storage_config = EXCLUDED.storage_config,
-			subscription_defaults = EXCLUDED.subscription_defaults,
-			feature_flags = EXCLUDED.feature_flags,
-			smtp_config = EXCLUDED.smtp_config,
-			sms_config = EXCLUDED.sms_config,
-			localization = EXCLUDED.localization,
-			maintenance = EXCLUDED.maintenance,
-			backup_schedule = EXCLUDED.backup_schedule,
-			updated_at = NOW()
-	`
-
-	_, err := r.db.Exec(ctx, query,
-		GlobalSettingsID,
-		generalBytes,
-		securityBytes,
-		storageBytes,
-		subBytes,
-		flagsBytes,
-		smtpBytes,
-		smsBytes,
-		locBytes,
-		maintBytes,
-		backupBytes,
-	)
+	fields, err := settings.ToFields()
 	if err != nil {
 		return fmt.Errorf("failed to save platform settings: %w", err)
 	}
+	if err := r.saveFields(ctx, nil, fields); err != nil {
+		return fmt.Errorf("failed to save platform settings: %w", err)
+	}
 	return nil
+}
+
+// TenantExists reports whether tenantID is a school.
+func (r *PostgresPlatformRepository) TenantExists(ctx context.Context, tenantID string) (bool, error) {
+	var exists bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tenants WHERE id = $1)`, tenantID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("failed to check school %s: %w", tenantID, err)
+	}
+	return exists, nil
+}
+
+// GetTenantOverrides reads a school's own settings.
+func (r *PostgresPlatformRepository) GetTenantOverrides(ctx context.Context, tenantID string) (*domain.TenantSettingsOverrides, error) {
+	fields, err := r.queryFields(ctx, `
+		SELECT section, field_name, field_value, value_type
+		FROM platform_settings
+		WHERE tenant_id = $1`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	overrides, err := domain.TenantOverridesFromFields(fields)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read settings overrides for school %s: %w", tenantID, err)
+	}
+	return overrides, nil
+}
+
+// SaveTenantOverrides replaces a school's own settings with overrides.
+func (r *PostgresPlatformRepository) SaveTenantOverrides(ctx context.Context, tenantID string, overrides *domain.TenantSettingsOverrides) error {
+	fields, err := overrides.ToFields()
+	if err != nil {
+		return fmt.Errorf("failed to save settings overrides for school %s: %w", tenantID, err)
+	}
+	if err := r.saveFields(ctx, &tenantID, fields); err != nil {
+		return fmt.Errorf("failed to save settings overrides for school %s: %w", tenantID, err)
+	}
+	return nil
+}
+
+func (r *PostgresPlatformRepository) queryFields(ctx context.Context, query string, args ...any) ([]domain.SettingField, error) {
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query platform settings: %w", err)
+	}
+	defer rows.Close()
+
+	var fields []domain.SettingField
+	for rows.Next() {
+		var field domain.SettingField
+		if err := rows.Scan(&field.Section, &field.Name, &field.Value, &field.Type); err != nil {
+			return nil, fmt.Errorf("failed to scan platform setting: %w", err)
+		}
+		fields = append(fields, field)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read platform settings: %w", err)
+	}
+	return fields, nil
+}
+
+// saveFields makes the stored fields of one owner match fields, in a single statement so it's atomic
+// with or without a transaction. tenantID nil is the global settings. A field keeps its updated_at
+// unless its value changes.
+func (r *PostgresPlatformRepository) saveFields(ctx context.Context, tenantID *string, fields []domain.SettingField) error {
+	sections := make([]string, len(fields))
+	names := make([]string, len(fields))
+	values := make([]string, len(fields))
+	types := make([]string, len(fields))
+	for i, field := range fields {
+		sections[i], names[i], values[i], types[i] = field.Section, field.Name, field.Value, field.Type
+	}
+
+	_, err := r.db.Exec(ctx, `
+		WITH incoming AS (
+			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])
+				AS t(section, field_name, field_value, value_type)
+		), removed AS (
+			DELETE FROM platform_settings stored
+			WHERE stored.tenant_id IS NOT DISTINCT FROM $1::varchar
+			  AND NOT EXISTS (
+				SELECT 1 FROM incoming
+				WHERE incoming.section = stored.section AND incoming.field_name = stored.field_name
+			  )
+		)
+		INSERT INTO platform_settings (tenant_id, section, field_name, field_value, value_type)
+		SELECT $1::varchar, section, field_name, field_value, value_type FROM incoming
+		ON CONFLICT (tenant_id, section, field_name) DO UPDATE SET
+			field_value = EXCLUDED.field_value,
+			value_type = EXCLUDED.value_type,
+			updated_at = NOW()
+		WHERE platform_settings.field_value <> EXCLUDED.field_value
+		   OR platform_settings.value_type <> EXCLUDED.value_type`,
+		tenantID, sections, names, values, types,
+	)
+	return err
 }
 
 func (r *PostgresPlatformRepository) GetAnalyticsKPIs(ctx context.Context) (*domain.PlatformAnalyticsKPIs, error) {

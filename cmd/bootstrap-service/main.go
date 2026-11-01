@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -30,7 +31,10 @@ import (
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/tenants"
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/zitadel"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
+	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
+	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/database"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	zitadelClient "github.com/ratanachh/skool-management/pkg/zitadel"
 )
@@ -136,20 +140,9 @@ func main() {
 	}
 
 	// Database provisions (Tenants & Platform Settings)
-	tenantDBURL := envOr("TENANT_DATABASE_URL", "")
-	if tenantDBURL != "" {
-		if demoData {
-			if err := ensureSeedTenants(ctx, tenantDBURL); err != nil {
-				log.Printf("bootstrap-service: warning: failed to ensure seed tenants: %v", err)
-			}
-		}
-		if err := ensureSeedPlatformSettings(ctx, tenantDBURL); err != nil {
-			log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
-		}
-		if demoData {
-			if err := ensureDemoSMTP(ctx, tenantDBURL); err != nil {
-				log.Printf("bootstrap-service: warning: failed to point demo email at the local mail catcher: %v", err)
-			}
+	if tenantDBURL := envOr("TENANT_DATABASE_URL", ""); tenantDBURL != "" {
+		if err := ensureTenantDatabase(ctx, tenantDBURL, demoData); err != nil {
+			log.Printf("bootstrap-service: warning: failed to prepare tenant database: %v", err)
 		}
 	}
 
@@ -611,6 +604,30 @@ func writeOutputEnvFile(path string, values map[string]string) error {
 	return os.WriteFile(path, []byte(b.String()), 0o600)
 }
 
+// ensureTenantDatabase applies the tenant database's migrations and fills it. It can't wait for
+// tenant-service to create the tables, because tenant-service only starts after this program finishes.
+// Migrating twice is safe, so tenant-service finds nothing left to do. A failed seed is only logged, as
+// the rest can still be useful, but there's nothing to seed without the tables.
+func ensureTenantDatabase(ctx context.Context, dbURL string, demoData bool) error {
+	if err := database.RunMigrations(dbURL, tenantMigrations.MigrationFiles, "."); err != nil {
+		return fmt.Errorf("failed to apply tenant migrations: %w", err)
+	}
+	if demoData {
+		if err := ensureSeedTenants(ctx, dbURL); err != nil {
+			log.Printf("bootstrap-service: warning: failed to ensure seed tenants: %v", err)
+		}
+	}
+	if err := ensureSeedPlatformSettings(ctx, dbURL); err != nil {
+		log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
+	}
+	if demoData {
+		if err := ensureDemoSMTP(ctx, dbURL); err != nil {
+			log.Printf("bootstrap-service: warning: failed to point demo email at the local mail catcher: %v", err)
+		}
+	}
+	return nil
+}
+
 func ensureSeedTenants(ctx context.Context, dbURL string) error {
 	var tenantRecords []tenants.SeedTenantRecord
 	if err := json.Unmarshal(tenants.SeedTenantsJSON, &tenantRecords); err != nil {
@@ -622,22 +639,6 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 		return fmt.Errorf("failed to connect to tenant database: %w", err)
 	}
 	defer pool.Close()
-
-	var tableExists bool
-	for range 15 {
-		err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name = 'tenants')").Scan(&tableExists)
-		if err == nil && tableExists {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
-	}
-	if !tableExists {
-		return fmt.Errorf("tenants table does not exist after waiting")
-	}
 
 	for _, t := range tenantRecords {
 		var exists bool
@@ -697,55 +698,18 @@ func ensureSeedPlatformSettings(ctx context.Context, dbURL string) error {
 	}
 	defer pool.Close()
 
-	var tableExists bool
-	for range 15 {
-		err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_name = 'platform_settings')").Scan(&tableExists)
-		if err == nil && tableExists {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(2 * time.Second):
-		}
+	repo, err := platformInfra.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("failed to set up platform settings repository: %w", err)
 	}
-	if !tableExists {
-		return fmt.Errorf("platform_settings table does not exist after waiting")
-	}
-
-	var exists bool
-	if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM platform_settings WHERE id = 'global_settings')").Scan(&exists); err != nil {
-		return fmt.Errorf("failed to check platform settings: %w", err)
-	}
-	if exists {
+	if _, err := repo.GetSettings(ctx); err == nil {
 		log.Printf("bootstrap-service: platform settings already exist, skipping")
 		return nil
+	} else if !errors.Is(err, platformDomain.ErrSettingsNotFound) {
+		return fmt.Errorf("failed to check platform settings: %w", err)
 	}
 
-	generalBytes, _ := json.Marshal(settings.General)
-	securityBytes, _ := json.Marshal(settings.Security)
-	storageBytes, _ := json.Marshal(settings.Storage)
-	subBytes, _ := json.Marshal(settings.Subscription)
-	flagsBytes, _ := json.Marshal(settings.FeatureFlags)
-	smtpBytes, _ := json.Marshal(settings.SMTP)
-	smsBytes, _ := json.Marshal(settings.SMS)
-	locBytes, _ := json.Marshal(settings.Localization)
-	maintBytes, _ := json.Marshal(settings.Maintenance)
-	backupBytes, _ := json.Marshal(settings.BackupSchedule)
-
-	query := `
-		INSERT INTO platform_settings (
-			id, general, security_policy, storage_config, subscription_defaults, feature_flags,
-			smtp_config, sms_config, localization, maintenance, backup_schedule, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
-		ON CONFLICT (id) DO NOTHING`
-
-	_, err = pool.Exec(ctx, query,
-		"global_settings",
-		generalBytes, securityBytes, storageBytes, subBytes, flagsBytes,
-		smtpBytes, smsBytes, locBytes, maintBytes, backupBytes,
-	)
-	if err != nil {
+	if err := repo.SaveSettings(ctx, &settings); err != nil {
 		return fmt.Errorf("failed to insert default platform settings: %w", err)
 	}
 	log.Printf("bootstrap-service: ensured default platform settings (global_settings)")

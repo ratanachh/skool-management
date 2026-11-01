@@ -54,12 +54,40 @@ type mockPlatformRepository struct {
 	mu         sync.RWMutex
 	settings   *domain.PlatformSettings
 	activities []*domain.SystemActivityEvent
+	tenants    map[string]*domain.TenantSettingsOverrides
 }
 
 func newMockPlatformRepository() *mockPlatformRepository {
 	return &mockPlatformRepository{
 		activities: make([]*domain.SystemActivityEvent, 0),
+		tenants:    make(map[string]*domain.TenantSettingsOverrides),
 	}
+}
+
+func (m *mockPlatformRepository) TenantExists(ctx context.Context, tenantID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, ok := m.tenants[tenantID]
+	return ok, nil
+}
+
+func (m *mockPlatformRepository) GetTenantOverrides(ctx context.Context, tenantID string) (*domain.TenantSettingsOverrides, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	stored, ok := m.tenants[tenantID]
+	if !ok {
+		return &domain.TenantSettingsOverrides{}, nil
+	}
+	cpy := *stored
+	return &cpy, nil
+}
+
+func (m *mockPlatformRepository) SaveTenantOverrides(ctx context.Context, tenantID string, overrides *domain.TenantSettingsOverrides) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cpy := *overrides
+	m.tenants[tenantID] = &cpy
+	return nil
 }
 
 func (m *mockPlatformRepository) GetSettings(ctx context.Context) (*domain.PlatformSettings, error) {
