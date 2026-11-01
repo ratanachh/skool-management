@@ -763,7 +763,34 @@ func (h *PageHandler) AdminUploadLogo(c *fiber.Ctx) error {
 		log.Printf("[admin] save logo: %v", err)
 		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
 	}
-	return Render(c, admin.SettingsToast(true, i18n.T(lang, "admin.settings.saved")))
+	return Render(c, admin.SchoolLogoSaved(lang, asset.URL, i18n.T(lang, "admin.settings.logoSaved")))
+}
+
+// AdminDeleteLogo @Summary Removes the school's custom logo
+// @Description Removes the custom logo URL from the school's branding configuration
+// @Tags SchoolAdmin
+// @Produce text/html
+// @Security BearerAuth
+// @Success 200 {string} string "Rendered SchoolLogoSaved template"
+// @Failure 400 {string} string "Validation failure"
+// @Failure 500 {string} string "Server failure"
+// @Router /admin/settings/logo [delete]
+func (h *PageHandler) AdminDeleteLogo(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	lang, _, _ := h.getLangAndUser(c)
+	token, _ := c.Locals("token").(string)
+	tenantID, _ := c.Locals("tenantID").(string)
+
+	emptyLogo := ""
+	if _, err := h.client.UpdateMySchool(ctx, token, tenantID, domain.TenantSettingsUpdate{LogoURL: &emptyLogo}); err != nil {
+		if message, ok := client.ValidationMessage(err); ok {
+			return Render(c, admin.SettingsToast(false, message))
+		}
+		log.Printf("[admin] delete logo: %v", err)
+		return Render(c, admin.SettingsToast(false, i18n.T(lang, "admin.saveFailed")))
+	}
+	return Render(c, admin.SchoolLogoSaved(lang, "", i18n.T(lang, "admin.settings.logoRemoved")))
 }
 
 // extensionOf returns a file name's extension, including its dot.

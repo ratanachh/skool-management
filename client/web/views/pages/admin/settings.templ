@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
@@ -13,6 +14,34 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 		school := data.School
 	}}
 	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.settings"), "settings", page) {
+		<script>
+function schoolLogoManager(initialLogo) {
+    return {
+        currentLogo: initialLogo || '',
+        previewUrl: null,
+        fileName: '',
+        onFileSelected(e) {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            if (this.previewUrl) {
+                URL.revokeObjectURL(this.previewUrl);
+            }
+            this.previewUrl = URL.createObjectURL(file);
+            const sizeKB = (file.size / 1024).toFixed(0);
+            this.fileName = `${file.name} (${sizeKB} KB)`;
+        },
+        clearPreview() {
+            if (this.previewUrl) {
+                URL.revokeObjectURL(this.previewUrl);
+                this.previewUrl = null;
+            }
+            this.fileName = '';
+            const input = document.getElementById('field-logo-file');
+            if (input) input.value = '';
+        }
+    };
+}
+</script>
 		@ui.PageHeader(i18n.T(lang, "admin.settings.title"), i18n.T(lang, "admin.settings.subtitle"))
 		<div id="settings-result" class="empty:hidden"></div>
 		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -32,17 +61,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 				}
 				@ui.Card(i18n.T(lang, "admin.settings.brandingTitle"), i18n.T(lang, "admin.settings.brandingSubtitle")) {
 					<div class="space-y-6">
-						<form hx-post="/admin/settings/logo" hx-encoding="multipart/form-data" hx-target="#settings-result" hx-indicator="#settings-spinner" class="flex flex-col sm:flex-row sm:items-end gap-4">
-							if logo := page.SafeLogoURL(); logo != "" {
-								<img src={ logo } alt="" class="w-16 h-16 rounded-xl object-contain bg-white/5"/>
-							}
-							<div class="flex-1">
-								<label for="field-logo" class={ labelClass }>{ i18n.T(lang, "admin.settings.logo") }</label>
-								<input id="field-logo" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required class={ inputClass }/>
-								<p class="text-xs text-zinc-500 mt-1">{ i18n.T(lang, "admin.settings.logoHint") }</p>
-							</div>
-							<button type="submit" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 active:scale-95 text-zinc-200 rounded-xl text-sm font-semibold transition-all cursor-pointer">{ i18n.T(lang, "admin.settings.upload") }</button>
-						</form>
+						@SchoolLogoManager(lang, page.SafeLogoURL())
 						<form hx-put="/admin/settings" hx-target="#settings-result" hx-indicator="#settings-spinner" class="space-y-4">
 							<input type="hidden" name="section" value="branding"/>
 							<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -146,4 +165,133 @@ templ policyToggle(name string, label string, hint string, checked bool) {
 		</span>
 		<input type="checkbox" name={ name } value="true" checked?={ checked } class="mt-0.5 w-4 h-4 accent-blue-600 rounded shrink-0"/>
 	</label>
+}
+
+// SchoolLogoManager renders the logo preview, drag & drop / picker, and remove action.
+templ SchoolLogoManager(lang string, logoURL string) {
+	<div
+		id="school-logo-manager"
+		x-data={ fmt.Sprintf("schoolLogoManager(%q)", logoURL) }
+		class="p-4 sm:p-5 rounded-2xl bg-zinc-900/60 border border-white/5 space-y-4"
+	>
+		<div class="flex items-center justify-between">
+			<div>
+				<h4 class="text-xs font-semibold text-zinc-300 uppercase tracking-wider">{ i18n.T(lang, "admin.settings.logo") }</h4>
+				<p class="text-xs text-zinc-500 mt-0.5">{ i18n.T(lang, "admin.settings.logoHint") }</p>
+			</div>
+			if logoURL != "" {
+				<button
+					type="button"
+					hx-delete="/admin/settings/logo"
+					hx-target="#school-logo-manager"
+					hx-swap="outerHTML"
+					hx-indicator="#settings-spinner"
+					hx-confirm={ i18n.T(lang, "admin.settings.removeLogoConfirm") }
+					class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 rounded-xl transition-all active:scale-95 cursor-pointer"
+				>
+					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+					</svg>
+					<span>{ i18n.T(lang, "admin.settings.removeLogo") }</span>
+				</button>
+			}
+		</div>
+
+		<div class="flex flex-col sm:flex-row items-center sm:items-start gap-4 sm:gap-5">
+			<!-- Logo Preview Area -->
+			<div class="relative shrink-0">
+				<!-- When a new file is chosen (previewUrl exists) -->
+				<template x-if="previewUrl">
+					<div class="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/5 border-2 border-dashed border-blue-500/50 p-1 flex items-center justify-center overflow-hidden shadow-lg group">
+						<img :src="previewUrl" alt="New logo preview" class="w-full h-full object-contain rounded-xl"/>
+						<div class="absolute inset-0 bg-blue-900/60 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-xl">
+							<span class="text-[10px] text-white font-medium px-1.5 py-0.5 bg-black/60 rounded">Preview</span>
+						</div>
+					</div>
+				</template>
+				<!-- When no new file chosen, but current logo exists -->
+				<template x-if="!previewUrl && currentLogo">
+					<div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-white/5 border border-white/10 p-2 flex items-center justify-center overflow-hidden shadow-lg">
+						<img :src="currentLogo" alt="School logo" class="w-full h-full object-contain rounded-xl"/>
+					</div>
+				</template>
+				<!-- When no new file chosen and no current logo -->
+				<template x-if="!previewUrl && !currentLogo">
+					<div class="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-zinc-800/40 border border-white/5 border-dashed flex flex-col items-center justify-center text-zinc-500 p-2">
+						<svg class="w-8 h-8 opacity-40 text-blue-400 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+						</svg>
+						<span class="text-[10px] text-zinc-500 text-center font-medium leading-tight">{ i18n.T(lang, "admin.settings.noLogo") }</span>
+					</div>
+				</template>
+			</div>
+
+			<!-- Upload Form & File Controls -->
+			<div class="flex-1 min-w-0 w-full space-y-3">
+				<form
+					hx-post="/admin/settings/logo"
+					hx-encoding="multipart/form-data"
+					hx-target="#school-logo-manager"
+					hx-swap="outerHTML"
+					hx-indicator="#settings-spinner"
+					class="space-y-3"
+				>
+					<div class="flex flex-wrap items-center gap-2">
+						<label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white rounded-xl text-xs font-semibold transition-all border border-white/10 shadow-sm active:scale-95">
+							<svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
+							</svg>
+							<span x-text="previewUrl ? 'Change Selected File' : (currentLogo ? 'Choose New Logo' : 'Select Logo Image')"></span>
+							<input
+								id="field-logo-file"
+								type="file"
+								name="logo"
+								accept="image/png,image/jpeg,image/webp"
+								@change="onFileSelected($event)"
+								class="hidden"
+								required
+							/>
+						</label>
+
+						<template x-if="previewUrl">
+							<button
+								type="button"
+								@click="clearPreview()"
+								class="px-3 py-2 text-xs font-medium text-zinc-400 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors active:scale-95 cursor-pointer"
+							>
+								{ i18n.T(lang, "admin.settings.cancelPreview") }
+							</button>
+						</template>
+					</div>
+
+					<!-- File status info -->
+					<div x-show="fileName" class="text-xs text-blue-400 font-medium flex items-center gap-1.5" style="display: none;">
+						<span class="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse"></span>
+						<span x-text="fileName" class="truncate font-mono text-[11px]"></span>
+						<span class="text-zinc-500 text-[11px]">• { i18n.T(lang, "admin.settings.newPreview") }</span>
+					</div>
+
+					<!-- Upload Button (visible when previewUrl is present) -->
+					<div x-show="previewUrl" style="display: none;">
+						<button
+							type="submit"
+							class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-all shadow-lg shadow-blue-500/20 active:scale-95 cursor-pointer flex items-center gap-1.5"
+						>
+							<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+							</svg>
+							<span>{ i18n.T(lang, "admin.settings.uploadNewLogo") }</span>
+						</button>
+					</div>
+				</form>
+			</div>
+		</div>
+	</div>
+}
+
+// SchoolLogoSaved replaces the logo manager and updates the sidebar brand icon out-of-band.
+templ SchoolLogoSaved(lang string, logoURL string, message string) {
+	@SchoolLogoManager(lang, logoURL)
+	@navigation.SidebarBrandIcon(logoURL, "bg-gradient-to-br from-blue-500 to-indigo-600 shadow-blue-500/20", "book-open", true)
+	@SettingsToast(true, message)
 }

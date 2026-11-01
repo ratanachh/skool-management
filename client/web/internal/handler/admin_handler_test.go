@@ -524,6 +524,54 @@ func TestAdminUploadLogo(t *testing.T) {
 	}
 }
 
+func TestAdminDeleteLogo(t *testing.T) {
+	t.Run("clears the logo URL and returns toast", func(t *testing.T) {
+		gateway := &fakeSchoolGateway{}
+		app := adminApp(t, gateway)
+
+		req := httptest.NewRequest(http.MethodDelete, "/admin/settings/logo", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("school_admin", "a", "A")})
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, string(body), "data-toast-success=\"true\"")
+		assertContains(t, string(body), "School logo has been removed")
+		if !gateway.called("PATCH /api/v1/tenants/me") {
+			t.Error("gateway was not called to clear logo")
+		}
+		var sent map[string]any
+		if err := json.Unmarshal([]byte(gateway.body("PATCH /api/v1/tenants/me")), &sent); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if sent["logo_url"] != "" {
+			t.Errorf("logo_url = %v, want empty string", sent["logo_url"])
+		}
+	})
+
+	t.Run("gateway failure renders error toast", func(t *testing.T) {
+		gateway := &fakeSchoolGateway{overrides: map[string]http.HandlerFunc{
+			"PATCH /api/v1/tenants/me": rejectWith(500, "database down"),
+		}}
+		app := adminApp(t, gateway)
+
+		req := httptest.NewRequest(http.MethodDelete, "/admin/settings/logo", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("school_admin", "a", "A")})
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+
+		assertContains(t, string(body), "data-toast-success=\"false\"")
+	})
+}
+
 func TestAdminAttendance_DateHandling(t *testing.T) {
 	gateway := &fakeSchoolGateway{}
 	_, body := adminRequest(t, adminApp(t, gateway), http.MethodGet, "/admin/attendance?date=not-a-date", nil)
