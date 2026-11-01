@@ -66,6 +66,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 						@saveButton(lang)
 					</form>
 				}
+				@schoolSMTPCard(lang, data.SMTP)
 				@ui.Card(i18n.T(lang, "admin.settings.termsTitle"), i18n.T(lang, "admin.settings.termsSubtitle")) {
 					if !data.TermsLoaded {
 						@unavailableNotice(lang)

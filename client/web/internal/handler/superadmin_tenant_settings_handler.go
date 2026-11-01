@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -111,11 +110,9 @@ func (h *PageHandler) SuperAdminResetTenantSettingsSection(c *fiber.Ctx) error {
 // reason written for users is shown; other errors are logged.
 func (h *PageHandler) renderTenantSettingsResult(c *fiber.Ctx, lang string, tenantID string, view *domain.TenantSettingsView, err error, successKey string) error {
 	if err != nil {
-		message := i18n.T(lang, "superadmin.tenantSettings.saveFailed")
-		var rejected *client.TenantSettingsRejectedError
-		if errors.As(err, &rejected) {
-			message = rejected.Message
-		} else {
+		message, ok := client.ValidationMessage(err)
+		if !ok {
+			message = i18n.T(lang, "superadmin.tenantSettings.saveFailed")
 			log.Printf("[superadmin] save tenant settings: %v", err)
 		}
 		c.Set("HX-Retarget", "#settings-toast-container")

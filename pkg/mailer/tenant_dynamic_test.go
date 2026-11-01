@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/netguard"
 )
 
 func TestTenantDynamic_KeepsSchoolsApart(t *testing.T) {
@@ -77,5 +78,20 @@ func TestTenantDynamic_SendsThroughTheSchoolsServer(t *testing.T) {
 	}
 	if got := received(globalServer); !strings.Contains(got, "other@x.io") || strings.Contains(got, "school@x.io") {
 		t.Errorf("global server received %q", got)
+	}
+}
+
+func TestSMTPMailer_PublicNetworkOnlyRefusesAnInternalServer(t *testing.T) {
+	server := startFakeSMTP(t)
+	cfg := server.cfg()
+	cfg.PublicNetworkOnly = true
+	err := mailer.NewSMTPMailer(cfg).Send(context.Background(), testMessage)
+	if !errors.Is(err, netguard.ErrBlockedAddress) {
+		t.Fatalf("err = %v, want the connection refused", err)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.rcpt) != 0 {
+		t.Error("the message reached the internal server")
 	}
 }

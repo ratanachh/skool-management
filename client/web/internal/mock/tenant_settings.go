@@ -12,6 +12,7 @@ import (
 var (
 	mockTenantOverridesMu sync.Mutex
 	mockTenantOverrides   = map[string]domain.TenantSettingsOverrides{}
+	mockSchoolSMTP        = domain.SchoolSMTP{Source: domain.SMTPSourceGlobal}
 )
 
 // handleTenantSettings answers the school settings override routes for offline UI work. It reports
@@ -26,6 +27,9 @@ func (h *MockHandler) handleTenantSettings(w http.ResponseWriter, r *http.Reques
 		return false
 	}
 	tenantID := parts[0]
+	if h.refuseFakeSave(w, r) {
+		return true
+	}
 
 	mockTenantOverridesMu.Lock()
 	defer mockTenantOverridesMu.Unlock()
@@ -72,10 +76,45 @@ func (h *MockHandler) handleTenantSettings(w http.ResponseWriter, r *http.Reques
 	}
 	mockTenantOverrides[tenantID] = overrides
 
+	writeMockData(w, http.StatusOK, mockTenantSettingsView(overrides), nil)
+	return true
+}
+
+// refuseFakeSave stops a write during a real gateway outage from appearing to succeed and being lost.
+// Only explicit mock mode accepts writes.
+func (h *MockHandler) refuseFakeSave(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet || h.cfg.MockMode {
+		return false
+	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	view := mockTenantSettingsView(overrides)
-	_ = json.NewEncoder(w).Encode(domain.TenantSettingsAPIResponse{Success: true, Data: &view})
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "The service is temporarily unavailable"})
+	return true
+}
+
+// handleSchoolSMTP answers a school admin's mail settings routes for offline UI work.
+func (h *MockHandler) handleSchoolSMTP(w http.ResponseWriter, r *http.Request, path string) bool {
+	if !strings.HasSuffix(path, "/platform/settings/smtp") {
+		return false
+	}
+	if h.refuseFakeSave(w, r) {
+		return true
+	}
+	mockTenantOverridesMu.Lock()
+	defer mockTenantOverridesMu.Unlock()
+	switch r.Method {
+	case http.MethodPut:
+		var smtp domain.SMTPConfig
+		if err := json.NewDecoder(r.Body).Decode(&smtp); err != nil {
+			writeTenantSettingsError(w, "Invalid mail server settings")
+			return true
+		}
+		smtp.Password = maskIfSet(smtp.Password)
+		mockSchoolSMTP = domain.SchoolSMTP{Source: domain.SMTPSourceSchool, SMTP: &smtp}
+	case http.MethodDelete:
+		mockSchoolSMTP = domain.SchoolSMTP{Source: domain.SMTPSourceGlobal}
+	}
+	writeMockData(w, http.StatusOK, mockSchoolSMTP, nil)
 	return true
 }
 
@@ -89,7 +128,7 @@ func maskIfSet(secret string) string {
 func writeTenantSettingsError(w http.ResponseWriter, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadRequest)
-	_ = json.NewEncoder(w).Encode(domain.TenantSettingsAPIResponse{Message: message})
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": message})
 }
 
 func mockTenantSettingsView(overrides domain.TenantSettingsOverrides) domain.TenantSettingsView {

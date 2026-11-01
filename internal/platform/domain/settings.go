@@ -107,6 +107,9 @@ type SMTPConfig struct {
 	FromName   string `json:"from_name"`
 	Encryption string `json:"encryption"` // TLS, SSL, NONE
 	IsEnabled  bool   `json:"is_enabled"`
+	// ManagedBySchool marks a server a school admin chose. It's only ever set by the service, and it
+	// limits where mail may connect (see PlatformService.GetSMTPForDelivery).
+	ManagedBySchool bool `json:"managed_by_school,omitempty"`
 }
 
 // SMSConfig holds SMS gateway configurations. Stored, AuthToken is encrypted.

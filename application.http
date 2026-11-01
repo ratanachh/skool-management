@@ -407,6 +407,31 @@ Content-Type: application/json
 DELETE {{base_url}}/api/v1/platform/tenants/{{tenant_id}}/settings/feature_flags
 Authorization: Bearer {{access_token}}
 
+### 8.4.5 Get My School's Mail Server (School Admin)
+GET {{base_url}}/api/v1/platform/settings/smtp
+Authorization: Bearer {{access_token}}
+
+### 8.4.6 Set My School's Mail Server (School Admin)
+PUT {{base_url}}/api/v1/platform/settings/smtp
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{
+  "provider": "CUSTOM_SMTP",
+  "host": "smtp.example.com",
+  "port": 587,
+  "username": "noreply",
+  "password": "change-me",
+  "from_email": "noreply@example.com",
+  "from_name": "My School",
+  "encryption": "TLS",
+  "is_enabled": true
+}
+
+### 8.4.7 Use the Global Mail Server for My School (School Admin)
+DELETE {{base_url}}/api/v1/platform/settings/smtp
+Authorization: Bearer {{access_token}}
+
 ### 8.4.4 Get My School's Effective Settings (School Admin)
 GET {{base_url}}/api/v1/platform/settings/effective
 Authorization: Bearer {{access_token}}

@@ -78,6 +78,7 @@ type SMTPConfig struct {
 	FromName   string `json:"from_name"`
 	Encryption string `json:"encryption"` // TLS, SSL, NONE
 	IsEnabled  bool   `json:"is_enabled"`
+	ManagedBySchool bool `json:"managed_by_school,omitempty"`
 }
 
 // SMSConfig holds SMS gateway configurations

@@ -148,8 +148,11 @@ func (s *PlatformService) UpdateTenantOverrides(ctx context.Context, tenantID st
 	if update.SMTP != nil {
 		smtp := *update.SMTP
 		stored := ""
+		// The limits on a school's server stay until a super admin actually points it elsewhere.
+		smtp.ManagedBySchool = false
 		if current.SMTP != nil {
 			stored = current.SMTP.Password
+			smtp.ManagedBySchool = current.SMTP.ManagedBySchool && current.SMTP.Host == smtp.Host && current.SMTP.Port == smtp.Port
 		}
 		if smtp.Password, err = s.sealTenantSecret(smtp.Password, stored); err != nil {
 			return nil, fmt.Errorf("failed to encrypt SMTP password: %w", err)

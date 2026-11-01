@@ -43,6 +43,9 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.handleSchoolSMTP(w, r, path) {
+		return
+	}
 	if h.handleTenantSettings(w, r, path) {
 		return
 	}

@@ -77,6 +77,34 @@ func TestTenantMailSettings_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, "after a reset", schoolA, "smtp.x.io", globalSMTPPassword, "a@x.io")
+
+	// A school admin's own server: saved through flat rows, with the limit reaching the sender.
+	svc.UseHostResolver(testHosts)
+	if _, err := svc.UpdateSchoolSMTP(ctx, schoolA, schoolOwnSMTP(), "u1", "Admin"); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, "with the school's own server", schoolA, "mail.school.edu", schoolSMTPPassword, "noreply@school.edu")
+	cfg, err := source(ctx, schoolA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.PublicNetworkOnly {
+		t.Error("the sender wasn't told to refuse internal addresses for a school's own server")
+	}
+	if cfg, err := source(ctx, ""); err != nil || cfg.PublicNetworkOnly {
+		t.Errorf("global settings: PublicNetworkOnly = %v, err = %v", cfg.PublicNetworkOnly, err)
+	}
+	var stored string
+	if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings WHERE tenant_id = $1 AND section = 'smtp' AND field_name = 'password'`, schoolA).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == schoolSMTPPassword {
+		t.Error("the school's password is readable in the table")
+	}
+	got, err := svc.GetSchoolSMTP(ctx, schoolA)
+	if err != nil || got.Source != service.SMTPSourceSchool || got.SMTP.Password != domain.SecretMask {
+		t.Errorf("after rereading from Postgres: %+v, err = %v", got, err)
+	}
 }
 
 // adaptFiber serves a Fiber app through net/http, so a real HTTP client can call it.

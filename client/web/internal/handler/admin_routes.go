@@ -25,4 +25,6 @@ func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	adminGroup.Get("/settings", h.AdminSettings)
 	adminGroup.Put("/settings", h.AdminUpdateSettings)
 	adminGroup.Post("/settings/logo", h.AdminUploadLogo)
+	adminGroup.Put("/settings/smtp", h.AdminUpdateSMTP)
+	adminGroup.Delete("/settings/smtp", h.AdminResetSMTP)
 }

@@ -12,6 +12,11 @@ const SecretMask = "********"
 const maxFeatureFlagNameLength = 128
 
 var (
+	ErrSMTPHostNotAllowed     = apperr.New("the mail server must be a public host name or address that can be found")
+	ErrSMTPPortNotAllowed     = apperr.New("the mail server port must be 25, 465, 587 or 2525")
+	ErrSMTPEncryptionRequired = apperr.New("the mail server must use TLS or SSL encryption")
+	ErrSMTPPasswordRequired   = apperr.New("enter the password again: it's needed whenever the server or username changes")
+	ErrInvalidSMTPSender      = apperr.New("enter a valid sender email and a sender name on a single line")
 	ErrTenantNotFound         = apperr.New("school not found")
 	ErrSectionNotOverridable  = apperr.New("this settings section can't be overridden for a school")
 	ErrEmptyTenantOverride    = apperr.New("at least one settings section is required")

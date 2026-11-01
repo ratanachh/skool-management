@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,6 +73,8 @@ type PlatformService struct {
 	txs     TxRunner
 	outbox  OutboxAppender
 	source  string
+	// resolver checks where a mail server chosen by a school admin points.
+	resolver HostResolver
 }
 
 func NewPlatformService(repo domain.PlatformRepository, txs TxRunner, outboxStore OutboxAppender, secrets SecretBox) *PlatformService {
@@ -81,6 +84,8 @@ func NewPlatformService(repo domain.PlatformRepository, txs TxRunner, outboxStor
 		txs:     txs,
 		outbox:  outboxStore,
 		source:  "platform-service",
+
+		resolver: net.DefaultResolver,
 	}
 }
 
@@ -155,7 +160,7 @@ func (s *PlatformService) GetSettings(ctx context.Context) (*domain.PlatformSett
 // that send mail: the school's own settings if it has them, otherwise the global ones. An empty tenantID
 // means the global settings. Unlike GetSettings it must never reach a user: see the internal route
 // guarding it.
-func (s *PlatformService) GetSMTPForDelivery(ctx context.Context, tenantID string) (*domain.SMTPConfig, error) {
+func (s *PlatformService) GetSMTPForDelivery(ctx context.Context, tenantID string) (*SMTPDeliveryDTO, error) {
 	smtp, err := s.storedSMTP(ctx, tenantID)
 	if err != nil {
 		return nil, err
@@ -165,7 +170,7 @@ func (s *PlatformService) GetSMTPForDelivery(ctx context.Context, tenantID strin
 		return nil, fmt.Errorf("failed to decrypt SMTP password: %w", err)
 	}
 	smtp.Password = password
-	return &smtp, nil
+	return &SMTPDeliveryDTO{SMTPConfig: smtp, PublicNetworkOnly: smtp.ManagedBySchool}, nil
 }
 
 func (s *PlatformService) storedSMTP(ctx context.Context, tenantID string) (domain.SMTPConfig, error) {
@@ -238,6 +243,7 @@ func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatform
 	}
 	if dto.SMTP != nil {
 		settings.SMTP = *dto.SMTP
+		settings.SMTP.ManagedBySchool = false
 		if settings.SMTP.Password == "********" || settings.SMTP.Password == "" {
 			settings.SMTP.Password = current.SMTP.Password
 		}

@@ -10621,6 +10621,205 @@
                 }
             }
         },
+        "/platform/settings/smtp": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns where the caller's school gets its outgoing mail settings. Details are only included for a server the school saved itself, with the password masked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Get My School's Mail Server",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.SchoolSMTPDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves the mail server for the caller's school, replacing any override it has. The server must be public, on port 25, 465, 587 or 2525, and encrypted. A blank or masked password keeps the saved one only if the server and username are unchanged.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Set My School's Mail Server",
+                "parameters": [
+                    {
+                        "description": "Mail server",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.SMTPConfig"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.SchoolSMTPDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the caller's school's mail server, including its saved password, so its mail uses the global settings.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Platform Settings \u0026 Analytics"
+                ],
+                "summary": "Use the Global Mail Server for My School",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.SchoolSMTPDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/platform/tenants/{id}/settings": {
             "get": {
                 "security": [
@@ -15124,6 +15323,10 @@
                 "is_enabled": {
                     "type": "boolean"
                 },
+                "managed_by_school": {
+                    "description": "ManagedBySchool marks a server a school admin chose. It's only ever set by the service, and it\nlimits where mail may connect (see PlatformService.GetSMTPForDelivery).",
+                    "type": "boolean"
+                },
                 "password": {
                     "type": "string"
                 },
@@ -17927,6 +18130,17 @@
                 },
                 "security": {
                     "$ref": "#/definitions/domain.SecurityPolicyConfig"
+                }
+            }
+        },
+        "service.SchoolSMTPDTO": {
+            "type": "object",
+            "properties": {
+                "smtp": {
+                    "$ref": "#/definitions/domain.SMTPConfig"
+                },
+                "source": {
+                    "type": "string"
                 }
             }
         },

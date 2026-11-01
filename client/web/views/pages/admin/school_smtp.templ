@@ -1,0 +1,88 @@
+package admin
+
+import (
+	"fmt"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+)
+
+// SchoolSMTPSaved replaces the card after a save and shows the confirmation.
+templ SchoolSMTPSaved(lang string, smtp *domain.SchoolSMTP, message string) {
+	@schoolSMTPContent(lang, smtp)
+	@SettingsToast(true, message)
+}
+
+templ schoolSMTPCard(lang string, smtp *domain.SchoolSMTP) {
+	@ui.Card(i18n.T(lang, "admin.settings.smtp.title"), i18n.T(lang, "admin.settings.smtp.subtitle")) {
+		<div id="school-smtp">
+			@schoolSMTPContent(lang, smtp)
+		</div>
+	}
+}
+
+// schoolSMTPContent fills the form only with what the school saved itself. A school using other settings
+// starts from an empty form, so it never sees the platform's mail server.
+templ schoolSMTPContent(lang string, smtp *domain.SchoolSMTP) {
+	if smtp == nil {
+		@unavailableNotice(lang)
+	} else {
+		{{ form := schoolSMTPFormValues(smtp) }}
+		<form hx-put="/admin/settings/smtp" hx-target="#school-smtp" class="space-y-4">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				@schoolSMTPStatus(lang, smtp)
+				<label class="flex items-center gap-2 text-sm font-medium text-white cursor-pointer">
+					<input type="checkbox" name="smtp_enabled" value="true" checked?={ form.IsEnabled } class="w-4 h-4 accent-blue-600 rounded"/>
+					{ i18n.T(lang, "admin.settings.smtp.enable") }
+				</label>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				@textField(i18n.T(lang, "admin.settings.smtp.host"), "smtp_host", "text", form.Host, false)
+				@textField(i18n.T(lang, "admin.settings.smtp.port"), "smtp_port", "number", fmt.Sprintf("%d", form.Port), false)
+				@selectField(i18n.T(lang, "admin.settings.smtp.encryption"), "smtp_encryption", schoolSMTPEncryptionOptions, form.Encryption)
+				@textField(i18n.T(lang, "admin.settings.smtp.username"), "smtp_username", "text", form.Username, false)
+				<div class="sm:col-span-2">
+					<label for="field-smtp_password" class={ labelClass }>{ i18n.T(lang, "admin.settings.smtp.password") }</label>
+					<input id="field-smtp_password" type="password" name="smtp_password" autocomplete="new-password" class={ inputClass }/>
+					<p class="text-xs text-zinc-500 mt-1">
+						if form.Password != "" {
+							{ i18n.T(lang, "admin.settings.smtp.passwordKept") }
+						} else {
+							{ i18n.T(lang, "admin.settings.smtp.passwordNew") }
+						}
+					</p>
+				</div>
+				@textField(i18n.T(lang, "admin.settings.smtp.fromEmail"), "smtp_from_email", "email", form.FromEmail, false)
+				@textField(i18n.T(lang, "admin.settings.smtp.fromName"), "smtp_from_name", "text", form.FromName, false)
+			</div>
+			<p class="text-xs text-zinc-500">{ i18n.T(lang, "admin.settings.smtp.hint") }</p>
+			<div class="pt-2 flex flex-wrap justify-end gap-3">
+				if smtp.Source != domain.SMTPSourceGlobal {
+					<button
+						type="button"
+						hx-delete="/admin/settings/smtp"
+						hx-params="none"
+						hx-target="#school-smtp"
+						hx-confirm={ i18n.T(lang, "admin.settings.smtp.resetConfirm") }
+						class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors"
+					>
+						{ i18n.T(lang, "admin.settings.smtp.reset") }
+					</button>
+				}
+				<button type="submit" class={ primaryButtonClass }>{ i18n.T(lang, "common.save") }</button>
+			</div>
+		</form>
+	}
+}
+
+templ schoolSMTPStatus(lang string, smtp *domain.SchoolSMTP) {
+	switch smtp.Source {
+		case domain.SMTPSourceSchool:
+			@ui.Badge(i18n.T(lang, "admin.settings.smtp.sourceSchool"), "success")
+		case domain.SMTPSourcePlatform:
+			@ui.Badge(i18n.T(lang, "admin.settings.smtp.sourcePlatform"), "warning")
+		default:
+			@ui.Badge(i18n.T(lang, "admin.settings.smtp.sourceGlobal"), "blue")
+	}
+}

@@ -12,7 +12,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/config"
-	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
@@ -122,7 +121,7 @@ func TestTenantSettingsPage_GatewayAnswers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tt.status)
-				_ = json.NewEncoder(w).Encode(domain.TenantSettingsAPIResponse{Message: tt.message})
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": tt.message})
 			}))
 			defer gateway.Close()
 			cfg := &config.Config{GatewayURL: gateway.URL, DefaultTenant: "admin"}

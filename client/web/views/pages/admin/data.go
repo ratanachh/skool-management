@@ -90,6 +90,8 @@ type SettingsData struct {
 	Year        *domain.AcademicYear
 	Terms       []domain.AcademicTerm
 	TermsLoaded bool
+	// SMTP is nil when the school's mail settings couldn't be read.
+	SMTP *domain.SchoolSMTP
 }
 
 // sectionRow is one row of the class page.
@@ -420,4 +422,18 @@ func withCurrent(options []selectOption, current string) []selectOption {
 		}
 	}
 	return append([]selectOption{{current, current}}, options...)
+}
+
+var schoolSMTPEncryptionOptions = []selectOption{
+	{Value: "TLS", Label: "STARTTLS (587)"},
+	{Value: "SSL", Label: "SSL/TLS (465)"},
+}
+
+// schoolSMTPFormValues is what the mail server form starts with: the school's own server, or sensible
+// defaults for a new one.
+func schoolSMTPFormValues(smtp *domain.SchoolSMTP) domain.SMTPConfig {
+	if smtp.Source == domain.SMTPSourceSchool && smtp.SMTP != nil {
+		return *smtp.SMTP
+	}
+	return domain.SMTPConfig{Port: 587, Encryption: "TLS", IsEnabled: true}
 }

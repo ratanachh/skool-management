@@ -25,9 +25,16 @@ type TenantSettingsView struct {
 	Effective TenantSettingsOverrides `json:"effective"`
 }
 
-// TenantSettingsAPIResponse is the standard envelope around a TenantSettingsView.
-type TenantSettingsAPIResponse struct {
-	Success bool                `json:"success"`
-	Message string              `json:"message,omitempty"`
-	Data    *TenantSettingsView `json:"data,omitempty"`
+// Where a school's outgoing mail settings come from.
+const (
+	SMTPSourceGlobal   = "global"
+	SMTPSourcePlatform = "platform"
+	SMTPSourceSchool   = "school"
+)
+
+// SchoolSMTP is what a school admin sees of their mail settings. SMTP is only present for a server the
+// school saved itself.
+type SchoolSMTP struct {
+	Source string      `json:"source"`
+	SMTP   *SMTPConfig `json:"smtp,omitempty"`
 }

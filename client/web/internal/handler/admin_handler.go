@@ -637,7 +637,7 @@ func (h *PageHandler) AdminSettings(c *fiber.Ctx) error {
 		return Render(c, admin.RecordUnavailable(req.page, "settings", i18n.T(req.page.Lang, "admin.unavailable")))
 	}
 
-	data := admin.SettingsData{School: *req.school}
+	data := admin.SettingsData{School: *req.school, SMTP: h.loadSchoolSMTP(ctx, req.token)}
 	year, err := h.client.GetActiveAcademicYear(ctx, req.token)
 	var apiErr *client.APIError
 	switch {

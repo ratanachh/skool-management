@@ -746,6 +746,11 @@ definitions:
         type: string
       is_enabled:
         type: boolean
+      managed_by_school:
+        description: |-
+          ManagedBySchool marks a server a school admin chose. It's only ever set by the service, and it
+          limits where mail may connect (see PlatformService.GetSMTPForDelivery).
+        type: boolean
       password:
         type: string
       port:
@@ -2609,6 +2614,13 @@ definitions:
         type: object
       security:
         $ref: '#/definitions/domain.SecurityPolicyConfig'
+    type: object
+  service.SchoolSMTPDTO:
+    properties:
+      smtp:
+        $ref: '#/definitions/domain.SMTPConfig'
+      source:
+        type: string
     type: object
   service.SendDirectMessageDTO:
     properties:
@@ -9742,6 +9754,131 @@ paths:
       security:
       - BearerAuth: []
       summary: Get My School's Effective Settings
+      tags:
+      - Platform Settings & Analytics
+  /platform/settings/smtp:
+    delete:
+      description: Removes the caller's school's mail server, including its saved
+        password, so its mail uses the global settings.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SchoolSMTPDTO'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Use the Global Mail Server for My School
+      tags:
+      - Platform Settings & Analytics
+    get:
+      description: Returns where the caller's school gets its outgoing mail settings.
+        Details are only included for a server the school saved itself, with the password
+        masked.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SchoolSMTPDTO'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get My School's Mail Server
+      tags:
+      - Platform Settings & Analytics
+    put:
+      consumes:
+      - application/json
+      description: Saves the mail server for the caller's school, replacing any override
+        it has. The server must be public, on port 25, 465, 587 or 2525, and encrypted.
+        A blank or masked password keeps the saved one only if the server and username
+        are unchanged.
+      parameters:
+      - description: Mail server
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/domain.SMTPConfig'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SchoolSMTPDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Set My School's Mail Server
       tags:
       - Platform Settings & Analytics
   /platform/tenants/{id}/settings:

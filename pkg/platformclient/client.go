@@ -37,6 +37,8 @@ type SMTPSettings struct {
 	FromName   string `json:"from_name"`
 	Encryption string `json:"encryption"`
 	IsEnabled  bool   `json:"is_enabled"`
+	// PublicNetworkOnly is set for a server a school chose itself.
+	PublicNetworkOnly bool `json:"public_network_only,omitempty"`
 }
 
 // MailerConfig converts the settings for pkg/mailer. Disabled settings give the empty Config, which
@@ -55,6 +57,8 @@ func (s SMTPSettings) MailerConfig() mailer.Config {
 		// Anything but an explicit NONE is encrypted, including a row saved before this was validated.
 		StartTLS:    s.Encryption != EncryptionSSL && s.Encryption != EncryptionNone,
 		ImplicitTLS: s.Encryption == EncryptionSSL,
+
+		PublicNetworkOnly: s.PublicNetworkOnly,
 	}
 }
 

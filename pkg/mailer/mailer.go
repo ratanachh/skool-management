@@ -1,4 +1,4 @@
-// Package mailer sends email over SMTP. It is dependency-free (net/smtp) and honours context
+// Package mailer sends email over SMTP with net/smtp, and honours context
 // deadlines, which net/smtp's own SendMail does not.
 package mailer
 
@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/netguard"
 )
 
 // ErrDisabled is returned by Send when no SMTP host is configured.
@@ -45,6 +47,9 @@ type Config struct {
 	StartTLS bool
 	// ImplicitTLS connects over TLS from the start, as servers on port 465 expect.
 	ImplicitTLS bool
+	// PublicNetworkOnly refuses to connect anywhere but the public internet, for a server chosen by
+	// someone who shouldn't be able to reach the platform's own network.
+	PublicNetworkOnly bool
 }
 
 // SMTPMailer sends Messages through one SMTP server.
@@ -89,7 +94,11 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 		defer cancel()
 	}
 	addr := net.JoinHostPort(m.cfg.Host, strconv.Itoa(m.port()))
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	dialer := &net.Dialer{}
+	if m.cfg.PublicNetworkOnly {
+		dialer.Control = netguard.PublicOnlyControl
+	}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to SMTP server %s: %w", addr, err)
 	}
