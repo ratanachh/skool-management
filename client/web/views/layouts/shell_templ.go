@@ -58,7 +58,7 @@ func AppShell(title string, lang string, brand navigation.BrandInfo, items []nav
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<!-- Page Main Content Slot --><main class=\"flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 relative\"><div class=\"max-w-7xl mx-auto space-y-6 sm:space-y-8\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<!-- Page Main Content Slot --><main class=\"flex-1 overflow-y-auto p-3 sm:p-6 lg:p-8 relative\"><div class=\"max-w-7xl mx-auto space-y-4 sm:space-y-6 lg:space-y-8\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -1,7 +1,11 @@
 package handler
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"slices"
 	"strconv"
@@ -135,6 +139,92 @@ func (h *PageHandler) SuperAdminActivities(c *fiber.Ctx) error {
 	}
 
 	return Render(c, superadmin.ActivityFeedPartial(activitiesData, lang))
+}
+
+// SuperAdminClusterStream streams real-time cluster service health status as Server-Sent Events (SSE).
+// @Summary      Stream cluster service health status
+// @Description  Real-time Server-Sent Events (SSE) pushing rendered cluster health status every 3 seconds
+// @Tags         SuperAdmin
+// @Produce      text/event-stream
+// @Security     BearerAuth
+// @Success      200 {string} string "event: cluster-status\ndata: ...\n\n"
+// @Failure      401 {object} map[string]interface{}
+// @Failure      404 {object} map[string]interface{}
+// @Router       /superadmin/cluster/stream [get]
+func (h *PageHandler) SuperAdminClusterStream(c *fiber.Ctx) error {
+	c.Set("Content-Type", "text/event-stream")
+	c.Set("Cache-Control", "no-cache")
+	c.Set("Connection", "keep-alive")
+	c.Set("Transfer-Encoding", "chunked")
+	c.Set("X-Accel-Buffering", "no")
+
+	once := c.QueryBool("once", false)
+	notifyDone := c.Context().Done()
+
+	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+		sendEvent := func() error {
+			var health []domain.ClusterServiceStatus
+			if h.client != nil {
+				probeCtx, probeCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer probeCancel()
+				hRes, err := h.client.GetClusterHealth(probeCtx)
+				if err == nil {
+					health = hRes
+				}
+			}
+
+			var buf bytes.Buffer
+			if err := superadmin.ClusterStatusGrid(health).Render(context.Background(), &buf); err != nil {
+				return err
+			}
+
+			overallHealth, overallSubtext := superadmin.ClusterOverallStatus(health)
+			payload := struct {
+				HTML           string `json:"html"`
+				OverallHealth  string `json:"overallHealth"`
+				OverallSubtext string `json:"overallSubtext"`
+			}{
+				HTML:           buf.String(),
+				OverallHealth:  overallHealth,
+				OverallSubtext: overallSubtext,
+			}
+
+			payloadBytes, err := json.Marshal(payload)
+			if err != nil {
+				return err
+			}
+
+			if _, err := fmt.Fprintf(w, "event: cluster-status\ndata: %s\n\n", payloadBytes); err != nil {
+				return err
+			}
+			return w.Flush()
+		}
+
+		// Push initial frame immediately
+		if err := sendEvent(); err != nil {
+			return
+		}
+
+		if once {
+			return
+		}
+
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				if err := sendEvent(); err != nil {
+					return
+				}
+			case <-notifyDone:
+				return
+			}
+		}
+	})
+
+	return nil
 }
 
 // SuperAdminTenants

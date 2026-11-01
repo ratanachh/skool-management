@@ -65,6 +65,16 @@ func nextStatus(status string) string {
 	return "ACTIVE"
 }
 
+// ClusterOverallStatus summarizes the overall status of the cluster probes.
+func ClusterOverallStatus(services []domain.ClusterServiceStatus) (string, string) {
+	return clusterOverallStatus(services)
+}
+
+// PulseColor maps the badge type to a status pulse color class.
+func PulseColor(badge string) string {
+	return pulseColor(badge)
+}
+
 // clusterOverallStatus summarizes the overall status of the cluster probes.
 func clusterOverallStatus(services []domain.ClusterServiceStatus) (string, string) {
 	if len(services) == 0 {

@@ -72,6 +72,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
 	superGroup.Get("/", h.SuperAdminOverview)
+	superGroup.Get("/cluster/stream", h.SuperAdminClusterStream)
 	superGroup.Get("/activities", h.SuperAdminActivities)
 	superGroup.Get("/tenants", h.SuperAdminTenants)
 	superGroup.Get("/tenants/table", h.SuperAdminTenantsTable)

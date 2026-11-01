@@ -233,3 +233,76 @@ func TestSuperAdmin_ActivitiesPagination(t *testing.T) {
 		}
 	})
 }
+
+func TestSuperAdmin_ClusterStream(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+	teacherToken := makeHandlerTestJWT("teacher", "teacher-uuid-1", "Teacher User")
+
+	app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+	}, false)
+
+	t.Run("unauthenticated request is redirected or rejected", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/cluster/stream", nil)
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 302 or 401", resp.StatusCode)
+		}
+	})
+
+	t.Run("non-superadmin role is obscured with 404 Not Found", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/cluster/stream", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: teacherToken})
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("status = %d, want 404 Not Found", resp.StatusCode)
+		}
+	})
+
+	t.Run("superadmin receives SSE stream with initial event frame", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/cluster/stream?once=true", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		contentType := resp.Header.Get("Content-Type")
+		if !strings.Contains(contentType, "text/event-stream") {
+			t.Errorf("Content-Type = %q, want text/event-stream", contentType)
+		}
+
+		initialChunkBytes, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read stream error: %v", err)
+		}
+		initialChunk := string(initialChunkBytes)
+
+		if !strings.Contains(initialChunk, "event: cluster-status") {
+			t.Errorf("expected SSE event: cluster-status, got: %s", initialChunk)
+		}
+		if !strings.Contains(initialChunk, "data: {") {
+			t.Errorf("expected JSON data frame, got: %s", initialChunk)
+		}
+		if !strings.Contains(initialChunk, "overallHealth") {
+			t.Errorf("expected overallHealth field in JSON payload, got: %s", initialChunk)
+		}
+	})
+}
