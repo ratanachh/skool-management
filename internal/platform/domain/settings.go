@@ -12,6 +12,7 @@ import (
 
 var (
 	ErrInvalidSMTPConfig         = apperr.New("invalid SMTP configuration: host, port, and sender email are required")
+	ErrInvalidSMTPEncryption     = apperr.New("invalid SMTP configuration: encryption must be TLS, SSL or NONE")
 	ErrInvalidLocalization       = apperr.New("invalid localization configuration: timezone and currency are required")
 	ErrInvalidBackupSchedule     = apperr.New("invalid backup schedule: frequency must be DAILY, WEEKLY, or MONTHLY")
 	ErrInvalidSecurityPolicy     = apperr.New("invalid security policy: minimum password length must be at least 8")
@@ -86,7 +87,16 @@ type SubscriptionDefaultsConfig struct {
 	DefaultStorageMB   int64  `json:"default_storage_mb"`
 }
 
-// SMTPConfig holds outbound email provider details
+// How an SMTP connection is secured: SMTPEncryptionTLS upgrades with STARTTLS, SMTPEncryptionSSL uses
+// TLS from the start (usually port 465).
+const (
+	SMTPEncryptionTLS  = "TLS"
+	SMTPEncryptionSSL  = "SSL"
+	SMTPEncryptionNone = "NONE"
+)
+
+// SMTPConfig holds outbound email provider details. Stored, Password is encrypted (see
+// PlatformService.GetSMTPForDelivery).
 type SMTPConfig struct {
 	Provider   string `json:"provider"` // SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP
 	Host       string `json:"host"`
@@ -148,6 +158,11 @@ func (s *PlatformSettings) Validate() error {
 	if s.SMTP.IsEnabled {
 		if strings.TrimSpace(s.SMTP.Host) == "" || s.SMTP.Port <= 0 || strings.TrimSpace(s.SMTP.FromEmail) == "" {
 			return ErrInvalidSMTPConfig
+		}
+		switch s.SMTP.Encryption {
+		case SMTPEncryptionTLS, SMTPEncryptionSSL, SMTPEncryptionNone:
+		default:
+			return ErrInvalidSMTPEncryption
 		}
 	}
 	if err := s.Localization.Validate(); err != nil {

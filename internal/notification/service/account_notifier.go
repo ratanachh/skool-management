@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/url"
@@ -32,7 +33,7 @@ type passwordChangedPayload struct {
 	LoginHint string `json:"login_hint"`
 }
 
-// Mailer is satisfied by *mailer.SMTPMailer.
+// Mailer is satisfied by *mailer.Dynamic.
 type Mailer interface {
 	Send(ctx context.Context, msg mailer.Message) error
 }
@@ -72,6 +73,11 @@ func (n *AccountNotifier) HandleAuthEvent(ctx context.Context, evt eventbus.Even
 		return eventbus.Permanent(fmt.Errorf("failed to render password-changed email for user %s: %w", p.UserID, err))
 	}
 	if err := n.mailer.Send(ctx, msg); err != nil {
+		// Retrying can't help until someone turns email on, and this event shouldn't wait for that.
+		if errors.Is(err, mailer.ErrDisabled) {
+			logger.Warn("Email is turned off in platform settings: password-changed email not sent", zap.String("user_id", p.UserID))
+			return nil
+		}
 		return fmt.Errorf("failed to send password-changed email to user %s: %w", p.UserID, err)
 	}
 	logger.Info("Sent password-changed email", zap.String("user_id", p.UserID), zap.String("method", p.Method))

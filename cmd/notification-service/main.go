@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
@@ -86,12 +87,10 @@ func main() {
 		log.Fatalf("Failed to subscribe to PAYROLL_EVENTS: %v", err)
 	}
 
-	// Account emails (e.g. "your password was changed") for auth-service's events. Sending is
-	// disabled, with a warning, when SMTP_HOST is unset.
-	accountMailer := mailer.NewSMTPMailer(mailer.Config(cfg.SMTP))
-	if !accountMailer.Enabled() {
-		logger.Warn("SMTP_HOST is not set: account notification emails are disabled")
-	}
+	// Account emails (e.g. "your password was changed") for auth-service's events, sent with the SMTP
+	// settings saved in platform settings.
+	platformSettings := platformclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
+	accountMailer := mailer.NewDynamic(platformSettings.MailerSource())
 	accountNotifier := service.NewAccountNotifier(accountMailer, cfg.Web.BaseURL)
 	if err := rt.Bus.EnsureStream(ctx, "AUTH_EVENTS", []string{"skool.auth.>"}); err != nil {
 		log.Fatalf("Failed to ensure AUTH_EVENTS stream: %v", err)

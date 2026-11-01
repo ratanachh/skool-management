@@ -9,11 +9,8 @@ import (
 	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
-// Platform-level users belong to no school: this is the tenant and subdomain they're recorded under.
-const (
-	platformTenantID  = "system-global"
-	platformSubdomain = "admin"
-)
+// platformSubdomain is the subdomain platform-level users are recorded under, as they belong to no school.
+const platformSubdomain = "admin"
 
 // initialAdmin describes the first super admin a real deployment needs, since the demo users aren't
 // created there. Everything else, schools and their admins included, can be created by this user.
@@ -58,7 +55,7 @@ type userEnsurer interface {
 // ensureInitialAdmin creates the first super admin. It's safe to run on every start: a user who already
 // exists keeps their password, so changing it after signing in isn't undone by the next run.
 func ensureInitialAdmin(ctx context.Context, users userEnsurer, admin initialAdmin) error {
-	attributes := map[string]any{"tenant_id": platformTenantID, "tenant_subdomain": platformSubdomain, "role": string(rbac.RoleSuperAdmin)}
+	attributes := map[string]any{"tenant_id": rbac.PlatformTenantID, "tenant_subdomain": platformSubdomain, "role": string(rbac.RoleSuperAdmin)}
 	if _, err := users.EnsureUser(ctx, admin.Username, admin.Email, admin.FirstName, admin.LastName, admin.Password, string(rbac.RoleSuperAdmin), attributes); err != nil {
 		return fmt.Errorf("failed to ensure initial admin %s: %w", admin.Username, err)
 	}

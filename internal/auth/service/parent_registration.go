@@ -29,7 +29,7 @@ type GuardianDirectory interface {
 	LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error
 }
 
-// RegistrationMailer sends the registration link. Satisfied by *mailer.SMTPMailer.
+// RegistrationMailer sends the registration link. Satisfied by *mailer.Dynamic.
 type RegistrationMailer interface {
 	Send(ctx context.Context, msg mailer.Message) error
 }

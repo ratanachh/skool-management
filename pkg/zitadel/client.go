@@ -767,7 +767,7 @@ func newAPIError(method string, path string, statusCode int, body []byte) *APIEr
 // user a link built from urlTemplate. The template may use Zitadel's {{.UserID}}, {{.Code}} and
 // {{.OrgID}} placeholders. The code itself never leaves Zitadel except inside that email, so it is
 // never stored in this codebase's databases, logs, or event bus. Requires an active SMTP provider
-// on the instance (cmd/bootstrap-service configures one).
+// on the instance (auth-service syncs it from platform settings).
 func (c *Client) RequestPasswordReset(ctx context.Context, userID string, urlTemplate string) error {
 	path := fmt.Sprintf("/v2/users/%s/password_reset", url.PathEscape(userID))
 	body := map[string]any{

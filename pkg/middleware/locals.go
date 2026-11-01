@@ -17,6 +17,7 @@ const (
 	LocalTenantSubdomain   = "tenant_subdomain"
 	LocalCustomPermissions = "custom_permissions"
 	LocalClientIP          = "client_ip"
+	LocalServiceCaller     = "service_caller"
 )
 
 func localString(c *fiber.Ctx, key string) string {
@@ -50,6 +51,9 @@ func ClientIP(c *fiber.Ctx) string {
 	}
 	return c.IP()
 }
+
+// ServiceCaller returns the service that called an internal route, from its verified service token.
+func ServiceCaller(c *fiber.Ctx) string { return localString(c, LocalServiceCaller) }
 
 // CustomPermissions returns the permissions granted to the caller beyond their role.
 func CustomPermissions(c *fiber.Ctx) []string {

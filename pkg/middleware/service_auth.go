@@ -26,7 +26,7 @@ func RequireServiceToken(verifier ServiceTokenVerifier) fiber.Handler {
 			c.Locals(key, nil)
 		}
 		c.Locals("tenant_id", claims.TenantID)
-		c.Locals("service_caller", claims.Subject)
+		c.Locals(LocalServiceCaller, claims.Subject)
 		return c.Next()
 	}
 }

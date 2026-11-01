@@ -5,7 +5,9 @@ import (
 	"log"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
+	"github.com/ratanachh/skool-management/pkg/zitadel"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/auth/handler"
@@ -36,6 +38,7 @@ func main() {
 		Migrations: authMigrations.MigrationFiles,
 		Streams: []serviceapp.Stream{
 			{Name: "AUTH_EVENTS", Subjects: []string{"skool.auth.>"}},
+			{Name: "PLATFORM_EVENTS", Subjects: []string{"skool.platform.>"}},
 		},
 	})
 	if err != nil {
@@ -58,10 +61,8 @@ func main() {
 
 	authSvc := service.NewAuthService(cfg, userRepo, auditRepo, userRepo, rt.Outbox)
 	serviceSigner := rt.ServiceTokenSigner()
-	registrationMailer := mailer.NewSMTPMailer(mailer.Config(cfg.SMTP))
-	if !registrationMailer.Enabled() {
-		logger.Warn("No SMTP host configured: parent registration links won't be emailed")
-	}
+	platformSettings := platformclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner)
+	registrationMailer := mailer.NewDynamic(platformSettings.MailerSource())
 	authSvc.UseAccessPolicies(
 		tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner),
 		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),
@@ -75,6 +76,17 @@ func main() {
 	syncCtx, syncCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	authSvc.SyncInitialUsers(syncCtx)
 	syncCancel()
+
+	// Zitadel sends password-reset mail itself, so it gets the same SMTP settings as everything else.
+	smtpSync := service.NewSMTPSync(platformSettings, zitadel.NewClient(cfg.Zitadel.URL, cfg.Zitadel.OrgID, cfg.Zitadel.ProjectID, cfg.Zitadel.ClientID, cfg.Zitadel.RedirectURI,
+		zitadel.NewServiceAccountTokenSource(cfg.Zitadel.URL, cfg.Zitadel.MachineKeyPath, cfg.Zitadel.HostHeader), cfg.Zitadel.HostHeader), cfg.Zitadel.SMTPHostOverride, cfg.Internal.ServiceSecret)
+	if err := rt.Bus.Subscribe(rt.Ctx, "PLATFORM_EVENTS", "skool.platform.settings.>", "auth-service-platform-settings", smtpSync.HandlePlatformEvent); err != nil {
+		log.Fatalf("Failed to subscribe to PLATFORM_EVENTS: %v", err)
+	}
+	// Also at startup, which repairs a sync that failed or a Zitadel reset. In the background, because
+	// tenant-service may still be starting.
+	rt.Go(smtpSync.ReconcileUntilDone)
+
 	authHandler := handler.NewAuthHandler(authSvc)
 
 	app := rt.NewServer(fiber.Config{

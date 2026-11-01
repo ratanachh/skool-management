@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -35,6 +36,30 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 	platform.Get("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.GetSettings)
 	platform.Put("/settings", middleware.RequireRole(rbac.RoleSuperAdmin), h.UpdateSettings)
 	platform.Patch("/maintenance", middleware.RequireRole(rbac.RoleSuperAdmin), h.ToggleMaintenance)
+}
+
+// smtpReaders are the services allowed to read the SMTP password: the ones that send mail.
+var smtpReaders = []string{"auth-service", "notification-service"}
+
+// RegisterInternalRoutes mounts the reads other services make with a service token. router must already
+// require one (middleware.RequireServiceToken).
+func (h *PlatformHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/platform/smtp", h.GetSMTPForDelivery)
+}
+
+// GetSMTPForDelivery returns the outgoing email settings with the password decrypted, so unlike
+// /platform/settings it's limited to the services that send mail. Internal, so not in the API docs.
+func (h *PlatformHandler) GetSMTPForDelivery(c *fiber.Ctx) error {
+	if !slices.Contains(smtpReaders, middleware.ServiceCaller(c)) {
+		return response.Error(c, fiber.StatusForbidden, "This service may not read SMTP settings")
+	}
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+	smtp, err := h.svc.GetSMTPForDelivery(ctx)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, smtp)
 }
 
 // GetDashboard godoc

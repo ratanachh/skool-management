@@ -27,7 +27,7 @@ func TestPostgresPlatformIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("Failed to initialize PostgresPlatformRepository: %v", err)
 	}
 
-	svc := service.NewPlatformService(repo, repo, outbox.NewStore())
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore(), mustSecrets(t))
 
 	// 1. Seed initial platform settings on real PostgreSQL
 	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {

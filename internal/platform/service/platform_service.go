@@ -59,20 +59,28 @@ type ToggleMaintenanceDTO struct {
 	AllowedIPs     []string   `json:"allowed_ips,omitempty"`
 }
 
-// PlatformService manages Super Admin configurations and platform analytics
-type PlatformService struct {
-	repo   domain.PlatformRepository
-	txs    TxRunner
-	outbox OutboxAppender
-	source string
+// SecretBox encrypts credentials stored in settings. Satisfied by *secretbox.Box.
+type SecretBox interface {
+	Seal(plaintext string) (string, error)
+	Open(value string) (string, error)
 }
 
-func NewPlatformService(repo domain.PlatformRepository, txs TxRunner, outboxStore OutboxAppender) *PlatformService {
+// PlatformService manages Super Admin configurations and platform analytics
+type PlatformService struct {
+	secrets SecretBox
+	repo    domain.PlatformRepository
+	txs     TxRunner
+	outbox  OutboxAppender
+	source  string
+}
+
+func NewPlatformService(repo domain.PlatformRepository, txs TxRunner, outboxStore OutboxAppender, secrets SecretBox) *PlatformService {
 	return &PlatformService{
-		repo:   repo,
-		txs:    txs,
-		outbox: outboxStore,
-		source: "platform-service",
+		secrets: secrets,
+		repo:    repo,
+		txs:     txs,
+		outbox:  outboxStore,
+		source:  "platform-service",
 	}
 }
 
@@ -155,6 +163,40 @@ func (s *PlatformService) GetSettings(ctx context.Context) (*domain.PlatformSett
 	return &safeSettings, nil
 }
 
+// GetSMTPForDelivery returns the outgoing email settings with the password decrypted, for the services
+// that send mail. Unlike GetSettings it must never reach a user: see the internal route guarding it.
+func (s *PlatformService) GetSMTPForDelivery(ctx context.Context) (*domain.SMTPConfig, error) {
+	settings, err := s.repo.GetSettings(ctx)
+	if err != nil {
+		if errors.Is(err, domain.ErrSettingsNotFound) {
+			return &domain.SMTPConfig{}, nil
+		}
+		return nil, err
+	}
+	smtp := settings.SMTP
+	password, err := s.secrets.Open(smtp.Password)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt SMTP password: %w", err)
+	}
+	smtp.Password = password
+	return &smtp, nil
+}
+
+// sealIfNeeded encrypts a newly entered password. stored is the value already in the database: keeping
+// it unchanged must not encrypt it a second time, though a value from before encryption gets upgraded.
+func (s *PlatformService) sealIfNeeded(password string, stored string) (string, error) {
+	if password == stored {
+		plain, err := s.secrets.Open(stored)
+		if err != nil {
+			return "", err
+		}
+		if plain != stored {
+			return stored, nil
+		}
+	}
+	return s.secrets.Seal(password)
+}
+
 // UpdateSettings validates and updates global platform configuration
 func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatformSettingsDTO, operatorID string, operatorName string) (*domain.PlatformSettings, error) {
 	current, err := s.repo.GetSettings(ctx)
@@ -193,6 +235,11 @@ func (s *PlatformService) UpdateSettings(ctx context.Context, dto UpdatePlatform
 		if settings.SMTP.Password == "********" || settings.SMTP.Password == "" {
 			settings.SMTP.Password = current.SMTP.Password
 		}
+		sealed, err := s.sealIfNeeded(settings.SMTP.Password, current.SMTP.Password)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encrypt SMTP password: %w", err)
+		}
+		settings.SMTP.Password = sealed
 	}
 	if dto.SMS != nil {
 		settings.SMS = *dto.SMS

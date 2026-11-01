@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -42,11 +43,14 @@ type Config struct {
 	FromName    string
 	// StartTLS requires upgrading the connection with STARTTLS before authenticating.
 	StartTLS bool
+	// ImplicitTLS connects over TLS from the start, as servers on port 465 expect.
+	ImplicitTLS bool
 }
 
 // SMTPMailer sends Messages through one SMTP server.
 type SMTPMailer struct {
-	cfg Config
+	cfg     Config
+	rootCAs *x509.CertPool
 }
 
 func NewSMTPMailer(cfg Config) *SMTPMailer {
@@ -96,6 +100,15 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 		}
 	}
 
+	if m.cfg.ImplicitTLS {
+		tlsConn := tls.Client(conn, m.tlsConfig())
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			_ = conn.Close()
+			return fmt.Errorf("SMTP TLS handshake with %s failed: %w", addr, err)
+		}
+		conn = tlsConn
+	}
+
 	client, err := smtp.NewClient(conn, m.cfg.Host)
 	if err != nil {
 		_ = conn.Close()
@@ -104,7 +117,7 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 	defer client.Close()
 
 	if m.cfg.StartTLS {
-		if err := client.StartTLS(&tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
+		if err := client.StartTLS(m.tlsConfig()); err != nil {
 			return fmt.Errorf("SMTP STARTTLS failed: %w", err)
 		}
 	}
@@ -131,6 +144,10 @@ func (m *SMTPMailer) Send(ctx context.Context, msg Message) error {
 		return fmt.Errorf("SMTP server rejected the message: %w", err)
 	}
 	return client.Quit()
+}
+
+func (m *SMTPMailer) tlsConfig() *tls.Config {
+	return &tls.Config{ServerName: m.cfg.Host, MinVersion: tls.VersionTLS12, RootCAs: m.rootCAs}
 }
 
 func (m *SMTPMailer) port() int {

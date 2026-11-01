@@ -5,6 +5,10 @@ package rbac
 
 import "strings"
 
+// PlatformTenantID is the tenant recorded for what belongs to the platform rather than a school, such as
+// a super admin's account or a service-to-service read of platform settings.
+const PlatformTenantID = "system-global"
+
 // Role defines the primary authority level in the system
 type Role string
 

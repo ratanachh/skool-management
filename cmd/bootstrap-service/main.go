@@ -77,19 +77,6 @@ func main() {
 		log.Fatalf("bootstrap-service: failed to lock down the login policy: %v", err)
 	}
 
-	if smtpHost := os.Getenv("ZITADEL_SMTP_HOST"); smtpHost != "" {
-		if err := ensureSMTPProvider(ctx, baseURL, token, smtpSettings{
-			Host:          smtpHost,
-			SenderAddress: envOr("ZITADEL_SMTP_SENDER_ADDRESS", "no-reply@skoolsaas.com"),
-			SenderName:    envOr("ZITADEL_SMTP_SENDER_NAME", "Skool"),
-			User:          os.Getenv("ZITADEL_SMTP_USER"),
-			Password:      os.Getenv("ZITADEL_SMTP_PASSWORD"),
-			TLS:           os.Getenv("ZITADEL_SMTP_TLS") == "true",
-		}); err != nil {
-			log.Fatalf("bootstrap-service: failed to configure SMTP provider: %v", err)
-		}
-	}
-
 	if err := ensurePasswordChangeNotificationDisabled(ctx, baseURL, token); err != nil {
 		log.Fatalf("bootstrap-service: failed to disable Zitadel's password-change email: %v", err)
 	}
@@ -158,6 +145,11 @@ func main() {
 		}
 		if err := ensureSeedPlatformSettings(ctx, tenantDBURL); err != nil {
 			log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
+		}
+		if demoData {
+			if err := ensureDemoSMTP(ctx, tenantDBURL, envOr("DEMO_SMTP_HOST", "localhost")); err != nil {
+				log.Printf("bootstrap-service: warning: failed to point demo email at the local mail catcher: %v", err)
+			}
 		}
 	}
 
@@ -399,68 +391,6 @@ func ensurePasswordChangeNotificationDisabled(ctx context.Context, baseURL strin
 		return fmt.Errorf("failed to update notification policy: %w", err)
 	}
 	log.Printf("bootstrap-service: disabled Zitadel's password-change notification email")
-	return nil
-}
-
-type smtpSettings struct {
-	Host          string
-	SenderAddress string
-	SenderName    string
-	User          string
-	Password      string
-	TLS           bool
-}
-
-func ensureSMTPProvider(ctx context.Context, baseURL string, token string, settings smtpSettings) error {
-	var existing struct {
-		Result []struct {
-			ID            string `json:"id"`
-			Host          string `json:"host"`
-			SenderAddress string `json:"senderAddress"`
-			State         string `json:"state"`
-		} `json:"result"`
-	}
-	if _, err := doJSON(ctx, http.MethodPost, baseURL, "/admin/v1/smtp/_search", token, map[string]any{}, &existing); err != nil {
-		return fmt.Errorf("failed to list SMTP providers: %w", err)
-	}
-
-	providerID := ""
-	for _, provider := range existing.Result {
-		if provider.Host == settings.Host && provider.SenderAddress == settings.SenderAddress {
-			if provider.State == "SMTP_CONFIG_ACTIVE" {
-				return nil
-			}
-			providerID = provider.ID
-			break
-		}
-	}
-
-	if providerID == "" {
-		var created struct {
-			ID string `json:"id"`
-		}
-		if _, err := doJSON(ctx, http.MethodPost, baseURL, "/admin/v1/smtp", token, map[string]any{
-			"description":   "Skool " + settings.Host,
-			"senderAddress": settings.SenderAddress,
-			"senderName":    settings.SenderName,
-			"host":          settings.Host,
-			"user":          settings.User,
-			"password":      settings.Password,
-			"tls":           settings.TLS,
-		}, &created); err != nil {
-			return fmt.Errorf("failed to add SMTP provider: %w", err)
-		}
-		if created.ID == "" {
-			return fmt.Errorf("zitadel returned no id for the new SMTP provider")
-		}
-		providerID = created.ID
-	}
-
-	path := fmt.Sprintf("/admin/v1/smtp/%s/_activate", url.PathEscape(providerID))
-	if _, err := doJSON(ctx, http.MethodPost, baseURL, path, token, map[string]any{}, nil); err != nil {
-		return fmt.Errorf("failed to activate SMTP provider %s: %w", providerID, err)
-	}
-	log.Printf("bootstrap-service: activated SMTP provider %s (%s)", providerID, settings.Host)
 	return nil
 }
 

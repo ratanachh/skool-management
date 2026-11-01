@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -151,6 +152,12 @@ func TestAccountNotifier_FailureHandling(t *testing.T) {
 		}
 	})
 
+	t.Run("email being turned off is acknowledged, not retried", func(t *testing.T) {
+		m := &recordingMailer{err: fmt.Errorf("send: %w", mailer.ErrDisabled)}
+		if err := service.NewAccountNotifier(m, "http://localhost:3000").HandleAuthEvent(context.Background(), passwordChangedEventForDisabledTest(t)); err != nil {
+			t.Errorf("err = %v, want nil so the event doesn't use up its redeliveries", err)
+		}
+	})
 	t.Run("SMTP failure is returned so the bus retries it with backoff", func(t *testing.T) {
 		m := &recordingMailer{err: errors.New("connection refused")}
 		evt := passwordChangedEvent(t, map[string]any{"user_id": "u1", "username": "x", "email": "a@b.c", "method": "reset"})
@@ -162,4 +169,13 @@ func TestAccountNotifier_FailureHandling(t *testing.T) {
 			t.Errorf("err = %v: a send failure is transient and must not be permanent", err)
 		}
 	})
+}
+
+func passwordChangedEventForDisabledTest(t *testing.T) eventbus.Event {
+	t.Helper()
+	evt, err := eventbus.NewEvent(service.EventAuthPasswordChanged, "t1", "auth-service", map[string]string{"user_id": "u1", "email": "a@b.c", "username": "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evt
 }

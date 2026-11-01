@@ -16,6 +16,7 @@ func productionConfig() *config.Config {
 	cfg.Zitadel.ClientID = "c"
 	cfg.Zitadel.RedirectURI = "https://x/cb"
 	cfg.Internal.ServiceSecret = validServiceSecret
+	cfg.Internal.SettingsEncryptionKey = validServiceSecret
 	cfg.Auth.LoginHintSecret = "a-real-login-hint-secret"
 	cfg.Storage.AccessKey, cfg.Storage.SecretKey = "real-access", "real-secret"
 	cfg.Proxy.TrustedProxies = "10.0.0.5"
@@ -36,6 +37,11 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		{name: "auth is fine", service: "auth-service"},
 		{name: "notification is fine", service: "notification-service"},
 		{name: "academic is fine", service: "academic-service"},
+		{name: "tenant is fine", service: "tenant-service"},
+		{name: "dev settings key", service: "tenant-service", change: func(c *config.Config) {
+			c.Internal.SettingsEncryptionKey = "dev-only-settings-encryption-key-change-me"
+		}, want: "SETTINGS_ENCRYPTION_KEY"},
+		{name: "the Zitadel SMTP override", service: "auth-service", change: func(c *config.Config) { c.Zitadel.SMTPHostOverride = "mailpit:1025" }, want: "ZITADEL_SMTP_HOST_OVERRIDE"},
 		{name: "dev service secret", service: "academic-service", change: func(c *config.Config) { c.Internal.ServiceSecret = "dev-only-internal-service-secret-change-me" }, want: "INTERNAL_SERVICE_SECRET"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},
 		{name: "default storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
@@ -70,5 +76,21 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 				t.Errorf("development must allow this: %v", err)
 			}
 		})
+	}
+}
+
+func TestValidate_TenantServiceNeedsTheSettingsKey(t *testing.T) {
+	t.Parallel()
+	for _, key := range []string{"", "too-short"} {
+		cfg := productionConfig()
+		cfg.AppEnv = "development"
+		cfg.Internal.SettingsEncryptionKey = key
+		if err := cfg.Validate("tenant-service"); err == nil || !strings.Contains(err.Error(), "SETTINGS_ENCRYPTION_KEY") {
+			t.Errorf("key %q: err = %v", key, err)
+		}
+		// Other services never see it.
+		if err := cfg.Validate("academic-service"); err != nil {
+			t.Errorf("academic-service shouldn't need it: %v", err)
+		}
 	}
 }

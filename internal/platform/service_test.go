@@ -11,6 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/internal/platform/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/secretbox"
 )
 
 // mockTxRunner runs fn directly against the wrapped mockPlatformRepository with a nil pgx.Tx —
@@ -37,10 +38,16 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 	return nil
 }
 
+const testSecretsKey = "platform-settings-test-key-0123456789"
+
 // newPlatformServiceForTest wires a PlatformService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
 func newPlatformServiceForTest(repo domain.PlatformRepository) *service.PlatformService {
-	return service.NewPlatformService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+	secrets, err := secretbox.New(testSecretsKey)
+	if err != nil {
+		panic(err)
+	}
+	return service.NewPlatformService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, secrets)
 }
 
 type mockPlatformRepository struct {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/spf13/viper"
 	"github.com/subosito/gotenv"
@@ -25,7 +26,6 @@ type Config struct {
 	Proxy    ProxyConfig    `mapstructure:"proxy"`
 	Auth     AuthConfig     `mapstructure:"auth"`
 	Web      WebConfig      `mapstructure:"web"`
-	SMTP     SMTPConfig     `mapstructure:"smtp"`
 	Internal InternalConfig `mapstructure:"internal"`
 }
 
@@ -35,6 +35,10 @@ type InternalConfig struct {
 	// identity assertions (env INTERNAL_SERVICE_SECRET). The gateway and every service must share
 	// the same value, at least servicetoken.MinSecretLength characters.
 	ServiceSecret string `mapstructure:"service_secret"`
+	// SettingsEncryptionKey encrypts credentials kept in platform settings (env
+	// SETTINGS_ENCRYPTION_KEY). Only tenant-service, which owns them, needs it. Changing it makes the
+	// saved credentials unreadable, so they'd have to be entered again.
+	SettingsEncryptionKey string `mapstructure:"settings_encryption_key"`
 }
 
 // AuthConfig configures auth-service.
@@ -52,18 +56,6 @@ type WebConfig struct {
 	// AllowedOrigins lists the browser origins allowed to call the API gateway, comma-separated (env
 	// CORS_ALLOWED_ORIGINS). Empty allows only BaseURL.
 	AllowedOrigins string `mapstructure:"allowed_origins"`
-}
-
-// SMTPConfig configures outgoing email (notification-service). An empty Host disables sending.
-type SMTPConfig struct {
-	Host        string `mapstructure:"host"`
-	Port        int    `mapstructure:"port"`
-	Username    string `mapstructure:"username"`
-	Password    string `mapstructure:"password"`
-	FromAddress string `mapstructure:"from_address"`
-	FromName    string `mapstructure:"from_name"`
-	// StartTLS requires upgrading the connection with STARTTLS before authenticating.
-	StartTLS bool `mapstructure:"starttls"`
 }
 
 // ProxyConfig tunes how api-gateway forwards to downstream services: a per-request timeout and a
@@ -131,6 +123,9 @@ type ZitadelConfig struct {
 	// Issuer is the "iss" claim access tokens must carry. Empty derives it from URL (and
 	// HostHeader), which is right whenever URL is the instance's external address.
 	Issuer string `mapstructure:"issuer"`
+	// SMTPHostOverride replaces the SMTP host:port given to Zitadel, for local development only: Zitadel
+	// in Docker reaches a mail server at a different address than services running on the host.
+	SMTPHostOverride string `mapstructure:"smtp_host_override"`
 }
 
 type ServiceEndpoint struct {
@@ -299,6 +294,8 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("zitadel.host_header", "ZITADEL_HOST_HEADER")
 	_ = v.BindEnv("zitadel.issuer", "ZITADEL_ISSUER")
 	_ = v.BindEnv("internal.service_secret", "INTERNAL_SERVICE_SECRET")
+	_ = v.BindEnv("internal.settings_encryption_key", "SETTINGS_ENCRYPTION_KEY")
+	_ = v.BindEnv("zitadel.smtp_host_override", "ZITADEL_SMTP_HOST_OVERRIDE")
 
 	// MinIO / S3 Storage bindings
 	_ = v.BindEnv("storage.provider", "STORAGE_PROVIDER")
@@ -347,13 +344,6 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("auth.login_hint_secret", "")
 	v.SetDefault("web.base_url", "http://localhost:3000")
 	v.SetDefault("web.allowed_origins", "")
-	v.SetDefault("smtp.host", "")
-	v.SetDefault("smtp.port", 1025)
-	v.SetDefault("smtp.username", "")
-	v.SetDefault("smtp.password", "")
-	v.SetDefault("smtp.from_address", "no-reply@skoolsaas.com")
-	v.SetDefault("smtp.from_name", "Skool")
-	v.SetDefault("smtp.starttls", false)
 
 	v.SetDefault("proxy.trusted_proxies", "127.0.0.1,::1")
 	v.SetDefault("proxy.timeout", "12s")
@@ -527,6 +517,10 @@ func (c *Config) Validate(serviceName ...string) error {
 		}
 	}
 
+	if sName == "tenant-service" && len(c.Internal.SettingsEncryptionKey) < secretbox.MinKeyLength {
+		missing = append(missing, fmt.Sprintf("internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is required and must be at least %d characters", secretbox.MinKeyLength))
+	}
+
 	if c.AppEnv == "production" {
 		missing = append(missing, c.productionProblems(sName)...)
 	}
@@ -546,6 +540,12 @@ func (c *Config) productionProblems(service string) []string {
 	}
 	if strings.Contains(c.Database.URL, ":postgrespassword@") {
 		problems = append(problems, "database URL uses the development password")
+	}
+	if strings.Contains(c.Internal.SettingsEncryptionKey, "dev-only") {
+		problems = append(problems, "internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is still the development value")
+	}
+	if c.Zitadel.SMTPHostOverride != "" {
+		problems = append(problems, "zitadel.smtp_host_override (ZITADEL_SMTP_HOST_OVERRIDE) is for local development only")
 	}
 	switch service {
 	case "api-gateway":

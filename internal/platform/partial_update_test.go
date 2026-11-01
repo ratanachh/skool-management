@@ -60,9 +60,13 @@ func TestUpdateSettings_OnlyChangesSentSections(t *testing.T) {
 		},
 		{
 			name: "smtp tab with masked password keeps the stored password",
-			dto:  service.UpdatePlatformSettingsDTO{SMTP: &domain.SMTPConfig{IsEnabled: true, Host: "smtp.example.com", Port: 587, FromEmail: "no-reply@example.com", Password: "********"}},
+			dto:  service.UpdatePlatformSettingsDTO{SMTP: &domain.SMTPConfig{Encryption: "TLS", IsEnabled: true, Host: "smtp.example.com", Port: 587, FromEmail: "no-reply@example.com", Password: "********"}},
 			check: func(t *testing.T, before *domain.PlatformSettings, after *domain.PlatformSettings) {
-				if after.SMTP.Host != "smtp.example.com" || after.SMTP.Password != before.SMTP.Password {
+				plain, err := mustSecrets(t).Open(after.SMTP.Password)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if after.SMTP.Host != "smtp.example.com" || plain != before.SMTP.Password {
 					t.Errorf("smtp = %+v, want stored password %q kept", after.SMTP, before.SMTP.Password)
 				}
 			},
@@ -152,7 +156,7 @@ func TestUpdateSettings_PartialUpdateOnPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := service.NewPlatformService(repo, repo, outbox.NewStore())
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore(), mustSecrets(t))
 	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
 		t.Fatal(err)
 	}

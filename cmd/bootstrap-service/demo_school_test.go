@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
@@ -101,4 +102,53 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 			t.Error("expected an error")
 		}
 	})
+}
+
+func TestEnsureDemoSMTP(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	url := pool.Config().ConnString()
+
+	save := func(t *testing.T, smtp string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO platform_settings (id, general, security_policy, storage_config, subscription_defaults, feature_flags, smtp_config, sms_config, localization, maintenance, backup_schedule, updated_at)
+			VALUES ('global_settings', '{}', '{}', '{}', '{}', '{}', $1, '{}', '{}', '{}', '{}', NOW())
+			ON CONFLICT (id) DO UPDATE SET smtp_config = EXCLUDED.smtp_config`, smtp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	host := func(t *testing.T) string {
+		t.Helper()
+		var value string
+		if err := pool.QueryRow(ctx, `SELECT smtp_config->>'host' FROM platform_settings WHERE id = 'global_settings'`).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+
+	tests := []struct {
+		name string
+		smtp string
+		want string
+	}{
+		{name: "disabled seed settings are replaced", smtp: `{"host":"smtp.sendgrid.net","is_enabled":false,"password":""}`, want: "mailpit"},
+		{name: "real enabled settings are kept", smtp: `{"host":"real.example.com","is_enabled":true,"password":""}`, want: "real.example.com"},
+		{name: "disabled settings with a saved password are kept", smtp: `{"host":"real.example.com","is_enabled":false,"password":"enc:v1:abc"}`, want: "real.example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			save(t, tt.smtp)
+			if err := ensureDemoSMTP(ctx, url, "mailpit"); err != nil {
+				t.Fatal(err)
+			}
+			if got := host(t); got != tt.want {
+				t.Errorf("host = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 
+	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
@@ -63,7 +64,11 @@ func main() {
 	tenantSvc := service.NewTenantService(tenantRepo, tenantRepo, rt.Outbox)
 	tenantHandler := handler.NewTenantHandler(tenantSvc)
 
-	platformSvc := platformSvcPkg.NewPlatformService(platformRepo, platformRepo, rt.Outbox)
+	settingsSecrets, err := secretbox.New(rt.Config.Internal.SettingsEncryptionKey)
+	if err != nil {
+		log.Fatalf("Failed to set up settings encryption: %v", err)
+	}
+	platformSvc := platformSvcPkg.NewPlatformService(platformRepo, platformRepo, rt.Outbox, settingsSecrets)
 	_ = platformSvc.SyncInitialPlatformSettings(ctx)
 	platformHandler := platformHandlerPkg.NewPlatformHandler(platformSvc)
 
@@ -94,6 +99,7 @@ func main() {
 	// routed by the API gateway.
 	internal := api.Group("/internal", middleware.RequireServiceToken(rt.ServiceTokenVerifier()))
 	tenantHandler.RegisterInternalRoutes(internal)
+	platformHandler.RegisterInternalRoutes(internal)
 
 	tenantHandler.RegisterRoutes(api)
 	platformHandler.RegisterRoutes(api)

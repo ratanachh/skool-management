@@ -165,9 +165,7 @@ services:
       ZITADEL_BOOTSTRAP_OUTPUT_PATH: /shared/zitadel-bootstrap.env
       ZITADEL_LOGIN_PAT_OUTPUT_PATH: /shared/login-client.pat
       ZITADEL_LOGIN_BASE_URI: http://localhost:5001/ui/v2/login
-      ZITADEL_SMTP_HOST: mailpit:1025
-      ZITADEL_SMTP_SENDER_ADDRESS: no-reply@skoolsaas.com
-      ZITADEL_SMTP_SENDER_NAME: Skool
+      DEMO_SMTP_HOST: mailpit
       TENANT_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       ACADEMIC_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
       MEMBER_DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
@@ -249,6 +247,9 @@ services:
     ports:
       - "8081:8081"
     environment:
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
+      # Zitadel, in this network, reaches the local mail catcher at this address.
+      ZITADEL_SMTP_HOST_OVERRIDE: ${ZITADEL_SMTP_HOST_OVERRIDE:-mailpit:1025}
       PORT: 8081
       # Shared by the gateway and every service: signs the gateway's identity assertions and
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
@@ -435,12 +436,6 @@ services:
       ZITADEL_URL: http://zitadel-api:8080
       ZITADEL_HOST_HEADER: localhost
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_notification?sslmode=disable
-      # Account emails ("your password was changed") go through Mailpit locally; links point at
-      # the web client.
-      SMTP_HOST: mailpit
-      SMTP_PORT: "1025"
-      SMTP_FROM_ADDRESS: no-reply@skoolsaas.com
-      SMTP_FROM_NAME: Skool
       WEB_BASE_URL: http://localhost:3000
       NATS_URL: nats://nats:4222
     healthcheck:

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 
 	academicInfra "github.com/ratanachh/skool-management/internal/academic/infrastructure"
@@ -69,4 +70,30 @@ func openMigrated(ctx context.Context, dbURL string, migrations embed.FS) (*data
 		return nil, err
 	}
 	return database.ConnectPostgres(ctx, dbURL, database.PoolConfig{MaxConns: 2})
+}
+
+// ensureDemoSMTP points outgoing email at the local mail catcher, so local development gets mail without
+// configuring anything. Only while SMTP is off with no password saved, so it can't replace real settings.
+func ensureDemoSMTP(ctx context.Context, dbURL string, host string) error {
+	db, err := database.ConnectPostgres(ctx, dbURL, database.PoolConfig{MaxConns: 2})
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	smtp, err := json.Marshal(map[string]any{
+		"provider": "CUSTOM_SMTP", "host": host, "port": 1025, "username": "", "password": "",
+		"from_email": "no-reply@skoolsaas.com", "from_name": "Skool", "encryption": "NONE", "is_enabled": true,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to encode demo SMTP settings: %w", err)
+	}
+	_, err = db.Pool.Exec(ctx, `
+		UPDATE platform_settings SET smtp_config = $1, updated_at = NOW()
+		WHERE id = 'global_settings'
+		  AND COALESCE((smtp_config->>'is_enabled')::boolean, false) = false
+		  AND COALESCE(smtp_config->>'password', '') = ''`, smtp)
+	if err != nil {
+		return fmt.Errorf("failed to save demo SMTP settings: %w", err)
+	}
+	return nil
 }

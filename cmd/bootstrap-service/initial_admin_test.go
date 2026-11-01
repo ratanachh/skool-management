@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 func TestInitialAdminFromEnv(t *testing.T) {
@@ -77,7 +79,7 @@ func TestEnsureInitialAdmin(t *testing.T) {
 			t.Errorf("created %+v", users)
 		}
 		// auth-service won't sync a user without tenant_id metadata, so they couldn't sign in.
-		if users.attributes["tenant_id"] != platformTenantID || users.attributes["role"] != "SUPER_ADMIN" {
+		if users.attributes["tenant_id"] != rbac.PlatformTenantID || users.attributes["role"] != "SUPER_ADMIN" {
 			t.Errorf("attributes = %v", users.attributes)
 		}
 	})
