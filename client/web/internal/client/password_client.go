@@ -51,10 +51,7 @@ func (c *GatewayClient) postPublicAuth(ctx context.Context, path string, tenantI
 		return nil, fmt.Errorf("failed to encode request: %w", err)
 	}
 
-	gatewayURL := "http://localhost:8080"
-	if c.cfg != nil && c.cfg.GatewayURL != "" {
-		gatewayURL = strings.TrimRight(c.cfg.GatewayURL, "/")
-	}
+	gatewayURL := c.gatewayBaseURL()
 
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -124,10 +121,7 @@ func (c *GatewayClient) ConfirmParentRegistration(ctx context.Context, tenantID 
 // ResolveLoginHint turns the signed hint token from an account email's sign-in link into the
 // account's current email via GET /api/v1/auth/login-hint.
 func (c *GatewayClient) ResolveLoginHint(ctx context.Context, tenantID string, subdomain string, token string) (string, error) {
-	gatewayURL := "http://localhost:8080"
-	if c.cfg != nil && c.cfg.GatewayURL != "" {
-		gatewayURL = strings.TrimRight(c.cfg.GatewayURL, "/")
-	}
+	gatewayURL := c.gatewayBaseURL()
 
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
