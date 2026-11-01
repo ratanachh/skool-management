@@ -720,7 +720,7 @@ func TestFlattenSettingsMigration(t *testing.T) {
 		t.Errorf("a school's override reached the global settings: %s", flags)
 	}
 
-	if err := m.Migrate(6); err != nil {
+	if err := m.Up(); err != nil {
 		t.Fatalf("up again, so the shared cleanup sees the current schema: %v", err)
 	}
 }

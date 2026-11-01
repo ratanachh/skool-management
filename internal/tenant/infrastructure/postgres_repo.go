@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/settingsstore"
 	"go.uber.org/zap"
 )
 
@@ -56,37 +57,46 @@ func (r *PostgresTenantRepository) RunInTx(ctx context.Context, fn func(ctx cont
 	return nil
 }
 
+// Save stores a new school and its configuration. It's two statements, so call it in a transaction.
 func (r *PostgresTenantRepository) Save(ctx context.Context, tenant *domain.SchoolTenant) error {
-	quotaBytes, _ := json.Marshal(tenant.Quota)
-	brandingBytes, _ := json.Marshal(tenant.Branding)
+	if err := r.saveRow(ctx, tenant); err != nil {
+		return err
+	}
+	return r.saveConfig(ctx, tenant)
+}
+
+// saveRow stores the school's own row, with none of its configuration.
+func (r *PostgresTenantRepository) saveRow(ctx context.Context, tenant *domain.SchoolTenant) error {
+	quotaBytes, err := json.Marshal(tenant.Quota)
+	if err != nil {
+		return fmt.Errorf("failed to encode tenant quota: %w", err)
+	}
 
 	query := `
 	INSERT INTO tenants (
-		id, name, subdomain, custom_domain, registration_no, email, phone, address,
-		status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at
+		id, name, subdomain, custom_domain, registration_no, email, address,
+		status, plan_id, quota_json, onboarding_step, trial_ends_at, created_at, updated_at
 	) VALUES (
-		$1, $2, $3, $4, $5, $6, $7, $8,
-		$9, $10, $11, $12, $13, $14, $15, $16
+		$1, $2, $3, $4, $5, $6, $7,
+		$8, $9, $10, $11, $12, $13, $14
 	)
 	ON CONFLICT (id) DO UPDATE SET
 		name = EXCLUDED.name,
 		custom_domain = EXCLUDED.custom_domain,
 		registration_no = EXCLUDED.registration_no,
 		email = EXCLUDED.email,
-		phone = EXCLUDED.phone,
 		address = EXCLUDED.address,
 		status = EXCLUDED.status,
 		plan_id = EXCLUDED.plan_id,
 		quota_json = EXCLUDED.quota_json,
-		branding_json = EXCLUDED.branding_json,
 		onboarding_step = EXCLUDED.onboarding_step,
 		trial_ends_at = EXCLUDED.trial_ends_at,
 		updated_at = NOW();
 	`
 
-	_, err := r.db.Exec(ctx, query,
-		tenant.ID, tenant.Name, tenant.Subdomain, tenant.CustomDomain, tenant.RegistrationNo, tenant.Email, tenant.Phone, tenant.Address,
-		string(tenant.Status), tenant.PlanID, quotaBytes, brandingBytes, int(tenant.OnboardingStep), tenant.TrialEndsAt, tenant.CreatedAt, tenant.UpdatedAt,
+	_, err = r.db.Exec(ctx, query,
+		tenant.ID, tenant.Name, tenant.Subdomain, tenant.CustomDomain, tenant.RegistrationNo, tenant.Email, tenant.Address,
+		string(tenant.Status), tenant.PlanID, quotaBytes, int(tenant.OnboardingStep), tenant.TrialEndsAt, tenant.CreatedAt, tenant.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to insert tenant in postgres: %w", err)
@@ -94,10 +104,36 @@ func (r *PostgresTenantRepository) Save(ctx context.Context, tenant *domain.Scho
 	return nil
 }
 
-const tenantColumns = `id, name, subdomain, custom_domain, registration_no, email, phone, address,
-	       status, plan_id, quota_json, branding_json, onboarding_step, trial_ends_at, created_at, updated_at,
-	       COALESCE(country, 'US'), COALESCE(currency, 'USD'), COALESCE(timezone, 'UTC'), default_language,
-	       require_staff_2fa, parent_self_registration`
+// saveConfig stores the school's support phone, branding, regional defaults and policies. Other sections of its
+// settings, such as its mail server, belong to the platform package and are left alone.
+func (r *PostgresTenantRepository) saveConfig(ctx context.Context, tenant *domain.SchoolTenant) error {
+	fields, err := tenant.ConfigFields()
+	if err != nil {
+		return fmt.Errorf("failed to encode configuration of tenant %s: %w", tenant.ID, err)
+	}
+	if err := settingsstore.Save(ctx, r.db, &tenant.ID, domain.ConfigSections(), fields); err != nil {
+		return fmt.Errorf("failed to save configuration of tenant %s: %w", tenant.ID, err)
+	}
+	return nil
+}
+
+// withConfig completes a school read from its row. A failed read is passed through.
+func (r *PostgresTenantRepository) withConfig(ctx context.Context, tenant *domain.SchoolTenant, err error) (*domain.SchoolTenant, error) {
+	if err != nil {
+		return nil, err
+	}
+	fields, err := settingsstore.Load(ctx, r.db, tenant.ID, domain.ConfigSections())
+	if err != nil {
+		return nil, err
+	}
+	if err := tenant.ApplyConfigFields(fields); err != nil {
+		return nil, fmt.Errorf("failed to read configuration of tenant %s: %w", tenant.ID, err)
+	}
+	return tenant, nil
+}
+
+const tenantColumns = `id, name, subdomain, custom_domain, registration_no, email, address,
+	       status, plan_id, quota_json, onboarding_step, trial_ends_at, created_at, updated_at`
 
 func (r *PostgresTenantRepository) FindByID(ctx context.Context, id string) (*domain.SchoolTenant, error) {
 	query := `
@@ -105,7 +141,8 @@ func (r *PostgresTenantRepository) FindByID(ctx context.Context, id string) (*do
 	FROM tenants
 	WHERE id = $1;
 	`
-	return r.scanTenant(r.db.QueryRow(ctx, query, id))
+	tenant, err := r.scanTenant(r.db.QueryRow(ctx, query, id))
+	return r.withConfig(ctx, tenant, err)
 }
 
 func (r *PostgresTenantRepository) FindByIDForUpdate(ctx context.Context, id string) (*domain.SchoolTenant, error) {
@@ -115,7 +152,8 @@ func (r *PostgresTenantRepository) FindByIDForUpdate(ctx context.Context, id str
 	WHERE id = $1
 	FOR UPDATE;
 	`
-	return r.scanTenant(r.db.QueryRow(ctx, query, id))
+	tenant, err := r.scanTenant(r.db.QueryRow(ctx, query, id))
+	return r.withConfig(ctx, tenant, err)
 }
 
 func (r *PostgresTenantRepository) FindBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
@@ -125,7 +163,8 @@ func (r *PostgresTenantRepository) FindBySubdomain(ctx context.Context, subdomai
 	FROM tenants
 	WHERE subdomain = $1 or custom_domain = $1;
 	`
-	return r.scanTenant(r.db.QueryRow(ctx, query, subdomain))
+	tenant, err := r.scanTenant(r.db.QueryRow(ctx, query, subdomain))
+	return r.withConfig(ctx, tenant, err)
 }
 
 func (r *PostgresTenantRepository) List(ctx context.Context, status domain.TenantStatus, offset int, limit int) ([]*domain.SchoolTenant, int64, error) {
@@ -158,39 +197,58 @@ func (r *PostgresTenantRepository) List(ctx context.Context, status domain.Tenan
 		}
 		list = append(list, t)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("failed to read tenants from postgres: %w", err)
+	}
+	// Closed first: inside a transaction, the connection can't run another query with these rows open.
+	rows.Close()
 
+	if err := r.applyConfigToAll(ctx, list); err != nil {
+		return nil, 0, err
+	}
 	return list, total, nil
 }
 
-func (r *PostgresTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
-	return r.Save(ctx, tenant)
+// applyConfigToAll loads the configuration of a page of schools in one query.
+func (r *PostgresTenantRepository) applyConfigToAll(ctx context.Context, tenants []*domain.SchoolTenant) error {
+	ids := make([]string, len(tenants))
+	for i, tenant := range tenants {
+		ids[i] = tenant.ID
+	}
+	byTenant, err := settingsstore.LoadMany(ctx, r.db, ids, domain.ConfigSections())
+	if err != nil {
+		return err
+	}
+	for _, tenant := range tenants {
+		if err := tenant.ApplyConfigFields(byTenant[tenant.ID]); err != nil {
+			return fmt.Errorf("failed to read configuration of tenant %s: %w", tenant.ID, err)
+		}
+	}
+	return nil
 }
 
-func (r *PostgresTenantRepository) UpdateSettings(ctx context.Context, tenant *domain.SchoolTenant) error {
-	brandingBytes, err := json.Marshal(tenant.Branding)
-	if err != nil {
-		return fmt.Errorf("failed to encode tenant branding: %w", err)
-	}
+// Update stores a change to the school itself, such as its status. Its configuration isn't written, so
+// a copy read earlier can't undo a settings change saved in between.
+func (r *PostgresTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
+	return r.saveRow(ctx, tenant)
+}
 
+// UpdateSettings stores what a school edits about itself: its profile and its configuration. It's two
+// statements, so call it in a transaction.
+func (r *PostgresTenantRepository) UpdateSettings(ctx context.Context, tenant *domain.SchoolTenant) error {
 	query := `
 	UPDATE tenants SET
-		name = $2, email = $3, phone = $4, address = $5, registration_no = $6, branding_json = $7,
-		country = $8, currency = $9, timezone = $10, default_language = $11,
-		require_staff_2fa = $12, parent_self_registration = $13, updated_at = NOW()
+		name = $2, email = $3, address = $4, registration_no = $5, updated_at = NOW()
 	WHERE id = $1;
 	`
-	tag, err := r.db.Exec(ctx, query,
-		tenant.ID, tenant.Name, tenant.Email, tenant.Phone, tenant.Address, tenant.RegistrationNo, brandingBytes,
-		tenant.Regional.Country, tenant.Regional.Currency, tenant.Regional.Timezone, tenant.Regional.DefaultLanguage,
-		tenant.Policies.RequireStaff2FA, tenant.Policies.ParentSelfRegistration,
-	)
+	tag, err := r.db.Exec(ctx, query, tenant.ID, tenant.Name, tenant.Email, tenant.Address, tenant.RegistrationNo)
 	if err != nil {
 		return fmt.Errorf("failed to update tenant settings: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return domain.ErrTenantNotFound
 	}
-	return nil
+	return r.saveConfig(ctx, tenant)
 }
 
 func (r *PostgresTenantRepository) Delete(ctx context.Context, id string) error {
@@ -218,18 +276,16 @@ type rowScanner interface {
 
 func (r *PostgresTenantRepository) scanTenant(row rowScanner) (*domain.SchoolTenant, error) {
 	var (
-		t                                domain.SchoolTenant
-		customDomain, regNo, phone, addr *string
-		statusStr, planID                string
-		quotaBytes, brandingBytes        []byte
-		onboardingStep                   int
+		t                         domain.SchoolTenant
+		customDomain, regNo, addr *string
+		statusStr, planID         string
+		quotaBytes                []byte
+		onboardingStep            int
 	)
 
 	err := row.Scan(
-		&t.ID, &t.Name, &t.Subdomain, &customDomain, &regNo, &t.Email, &phone, &addr,
-		&statusStr, &planID, &quotaBytes, &brandingBytes, &onboardingStep, &t.TrialEndsAt, &t.CreatedAt, &t.UpdatedAt,
-		&t.Regional.Country, &t.Regional.Currency, &t.Regional.Timezone, &t.Regional.DefaultLanguage,
-		&t.Policies.RequireStaff2FA, &t.Policies.ParentSelfRegistration,
+		&t.ID, &t.Name, &t.Subdomain, &customDomain, &regNo, &t.Email, &addr,
+		&statusStr, &planID, &quotaBytes, &onboardingStep, &t.TrialEndsAt, &t.CreatedAt, &t.UpdatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -244,9 +300,6 @@ func (r *PostgresTenantRepository) scanTenant(row rowScanner) (*domain.SchoolTen
 	if regNo != nil {
 		t.RegistrationNo = *regNo
 	}
-	if phone != nil {
-		t.Phone = *phone
-	}
 	if addr != nil {
 		t.Address = *addr
 	}
@@ -254,8 +307,9 @@ func (r *PostgresTenantRepository) scanTenant(row rowScanner) (*domain.SchoolTen
 	t.PlanID = planID
 	t.OnboardingStep = domain.OnboardingStep(onboardingStep)
 
-	_ = json.Unmarshal(quotaBytes, &t.Quota)
-	_ = json.Unmarshal(brandingBytes, &t.Branding)
+	if err := json.Unmarshal(quotaBytes, &t.Quota); err != nil {
+		return nil, fmt.Errorf("failed to read quota of tenant %s: %w", t.ID, err)
+	}
 
 	return &t, nil
 }

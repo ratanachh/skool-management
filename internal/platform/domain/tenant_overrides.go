@@ -4,6 +4,7 @@ import (
 	"maps"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
+	"github.com/ratanachh/skool-management/pkg/settingsfields"
 )
 
 // SecretMask is what the API shows, and accepts back, in place of a stored credential.
@@ -116,7 +117,7 @@ func (o *TenantSettingsOverrides) ToFields() ([]SettingField, error) {
 		{SectionSMTP, o.SMTP},
 		{SectionSMS, o.SMS},
 	} {
-		sectionFields, err := fieldsOf(section.name, section.target)
+		sectionFields, err := settingsfields.Encode(section.name, section.target)
 		if err != nil {
 			return nil, err
 		}
@@ -129,27 +130,27 @@ func (o *TenantSettingsOverrides) ToFields() ([]SettingField, error) {
 // and fields in a section a school can't override are ignored, so a stray row can't take effect.
 func TenantOverridesFromFields(fields []SettingField) (*TenantSettingsOverrides, error) {
 	overrides := &TenantSettingsOverrides{}
-	bySection := groupBySection(fields)
+	bySection := settingsfields.GroupBySection(fields)
 	if sectionFields, ok := bySection[SectionFeatureFlags]; ok {
-		if err := decodeSection(SectionFeatureFlags, sectionFields, &overrides.FeatureFlags); err != nil {
+		if err := settingsfields.Decode(SectionFeatureFlags, sectionFields, &overrides.FeatureFlags); err != nil {
 			return nil, err
 		}
 	}
 	if sectionFields, ok := bySection[SectionSecurity]; ok {
 		overrides.Security = &SecurityPolicyConfig{}
-		if err := decodeSection(SectionSecurity, sectionFields, overrides.Security); err != nil {
+		if err := settingsfields.Decode(SectionSecurity, sectionFields, overrides.Security); err != nil {
 			return nil, err
 		}
 	}
 	if sectionFields, ok := bySection[SectionSMTP]; ok {
 		overrides.SMTP = &SMTPConfig{}
-		if err := decodeSection(SectionSMTP, sectionFields, overrides.SMTP); err != nil {
+		if err := settingsfields.Decode(SectionSMTP, sectionFields, overrides.SMTP); err != nil {
 			return nil, err
 		}
 	}
 	if sectionFields, ok := bySection[SectionSMS]; ok {
 		overrides.SMS = &SMSConfig{}
-		if err := decodeSection(SectionSMS, sectionFields, overrides.SMS); err != nil {
+		if err := settingsfields.Decode(SectionSMS, sectionFields, overrides.SMS); err != nil {
 			return nil, err
 		}
 	}

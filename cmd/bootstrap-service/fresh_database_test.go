@@ -82,6 +82,11 @@ func TestEnsureTenantDatabase_FromEmpty(t *testing.T) {
 			if tt.wantTenants && count(t, `SELECT COUNT(*) FROM tenants WHERE id = '`+demoTenantID+`'`) != 1 {
 				t.Errorf("the demo school %s wasn't seeded", demoTenantID)
 			}
+			if tt.wantTenants {
+				if got := count(t, `SELECT COUNT(*) FROM platform_settings WHERE tenant_id = '`+demoTenantID+`' AND section = 'branding' AND field_name = 'primary_color' AND field_value = '#2563EB'`); got != 1 {
+					t.Error("the demo school's branding wasn't seeded")
+				}
+			}
 			settings := count(t, `SELECT COUNT(*) FROM platform_settings WHERE tenant_id IS NULL`)
 			if settings == 0 {
 				t.Fatal("no platform settings were seeded")

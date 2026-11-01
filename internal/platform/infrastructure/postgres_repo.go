@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/platform/domain"
+	"github.com/ratanachh/skool-management/pkg/settingsstore"
 )
 
 const GlobalSettingsID = "global_settings"
@@ -69,10 +70,7 @@ func (r *PostgresPlatformRepository) GetSettings(ctx context.Context) (*domain.P
 		return nil, domain.ErrSettingsNotFound
 	}
 
-	fields, err := r.queryFields(ctx, `
-		SELECT section, field_name, field_value, value_type
-		FROM platform_settings
-		WHERE tenant_id IS NULL`)
+	fields, err := settingsstore.LoadGlobal(ctx, r.db, domain.GlobalSections())
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +89,7 @@ func (r *PostgresPlatformRepository) SaveSettings(ctx context.Context, settings 
 	if err != nil {
 		return fmt.Errorf("failed to save platform settings: %w", err)
 	}
-	if err := r.saveFields(ctx, nil, fields); err != nil {
+	if err := settingsstore.Save(ctx, r.db, nil, domain.GlobalSections(), fields); err != nil {
 		return fmt.Errorf("failed to save platform settings: %w", err)
 	}
 	return nil
@@ -108,10 +106,7 @@ func (r *PostgresPlatformRepository) TenantExists(ctx context.Context, tenantID 
 
 // GetTenantOverrides reads a school's own settings.
 func (r *PostgresPlatformRepository) GetTenantOverrides(ctx context.Context, tenantID string) (*domain.TenantSettingsOverrides, error) {
-	fields, err := r.queryFields(ctx, `
-		SELECT section, field_name, field_value, value_type
-		FROM platform_settings
-		WHERE tenant_id = $1`, tenantID)
+	fields, err := settingsstore.Load(ctx, r.db, tenantID, domain.OverridableSections())
 	if err != nil {
 		return nil, err
 	}
@@ -128,68 +123,10 @@ func (r *PostgresPlatformRepository) SaveTenantOverrides(ctx context.Context, te
 	if err != nil {
 		return fmt.Errorf("failed to save settings overrides for school %s: %w", tenantID, err)
 	}
-	if err := r.saveFields(ctx, &tenantID, fields); err != nil {
+	if err := settingsstore.Save(ctx, r.db, &tenantID, domain.OverridableSections(), fields); err != nil {
 		return fmt.Errorf("failed to save settings overrides for school %s: %w", tenantID, err)
 	}
 	return nil
-}
-
-func (r *PostgresPlatformRepository) queryFields(ctx context.Context, query string, args ...any) ([]domain.SettingField, error) {
-	rows, err := r.db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query platform settings: %w", err)
-	}
-	defer rows.Close()
-
-	var fields []domain.SettingField
-	for rows.Next() {
-		var field domain.SettingField
-		if err := rows.Scan(&field.Section, &field.Name, &field.Value, &field.Type); err != nil {
-			return nil, fmt.Errorf("failed to scan platform setting: %w", err)
-		}
-		fields = append(fields, field)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read platform settings: %w", err)
-	}
-	return fields, nil
-}
-
-// saveFields makes the stored fields of one owner match fields, in a single statement so it's atomic
-// with or without a transaction. tenantID nil is the global settings. A field keeps its updated_at
-// unless its value changes.
-func (r *PostgresPlatformRepository) saveFields(ctx context.Context, tenantID *string, fields []domain.SettingField) error {
-	sections := make([]string, len(fields))
-	names := make([]string, len(fields))
-	values := make([]string, len(fields))
-	types := make([]string, len(fields))
-	for i, field := range fields {
-		sections[i], names[i], values[i], types[i] = field.Section, field.Name, field.Value, field.Type
-	}
-
-	_, err := r.db.Exec(ctx, `
-		WITH incoming AS (
-			SELECT * FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])
-				AS t(section, field_name, field_value, value_type)
-		), removed AS (
-			DELETE FROM platform_settings stored
-			WHERE stored.tenant_id IS NOT DISTINCT FROM $1::varchar
-			  AND NOT EXISTS (
-				SELECT 1 FROM incoming
-				WHERE incoming.section = stored.section AND incoming.field_name = stored.field_name
-			  )
-		)
-		INSERT INTO platform_settings (tenant_id, section, field_name, field_value, value_type)
-		SELECT $1::varchar, section, field_name, field_value, value_type FROM incoming
-		ON CONFLICT (tenant_id, section, field_name) DO UPDATE SET
-			field_value = EXCLUDED.field_value,
-			value_type = EXCLUDED.value_type,
-			updated_at = NOW()
-		WHERE platform_settings.field_value <> EXCLUDED.field_value
-		   OR platform_settings.value_type <> EXCLUDED.value_type`,
-		tenantID, sections, names, values, types,
-	)
-	return err
 }
 
 func (r *PostgresPlatformRepository) GetAnalyticsKPIs(ctx context.Context) (*domain.PlatformAnalyticsKPIs, error) {

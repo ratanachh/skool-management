@@ -26,12 +26,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/tenants"
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/zitadel"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
+	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
+	tenantInfra "github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/database"
@@ -640,6 +643,11 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 	}
 	defer pool.Close()
 
+	repo, err := tenantInfra.NewPostgresTenantRepository(ctx, pool)
+	if err != nil {
+		return fmt.Errorf("failed to set up tenant repository: %w", err)
+	}
+
 	for _, t := range tenantRecords {
 		var exists bool
 		if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tenants WHERE subdomain = $1)", t.Subdomain).Scan(&exists); err != nil {
@@ -651,31 +659,26 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 			continue
 		}
 
-		brandingJSON, _ := json.Marshal(t.Branding)
-		quotaJSON, _ := json.Marshal(t.Quota)
-		if len(quotaJSON) == 0 {
-			quotaJSON = []byte("{}")
+		tenant := &tenantDomain.SchoolTenant{
+			ID: t.ID, Name: t.Name, Subdomain: t.Subdomain, CustomDomain: t.CustomDomain, RegistrationNo: t.RegistrationNumber,
+			Email: t.Email, Phone: t.Phone, Address: t.Address, Status: tenantDomain.TenantStatus(t.Status), PlanID: t.PlanID,
+			Branding: tenantDomain.TenantBranding{
+				LogoURL: t.Branding.LogoURL, PrimaryColor: t.Branding.PrimaryColor, AccentColor: t.Branding.AccentColor, SchoolMotto: t.Branding.SchoolMotto,
+			},
+			OnboardingStep: tenantDomain.OnboardingStep(t.OnboardingStep),
+			TrialEndsAt:    time.Now().Add(30 * 24 * time.Hour),
+			CreatedAt:      time.Now(),
+			UpdatedAt:      time.Now(),
 		}
-		if len(brandingJSON) == 0 {
-			brandingJSON = []byte("{}")
+		if len(t.Quota) > 0 {
+			if err := json.Unmarshal(t.Quota, &tenant.Quota); err != nil {
+				log.Printf("bootstrap-service: warning: invalid quota for seed tenant %s: %v", t.Subdomain, err)
+				continue
+			}
 		}
-		trialEndsAt := time.Now().Add(30 * 24 * time.Hour)
-		now := time.Now()
-
-		query := `INSERT INTO tenants (
-			id, name, subdomain, custom_domain, registration_no, email, phone, address,
-			country, currency, timezone, status, plan_id, quota_json, branding_json,
-			max_students, max_teachers, max_storage_mb, primary_color, secondary_color,
-			logo_url, favicon_url, onboarding_step, trial_ends_at, created_at, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
-		ON CONFLICT (subdomain) DO NOTHING`
-
-		_, err := pool.Exec(ctx, query,
-			t.ID, t.Name, t.Subdomain, t.CustomDomain, t.RegistrationNumber, t.Email, t.Phone, t.Address,
-			"US", "USD", "UTC", t.Status, t.PlanID, quotaJSON, brandingJSON,
-			1500, 100, 50000, t.Branding.PrimaryColor, t.Branding.AccentColor,
-			t.Branding.LogoURL, "", t.OnboardingStep, trialEndsAt, now, now,
-		)
+		err = repo.RunInTx(ctx, func(ctx context.Context, txRepo tenantDomain.TenantRepository, _ pgx.Tx) error {
+			return txRepo.Save(ctx, tenant)
+		})
 		if err != nil {
 			log.Printf("bootstrap-service: warning: failed to insert seed tenant %s: %v", t.Subdomain, err)
 			continue

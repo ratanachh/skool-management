@@ -323,7 +323,10 @@ func (s *TenantService) SyncInitialTenants(ctx context.Context, seedJSON ...[]by
 			if t.UpdatedAt.IsZero() {
 				t.UpdatedAt = time.Now()
 			}
-			if err := s.repo.Save(ctx, &t); err != nil {
+			err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, _ pgx.Tx) error {
+				return txRepo.Save(ctx, &t)
+			})
+			if err != nil {
 				logger.Error("Failed to save seed tenant", zap.String("subdomain", t.Subdomain), zap.Error(err))
 			} else {
 				logger.Info("Seeded school tenant successfully", zap.String("subdomain", t.Subdomain), zap.String("name", t.Name))
