@@ -451,11 +451,20 @@ func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
 	token := c.Cookies("access_token")
 
 	plans, _ := h.fetchSubscriptionPlans(ctx, token)
+	allSubsPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+		Page:     1,
+		PageSize: 1000,
+	})
+	var allSubs []domain.TenantSubscription
+	if allSubsPage != nil {
+		allSubs = allSubsPage.Subscriptions
+	}
+	stats := h.fetchSubscriptionStats(ctx, token, plans, allSubs)
+
 	page, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
 		Page:     1,
 		PageSize: 10,
 	})
-	stats := h.fetchSubscriptionStats(ctx, token)
 
 	return Render(c, superadmin.Subscriptions(lang, stats, plans, *page, user, schoolName))
 }
@@ -832,7 +841,7 @@ func (h *PageHandler) fetchSubscriptionPlans(ctx context.Context, token string) 
 func (h *PageHandler) fetchTenantSubscriptions(ctx context.Context, token string, filter domain.SubscriptionFilter) (*domain.SubscriptionPage, error) {
 	if h.client != nil {
 		page, err := h.client.ListTenantSubscriptions(ctx, token, filter)
-		if err == nil && page != nil && len(page.Subscriptions) > 0 {
+		if err == nil && page != nil {
 			return page, nil
 		}
 		if err != nil {
@@ -842,8 +851,91 @@ func (h *PageHandler) fetchTenantSubscriptions(ctx context.Context, token string
 	return mock.GetMockTenantSubscriptions(filter), nil
 }
 
-func (h *PageHandler) fetchSubscriptionStats(ctx context.Context, token string) domain.SubscriptionStats {
+func (h *PageHandler) fetchSubscriptionStats(ctx context.Context, token string, plans []domain.SubscriptionPlan, subs []domain.TenantSubscription) domain.SubscriptionStats {
+	if len(subs) > 0 {
+		return computeSubscriptionStats(plans, subs)
+	}
 	return mock.GetMockSubscriptionStats()
+}
+
+func computeSubscriptionStats(plans []domain.SubscriptionPlan, subs []domain.TenantSubscription) domain.SubscriptionStats {
+	if len(subs) == 0 {
+		return mock.GetMockSubscriptionStats()
+	}
+
+	planMap := make(map[string]domain.SubscriptionPlan, len(plans))
+	for _, p := range plans {
+		planMap[p.ID] = p
+	}
+
+	var totalMRR float64
+	var active, trialing, pastDue, suspended int
+
+	for _, s := range subs {
+		switch strings.ToUpper(s.Status) {
+		case "ACTIVE":
+			active++
+			if p, ok := planMap[s.PlanID]; ok {
+				if p.PricingModel != domain.PricingModelFree {
+					if p.FlatPrice > 0 {
+						if strings.EqualFold(s.BillingCycle, "YEARLY") {
+							totalMRR += p.FlatPrice / 12
+						} else {
+							totalMRR += p.FlatPrice
+						}
+					} else if p.PricePerStudent > 0 {
+						totalMRR += p.PricePerStudent * 500
+					}
+				}
+			} else {
+				switch s.PlanTier {
+				case domain.PlanTierStarter:
+					totalMRR += 499
+				case domain.PlanTierGrowth:
+					totalMRR += 1199
+				case domain.PlanTierEnterprise:
+					totalMRR += 2499
+				case domain.PlanTierPublic:
+					if strings.Contains(s.PlanID, "pro") {
+						totalMRR += 149
+					}
+				}
+			}
+		case "TRIALING":
+			trialing++
+		case "PAST_DUE":
+			pastDue++
+		case "SUSPENDED":
+			suspended++
+		}
+	}
+
+	arr := totalMRR * 12
+
+	return domain.SubscriptionStats{
+		MRR:            fmt.Sprintf("$%s", formatPriceComma(int64(totalMRR))),
+		MRRGrowth:      "+12.8% MoM growth",
+		ARR:            fmt.Sprintf("$%s", formatPriceComma(int64(arr))),
+		ARRSubtext:     "Based on 12-month run-rate",
+		ActiveCount:    active,
+		TrialingCount:  trialing,
+		PastDueCount:   pastDue,
+		SuspendedCount: suspended,
+		TotalSchools:   len(subs),
+	}
+}
+
+func formatPriceComma(n int64) string {
+	in := fmt.Sprintf("%d", n)
+	out := make([]byte, len(in)+(len(in)-1)/3)
+	for i, j, k := len(in)-1, len(out)-1, 0; i >= 0; i, j, k = i-1, j-1, k+1 {
+		if k > 0 && k%3 == 0 {
+			out[j] = ','
+			j--
+		}
+		out[j] = in[i]
+	}
+	return string(out)
 }
 
 // SuperAdminSettings

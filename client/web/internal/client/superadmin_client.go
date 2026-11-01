@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -751,6 +752,9 @@ func (c *GatewayClient) ListSubscriptionPlans(ctx context.Context, token string,
 	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
 		return nil, fmt.Errorf("failed to decode subscription plans: %w", err)
 	}
+	if apiResp.Data == nil {
+		return nil, errors.New("subscription plans data missing from response")
+	}
 	return apiResp.Data, nil
 }
 
@@ -792,6 +796,9 @@ func (c *GatewayClient) ListTenantSubscriptions(ctx context.Context, token strin
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&apiResp); err != nil {
 		return nil, fmt.Errorf("failed to decode tenant subscriptions: %w", err)
+	}
+	if apiResp.Data == nil {
+		return nil, errors.New("tenant subscriptions data missing from response")
 	}
 
 	// Filter in memory for search/pagination

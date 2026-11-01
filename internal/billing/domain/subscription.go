@@ -32,12 +32,17 @@ type TenantSubscription struct {
 	ID       string `json:"id"`
 	TenantID string `json:"tenant_id"`
 
+	SchoolName string `json:"school_name,omitempty"`
+	Subdomain  string `json:"subdomain,omitempty"`
+
 	PlanID   string `json:"plan_id"`
 	PlanName string `json:"plan_name,omitempty"`
+	PlanTier string `json:"plan_tier,omitempty"`
 
 	CouponID string `json:"coupon_id,omitempty"`
 
 	BillingCycle       BillingCycle `json:"billing_cycle"`
+	PriceFormatted     string       `json:"price_formatted,omitempty"`
 	CurrentPeriodStart time.Time    `json:"current_period_start"`
 	CurrentPeriodEnd   time.Time    `json:"current_period_end"`
 

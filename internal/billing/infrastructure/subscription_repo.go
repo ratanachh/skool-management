@@ -13,22 +13,36 @@ import (
 const subscriptionColumns = `
 	s.id, s.tenant_id, s.plan_id, p.name, COALESCE(s.coupon_id, ''), s.billing_cycle,
 	s.current_period_start, s.current_period_end, s.status, s.cancel_at_period_end,
-	s.failed_payment_attempts, s.grace_period_ends_at, s.credit_balance, s.created_at, s.updated_at
+	s.failed_payment_attempts, s.grace_period_ends_at, s.credit_balance, s.created_at, s.updated_at,
+	COALESCE(t.name, ''), COALESCE(t.subdomain, ''), p.tier, p.flat_price, p.price_per_student, p.pricing_model
 `
 
 func (r *PostgresBillingRepository) scanSubscription(row pgx.Row) (*domain.TenantSubscription, error) {
 	var s domain.TenantSubscription
 	var billingCycle, status string
+	var schoolName, subdomain, planTier, pricingModel string
+	var flatPrice, pricePerStudent float64
 	err := row.Scan(
 		&s.ID, &s.TenantID, &s.PlanID, &s.PlanName, &s.CouponID, &billingCycle,
 		&s.CurrentPeriodStart, &s.CurrentPeriodEnd, &status, &s.CancelAtPeriodEnd,
 		&s.FailedPaymentAttempts, &s.GracePeriodEndsAt, &s.CreditBalance, &s.CreatedAt, &s.UpdatedAt,
+		&schoolName, &subdomain, &planTier, &flatPrice, &pricePerStudent, &pricingModel,
 	)
 	if err != nil {
 		return nil, err
 	}
 	s.BillingCycle = domain.BillingCycle(billingCycle)
 	s.Status = domain.SubscriptionStatus(status)
+	s.SchoolName = schoolName
+	s.Subdomain = subdomain
+	s.PlanTier = planTier
+	if flatPrice > 0 {
+		s.PriceFormatted = fmt.Sprintf("$%d / mo", int(flatPrice))
+	} else if pricePerStudent > 0 {
+		s.PriceFormatted = fmt.Sprintf("$%.2f / student / mo", pricePerStudent)
+	} else {
+		s.PriceFormatted = "$0 / mo"
+	}
 	return &s, nil
 }
 
@@ -57,6 +71,7 @@ func (r *PostgresBillingRepository) GetSubscription(ctx context.Context, id stri
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
+		LEFT JOIN tenants t ON s.tenant_id = t.id
 		WHERE s.id = $1
 	`
 	sub, err := r.scanSubscription(r.db.QueryRow(ctx, query, id))
@@ -74,6 +89,7 @@ func (r *PostgresBillingRepository) GetActiveSubscriptionByTenant(ctx context.Co
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
+		LEFT JOIN tenants t ON s.tenant_id = t.id
 		WHERE s.tenant_id = $1 AND s.status <> 'CANCELLED'
 		ORDER BY s.created_at DESC
 		LIMIT 1
@@ -93,6 +109,7 @@ func (r *PostgresBillingRepository) ListSubscriptions(ctx context.Context, tenan
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
+		LEFT JOIN tenants t ON s.tenant_id = t.id
 		WHERE (s.tenant_id = $1 OR $1 = '')
 		  AND (s.status = $2 OR $2 = '')
 		ORDER BY s.created_at DESC
@@ -123,6 +140,7 @@ func (r *PostgresBillingRepository) ListSubscriptionsDueForRenewal(ctx context.C
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
+		LEFT JOIN tenants t ON s.tenant_id = t.id
 		WHERE s.status IN ('TRIALING', 'ACTIVE') AND s.current_period_end <= $1
 	`
 	rows, err := r.db.Query(ctx, query, asOf)
@@ -147,6 +165,7 @@ func (r *PostgresBillingRepository) ListPastDueSubscriptions(ctx context.Context
 		SELECT ` + subscriptionColumns + `
 		FROM tenant_subscriptions s
 		INNER JOIN subscription_plans p ON s.plan_id = p.id
+		LEFT JOIN tenants t ON s.tenant_id = t.id
 		WHERE s.status = 'PAST_DUE'
 	`
 	rows, err := r.db.Query(ctx, query)
