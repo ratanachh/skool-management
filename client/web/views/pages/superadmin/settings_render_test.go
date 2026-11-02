@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
@@ -99,19 +100,19 @@ func TestSettings_RenderKhmerTranslation(t *testing.T) {
 	html := buf.String()
 	khmerExpectations := []string{
 		"ម៉ាកសញ្ញា &amp; ព័ត៌មានទូទៅ", // General tab
-		"ការកំណត់តំបន់",                // Localization tab
-		"សុវត្ថិភាព &amp; IAM",         // Security tab
-		"ការផ្ទុក &amp; S3",            // Storage tab
-		"អ៊ីមែល &amp; សារ SMS",         // Comms tab
+		"ការកំណត់តំបន់",               // Localization tab
+		"សុវត្ថិភាព &amp; IAM",        // Security tab
+		"ការផ្ទុក &amp; S3",           // Storage tab
+		"អ៊ីមែល &amp; សារ SMS",        // Comms tab
 		"កម្រិតកំណត់សាលា",             // Quotas tab
 		"ការថែទាំ &amp; ការបម្រុងទុក", // Maintenance tab
-		"មុខងារប្រព័ន្ធ (Flags)",        // Features tab
+		"មុខងារប្រព័ន្ធ (Flags)",      // Features tab
 		"ឈ្មោះប្រព័ន្ធ",               // Platform Name
-		"ល្វែងម៉ោងលំនាំដើម",            // Default Timezone
-		"ប្រវែងពាក្យសម្ងាត់អប្បបរមា",    // Min password length
-		"ឈ្មោះធុងផ្ទុក (Bucket Name)",  // Bucket name
-		"បើកដំណើរការផ្ញើអ៊ីមែលចេញ",      // Enable SMTP
-		"ចំនួនថ្ងៃសាកល្បងលំនាំដើម",     // Default Trial Days
+		"ល្វែងម៉ោងលំនាំដើម",           // Default Timezone
+		"ប្រវែងពាក្យសម្ងាត់អប្បបរមា",  // Min password length
+		"ឈ្មោះធុងផ្ទុក (Bucket Name)", // Bucket name
+		"បើកដំណើរការផ្ញើអ៊ីមែលចេញ",    // Enable SMTP
+		"ចំនួនថ្ងៃសាកល្បងលំនាំដើម",    // Default Trial Days
 		"ការសង្គ្រោះទិន្នន័យស្វ័យប្រវត្តិនៃមូលដ្ឋានទិន្នន័យ", // DR Card Title
 	}
 
@@ -120,6 +121,45 @@ func TestSettings_RenderKhmerTranslation(t *testing.T) {
 			t.Errorf("rendered Khmer Settings missing translation %q", expected)
 		}
 	}
+}
+
+func TestMaintenanceBanner_Localization(t *testing.T) {
+	t.Run("default notice message is localized to Khmer when active", func(t *testing.T) {
+		m := domain.MaintenanceConfig{
+			IsActive:      true,
+			NoticeMessage: "Skool Management is undergoing scheduled maintenance. Services will resume shortly.",
+			AllowedIPs:    []string{"127.0.0.1"},
+		}
+		var buf bytes.Buffer
+		err := superadmin.MaintenanceBanner("km", m).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render MaintenanceBanner in Khmer: %v", err)
+		}
+		html := buf.String()
+		wantKhmer := "ប្រព័ន្ធ Skool Management កំពុងស្ថិតក្រោមការថែទាំតាមកាលវិភាគ។ សេវាកម្មនឹងដំណើរការឡើងវិញក្នុងពេលឆាប់ៗ។"
+		if !strings.Contains(html, wantKhmer) {
+			t.Errorf("expected Khmer localized notice %q, got: %s", wantKhmer, html)
+		}
+		if strings.Contains(html, "Skool Management is undergoing scheduled maintenance. Services will resume shortly.") {
+			t.Errorf("unlocalized English default notice found in Khmer MaintenanceBanner render: %s", html)
+		}
+	})
+
+	t.Run("custom notice message is preserved as-is", func(t *testing.T) {
+		m := domain.MaintenanceConfig{
+			IsActive:      true,
+			NoticeMessage: "Special emergency maintenance for datacenter fiber repair",
+		}
+		var buf bytes.Buffer
+		err := superadmin.MaintenanceBanner("km", m).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render MaintenanceBanner with custom notice: %v", err)
+		}
+		html := buf.String()
+		if !strings.Contains(html, "Special emergency maintenance for datacenter fiber repair") {
+			t.Errorf("custom notice message was not preserved in render: %s", html)
+		}
+	})
 }
 
 func TestToastify_AssetIntegrity(t *testing.T) {
@@ -141,4 +181,3 @@ func TestToastify_AssetIntegrity(t *testing.T) {
 		}
 	}
 }
-

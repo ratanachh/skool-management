@@ -76,11 +76,14 @@
     "default_currency": "USD",
     "date_format": "YYYY-MM-DD",
     "default_language": "en",
-    "supported_languages": ["en", "km"]
+    "supported_languages": [
+      "en",
+      "km"
+    ]
   },
   "maintenance": {
     "is_active": false,
-    "notice_message": "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
+    "notice_message": "Skool Management is undergoing scheduled maintenance. Services will resume shortly.",
     "allowed_ips": []
   },
   "backup_schedule": {
@@ -91,4 +94,3 @@
     "storage_bucket": "skool-backups-prod"
   }
 }
-

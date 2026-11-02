@@ -272,11 +272,7 @@ templ platformNotice(lang string) {
 	if status := platforminfo.Maintenance(); status.IsActive {
 		<div class="fixed top-5 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-xl bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-sm text-amber-300 backdrop-blur-sm">
 			<span class="font-semibold">{ i18n.T(lang, "maintenance.title") }.</span>
-			if status.NoticeMessage != "" {
-				{ status.NoticeMessage }
-			} else {
-				{ i18n.T(lang, "maintenance.defaultNotice") }
-			}
+			<span>{ i18n.LocalizeNoticeMessage(lang, status.NoticeMessage) }</span>
 		</div>
 	}
 }

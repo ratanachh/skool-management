@@ -29,11 +29,7 @@ templ noticePage(title string, platformName string) {
 templ Maintenance(lang string, platformName string, status domain.MaintenanceStatus) {
 	@noticePage(i18n.T(lang, "maintenance.title"), platformName) {
 		<p class="text-zinc-400 text-sm sm:text-base leading-relaxed mb-4 max-w-sm">
-			if status.NoticeMessage != "" {
-				{ status.NoticeMessage }
-			} else {
-				{ i18n.T(lang, "maintenance.defaultNotice") }
-			}
+			{ i18n.LocalizeNoticeMessage(lang, status.NoticeMessage) }
 		</p>
 		if status.EstimatedEndAt != nil {
 			<p class="text-zinc-500 text-sm mb-4">

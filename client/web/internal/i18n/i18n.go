@@ -5,7 +5,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"strings"
 )
+
+// DefaultMaintenanceNotice is the platform-wide default maintenance message across seeds and configuration.
+const DefaultMaintenanceNotice = "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly."
+
+// LocalizeNoticeMessage returns the localized maintenance notice if the message is empty or matches
+// the platform default, otherwise returning the custom administrator notice message as-is.
+func LocalizeNoticeMessage(lang, message string) string {
+	msg := strings.TrimSpace(message)
+	if msg == "" ||
+		msg == DefaultMaintenanceNotice ||
+		msg == "Skool Management is undergoing scheduled maintenance. Services will resume shortly." ||
+		msg == "The service will be back shortly." ||
+		strings.EqualFold(strings.TrimSuffix(msg, "."), "skool management is undergoing scheduled maintenance. services will resume shortly") {
+		return T(lang, "maintenance.defaultNotice")
+	}
+	return msg
+}
 
 //go:embed locales/*.json
 var localeFS embed.FS
@@ -14,7 +32,7 @@ var translations map[string]map[string]string
 
 func init() {
 	translations = make(map[string]map[string]string)
-	
+
 	// Pre-load available locales
 	loadLocale("en")
 	loadLocale("km")
@@ -33,7 +51,7 @@ func loadLocale(lang string) {
 		log.Printf("Warning: failed to parse %s locale: %v", lang, err)
 		return
 	}
-	
+
 	translations[lang] = dict
 }
 
@@ -45,13 +63,13 @@ func T(lang, key string) string {
 			return val
 		}
 	}
-	
+
 	// Fallback to English
 	if dict, ok := translations["en"]; ok {
 		if val, exists := dict[key]; exists {
 			return val
 		}
 	}
-	
+
 	return key
 }

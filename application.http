@@ -377,7 +377,7 @@ Authorization: Bearer {{access_token}}
   },
   "maintenance": {
     "is_active": false,
-    "notice_message": "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
+    "notice_message": "Skool Management is undergoing scheduled maintenance. Services will resume shortly.",
     "allowed_ips": ["127.0.0.1", "::1"]
   },
   "backup_schedule": {
