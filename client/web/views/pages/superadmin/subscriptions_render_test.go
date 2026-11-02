@@ -201,4 +201,32 @@ func TestSubscriptions_Render(t *testing.T) {
 			t.Errorf("expected empty state message 'No subscriptions found': %s", html)
 		}
 	})
+
+	t.Run("Khmer (km) Full Page Render Localization", func(t *testing.T) {
+		kmUser := navigation.NewSuperAdminUser("Super Admin", "km")
+		var buf bytes.Buffer
+		err := superadmin.Subscriptions("km", stats, plans, subsPage, kmUser).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render subscriptions full page in Khmer: %v", err)
+		}
+
+		html := buf.String()
+		expectedKhmerKeywords := []string{
+			"កញ្ចប់សេវា &amp; ការចេញវិក្កយបត្រ",
+			"តារាងកញ្ចប់តម្លៃប្រព័ន្ធ",
+			"សាលារដ្ឋ",
+			"កញ្ចប់សាលារដ្ឋឥតគិតថ្លៃ ១០០%",
+			"កញ្ចប់សាលារដ្ឋឧបត្ថម្ភធន",
+			"ផ្លាស់ប្តូរកញ្ចប់សេវា",
+			"ស្ថាប័ន &amp; ដែនរង",
+			"កញ្ចប់បច្ចុប្បន្ន",
+			"វដ្ត &amp; តម្លៃ",
+			"ប្តូរកញ្ចប់សេវា",
+		}
+		for _, kw := range expectedKhmerKeywords {
+			if !strings.Contains(html, kw) {
+				t.Errorf("missing expected Khmer localized keyword %q in subscriptions render", kw)
+			}
+		}
+	})
 }

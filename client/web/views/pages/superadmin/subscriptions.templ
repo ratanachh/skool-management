@@ -64,8 +64,8 @@ templ Subscriptions(
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
 				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.mrr"), stats.MRR, stats.MRRGrowth, true, "credit-card", "emerald")
 				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.acv"), stats.ARR, stats.ARRSubtext, true, "credit-card", "blue")
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.activeSubs"), fmt.Sprintf("%d Schools", stats.ActiveCount), fmt.Sprintf("%d Trialing", stats.TrialingCount), true, "building", "purple")
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.atRisk"), fmt.Sprintf("%d Past Due", stats.PastDueCount), fmt.Sprintf("%d Suspended", stats.SuspendedCount), true, "alert-triangle", "rose")
+				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.activeSubs"), fmt.Sprintf("%d %s", stats.ActiveCount, i18n.T(lang, "superadmin.subscriptions.schoolsCount")), fmt.Sprintf("%d %s", stats.TrialingCount, i18n.T(lang, "superadmin.subscriptions.trialingCount")), true, "building", "purple")
+				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.atRisk"), fmt.Sprintf("%d %s", stats.PastDueCount, i18n.T(lang, "superadmin.subscriptions.pastDueCount")), fmt.Sprintf("%d %s", stats.SuspendedCount, i18n.T(lang, "superadmin.subscriptions.suspendedCount")), true, "alert-triangle", "rose")
 			</div>
 
 			<!-- Plan Tiers Breakdown Cards -->
@@ -73,7 +73,7 @@ templ Subscriptions(
 				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
 					<div class="flex items-center gap-3">
 						<h3 class="text-sm font-bold text-white uppercase tracking-wider">{ i18n.T(lang, "superadmin.subscriptions.planCatalog") }</h3>
-						<span class="text-xs text-zinc-500 font-mono">{ fmt.Sprintf("%d active tiers", len(plans)) }</span>
+						<span class="text-xs text-zinc-500 font-mono">{ fmt.Sprintf("%d %s", len(plans), i18n.T(lang, "superadmin.subscriptions.activeTiers")) }</span>
 					</div>
 					<!-- Category Filter Tabs (All / Commercial / Public School) -->
 					<div class="flex items-center p-1 bg-zinc-900 border border-white/10 rounded-xl text-xs font-medium">
@@ -100,7 +100,7 @@ templ Subscriptions(
 							class="px-2.5 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5"
 						>
 							<span>{ i18n.T(lang, "superadmin.subscriptions.publicSchool") }</span>
-							<span class="text-[10px] px-1.5 py-0.2 rounded-full bg-cyan-500/20 text-cyan-300 font-semibold">Free &amp; Paid</span>
+							<span class="text-[10px] px-1.5 py-0.2 rounded-full bg-cyan-500/20 text-cyan-300 font-semibold">{ i18n.T(lang, "superadmin.subscriptions.freeAndPaid") }</span>
 						</button>
 					</div>
 				</div>
@@ -116,15 +116,15 @@ templ Subscriptions(
 										if plan.FlatPrice == 0 && plan.PricePerStudent == 0 {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
 												<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-												100% Free Public Tier
+												{ i18n.T(lang, "superadmin.subscriptions.freePublicTier") }
 											</span>
 										} else {
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
 												<span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
-												Subsidized Public Option
+												{ i18n.T(lang, "superadmin.subscriptions.subsidizedOption") }
 											</span>
 										}
-										<span class="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">Public School</span>
+										<span class="text-[10px] text-zinc-500 font-mono uppercase tracking-wider">{ i18n.T(lang, "superadmin.subscriptions.publicSchool") }</span>
 									</div>
 								}
 								<div class="flex items-center justify-between">
@@ -134,12 +134,18 @@ templ Subscriptions(
 								<div class="text-2xl font-extrabold text-white">
 									if plan.FlatPrice > 0 {
 										{ fmt.Sprintf("$%d", int(plan.FlatPrice)) }
-										<span class="text-xs font-normal text-zinc-400">/ { strings.ToLower(plan.BillingCycle) }</span>
+										<span class="text-xs font-normal text-zinc-400">
+											if strings.EqualFold(plan.BillingCycle, "YEARLY") {
+												{ i18n.T(lang, "superadmin.subscriptions.perYear") }
+											} else {
+												{ i18n.T(lang, "superadmin.subscriptions.perMonth") }
+											}
+										</span>
 									} else if plan.PricePerStudent > 0 {
 										{ fmt.Sprintf("$%.2f", plan.PricePerStudent) }
-										<span class="text-xs font-normal text-zinc-400">/ student / mo</span>
+										<span class="text-xs font-normal text-zinc-400">{ i18n.T(lang, "superadmin.subscriptions.perStudentMo") }</span>
 									} else {
-										Free ($0)
+										{ i18n.T(lang, "superadmin.subscriptions.freeZero") }
 									}
 								</div>
 								<p class="text-xs text-zinc-400 leading-relaxed min-h-[36px]">{ plan.Description }</p>
@@ -147,22 +153,22 @@ templ Subscriptions(
 								<!-- Quota limits -->
 								<div class="py-2.5 border-y border-white/5 space-y-1.5 text-xs">
 									<div class="flex items-center justify-between text-zinc-400">
-										<span>Student Capacity:</span>
+										<span>{ i18n.T(lang, "superadmin.subscriptions.studentCapacity") }:</span>
 										<strong class="text-zinc-200">
 											if plan.MaxStudents > 0 {
-												{ fmt.Sprintf("Up to %d", plan.MaxStudents) }
+												{ fmt.Sprintf("%s %d", i18n.T(lang, "superadmin.subscriptions.upTo"), plan.MaxStudents) }
 											} else {
-												Unlimited
+												{ i18n.T(lang, "superadmin.subscriptions.unlimited") }
 											}
 										</strong>
 									</div>
 									<div class="flex items-center justify-between text-zinc-400">
-										<span>Staff / Faculty:</span>
+										<span>{ i18n.T(lang, "superadmin.subscriptions.staffFaculty") }:</span>
 										<strong class="text-zinc-200">
 											if plan.MaxTeachers > 0 {
-												{ fmt.Sprintf("Up to %d", plan.MaxTeachers) }
+												{ fmt.Sprintf("%s %d", i18n.T(lang, "superadmin.subscriptions.upTo"), plan.MaxTeachers) }
 											} else {
-												Unlimited
+												{ i18n.T(lang, "superadmin.subscriptions.unlimited") }
 											}
 										</strong>
 									</div>
@@ -170,7 +176,7 @@ templ Subscriptions(
 
 								<!-- Features list -->
 								<div class="space-y-1 pt-1">
-									<span class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block mb-1.5">Entitlements</span>
+									<span class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider block mb-1.5">{ i18n.T(lang, "superadmin.subscriptions.entitlements") }</span>
 									for _, feat := range plan.Features {
 										<div class="flex items-center gap-2 text-xs text-zinc-300">
 											<svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -183,9 +189,9 @@ templ Subscriptions(
 							</div>
 
 							<div class="pt-3 border-t border-white/5 flex items-center justify-between text-xs text-zinc-500">
-								<span>Subscribed schools:</span>
+								<span>{ i18n.T(lang, "superadmin.subscriptions.subscribedSchools") }:</span>
 								<span class="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 font-semibold font-mono text-[11px]">
-									{ fmt.Sprintf("%d schools", plan.SubscriberCount) }
+									{ fmt.Sprintf("%d %s", plan.SubscriberCount, i18n.T(lang, "superadmin.subscriptions.schoolsLabel")) }
 								</span>
 							</div>
 						</div>
@@ -199,7 +205,7 @@ templ Subscriptions(
 				<div class="p-4 sm:p-6 border-b border-white/5 flex flex-col md:flex-row md:items-center justify-between gap-4">
 					<div>
 						<h3 class="text-base font-bold text-white leading-tight">{ i18n.T(lang, "superadmin.subscriptions.tenantSubs") }</h3>
-						<p class="text-xs text-zinc-400 mt-0.5">Manage school subscription lifecycles, billing renewal schedules, and tier allocations</p>
+						<p class="text-xs text-zinc-400 mt-0.5">{ i18n.T(lang, "superadmin.subscriptions.tenantSubsSubtitle") }</p>
 					</div>
 
 					<!-- Search, Status Filter & Plan Filter -->
@@ -249,7 +255,7 @@ templ Subscriptions(
 								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
 								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
 							</svg>
-							<span>Syncing...</span>
+							<span>{ i18n.T(lang, "superadmin.subscriptions.syncing") }</span>
 						</div>
 
 						<!-- Status Filter Tabs -->
@@ -343,7 +349,7 @@ templ Subscriptions(
 							<svg class="w-5 h-5 text-blue-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
 							</svg>
-							<span>Change Subscription Plan</span>
+							<span>{ i18n.T(lang, "superadmin.subscriptions.changeModalTitle") }</span>
 						</h3>
 						<button
 							type="button"
@@ -367,12 +373,12 @@ templ Subscriptions(
 						class="space-y-4 text-xs font-sans"
 					>
 						<div>
-							<label class="block text-zinc-400 font-medium mb-1">Target School Tenant</label>
+							<label class="block text-zinc-400 font-medium mb-1">{ i18n.T(lang, "superadmin.subscriptions.targetSchool") }</label>
 							<div class="p-3 bg-zinc-900 border border-white/10 rounded-xl font-semibold text-white text-sm" x-text="selectedSchoolName"></div>
 						</div>
 
 						<div>
-							<label for="new_plan_id" class="block text-zinc-400 font-medium mb-1">Select New Pricing Tier</label>
+							<label for="new_plan_id" class="block text-zinc-400 font-medium mb-1">{ i18n.T(lang, "superadmin.subscriptions.selectNewTier") }</label>
 							<select
 								name="new_plan_id"
 								id="new_plan_id"
@@ -386,7 +392,7 @@ templ Subscriptions(
 										} else if p.PricePerStudent > 0 {
 											{ fmt.Sprintf("%s - $%.2f/student/mo", p.Name, p.PricePerStudent) }
 										} else {
-											{ fmt.Sprintf("%s - Free ($0)", p.Name) }
+											{ fmt.Sprintf("%s - %s", p.Name, i18n.T(lang, "superadmin.subscriptions.freeZero")) }
 										}
 									</option>
 								}
@@ -397,7 +403,7 @@ templ Subscriptions(
 							<svg class="w-4 h-4 text-blue-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
 							</svg>
-							<span>Plan changes take effect immediately with automated proration credited toward the next billing cycle.</span>
+							<span>{ i18n.T(lang, "superadmin.subscriptions.prorationNotice") }</span>
 						</div>
 
 						<div class="pt-3 border-t border-white/10 flex justify-end gap-2">
@@ -406,13 +412,13 @@ templ Subscriptions(
 								@click="showChangePlanModal = false"
 								class="px-4 py-2 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer"
 							>
-								Cancel
+								{ i18n.T(lang, "common.cancel") }
 							</button>
 							<button
 								type="submit"
 								class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors shadow-lg cursor-pointer"
 							>
-								Confirm Plan Change
+								{ i18n.T(lang, "superadmin.subscriptions.confirmChange") }
 							</button>
 						</div>
 					</form>
@@ -428,12 +434,12 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 		<table class="w-full text-left text-xs font-sans min-w-[760px] whitespace-nowrap">
 			<thead class="bg-black/40 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
 				<tr>
-					<th class="px-4 py-3">Institution &amp; Subdomain</th>
-					<th class="px-3 py-3">Current Plan</th>
-					<th class="px-3 py-3">Cycle &amp; Rate</th>
-					<th class="px-3 py-3">Status</th>
-					<th class="px-4 py-3">Renewal Period</th>
-					<th class="px-3 py-3 text-right">Actions</th>
+					<th class="px-4 py-3">{ i18n.T(lang, "superadmin.subscriptions.colInstitution") }</th>
+					<th class="px-3 py-3">{ i18n.T(lang, "superadmin.subscriptions.colCurrentPlan") }</th>
+					<th class="px-3 py-3">{ i18n.T(lang, "superadmin.subscriptions.colCycleRate") }</th>
+					<th class="px-3 py-3">{ i18n.T(lang, "superadmin.subscriptions.colStatus") }</th>
+					<th class="px-4 py-3">{ i18n.T(lang, "superadmin.subscriptions.colRenewal") }</th>
+					<th class="px-3 py-3 text-right">{ i18n.T(lang, "superadmin.subscriptions.colActions") }</th>
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-white/5 bg-black/20 text-zinc-300">
@@ -444,8 +450,8 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 								<svg class="w-8 h-8 text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
 								</svg>
-								<p class="text-sm font-medium text-zinc-300">No subscriptions found</p>
-								<p class="text-xs text-zinc-500">Try adjusting your search query, status tab, or plan filter.</p>
+								<p class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "superadmin.subscriptions.noSubsFound") }</p>
+								<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.subscriptions.noSubsDesc") }</p>
 							</div>
 						</td>
 					</tr>
@@ -483,7 +489,7 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 						<td class="px-3 py-3.5">
 							@ui.Badge(sub.Status, statusVariant)
 							if sub.FailedPaymentAttempts > 0 {
-								<span class="ml-1 text-[10px] text-amber-400 font-mono">({ fmt.Sprintf("%d fail", sub.FailedPaymentAttempts) })</span>
+								<span class="ml-1 text-[10px] text-amber-400 font-mono">({ fmt.Sprintf("%d %s", sub.FailedPaymentAttempts, i18n.T(lang, "superadmin.subscriptions.failedAttempts")) })</span>
 							}
 						</td>
 						<!-- Renewal Date -->
@@ -491,7 +497,7 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 							if !sub.CurrentPeriodEnd.IsZero() {
 								{ platforminfo.FormatDate(sub.CurrentPeriodEnd) }
 								if sub.CancelAtPeriodEnd {
-									<span class="text-rose-400 text-[10px] block font-sans">Cancels at end</span>
+									<span class="text-rose-400 text-[10px] block font-sans">{ i18n.T(lang, "superadmin.subscriptions.cancelsAtEnd") }</span>
 								}
 							} else {
 								<span class="text-zinc-500">N/A</span>
@@ -516,10 +522,10 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 										hx-post={ fmt.Sprintf("/superadmin/subscriptions/%s/cancel", sub.ID) }
 										hx-target="#subscriptions-table-container"
 										hx-include="#sub-search-input, #sub-status-filter, #sub-plan-filter"
-										hx-confirm={ fmt.Sprintf("Cancel subscription for %s?", sub.SchoolName) }
+										hx-confirm={ fmt.Sprintf(i18n.T(lang, "superadmin.subscriptions.confirmCancel"), sub.SchoolName) }
 										class="px-2.5 py-1 bg-zinc-900 hover:bg-rose-950/40 text-zinc-400 hover:text-rose-400 rounded-lg text-xs font-semibold border border-white/10 hover:border-rose-500/30 transition-colors cursor-pointer"
 									>
-										Cancel
+										{ i18n.T(lang, "common.cancel") }
 									</button>
 								}
 							</div>
@@ -540,6 +546,6 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 		Target:     "#subscriptions-table-container",
 		Indicator:  "#subscriptions-table-spinner",
 		Include:    "#sub-search-input, #sub-status-filter, #sub-plan-filter",
-		ItemLabel:  "schools",
+		ItemLabel:  i18n.T(lang, "superadmin.subscriptions.schoolsLabel"),
 	})
 }
