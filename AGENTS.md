@@ -1,21 +1,6 @@
 # Autonomous Engineering Pipeline (Developer ➔ Team Lead ➔ Tester)
 
-Whenever tasked with developing, implementing, modifying, or refactoring features in this codebase, the agent must **automatically and autonomously execute the following 3-stage lifecycle in sequence** before concluding any task:
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        AUTONOMOUS 3-STAGE LIFECYCLE                     │
-├─────────────────────────┬─────────────────────────┬────────────────────┤
-│   STAGE 1: DEVELOPER    │   STAGE 2: TEAM LEAD    │  STAGE 3: TESTER   │
-│  (senior-go-developer)  │ (senior-team-lead-...)  │(senior-test-eng...)│
-├─────────────────────────┼─────────────────────────┼────────────────────┤
-│ • Clean Architecture    │ • Architectural Review  │ • Unit Tests       │
-│ • Domain & DTOs         │ • Multi-Tenancy Audit   │ • Testcontainers   │
-│ • Swagger Specs         │ • Security / JWT Audit  │ • Race Detection   │
-│ • Explicit Types        │ • Resilience / Timeouts │ • 100% Pass Gate   │
-│ • Context Timeouts      │ • Auto-Fix Violations   │ • Verification Log │
-└─────────────────────────┴─────────────────────────┴────────────────────┘
-```
+Whenever tasked with developing, implementing, modifying, or refactoring features in this codebase, the agent must **automatically and autonomously execute the following 3-stage lifecycle in sequence** before concluding any task.
 
 ---
 

@@ -2,6 +2,7 @@ package middleware_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,11 @@ import (
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
+func localOrEmpty(c *fiber.Ctx, key string) string {
+	value, _ := c.Locals(key).(string)
+	return value
+}
+
 func TestRequireServiceToken(t *testing.T) {
 	const secret = "middleware-test-internal-secret-0123456789"
 	app := fiber.New()
@@ -19,15 +25,20 @@ func TestRequireServiceToken(t *testing.T) {
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals("user_id", "kc-mallory")
 		c.Locals("user_role", "SCHOOL_ADMIN")
+		c.Locals(middleware.LocalUserRoles, []string{"SCHOOL_ADMIN"})
+		c.Locals(middleware.LocalCustomPermissions, []string{"finance.invoicing"})
 		c.Locals("tenant_id", c.Get("X-Tenant-ID"))
 		return c.Next()
 	})
 	app.Get("/internal/x", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "member-service")), func(c *fiber.Ctx) error {
-		userID, _ := c.Locals("user_id").(string)
-		role, _ := c.Locals("user_role").(string)
-		tenantID, _ := c.Locals("tenant_id").(string)
-		caller, _ := c.Locals("service_caller").(string)
-		return c.JSON(map[string]string{"user_id": userID, "user_role": role, "tenant_id": tenantID, "caller": caller})
+		return c.JSON(map[string]string{
+			"user_id":     middleware.UserID(c),
+			"user_role":   string(middleware.UserRole(c)),
+			"tenant_id":   middleware.TenantID(c),
+			"caller":      localOrEmpty(c, middleware.LocalServiceCaller),
+			"roles":       fmt.Sprint(c.Locals(middleware.LocalUserRoles)),
+			"permissions": fmt.Sprint(len(middleware.CustomPermissions(c))),
+		})
 	})
 
 	token, err := servicetoken.NewSigner(secret, "assessment-service").Sign("member-service", "tenant-a")
@@ -47,7 +58,10 @@ func TestRequireServiceToken(t *testing.T) {
 			name:       "valid token sets the tenant and caller and clears the user",
 			headers:    map[string]string{servicetoken.Header: token, "X-Tenant-ID": "tenant-b"},
 			wantStatus: 200,
-			want:       map[string]string{"user_id": "", "user_role": "", "tenant_id": "tenant-a", "caller": "assessment-service"},
+			want: map[string]string{
+				"user_id": "", "user_role": "", "tenant_id": "tenant-a", "caller": "assessment-service",
+				"roles": "<nil>", "permissions": "0",
+			},
 		},
 	}
 	for _, tt := range tests {

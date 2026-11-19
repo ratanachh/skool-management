@@ -165,12 +165,15 @@ func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants [post]
 func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	var dto service.RegisterTenantDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	tenant, err := h.svc.RegisterTenant(c.UserContext(), dto)
+	tenant, err := h.svc.RegisterTenant(ctx, dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -191,11 +194,14 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants [get]
 func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	status := domain.TenantStatus(c.Query("status"))
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
 
-	list, total, err := h.svc.ListTenants(c.UserContext(), status, page, pageSize)
+	list, total, err := h.svc.ListTenants(ctx, status, page, pageSize)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -214,11 +220,14 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse
 // @Router       /tenants/{id} [get]
 func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	id := c.Params("id")
 	if !canAccessTenant(c, id) {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	}
-	tenant, err := h.svc.GetTenantByID(c.UserContext(), id)
+	tenant, err := h.svc.GetTenantByID(ctx, id)
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	}
@@ -235,8 +244,11 @@ func (h *TenantHandler) GetTenantByID(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse
 // @Router       /tenants/public/{subdomain} [get]
 func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	subdomain := c.Params("subdomain")
-	tenant, err := h.svc.GetTenantBySubdomain(c.UserContext(), subdomain)
+	tenant, err := h.svc.GetTenantBySubdomain(ctx, subdomain)
 	if err != nil {
 		return response.Error(c, fiber.StatusNotFound, "School subdomain not found")
 	}
@@ -259,6 +271,9 @@ func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/status [patch]
 func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	id := c.Params("id")
 	var body struct {
 		Status string `json:"status"`
@@ -267,7 +282,7 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Status field is required")
 	}
 
-	updated, err := h.svc.UpdateTenantStatus(c.UserContext(), id, domain.TenantStatus(body.Status))
+	updated, err := h.svc.UpdateTenantStatus(ctx, id, domain.TenantStatus(body.Status))
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -290,6 +305,9 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/onboarding [post]
 func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	id := c.Params("id")
 	if !canAccessTenant(c, id) {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
@@ -299,7 +317,7 @@ func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid payload")
 	}
 
-	updated, err := h.svc.CompleteOnboardingStep(c.UserContext(), id, domain.OnboardingStep(dto.Step))
+	updated, err := h.svc.CompleteOnboardingStep(ctx, id, domain.OnboardingStep(dto.Step))
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

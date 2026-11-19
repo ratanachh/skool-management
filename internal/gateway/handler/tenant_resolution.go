@@ -34,23 +34,37 @@ type TenantIDResolver interface {
 	ResolveTenantID(ctx context.Context, subdomain string) (string, bool)
 }
 
+// localTenantVerified marks a tenant ID the gateway confirmed against the tenant database (it is
+// the subdomain's tenant), as opposed to one the client merely named in X-Tenant-ID.
+const localTenantVerified = "gateway_tenant_verified"
+
 // TenantResolutionMiddleware resolves the tenant from an explicit X-Tenant-ID header or, failing
 // that, from the request subdomain via the supplied resolver (nil disables subdomain lookup).
+//
+// An explicit X-Tenant-ID is only a claim. It is marked verified when it matches the tenant its
+// subdomain resolves to; NewAuthMiddleware drops an unverified one on public routes, where no
+// token vouches for the caller (see tenantVerified).
 func TenantResolutionMiddleware(resolver TenantIDResolver) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		// Check X-Tenant-ID header first (explicit)
-		tenantID := c.Get("X-Tenant-ID")
+		explicitID := c.Get("X-Tenant-ID")
 		subdomain := c.Get("X-Tenant-Subdomain")
 
 		if subdomain == "" {
 			subdomain = ExtractSubdomain(c.Hostname())
 		}
 
-		if tenantID == "" && subdomain != "" && resolver != nil {
-			if resolvedID, found := resolver.ResolveTenantID(c.UserContext(), subdomain); found {
-				tenantID = resolvedID
+		resolvedID := ""
+		if subdomain != "" && resolver != nil {
+			if id, found := resolver.ResolveTenantID(c.UserContext(), subdomain); found {
+				resolvedID = id
 			}
 		}
+
+		tenantID := explicitID
+		if tenantID == "" {
+			tenantID = resolvedID
+		}
+		c.Locals(localTenantVerified, resolvedID != "" && tenantID == resolvedID)
 
 		if tenantID != "" {
 			c.Locals(middleware.LocalTenantID, tenantID)
@@ -63,4 +77,18 @@ func TenantResolutionMiddleware(resolver TenantIDResolver) fiber.Handler {
 
 		return c.Next()
 	}
+}
+
+// tenantVerified reports whether TenantResolutionMiddleware confirmed the request's tenant ID
+// against its subdomain.
+func tenantVerified(c *fiber.Ctx) bool {
+	verified, _ := c.Locals(localTenantVerified).(bool)
+	return verified
+}
+
+// dropClientTenantID removes a tenant ID the client named but nothing verified, so it is neither
+// signed into the identity assertion nor forwarded.
+func dropClientTenantID(c *fiber.Ctx) {
+	c.Locals(middleware.LocalTenantID, nil)
+	c.Request().Header.Del("X-Tenant-ID")
 }

@@ -22,10 +22,13 @@ func RequireServiceToken(verifier ServiceTokenVerifier) fiber.Handler {
 		if err != nil {
 			return response.Error(c, fiber.StatusUnauthorized, "Unauthorized: valid service token required")
 		}
-		for _, key := range []string{"user_id", "user_role", "user_email", "user_name", "tenant_subdomain"} {
+		for _, key := range []string{
+			LocalUserID, LocalUserRole, LocalUserRoles, LocalUserEmail, LocalUserName,
+			LocalCustomPermissions, LocalTenantSubdomain,
+		} {
 			c.Locals(key, nil)
 		}
-		c.Locals("tenant_id", claims.TenantID)
+		c.Locals(LocalTenantID, claims.TenantID)
 		c.Locals(LocalServiceCaller, claims.Subject)
 		return c.Next()
 	}

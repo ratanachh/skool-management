@@ -18,6 +18,12 @@ func NewAuthMiddleware(auth *service.AuthService) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		path := c.Path()
 		if middleware.IsPublicRoute(path) {
+			// No token vouches for an anonymous caller, so a client-named tenant ID is kept only
+			// when it is the tenant of the request's subdomain. Otherwise the gateway would sign
+			// any UUID into the identity assertion, skipping the existence check on the subdomain.
+			if !tenantVerified(c) {
+				dropClientTenantID(c)
+			}
 			return c.Next()
 		}
 

@@ -161,7 +161,10 @@ func (h *PlatformHandler) GetSMTPForDelivery(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /platform/analytics [get]
 func (h *PlatformHandler) GetDashboard(c *fiber.Ctx) error {
-	dashboard, err := h.svc.GetPlatformDashboard(c.UserContext())
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	dashboard, err := h.svc.GetPlatformDashboard(ctx)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -182,10 +185,13 @@ func (h *PlatformHandler) GetDashboard(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /platform/activities [get]
 func (h *PlatformHandler) ListActivities(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
 
-	events, total, err := h.svc.ListActivities(c.UserContext(), page, pageSize)
+	events, total, err := h.svc.ListActivities(ctx, page, pageSize)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -204,7 +210,10 @@ func (h *PlatformHandler) ListActivities(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /platform/settings [get]
 func (h *PlatformHandler) GetSettings(c *fiber.Ctx) error {
-	settings, err := h.svc.GetSettings(c.UserContext())
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	settings, err := h.svc.GetSettings(ctx)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -263,6 +272,9 @@ func (h *PlatformHandler) UpdateSettings(c *fiber.Ctx) error {
 // @Failure      409 {object} response.APIResponse
 // @Router       /platform/maintenance [patch]
 func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	var dto service.ToggleMaintenanceDTO
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid maintenance payload")
@@ -274,7 +286,7 @@ func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 		operatorName = "Super Administrator"
 	}
 
-	maint, err := h.svc.ToggleMaintenanceMode(c.UserContext(), dto, operatorID, operatorName)
+	maint, err := h.svc.ToggleMaintenanceMode(ctx, dto, operatorID, operatorName)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -290,7 +302,10 @@ func (h *PlatformHandler) ToggleMaintenance(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /platform/maintenance/status [get]
 func (h *PlatformHandler) GetMaintenanceStatus(c *fiber.Ctx) error {
-	status, err := h.svc.GetMaintenanceStatus(c.UserContext())
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	status, err := h.svc.GetMaintenanceStatus(ctx)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}

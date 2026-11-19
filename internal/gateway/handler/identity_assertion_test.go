@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -14,6 +15,17 @@ import (
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
+
+// subdomainResolver is a fixed subdomain -> tenant ID table standing in for tenant-service.
+type subdomainResolver map[string]string
+
+func (r subdomainResolver) ResolveTenantID(_ context.Context, subdomain string) (string, bool) {
+	id, ok := r[subdomain]
+	return id, ok
+}
+
+// testTenants is the tenant database seen by newAssertingGateway.
+var testTenants = subdomainResolver{"greenwood": "tenant-greenwood", "oakridge": "tenant-oakridge"}
 
 // newAssertingGateway wires tenant resolution, the auth middleware and the proxy as the real
 // gateway does, in front of a fake member-service that records the assertion it receives.
@@ -30,7 +42,7 @@ func newAssertingGateway(t *testing.T, claims *iamclaims.TokenClaims) (*fiber.Ap
 	cfg.Services.MemberService.URL = member.URL
 	routing := service.NewRoutingService(cfg)
 	app := fiber.New()
-	app.Use(handler.TenantResolutionMiddleware(nil))
+	app.Use(handler.TenantResolutionMiddleware(testTenants))
 	api := app.Group("/api/v1")
 	api.Use(handler.NewAuthMiddleware(service.NewAuthService(validator{claims: claims})))
 	handler.RegisterProxyRoutes(api, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
@@ -84,9 +96,38 @@ func TestProxyForwardsSignedIdentity(t *testing.T) {
 			wantUser: "kc-sarah", wantTenant: "tenant-greenwood",
 		},
 		{
-			name: "anonymous public request with a tenant gets a tenant-only assertion",
-			path: "/api/v1/admissions/public/apply", headers: map[string]string{"X-Tenant-ID": "tenant-greenwood"},
+			name:   "a super admin may pick a tenant other than the subdomain's",
+			claims: superAdmin, path: "/api/v1/students",
+			headers:  map[string]string{"Authorization": "Bearer x", "X-Tenant-ID": "tenant-picked", "X-Tenant-Subdomain": "greenwood"},
+			wantUser: "kc-root", wantTenant: "tenant-picked",
+		},
+		{
+			name: "anonymous public request gets its subdomain's tenant",
+			path: "/api/v1/admissions/public/apply", headers: map[string]string{"X-Tenant-Subdomain": "greenwood"},
 			wantTenant: "tenant-greenwood",
+		},
+		{
+			name:       "anonymous public request keeps a tenant ID that matches its subdomain",
+			path:       "/api/v1/admissions/public/apply",
+			headers:    map[string]string{"X-Tenant-ID": "tenant-greenwood", "X-Tenant-Subdomain": "greenwood"},
+			wantTenant: "tenant-greenwood",
+		},
+		{
+			name: "anonymous public request cannot name a tenant without a subdomain",
+			path: "/api/v1/admissions/public/apply", headers: map[string]string{"X-Tenant-ID": "tenant-greenwood"},
+			wantTenant: "",
+		},
+		{
+			name:       "anonymous public request cannot name another subdomain's tenant",
+			path:       "/api/v1/admissions/public/apply",
+			headers:    map[string]string{"X-Tenant-ID": "tenant-oakridge", "X-Tenant-Subdomain": "greenwood"},
+			wantTenant: "",
+		},
+		{
+			name:       "anonymous public request cannot name a tenant on an unknown subdomain",
+			path:       "/api/v1/admissions/public/apply",
+			headers:    map[string]string{"X-Tenant-ID": "tenant-suspended", "X-Tenant-Subdomain": "closed-school"},
+			wantTenant: "",
 		},
 		{
 			name: "anonymous public request without a tenant only reports its address",

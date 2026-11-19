@@ -63,6 +63,9 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login [post]
 func (h *AuthHandler) Login(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	var req service.LoginRequestDTO
 	if err := c.BodyParser(&req); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
@@ -71,7 +74,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	ipAddress := middleware.ClientIP(c)
 	userAgent := c.Get("User-Agent")
 
-	resp, err := h.svc.LoginWithDirectGrant(c.UserContext(), req, ipAddress, userAgent)
+	resp, err := h.svc.LoginWithDirectGrant(ctx, req, ipAddress, userAgent)
 	switch {
 	case err == nil:
 		return response.Success(c, resp)
@@ -102,12 +105,15 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	var dto service.RefreshTokenDTO
 	if err := c.BodyParser(&dto); err != nil || dto.RefreshToken == "" {
 		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
 	}
 
-	resp, err := h.svc.RefreshToken(c.UserContext(), dto.RefreshToken)
+	resp, err := h.svc.RefreshToken(ctx, dto.RefreshToken)
 	if err != nil {
 		return response.FromError(c, fiber.StatusUnauthorized, err)
 	}
@@ -130,6 +136,9 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/users [post]
 func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	operatorID := middleware.UserID(c)
 	if operatorID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to provision users")
@@ -154,7 +163,7 @@ func (h *AuthHandler) ProvisionUser(c *fiber.Ctx) error {
 		dto.Permissions = nil
 	}
 
-	user, err := h.svc.ProvisionUser(c.UserContext(), dto, operatorID)
+	user, err := h.svc.ProvisionUser(ctx, dto, operatorID)
 	if err != nil {
 		if errors.Is(err, domain.ErrPermissionDenied) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to provision users")
@@ -210,6 +219,9 @@ func (h *AuthHandler) GetCurrentUser(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/users/{id}/permissions [post]
 func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	operatorID := middleware.UserID(c)
 	if operatorID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to grant permissions")
@@ -223,7 +235,7 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 
 	// Anyone but a super admin may only grant what they hold themselves, to users of their own school.
 	if middleware.UserRole(c) != rbac.RoleSuperAdmin {
-		target, err := h.svc.GetUserByID(c.UserContext(), id)
+		target, err := h.svc.GetUserByID(ctx, id)
 		if err != nil || target.TenantID == "" || target.TenantID != middleware.TenantID(c) {
 			return response.Error(c, fiber.StatusNotFound, "User not found")
 		}
@@ -234,7 +246,7 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 		}
 	}
 
-	updated, err := h.svc.GrantCustomPermissions(c.UserContext(), id, dto.Permissions, operatorID)
+	updated, err := h.svc.GrantCustomPermissions(ctx, id, dto.Permissions, operatorID)
 	if err != nil {
 		if errors.Is(err, domain.ErrPermissionDenied) {
 			return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient privileges to grant custom permissions")
@@ -259,6 +271,9 @@ func (h *AuthHandler) GrantPermissions(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/audit-logs [get]
 func (h *AuthHandler) GetAuditLogs(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
 	userID := middleware.UserID(c)
 	if userID == "" {
 		return response.Error(c, fiber.StatusUnauthorized, "Authentication required to query audit trails")
@@ -281,7 +296,7 @@ func (h *AuthHandler) GetAuditLogs(c *fiber.Ctx) error {
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
 
-	logs, total, err := h.svc.GetAuditLogs(c.UserContext(), tenantID, page, pageSize)
+	logs, total, err := h.svc.GetAuditLogs(ctx, tenantID, page, pageSize)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
