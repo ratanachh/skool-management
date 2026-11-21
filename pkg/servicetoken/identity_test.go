@@ -108,7 +108,7 @@ func TestIdentityAssertion_ServiceVerifierRejectsAssertions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := servicetoken.NewVerifier(secret, "member-service").Verify(token); !errors.Is(err, servicetoken.ErrInvalidToken) {
+	if _, err := servicetokentest.ServiceVerifier("member-service", servicetoken.GatewaySubject).Verify(token); !errors.Is(err, servicetoken.ErrInvalidToken) {
 		t.Fatalf("service-token Verify of an EdDSA assertion: error = %v, want ErrInvalidToken", err)
 	}
 }

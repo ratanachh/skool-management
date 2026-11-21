@@ -19,7 +19,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/secretbox"
-	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -32,7 +32,6 @@ func TestSchoolSecurityOverride_ChangesEnforcementForThatSchoolOnly(t *testing.T
 	const (
 		strictSchool = "school-strict"
 		otherSchool  = "school-other"
-		secret       = "security-chain-test-secret-0123456789abcdef"
 	)
 	ctx := context.Background()
 	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
@@ -65,7 +64,7 @@ func TestSchoolSecurityOverride_ChangesEnforcementForThatSchoolOnly(t *testing.T
 	}
 
 	tenantService := fiber.New()
-	internal := tenantService.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "tenant-service")))
+	internal := tenantService.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service")))
 	platformHandler.NewPlatformHandler(platform).RegisterInternalRoutes(internal)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -73,7 +72,7 @@ func TestSchoolSecurityOverride_ChangesEnforcementForThatSchoolOnly(t *testing.T
 	}
 	go func() { _ = tenantService.Listener(listener) }()
 	defer func() { _ = tenantService.Shutdown() }()
-	client := platformclient.NewClient("http://"+listener.Addr().String(), servicetoken.NewSigner(secret, "auth-service"))
+	client := platformclient.NewClient("http://"+listener.Addr().String(), servicetokentest.ServiceSigner("auth-service"))
 
 	tests := []struct {
 		school       string

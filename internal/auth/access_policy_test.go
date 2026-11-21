@@ -80,10 +80,12 @@ type policyFixture struct {
 func newPolicyFixture(t *testing.T, policies tenantclient.Policies) *policyFixture {
 	t.Helper()
 	f := &policyFixture{
-		passwordFixture: newPasswordFixture(t, &config.Config{Internal: config.InternalConfig{ServiceSecret: "policy-test-secret"}}),
-		policies:        &fakePolicies{policies: policies},
-		guardians:       &fakeGuardians{},
-		mail:            &fakeMailer{sent: make(chan mailer.Message, 4), tenants: make(chan string, 4)},
+		passwordFixture: newPasswordFixture(t, &config.Config{
+			Auth: config.AuthConfig{SealingKey: "policy-test-auth-sealing-key"},
+		}),
+		policies:  &fakePolicies{policies: policies},
+		guardians: &fakeGuardians{},
+		mail:      &fakeMailer{sent: make(chan mailer.Message, 4), tenants: make(chan string, 4)},
 	}
 	f.svc.UseAccessPolicies(f.policies, f.guardians, f.mail)
 	return f
@@ -242,7 +244,11 @@ func TestMFALogin_RejectsForgedChallenges(t *testing.T) {
 	}
 
 	other := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
-	other.svc = service.NewAuthServiceWithClient(&config.Config{Internal: config.InternalConfig{ServiceSecret: "another-secret"}}, f.idp, testTokenVerifier{}, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
+	// A different sealing key: the challenge is keyed with auth-service's own key, so nothing but
+	// that key can open or forge it.
+	other.svc = service.NewAuthServiceWithClient(&config.Config{
+		Auth: config.AuthConfig{SealingKey: "another-auth-sealing-key"},
+	}, f.idp, testTokenVerifier{}, f.users, f.audits, &mockTxRunner{repo: f.users}, f.outbox)
 
 	tests := map[string]string{"empty": "", "garbage": "not-a-token", "tampered": real[:middle] + string(flipped) + real[middle+1:]}
 	for name, challenge := range tests {

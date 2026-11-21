@@ -1,6 +1,6 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint identity-keys openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
 
 GOLANGCI_LINT_VERSION = v2.15.0
 
@@ -27,6 +27,9 @@ lint:
 
 identity-keys:
 	@go run ./cmd/identity-keygen
+
+service-keys:
+	@go run ./cmd/service-keygen
 
 tidy:
 	@echo "==> Resolving and downloading Go dependencies..."

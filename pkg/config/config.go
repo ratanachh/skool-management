@@ -3,6 +3,8 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,10 +33,15 @@ type Config struct {
 
 // InternalConfig configures authentication between internal services (see pkg/servicetoken).
 type InternalConfig struct {
-	// ServiceSecret signs and verifies the tokens services send each other (env
-	// INTERNAL_SERVICE_SECRET). The gateway and every service must share the same value, at least
-	// servicetoken.MinSecretLength characters.
-	ServiceSecret string `mapstructure:"service_secret"`
+	// ServiceTokenKey is this service's own private key for the tokens it sends when calling another
+	// service's /internal routes (env SERVICE_TOKEN_KEY_<SERVICE>, e.g. SERVICE_TOKEN_KEY_AUTH_SERVICE):
+	// base64 of an Ed25519 seed. Only services in servicetoken.Callers need one, and each holds only
+	// its own.
+	ServiceTokenKey string `mapstructure:"-"`
+	// ServiceTokenPublicKeys are the calling services' public keys (env SERVICE_TOKEN_PUBLIC_KEYS):
+	// comma-separated "service=base64-key". A service that serves /internal routes needs one for each
+	// caller servicetoken.AllowedCallers lets in. Public, so the same value can go to every service.
+	ServiceTokenPublicKeys string `mapstructure:"service_token_public_keys"`
 	// GatewayIdentityPrivateKey signs the gateway's identity assertions (env
 	// GATEWAY_IDENTITY_PRIVATE_KEY): base64 of an Ed25519 seed. Only api-gateway may have it.
 	GatewayIdentityPrivateKey string `mapstructure:"gateway_identity_private_key"`
@@ -53,7 +60,15 @@ type AuthConfig struct {
 	// AUTH_LOGIN_HINT_SECRET). If empty, a random per-process secret is used, so links stop
 	// pre-filling after a restart.
 	LoginHintSecret string `mapstructure:"login_hint_secret"`
+	// SealingKey encrypts the short-lived tokens auth-service hands a client and takes back later
+	// (MFA login challenges, parent self-registration) (env AUTH_SEALING_KEY). Only auth-service has
+	// it: keyed with the secret every service shares, any service could forge them. Its replicas must
+	// share the value, at least MinAuthSealingKeyLength characters. Changing it voids tokens in flight.
+	SealingKey string `mapstructure:"sealing_key"`
 }
+
+// MinAuthSealingKeyLength is the shortest AUTH_SEALING_KEY accepted (256 bits when random).
+const MinAuthSealingKeyLength = 32
 
 // WebConfig locates the end-user web client, for links in emails (password reset, sign in).
 type WebConfig struct {
@@ -299,7 +314,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("zitadel.machine_key_path", "ZITADEL_MACHINE_KEY_PATH")
 	_ = v.BindEnv("zitadel.host_header", "ZITADEL_HOST_HEADER")
 	_ = v.BindEnv("zitadel.issuer", "ZITADEL_ISSUER")
-	_ = v.BindEnv("internal.service_secret", "INTERNAL_SERVICE_SECRET")
+	_ = v.BindEnv("internal.service_token_public_keys", "SERVICE_TOKEN_PUBLIC_KEYS")
 	_ = v.BindEnv("internal.gateway_identity_private_key", "GATEWAY_IDENTITY_PRIVATE_KEY")
 	_ = v.BindEnv("internal.gateway_identity_public_key", "GATEWAY_IDENTITY_PUBLIC_KEY")
 	_ = v.BindEnv("internal.settings_encryption_key", "SETTINGS_ENCRYPTION_KEY")
@@ -350,6 +365,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 
 	// Storage Defaults
 	v.SetDefault("auth.login_hint_secret", "")
+	v.SetDefault("auth.sealing_key", "")
 	v.SetDefault("web.base_url", "http://localhost:3000")
 	v.SetDefault("web.allowed_origins", "")
 
@@ -396,6 +412,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal configuration: %w", err)
 	}
+
+	// Each service reads only its own service-token key, so one shared .env can hold them all locally.
+	cfg.Internal.ServiceTokenKey = os.Getenv(servicetoken.PrivateKeyEnv(serviceName))
 
 	// Service-specific port and database URL overrides helper
 	switch serviceName {
@@ -514,17 +533,19 @@ func (c *Config) Validate(serviceName ...string) error {
 		}
 	}
 
-	// Services call each other's /internal routes with tokens signed by the shared secret
+	// Services call each other's /internal routes with tokens signed by their own Ed25519 keys
 	// (pkg/memberclient, pkg/tenantclient, pkg/platformclient). The gateway signs an identity
-	// assertion for every request it proxies with its own Ed25519 key, and each service verifies
-	// it with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
+	// assertion for every request it proxies with its identity key, and each service verifies it
+	// with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
 	switch sName {
 	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
 		"assessment-service", "notification-service", "finance-service":
-		if len(c.Internal.ServiceSecret) < servicetoken.MinSecretLength {
-			missing = append(missing, fmt.Sprintf("internal.service_secret (INTERNAL_SERVICE_SECRET) is required and must be at least %d characters", servicetoken.MinSecretLength))
-		}
 		missing = append(missing, c.identityKeyProblems(sName)...)
+		missing = append(missing, c.serviceTokenKeyProblems(sName)...)
+	}
+
+	if sName == "auth-service" && len(c.Auth.SealingKey) < MinAuthSealingKeyLength {
+		missing = append(missing, fmt.Sprintf("auth.sealing_key (AUTH_SEALING_KEY) is required and must be at least %d characters", MinAuthSealingKeyLength))
 	}
 
 	if sName == "tenant-service" && len(c.Internal.SettingsEncryptionKey) < secretbox.MinKeyLength {
@@ -576,12 +597,76 @@ func (c *Config) usesDevIdentityKey() bool {
 	return err == nil && public.Equal(private.Public())
 }
 
+// serviceTokenKeyProblems checks the service-token keys a service needs: its own private key if it
+// calls another service (servicetoken.Callers), and the public key of every caller
+// servicetoken.AllowedCallers lets in if it serves /internal routes.
+func (c *Config) serviceTokenKeyProblems(service string) []string {
+	var problems []string
+	if servicetoken.IsCaller(service) {
+		if _, err := servicetoken.ParsePrivateKey(c.Internal.ServiceTokenKey); err != nil {
+			problems = append(problems, fmt.Sprintf("%s is required: base64 of a 32-byte Ed25519 seed (%v)", servicetoken.PrivateKeyEnv(service), err))
+		}
+	}
+	callers := servicetoken.AllowedCallers[service]
+	if len(callers) == 0 {
+		return problems
+	}
+	keys, err := servicetoken.ParsePublicKeys(c.Internal.ServiceTokenPublicKeys)
+	if err != nil {
+		return append(problems, fmt.Sprintf("internal.service_token_public_keys (SERVICE_TOKEN_PUBLIC_KEYS) is invalid: %v", err))
+	}
+	for _, caller := range callers {
+		if _, ok := keys[caller]; !ok {
+			problems = append(problems, fmt.Sprintf("internal.service_token_public_keys (SERVICE_TOKEN_PUBLIC_KEYS) needs a key for %s, which calls %s", caller, service))
+		}
+	}
+	return problems
+}
+
+// DevServiceTokenPublicKeys are the public halves of the development service-token key pairs
+// committed in deployments/docker-compose.yml and .env.example. Production refuses them.
+var DevServiceTokenPublicKeys = map[string]string{
+	"api-gateway":          "chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=",
+	"auth-service":         "FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=",
+	"tenant-service":       "OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=",
+	"notification-service": "0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=",
+	"assessment-service":   "Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=",
+	"finance-service":      "qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=",
+}
+
+// usesDevServiceTokenKey reports whether this service's own service-token key, or any caller key
+// it trusts, is a committed development key.
+func (c *Config) usesDevServiceTokenKey() bool {
+	isDev := func(public ed25519.PublicKey) bool {
+		encoded := base64.StdEncoding.EncodeToString(public)
+		for _, dev := range DevServiceTokenPublicKeys {
+			if encoded == dev {
+				return true
+			}
+		}
+		return false
+	}
+	if private, err := servicetoken.ParsePrivateKey(c.Internal.ServiceTokenKey); err == nil && isDev(private.Public().(ed25519.PublicKey)) {
+		return true
+	}
+	keys, err := servicetoken.ParsePublicKeys(c.Internal.ServiceTokenPublicKeys)
+	if err != nil {
+		return false
+	}
+	for _, key := range keys {
+		if isDev(key) {
+			return true
+		}
+	}
+	return false
+}
+
 // productionProblems lists settings that work on a developer's machine but must not reach production:
 // values that are public in this repository, and defaults that assume everything runs on localhost.
 func (c *Config) productionProblems(service string) []string {
 	var problems []string
-	if strings.Contains(c.Internal.ServiceSecret, "dev-only") {
-		problems = append(problems, "internal.service_secret (INTERNAL_SERVICE_SECRET) is still the development value")
+	if c.usesDevServiceTokenKey() {
+		problems = append(problems, "a service-token key (SERVICE_TOKEN_KEY_*, SERVICE_TOKEN_PUBLIC_KEYS) is still a development key; run `make service-keys`")
 	}
 	if strings.Contains(c.Database.URL, ":postgrespassword@") {
 		problems = append(problems, "database URL uses the development password")
@@ -614,6 +699,9 @@ func (c *Config) productionProblems(service string) []string {
 	case "auth-service":
 		if c.Auth.LoginHintSecret == "" || strings.Contains(c.Auth.LoginHintSecret, "dev-only") {
 			problems = append(problems, "auth.login_hint_secret (AUTH_LOGIN_HINT_SECRET) must be set to a real secret")
+		}
+		if strings.Contains(c.Auth.SealingKey, "dev-only") {
+			problems = append(problems, "auth.sealing_key (AUTH_SEALING_KEY) is still the development value")
 		}
 		if strings.Contains(c.Web.BaseURL, "localhost") {
 			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")

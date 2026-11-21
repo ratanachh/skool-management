@@ -862,10 +862,11 @@ func (s *AuthService) GetUserProfile(ctx context.Context, identifier string) (*d
 	return nil, domain.ErrUserNotFound
 }
 
-// mustNewTokenSealer keys sealed tokens with the internal service secret, which replicas share. It only
-// fails if the OS RNG does, in which case nothing else here would be safe either.
+// mustNewTokenSealer keys sealed tokens with auth-service's own sealing key (AUTH_SEALING_KEY), which
+// its replicas share and no other service holds. It only fails if the OS RNG does, in which case
+// nothing else here would be safe either.
 func mustNewTokenSealer(cfg *config.Config) *tokenSealer {
-	sealer, err := newTokenSealer(cfg.Internal.ServiceSecret)
+	sealer, err := newTokenSealer(cfg.Auth.SealingKey)
 	if err != nil {
 		panic(err)
 	}

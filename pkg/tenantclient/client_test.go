@@ -12,10 +12,9 @@ import (
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/internalhttp"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
-
-const testSecret = "tenantclient-test-secret-0123456789"
 
 func TestGetPolicies(t *testing.T) {
 	tests := []struct {
@@ -32,7 +31,7 @@ func TestGetPolicies(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			verifier := servicetoken.NewVerifier(testSecret, "tenant-service")
+			verifier := servicetokentest.ServiceVerifier("tenant-service", "auth-service")
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/api/v1/internal/tenant/policies" {
 					t.Errorf("path = %s", r.URL.Path)
@@ -46,7 +45,7 @@ func TestGetPolicies(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			got, err := tenantclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service")).GetPolicies(context.Background(), "t-1")
+			got, err := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetPolicies(context.Background(), "t-1")
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected an error, got %+v", got)
@@ -63,7 +62,7 @@ func TestGetPolicies(t *testing.T) {
 func TestGetPolicies_UnreachableIsAnError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()
-	if _, err := tenantclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service")).GetPolicies(context.Background(), "t-1"); err == nil {
+	if _, err := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetPolicies(context.Background(), "t-1"); err == nil {
 		t.Fatal("expected an error")
 	}
 }
@@ -80,7 +79,7 @@ func TestGetPolicies_RetriesThenFailsFast(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		got, err := tenantclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service")).GetPolicies(context.Background(), "t-1")
+		got, err := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetPolicies(context.Background(), "t-1")
 		if err != nil || !got.RequireStaff2FA {
 			t.Fatalf("got %+v, err = %v", got, err)
 		}
@@ -93,7 +92,7 @@ func TestGetPolicies_RetriesThenFailsFast(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		client := tenantclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service"), internalhttp.WithRetryDelays(), internalhttp.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 2, OpenTimeout: time.Hour}))
+		client := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service"), internalhttp.WithRetryDelays(), internalhttp.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 2, OpenTimeout: time.Hour}))
 		for range 5 {
 			if _, err := client.GetPolicies(context.Background(), "t-1"); !errors.Is(err, internalhttp.ErrUnavailable) {
 				t.Fatalf("err = %v, want it unavailable so a policy is never read as not required", err)
@@ -123,7 +122,7 @@ func TestGetPolicies_StallStaysWithinTheLoginBudget(t *testing.T) {
 	}()
 
 	start := time.Now()
-	_, err := tenantclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service")).GetPolicies(context.Background(), "t-1")
+	_, err := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetPolicies(context.Background(), "t-1")
 	if !errors.Is(err, internalhttp.ErrUnavailable) {
 		t.Errorf("err = %v", err)
 	}

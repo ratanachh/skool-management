@@ -16,8 +16,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
-const identityTestSecret = "identity-test-internal-service-secret-0123456789"
-
 // zitadelLikeToken is a bearer token shaped like a real Zitadel access token: a subject and
 // project roles, but no tenant, email or name.
 func zitadelLikeToken(userID string, role rbac.Role) string {
@@ -54,9 +52,9 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		TenantID: "tenant-greenwood-uuid-001", TenantSubdomain: "greenwood",
 	}
 	sarahToken := zitadelLikeToken("kc-sarah.teacher", rbac.RoleTeacher)
-	// A service token signed with the shared secret every service holds, naming the gateway: it
+	// A genuine service token from the gateway (its service-token key, not its identity key): it
 	// must never pass as an identity assertion.
-	serviceToken, err := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject).Sign("member-service", "tenant-greenwood-uuid-001")
+	serviceToken, err := servicetokentest.ServiceSigner(servicetoken.GatewaySubject).Sign("member-service", "tenant-greenwood-uuid-001")
 	if err != nil {
 		t.Fatal(err)
 	}

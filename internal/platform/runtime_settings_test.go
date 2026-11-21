@@ -22,6 +22,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -245,9 +246,8 @@ func TestSecurityPolicy_Validate(t *testing.T) {
 
 func TestInternalSettingsRoutes_LimitedToTheirReaders(t *testing.T) {
 	svc, _ := seededService(t)
-	const secret = "platform-internal-test-secret-0123456789abcdef"
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "tenant-service")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "api-gateway", "auth-service", "notification-service", "finance-service")))
 	handler.NewPlatformHandler(svc).RegisterInternalRoutes(internal)
 
 	tests := []struct {
@@ -261,7 +261,7 @@ func TestInternalSettingsRoutes_LimitedToTheirReaders(t *testing.T) {
 	}
 	for _, tt := range tests {
 		for _, caller := range []string{servicetoken.GatewaySubject, "auth-service", "notification-service", "finance-service"} {
-			token, err := servicetoken.NewSigner(secret, caller).Sign("tenant-service", rbac.PlatformTenantID)
+			token, err := servicetokentest.ServiceSigner(caller).Sign("tenant-service", rbac.PlatformTenantID)
 			if err != nil {
 				t.Fatal(err)
 			}

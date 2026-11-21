@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
@@ -27,9 +28,13 @@ func productionConfig(service string) *config.Config {
 	cfg.Zitadel.ProjectID = "p"
 	cfg.Zitadel.ClientID = "c"
 	cfg.Zitadel.RedirectURI = "https://x/cb"
-	cfg.Internal.ServiceSecret = validServiceSecret
+	if servicetoken.IsCaller(service) {
+		cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey(service)
+	}
+	cfg.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys(servicetoken.Callers()...)
 	cfg.Internal.SettingsEncryptionKey = validServiceSecret
 	cfg.Auth.LoginHintSecret = "a-real-login-hint-secret"
+	cfg.Auth.SealingKey = "a-real-auth-sealing-key-0123456789abcdef"
 	cfg.Storage.AccessKey, cfg.Storage.SecretKey = "real-access", "real-secret"
 	cfg.Proxy.TrustedProxies = "10.0.0.5"
 	cfg.Web.BaseURL = "https://app.example.com"
@@ -54,7 +59,10 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 			c.Internal.SettingsEncryptionKey = "dev-only-settings-encryption-key-change-me"
 		}, want: "SETTINGS_ENCRYPTION_KEY"},
 		{name: "the Zitadel SMTP override", service: "auth-service", change: func(c *config.Config) { c.Zitadel.SMTPHostOverride = "mailpit:1025" }, want: "ZITADEL_SMTP_HOST_OVERRIDE"},
-		{name: "dev service secret", service: "academic-service", change: func(c *config.Config) { c.Internal.ServiceSecret = "dev-only-internal-service-secret-change-me" }, want: "INTERNAL_SERVICE_SECRET"},
+		{name: "dev service-token public key", service: "member-service", change: func(c *config.Config) {
+			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service") +
+				",finance-service=" + config.DevServiceTokenPublicKeys["finance-service"]
+		}, want: "SERVICE_TOKEN"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},
 		{name: "default storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
 		{name: "default storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
@@ -64,6 +72,9 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		{name: "no login hint secret", service: "auth-service", change: func(c *config.Config) { c.Auth.LoginHintSecret = "" }, want: "AUTH_LOGIN_HINT_SECRET"},
 		{name: "dev login hint secret", service: "auth-service", change: func(c *config.Config) { c.Auth.LoginHintSecret = "dev-only-login-hint-secret-change-me" }, want: "AUTH_LOGIN_HINT_SECRET"},
 		{name: "emails linking to localhost", service: "notification-service", change: func(c *config.Config) { c.Web.BaseURL = "http://localhost:3000" }, want: "WEB_BASE_URL"},
+		{name: "dev auth sealing key", service: "auth-service", change: func(c *config.Config) {
+			c.Auth.SealingKey = "dev-only-auth-sealing-key-change-me-0123"
+		}, want: "AUTH_SEALING_KEY"},
 		{name: "dev identity public key", service: "member-service", change: func(c *config.Config) {
 			c.Internal.GatewayIdentityPublicKey = config.DevGatewayIdentityPublicKey
 		}, want: "GATEWAY_IDENTITY"},

@@ -17,9 +17,8 @@ import (
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
-
-const testServiceSecret = "member-access-test-internal-secret-0123456789"
 
 // setupMemberServiceApp wires member-service's routes the way cmd/member-service does: user
 // routes behind RBAC, and the /internal group behind RequireServiceToken.
@@ -33,7 +32,7 @@ func setupMemberServiceApp(t *testing.T, repo *mockMemberRepository) *fiber.App 
 	portalHandler := handler.NewPortalHTTPHandler(svc)
 
 	api := app.Group("/api/v1")
-	internal := api.Group("/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(testServiceSecret, "member-service")))
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "finance-service", "auth-service")))
 	portalHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterRoutes(api)
@@ -132,7 +131,7 @@ func TestInternalRoutes_ThroughMemberClient(t *testing.T) {
 	baseURL := serveApp(t, setupMemberServiceApp(t, repo))
 	ctx := context.Background()
 
-	client := memberclient.NewClient(baseURL, servicetoken.NewSigner(testServiceSecret, "finance-service"))
+	client := memberclient.NewClient(baseURL, servicetokentest.ServiceSigner("finance-service"))
 
 	t.Run("lists the tenant's students", func(t *testing.T) {
 		students, err := client.ListStudents(ctx, testSchoolID, "", "", "")
@@ -170,15 +169,15 @@ func TestInternalRoutes_ThroughMemberClient(t *testing.T) {
 		}
 	})
 	t.Run("client with the wrong secret is rejected", func(t *testing.T) {
-		bad := memberclient.NewClient(baseURL, servicetoken.NewSigner("a-different-secret-that-is-long-enough-000", "finance-service"))
+		bad := memberclient.NewClient(baseURL, servicetokentest.ImpostorSigner("finance-service"))
 		if _, err := bad.ListStudents(ctx, testSchoolID, "", "", ""); err == nil || !strings.Contains(err.Error(), "401") {
 			t.Fatalf("err = %v, want a 401", err)
 		}
 	})
 	t.Run("client without a secret never calls out", func(t *testing.T) {
 		unconfigured := memberclient.NewClient(baseURL, nil)
-		if _, err := unconfigured.ListStudents(ctx, testSchoolID, "", "", ""); !errors.Is(err, servicetoken.ErrSecretNotConfigured) {
-			t.Fatalf("err = %v, want ErrSecretNotConfigured", err)
+		if _, err := unconfigured.ListStudents(ctx, testSchoolID, "", "", ""); !errors.Is(err, servicetoken.ErrKeyNotConfigured) {
+			t.Fatalf("err = %v, want ErrKeyNotConfigured", err)
 		}
 	})
 }
@@ -188,8 +187,8 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 	student, guardian, _ := seedPortalFixtures(t, repo)
 	app := setupMemberServiceApp(t, repo)
 
-	sign := func(secret string, audience string, tenantID string) string {
-		token, err := servicetoken.NewSigner(secret, "finance-service").Sign(audience, tenantID)
+	sign := func(audience string, tenantID string) string {
+		token, err := servicetokentest.ServiceSigner("finance-service").Sign(audience, tenantID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -219,19 +218,25 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 		{
 			name:       "user bearer token is not a service token",
 			path:       "/api/v1/internal/students/" + student.ID,
-			headers:    map[string]string{"Authorization": "Bearer " + sign(testServiceSecret, "member-service", testSchoolID)},
+			headers:    map[string]string{"Authorization": "Bearer " + sign("member-service", testSchoolID)},
 			wantStatus: 401,
 		},
 		{
 			name:       "token for another service",
 			path:       "/api/v1/internal/students",
-			headers:    map[string]string{servicetoken.Header: sign(testServiceSecret, "finance-service", testSchoolID)},
+			headers:    map[string]string{servicetoken.Header: sign("finance-service", testSchoolID)},
 			wantStatus: 401,
 		},
 		{
-			name:       "token signed with another secret",
-			path:       "/api/v1/internal/students",
-			headers:    map[string]string{servicetoken.Header: sign("some-other-secret-0123456789abcdefghij", "member-service", testSchoolID)},
+			name: "token signed with another key",
+			path: "/api/v1/internal/students",
+			headers: map[string]string{servicetoken.Header: func() string {
+				token, err := servicetokentest.ImpostorSigner("finance-service").Sign("member-service", testSchoolID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return token
+			}()},
 			wantStatus: 401,
 		},
 		{
@@ -243,7 +248,7 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 		{
 			name:       "valid token",
 			path:       "/api/v1/internal/students",
-			headers:    map[string]string{servicetoken.Header: sign(testServiceSecret, "member-service", testSchoolID)},
+			headers:    map[string]string{servicetoken.Header: sign("member-service", testSchoolID)},
 			wantStatus: 200,
 			wantBody:   student.ID,
 		},
@@ -251,7 +256,7 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 			name: "tenant comes from the token, not the X-Tenant-ID header",
 			path: "/api/v1/internal/students",
 			headers: map[string]string{
-				servicetoken.Header: sign(testServiceSecret, "member-service", "tenant-other"),
+				servicetoken.Header: sign("member-service", "tenant-other"),
 				"X-Tenant-ID":       testSchoolID,
 			},
 			wantStatus: 200,
@@ -260,14 +265,14 @@ func TestInternalRoutes_RejectCallsWithoutServiceToken(t *testing.T) {
 		{
 			name:       "ownership resolver uses the token's tenant",
 			path:       "/api/v1/internal/students/authorized?user_id=" + guardian.UserID,
-			headers:    map[string]string{servicetoken.Header: sign(testServiceSecret, "member-service", testSchoolID)},
+			headers:    map[string]string{servicetoken.Header: sign("member-service", testSchoolID)},
 			wantStatus: 200,
 			wantBody:   student.ID,
 		},
 		{
 			name:       "ownership resolver needs a user",
 			path:       "/api/v1/internal/students/authorized",
-			headers:    map[string]string{servicetoken.Header: sign(testServiceSecret, "member-service", testSchoolID)},
+			headers:    map[string]string{servicetoken.Header: sign("member-service", testSchoolID)},
 			wantStatus: 400,
 		},
 	}
@@ -310,7 +315,7 @@ func TestInternalGuardianRoutes_ThroughMemberClient(t *testing.T) {
 	url := serveApp(t, setupMemberServiceApp(t, repo))
 	ctx := context.Background()
 
-	client := memberclient.NewClient(url, servicetoken.NewSigner(testServiceSecret, "auth-service"))
+	client := memberclient.NewClient(url, servicetokentest.ServiceSigner("auth-service"))
 
 	studentID, matched, err := client.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2012-05-01", "MARY@example.com")
 	if err != nil || !matched || studentID != "kid-1" {
@@ -323,7 +328,7 @@ func TestInternalGuardianRoutes_ThroughMemberClient(t *testing.T) {
 		t.Errorf("another school: matched %v, err %v", matched, err)
 	}
 
-	bad := memberclient.NewClient(url, servicetoken.NewSigner("a-different-secret-0123456789012345", "auth-service"))
+	bad := memberclient.NewClient(url, servicetokentest.ImpostorSigner("auth-service"))
 	if _, _, err := bad.VerifyGuardianClaim(ctx, testSchoolID, "ADM-1", "2012-05-01", "mary@example.com"); err == nil {
 		t.Error("a call with a bad service token was accepted")
 	}

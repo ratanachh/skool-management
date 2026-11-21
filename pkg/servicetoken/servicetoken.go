@@ -1,7 +1,11 @@
 // Package servicetoken authenticates calls from one internal service to another (e.g.
-// finance-service -> member-service). The caller signs a short-lived HS256 token with a secret
-// shared by the services (INTERNAL_SERVICE_SECRET) naming itself, the service it is calling, and
-// the tenant the call is for; the callee verifies it before serving its /internal routes.
+// finance-service -> member-service). The caller signs a short-lived token naming itself, the
+// service it is calling, and the tenant the call is for; the callee verifies it before serving its
+// /internal routes.
+//
+// Every calling service has its own Ed25519 key pair (see Callers). A receiving service holds only
+// the public keys of the services allowed to call it (AllowedCallers), so a compromised service can
+// call only the routes its own key is trusted for, and can never pose as another service.
 //
 // It is deliberately separate from user tokens: it travels in its own header (Header) rather than
 // Authorization, so it can never be mistaken for, or replayed as, a user's Zitadel token, and the
@@ -10,15 +14,20 @@
 // The API gateway also mints a second kind of token, an identity assertion (GatewayHeader): on
 // every request it proxies, it signs the identity it verified (user, tenant, email, name, custom
 // permissions) for the one service it forwards to. Downstream services take tenant and profile
-// fields only from that assertion, never from raw headers. Assertions are signed with the
-// gateway's own Ed25519 key, not the shared secret (see identity.go), so holding the shared secret
-// is not enough to forge one. The two kinds also carry a different "kind" claim and signing
-// method, so neither can be used as the other.
+// fields only from that assertion, never from raw headers. Assertions are signed with a separate
+// gateway identity key (see identity.go). The two kinds carry a different "kind" claim and are
+// checked against different keys, so neither can be used as the other.
 package servicetoken
 
 import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -40,22 +49,60 @@ const (
 
 const (
 	issuer = "skool-internal"
-
 	// DefaultTTL bounds how long a captured token stays usable. Tokens are minted per request,
 	// so this only needs to cover clock skew and the request itself.
 	DefaultTTL = time.Minute
 
-	// MinSecretLength is the shortest shared secret accepted (256 bits of HS256 key material
-	// when the secret is random).
-	MinSecretLength = 32
-
 	leeway = 10 * time.Second
 )
 
+// AllowedCallers lists, for each service that serves /internal routes, the services allowed to
+// call it. It is the single source of truth for internal trust: a receiver verifies service tokens
+// only against these callers' public keys (serviceapp.Runtime.ServiceTokenVerifier), and config
+// validation requires exactly those keys. Add a caller here when you add an internal call.
+var AllowedCallers = map[string][]string{
+	// Tenant policies (gateway, auth-service) and platform SMTP settings (auth-, notification-service).
+	"tenant-service": {"api-gateway", "auth-service", "notification-service"},
+	// Student lookups, guardian links and portal ownership checks.
+	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service"},
+}
+
+// Callers lists every service that calls another's /internal routes, so needs a private key.
+func Callers() []string {
+	var callers []string
+	for _, list := range AllowedCallers {
+		for _, name := range list {
+			if !slices.Contains(callers, name) {
+				callers = append(callers, name)
+			}
+		}
+	}
+	sort.Strings(callers)
+	return callers
+}
+
+// TrustedCallers picks, from keys, the public keys of the callers AllowedCallers lets call
+// receiver. Keys for any other service are dropped, so a receiver never trusts a caller just
+// because its key happens to be configured.
+func TrustedCallers(receiver string, keys map[string]ed25519.PublicKey) map[string]ed25519.PublicKey {
+	trusted := make(map[string]ed25519.PublicKey)
+	for _, caller := range AllowedCallers[receiver] {
+		if key, ok := keys[caller]; ok {
+			trusted[caller] = key
+		}
+	}
+	return trusted
+}
+
+// IsCaller reports whether service calls another service's /internal routes.
+func IsCaller(service string) bool {
+	return slices.Contains(Callers(), service)
+}
+
 var (
-	// ErrSecretNotConfigured means INTERNAL_SERVICE_SECRET is missing or too short. Both signing
-	// and verification fail closed in that case.
-	ErrSecretNotConfigured = fmt.Errorf("internal service secret must be at least %d characters", MinSecretLength)
+	// ErrKeyNotConfigured means a service key is missing or malformed. Signing and verification
+	// both fail closed in that case.
+	ErrKeyNotConfigured = errors.New("service token key is not configured")
 	// ErrInvalidToken means the token is missing, malformed, expired, mis-signed, or not meant
 	// for this service.
 	ErrInvalidToken = errors.New("invalid service token")
@@ -91,57 +138,70 @@ type Identity struct {
 	ClientIP        string
 }
 
-// Signer mints service tokens for one calling service.
+// Signer mints service tokens for one calling service, with that service's private key.
 type Signer struct {
-	secret  []byte
+	key     ed25519.PrivateKey
 	service string
 	ttl     time.Duration
 }
 
-// NewSigner builds a Signer for the calling service named service (e.g. "finance-service").
-func NewSigner(secret string, service string) *Signer {
-	return &Signer{secret: []byte(secret), service: service, ttl: DefaultTTL}
+// NewSigner builds a Signer for the calling service named service (e.g. "finance-service") from its
+// private key (see ParsePrivateKey). A nil or malformed key gives a signer that fails closed.
+func NewSigner(key ed25519.PrivateKey, service string) *Signer {
+	return &Signer{key: key, service: service, ttl: DefaultTTL}
 }
 
 // Sign mints a token authorizing a call to audience (e.g. "member-service") on behalf of tenantID.
 func (s *Signer) Sign(audience string, tenantID string) (string, error) {
+	if s == nil || len(s.key) != ed25519.PrivateKeySize {
+		return "", ErrKeyNotConfigured
+	}
 	if tenantID == "" {
 		return "", fmt.Errorf("service token needs a tenant: %w", ErrInvalidToken)
-	}
-	return s.sign(audience, Claims{Kind: kindService, TenantID: tenantID})
-}
-
-func (s *Signer) sign(audience string, claims Claims) (string, error) {
-	if s == nil || len(s.secret) < MinSecretLength {
-		return "", ErrSecretNotConfigured
 	}
 	if audience == "" {
 		return "", fmt.Errorf("token needs an audience: %w", ErrInvalidToken)
 	}
-	claims.RegisteredClaims = registeredClaims(s.service, audience, s.ttl)
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
+	claims := Claims{Kind: kindService, TenantID: tenantID, RegisteredClaims: registeredClaims(s.service, audience, s.ttl)}
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodEdDSA, claims).SignedString(s.key)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign token for %s: %w", audience, err)
 	}
 	return signed, nil
 }
 
-// Verifier checks service tokens addressed to one service.
+// Verifier checks service tokens addressed to one service, from the callers it trusts.
 type Verifier struct {
-	secret   []byte
 	audience string
+	callers  map[string]ed25519.PublicKey
 }
 
-// NewVerifier builds a Verifier for the receiving service named audience (e.g. "member-service").
-func NewVerifier(secret string, audience string) *Verifier {
-	return &Verifier{secret: []byte(secret), audience: audience}
+// NewVerifier builds a Verifier for the receiving service named audience (e.g. "member-service")
+// that accepts tokens only from callers, keyed by service name. With no callers it rejects every
+// token.
+func NewVerifier(audience string, callers map[string]ed25519.PublicKey) *Verifier {
+	return &Verifier{audience: audience, callers: callers}
 }
 
-// Verify validates a service token: HS256-signed with the shared secret, issued by an internal
-// service, addressed to this service, unexpired, and naming both a calling service and a tenant.
-// Identity assertions are rejected.
+// Verify validates a service token: EdDSA-signed by the key of the service it names as its
+// caller, that caller being trusted by this verifier, addressed to this service, unexpired, and
+// naming a tenant. Identity assertions are rejected.
 func (v *Verifier) Verify(token string) (*Claims, error) {
-	claims, err := v.parse(token)
+	if v == nil || len(v.callers) == 0 {
+		return nil, ErrKeyNotConfigured
+	}
+	callerKey := func(t *jwt.Token) (any, error) {
+		claims, ok := t.Claims.(*Claims)
+		if !ok {
+			return nil, ErrInvalidToken
+		}
+		key, trusted := v.callers[claims.Subject]
+		if !trusted || len(key) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("caller %q may not call %s", claims.Subject, v.audience)
+		}
+		return key, nil
+	}
+	claims, err := parseClaims(token, callerKey, jwt.SigningMethodEdDSA, v.audience)
 	if err != nil {
 		return nil, err
 	}
@@ -149,13 +209,6 @@ func (v *Verifier) Verify(token string) (*Claims, error) {
 		return nil, fmt.Errorf("not a service token for a tenant: %w", ErrInvalidToken)
 	}
 	return claims, nil
-}
-
-func (v *Verifier) parse(token string) (*Claims, error) {
-	if v == nil || len(v.secret) < MinSecretLength {
-		return nil, ErrSecretNotConfigured
-	}
-	return parseClaims(token, v.secret, jwt.SigningMethodHS256, v.audience)
 }
 
 // registeredClaims are the standard claims every token kind carries.
@@ -170,15 +223,15 @@ func registeredClaims(subject string, audience string, ttl time.Duration) jwt.Re
 	}
 }
 
-// parseClaims verifies token with key, accepting only method, and checks the claims every token
-// kind must have. Pinning the method per kind is what keeps an HS256 token, made with the secret
-// every service holds, from ever passing as an EdDSA identity assertion (and vice versa).
-func parseClaims(token string, key any, method jwt.SigningMethod, audience string) (*Claims, error) {
+// parseClaims verifies token with the key keyFunc picks, accepting only method, and checks the
+// claims every token kind must have. Pinning the method rules out algorithm-confusion tricks such as
+// an HS256 token keyed with a public key, or an unsigned one.
+func parseClaims(token string, keyFunc jwt.Keyfunc, method jwt.SigningMethod, audience string) (*Claims, error) {
 	if token == "" {
 		return nil, fmt.Errorf("missing token: %w", ErrInvalidToken)
 	}
 	claims := &Claims{}
-	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return key, nil },
+	_, err := jwt.ParseWithClaims(token, claims, keyFunc,
 		jwt.WithValidMethods([]string{method.Alg()}),
 		jwt.WithIssuer(issuer),
 		jwt.WithAudience(audience),
@@ -193,4 +246,92 @@ func parseClaims(token string, key any, method jwt.SigningMethod, audience strin
 		return nil, fmt.Errorf("token must name the calling service: %w", ErrInvalidToken)
 	}
 	return claims, nil
+}
+
+// ParsePrivateKey decodes a service's private key: the standard base64 of a 32-byte Ed25519 seed
+// (env SERVICE_TOKEN_KEY_<SERVICE>, see GenerateKeyPair).
+func ParsePrivateKey(encoded string) (ed25519.PrivateKey, error) {
+	seed, err := decodeKey(encoded, ed25519.SeedSize)
+	if err != nil {
+		return nil, err
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// ParsePublicKey decodes a public key: the standard base64 of a 32-byte Ed25519 public key.
+func ParsePublicKey(encoded string) (ed25519.PublicKey, error) {
+	raw, err := decodeKey(encoded, ed25519.PublicKeySize)
+	if err != nil {
+		return nil, err
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+// ParsePublicKeys decodes the callers' public keys (env SERVICE_TOKEN_PUBLIC_KEYS): comma- or
+// newline-separated "service=base64-public-key" entries.
+func ParsePublicKeys(spec string) (map[string]ed25519.PublicKey, error) {
+	keys := make(map[string]ed25519.PublicKey)
+	for _, entry := range strings.FieldsFunc(spec, func(r rune) bool { return r == ',' || r == '\n' }) {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		name, encoded, ok := strings.Cut(entry, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return nil, fmt.Errorf("entry %q is not service=key: %w", entry, ErrKeyNotConfigured)
+		}
+		key, err := ParsePublicKey(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("public key for %s: %w", name, err)
+		}
+		keys[name] = key
+	}
+	return keys, nil
+}
+
+// FormatPublicKeys encodes keys as ParsePublicKeys expects, in a stable order.
+func FormatPublicKeys(keys map[string]ed25519.PublicKey) string {
+	names := make([]string, 0, len(keys))
+	for name := range keys {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	entries := make([]string, 0, len(names))
+	for _, name := range names {
+		entries = append(entries, name+"="+base64.StdEncoding.EncodeToString(keys[name]))
+	}
+	return strings.Join(entries, ",")
+}
+
+// GenerateKeyPair makes a new Ed25519 key pair, encoded as ParsePrivateKey and ParsePublicKey
+// expect.
+func GenerateKeyPair() (privateKey string, publicKey string, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to generate key pair: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(priv.Seed()), base64.StdEncoding.EncodeToString(pub), nil
+}
+
+// PrivateKeyEnv names the environment variable holding service's private key, e.g.
+// SERVICE_TOKEN_KEY_FINANCE_SERVICE. Each service reads only its own, so one shared .env can hold
+// them all on a developer's machine.
+func PrivateKeyEnv(service string) string {
+	return "SERVICE_TOKEN_KEY_" + strings.ToUpper(strings.ReplaceAll(service, "-", "_"))
+}
+
+func decodeKey(encoded string, size int) ([]byte, error) {
+	encoded = strings.TrimSpace(encoded)
+	if encoded == "" {
+		return nil, ErrKeyNotConfigured
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("not valid base64: %w", ErrKeyNotConfigured)
+	}
+	if len(raw) != size {
+		return nil, fmt.Errorf("decodes to %d bytes, want %d: %w", len(raw), size, ErrKeyNotConfigured)
+	}
+	return raw, nil
 }

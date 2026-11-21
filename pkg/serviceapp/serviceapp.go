@@ -149,9 +149,16 @@ func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 	return server
 }
 
-// ServiceTokenVerifier checks tokens addressed to this service.
+// ServiceTokenVerifier checks tokens addressed to this service, accepting only the callers
+// servicetoken.AllowedCallers lets in, each verified against its own public key
+// (SERVICE_TOKEN_PUBLIC_KEYS). Unusable keys (Start's config validation normally stops that first)
+// give a verifier that rejects every token.
 func (r *Runtime) ServiceTokenVerifier() *servicetoken.Verifier {
-	return servicetoken.NewVerifier(r.Config.Internal.ServiceSecret, r.opts.Name)
+	keys, err := servicetoken.ParsePublicKeys(r.Config.Internal.ServiceTokenPublicKeys)
+	if err != nil {
+		logger.Error("Service-token public keys are unusable: every internal call will be rejected", zap.Error(err))
+	}
+	return servicetoken.NewVerifier(r.opts.Name, servicetoken.TrustedCallers(r.opts.Name, keys))
 }
 
 // GatewayIdentityVerifier checks the API gateway's identity assertions addressed to this service,
@@ -165,9 +172,14 @@ func (r *Runtime) GatewayIdentityVerifier() *servicetoken.IdentityVerifier {
 	return servicetoken.NewIdentityVerifier(key, r.opts.Name)
 }
 
-// ServiceTokenSigner mints the tokens this service sends when calling another one.
+// ServiceTokenSigner mints the tokens this service sends when calling another one, with its own
+// private key (SERVICE_TOKEN_KEY_<SERVICE>). An unusable key gives a signer that fails closed.
 func (r *Runtime) ServiceTokenSigner() *servicetoken.Signer {
-	return servicetoken.NewSigner(r.Config.Internal.ServiceSecret, r.opts.Name)
+	key, err := servicetoken.ParsePrivateKey(r.Config.Internal.ServiceTokenKey)
+	if err != nil {
+		logger.Error("Service-token key is unusable: calls to other services will fail", zap.String("env", servicetoken.PrivateKeyEnv(r.opts.Name)), zap.Error(err))
+	}
+	return servicetoken.NewSigner(key, r.opts.Name)
 }
 
 // Serve listens on the configured port until the process is told to stop, and returns only once the

@@ -17,16 +17,15 @@ import (
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
-
-const e2eServiceSecret = "gateway-policy-e2e-secret-0123456789abcdef"
 
 // The real gateway reads the policy from a stand-in tenant-service that checks the service token as the
 // real one does, so this covers the address, path and token as well as the rule.
 func TestGateway_EnforcesPolicyReadFromTenantService(t *testing.T) {
 	var reads atomic.Int32
 	tenantService := fiber.New()
-	internal := tenantService.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(e2eServiceSecret, "tenant-service")))
+	internal := tenantService.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "api-gateway")))
 	internal.Get("/platform/gateway-policy", func(c *fiber.Ctx) error {
 		reads.Add(1)
 		if middleware.ServiceCaller(c) != servicetoken.GatewaySubject {
@@ -45,7 +44,7 @@ func TestGateway_EnforcesPolicyReadFromTenantService(t *testing.T) {
 
 	cfg := &config.Config{}
 	cfg.Services.TenantService.URL = "http://" + listener.Addr().String()
-	cfg.Internal.ServiceSecret = e2eServiceSecret
+	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey(servicetoken.GatewaySubject)
 	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
 
 	// Reads happen in the background, so the rule applies shortly after the first request.

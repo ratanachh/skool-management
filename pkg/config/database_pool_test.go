@@ -46,7 +46,8 @@ func TestLoadConfig_DatabasePool(t *testing.T) {
 			}
 			t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 			t.Setenv("ZITADEL_URL", "http://localhost:8090")
-			t.Setenv("INTERNAL_SERVICE_SECRET", validServiceSecret)
+			t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
+			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service"))
 			t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 			t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 			for key, value := range tt.env {
@@ -88,7 +89,8 @@ func TestValidate_DatabaseURLRequirement(t *testing.T) {
 			cfg.Database.URL = tt.databaseURL
 			cfg.Zitadel.URL = "http://localhost:8090"
 			cfg.Zitadel.MachineKeyPath = "key.json"
-			cfg.Internal.ServiceSecret = validServiceSecret
+			cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey(tt.service)
+			cfg.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "tenant-service", "notification-service", "assessment-service", "finance-service")
 			cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
 			cfg.Internal.GatewayIdentityPublicKey = servicetokentest.PublicKey
 

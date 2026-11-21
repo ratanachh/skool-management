@@ -17,6 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/internalhttp"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 const (
@@ -28,7 +29,7 @@ const (
 func newClient(t *testing.T, baseURL string, opts ...internalhttp.Option) *internalhttp.Client {
 	t.Helper()
 	opts = append([]internalhttp.Option{internalhttp.WithRetryDelays(time.Millisecond, time.Millisecond)}, opts...)
-	return internalhttp.New(audience, baseURL, servicetoken.NewSigner(secret, "test-service"), opts...)
+	return internalhttp.New(audience, baseURL, servicetokentest.ServiceSigner("test-service"), opts...)
 }
 
 // server answers each call with the next status in statuses, repeating the last one.
@@ -45,7 +46,7 @@ func server(t *testing.T, statuses ...int) (string, *atomic.Int32) {
 }
 
 func TestRequestShape(t *testing.T) {
-	verifier := servicetoken.NewVerifier(secret, audience)
+	verifier := servicetokentest.ServiceVerifier(audience, "test-service")
 	var gotMethod, gotURI, gotContentType, gotBody string
 	var gotTenant string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -86,8 +87,8 @@ func TestUnauthenticatedCallsNeverGoOut(t *testing.T) {
 		tenant string
 	}{
 		{name: "nil signer", tenant: tenant},
-		{name: "unconfigured secret", signer: servicetoken.NewSigner("", "test-service"), tenant: tenant},
-		{name: "no tenant", signer: servicetoken.NewSigner(secret, "test-service")},
+		{name: "unconfigured secret", signer: servicetoken.NewSigner(nil, "test-service"), tenant: tenant},
+		{name: "no tenant", signer: servicetokentest.ServiceSigner("test-service")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

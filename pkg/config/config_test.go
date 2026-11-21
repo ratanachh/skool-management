@@ -35,7 +35,8 @@ func TestConfigValidation(t *testing.T) {
 					RedirectURI:    "http://auth-service:8081/internal/zitadel/callback",
 					MachineKeyPath: "/shared/zitadel-admin-sa.json",
 				},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Internal: config.InternalConfig{ServiceTokenKey: servicetokentest.ServiceKey("auth-service"), GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Auth:     config.AuthConfig{SealingKey: validServiceSecret + "-auth"},
 			},
 			expectError: false,
 		},
@@ -98,84 +99,94 @@ func TestConfigValidation(t *testing.T) {
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service")},
 			},
 			expectError: false,
 		},
 		{
-			name:        "member-service without internal service secret is invalid",
+			name:        "finance-service without its service-token key is invalid",
+			serviceName: "finance-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey},
+			},
+			expectError: true,
+		},
+		{
+			name:        "finance-service with its service-token key is valid",
+			serviceName: "finance-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenKey: servicetokentest.ServiceKey("finance-service")},
+			},
+			expectError: false,
+		},
+		{
+			name:        "finance-service with a malformed service-token key is invalid",
+			serviceName: "finance-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenKey: "too-short"},
+			},
+			expectError: true,
+		},
+		{
+			name:        "member-service without its callers' public keys is invalid",
 			serviceName: "member-service",
 			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
+				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey},
 			},
 			expectError: true,
 		},
 		{
-			name:        "finance-service without internal service secret is invalid",
-			serviceName: "finance-service",
+			name:        "member-service missing one caller's public key is invalid",
+			serviceName: "member-service",
 			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
+				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service")},
 			},
 			expectError: true,
 		},
 		{
-			name:        "tenant-service without internal service secret is invalid",
+			name:        "tenant-service needs its own key and its callers' public keys",
 			serviceName: "tenant-service",
 			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
+				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenKey: servicetokentest.ServiceKey("tenant-service")},
 			},
 			expectError: true,
 		},
 		{
-			name:        "assessment-service without internal service secret is invalid",
-			serviceName: "assessment-service",
-			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
-				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
-				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-			},
-			expectError: true,
-		},
-		{
-			name:        "academic-service without internal service secret is invalid",
+			name:        "academic-service calls no one and serves no internal routes, so needs no service-token key",
 			serviceName: "academic-service",
 			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
+				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey},
 			},
-			expectError: true,
+			expectError: false,
 		},
 		{
-			name:        "api-gateway without internal service secret is invalid",
+			name:        "api-gateway without its service-token key is invalid",
 			serviceName: "api-gateway",
 			cfg: config.Config{
-				AppEnv:  "development",
-				Port:    8000,
-				Zitadel: config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
-			},
-			expectError: true,
-		},
-		{
-			name:        "internal service secret shorter than 32 characters is invalid",
-			serviceName: "finance-service",
-			cfg: config.Config{
-				AppEnv:   "development",
-				Port:     8000,
-				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
-				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{ServiceSecret: "too-short"},
+				AppEnv: "development", Port: 8000,
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
+				Internal: config.InternalConfig{GatewayIdentityPrivateKey: servicetokentest.PrivateKey},
 			},
 			expectError: true,
 		},
@@ -189,7 +200,7 @@ func TestConfigValidation(t *testing.T) {
 					URL:            "http://zitadel:8080",
 					MachineKeyPath: "/shared/zitadel-admin-sa.json",
 				},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPrivateKey: servicetokentest.PrivateKey},
+				Internal: config.InternalConfig{ServiceTokenKey: servicetokentest.ServiceKey("api-gateway"), GatewayIdentityPrivateKey: servicetokentest.PrivateKey},
 			},
 			expectError: false,
 		},
@@ -223,7 +234,7 @@ func TestConfigValidation(t *testing.T) {
 			cfg: config.Config{
 				AppEnv: "development", Port: 8000,
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Internal: config.InternalConfig{ServiceTokenKey: servicetokentest.ServiceKey("api-gateway"), GatewayIdentityPublicKey: servicetokentest.PublicKey},
 			},
 			expectError: true,
 		},
@@ -233,7 +244,7 @@ func TestConfigValidation(t *testing.T) {
 			cfg: config.Config{
 				AppEnv: "development", Port: 8000,
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPrivateKey: "not-a-key"},
+				Internal: config.InternalConfig{ServiceTokenKey: servicetokentest.ServiceKey("api-gateway"), GatewayIdentityPrivateKey: "not-a-key"},
 			},
 			expectError: true,
 		},
@@ -244,7 +255,22 @@ func TestConfigValidation(t *testing.T) {
 				AppEnv: "development", Port: 8084,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/member"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret},
+				Internal: config.InternalConfig{ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service")},
+			},
+			expectError: true,
+		},
+		{
+			name:        "auth-service without its sealing key is invalid",
+			serviceName: "auth-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8081,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/auth"},
+				Zitadel: config.ZitadelConfig{
+					URL: "http://zitadel:8080", ProjectID: "proj-1", ClientID: "client-1",
+					RedirectURI: "http://auth-service:8081/internal/zitadel/callback", MachineKeyPath: "/shared/zitadel-admin-sa.json",
+				},
+				Internal: config.InternalConfig{ServiceTokenKey: servicetokentest.ServiceKey("auth-service"), GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Auth:     config.AuthConfig{SealingKey: "too-short"},
 			},
 			expectError: true,
 		},
@@ -359,9 +385,10 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 // shadow it (that fails every login with Errors.App.NotFound), while a real environment variable
 // is still an explicit override.
 func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
-	const required = "DATABASE_URL=postgres://u:p@localhost:5432/db\n" +
-		"INTERNAL_SERVICE_SECRET=" + validServiceSecret + "\n" +
+	required := "DATABASE_URL=postgres://u:p@localhost:5432/db\n" +
+		"SERVICE_TOKEN_KEY_AUTH_SERVICE=" + servicetokentest.ServiceKey("auth-service") + "\n" +
 		"GATEWAY_IDENTITY_PUBLIC_KEY=Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=\n" +
+		"AUTH_SEALING_KEY=" + validServiceSecret + "-auth\n" +
 		"ZITADEL_URL=http://localhost:8090\n" +
 		"ZITADEL_REDIRECT_URI=http://auth-service:8081/internal/zitadel/callback\n" +
 		"ZITADEL_MACHINE_KEY_PATH=deployments/zitadel-shared/zitadel-admin-sa.json\n"
@@ -389,7 +416,7 @@ func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// gotenv writes to the process environment, so clear these first (t.Setenv restores them).
 			for _, key := range []string{
-				"APP_ENV", "DATABASE_URL", "INTERNAL_SERVICE_SECRET", "GATEWAY_IDENTITY_PUBLIC_KEY", "ZITADEL_CLIENT_ID", "ZITADEL_PROJECT_ID",
+				"APP_ENV", "DATABASE_URL", "SERVICE_TOKEN_KEY_AUTH_SERVICE", "GATEWAY_IDENTITY_PUBLIC_KEY", "AUTH_SEALING_KEY", "ZITADEL_CLIENT_ID", "ZITADEL_PROJECT_ID",
 				"ZITADEL_URL", "ZITADEL_REDIRECT_URI", "ZITADEL_MACHINE_KEY_PATH",
 			} {
 				t.Setenv(key, "")

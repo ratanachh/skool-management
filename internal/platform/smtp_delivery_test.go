@@ -19,6 +19,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -160,9 +161,8 @@ func TestInternalSMTPRoute(t *testing.T) {
 	if _, err := svc.UpdateSettings(ctx, smtpDTO(smtpTestPassword), "u1", "Root"); err != nil {
 		t.Fatal(err)
 	}
-	const secret = "platform-internal-test-secret-0123456789abcdef"
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "tenant-service")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service", "notification-service", "finance-service")))
 	handler.NewPlatformHandler(svc).RegisterInternalRoutes(internal)
 
 	tests := []struct {
@@ -181,7 +181,7 @@ func TestInternalSMTPRoute(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/internal/platform/smtp", nil)
 			if tt.caller != "" {
-				token, err := servicetoken.NewSigner(secret, tt.caller).Sign(tt.audience, rbac.PlatformTenantID)
+				token, err := servicetokentest.ServiceSigner(tt.caller).Sign(tt.audience, rbac.PlatformTenantID)
 				if err != nil {
 					t.Fatal(err)
 				}

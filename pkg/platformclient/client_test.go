@@ -12,13 +12,12 @@ import (
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
-
-const testSecret = "platformclient-test-secret-0123456789abcdef"
 
 func TestGetSMTP(t *testing.T) {
 	const body = `{"success":true,"data":{"host":"smtp.x.io","port":587,"username":"u","password":"p","from_email":"a@x.io","from_name":"X","encryption":"TLS","is_enabled":true}}`
-	verifier := servicetoken.NewVerifier(testSecret, "tenant-service")
+	verifier := servicetokentest.ServiceVerifier("tenant-service", "auth-service", "notification-service")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/internal/platform/smtp" {
 			t.Errorf("path = %s", r.URL.Path)
@@ -31,7 +30,7 @@ func TestGetSMTP(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := platformclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service")).GetSMTP(context.Background())
+	got, err := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetSMTP(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,7 @@ func TestGetSMTP(t *testing.T) {
 }
 
 func TestGetTenantSMTP_SignsTheSchoolIntoTheToken(t *testing.T) {
-	verifier := servicetoken.NewVerifier(testSecret, "tenant-service")
+	verifier := servicetokentest.ServiceVerifier("tenant-service", "auth-service", "notification-service")
 	var seen string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claims, err := verifier.Verify(r.Header.Get(servicetoken.Header))
@@ -54,7 +53,7 @@ func TestGetTenantSMTP_SignsTheSchoolIntoTheToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"success":true,"data":{"host":"h","is_enabled":false}}`))
 	}))
 	defer srv.Close()
-	client := platformclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "notification-service"))
+	client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("notification-service"))
 
 	tests := []struct{ tenantID, want string }{
 		{"tenant-a", "tenant-a"},
@@ -87,7 +86,7 @@ func TestGetSMTP_Failures(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			client := platformclient.NewClient(srv.URL, servicetoken.NewSigner(testSecret, "auth-service"), internalhttp.WithRetryDelays())
+			client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service"), internalhttp.WithRetryDelays())
 			if got, err := client.GetSMTP(context.Background()); err == nil {
 				t.Errorf("got %+v, want an error", got)
 			}

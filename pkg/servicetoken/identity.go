@@ -2,11 +2,8 @@ package servicetoken
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -77,7 +74,8 @@ func (v *IdentityVerifier) VerifyIdentity(token string) (*Claims, error) {
 	if v == nil || len(v.key) != ed25519.PublicKeySize {
 		return nil, ErrIdentityKeyNotConfigured
 	}
-	claims, err := parseClaims(token, v.key, jwt.SigningMethodEdDSA, v.audience)
+	gatewayKey := func(*jwt.Token) (any, error) { return v.key, nil }
+	claims, err := parseClaims(token, gatewayKey, jwt.SigningMethodEdDSA, v.audience)
 	if err != nil {
 		return nil, err
 	}
@@ -93,44 +91,25 @@ func (v *IdentityVerifier) VerifyIdentity(token string) (*Claims, error) {
 // ParseIdentityPrivateKey decodes the gateway's private key: the standard base64 of a 32-byte
 // Ed25519 seed (env GATEWAY_IDENTITY_PRIVATE_KEY, see GenerateIdentityKeyPair).
 func ParseIdentityPrivateKey(encoded string) (ed25519.PrivateKey, error) {
-	seed, err := decodeKey(encoded, ed25519.SeedSize)
+	key, err := ParsePrivateKey(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("gateway identity private key: %w", err)
+		return nil, fmt.Errorf("gateway identity private key: %w: %w", ErrIdentityKeyNotConfigured, err)
 	}
-	return ed25519.NewKeyFromSeed(seed), nil
+	return key, nil
 }
 
 // ParseIdentityPublicKey decodes the gateway's public key: the standard base64 of a 32-byte
 // Ed25519 public key (env GATEWAY_IDENTITY_PUBLIC_KEY).
 func ParseIdentityPublicKey(encoded string) (ed25519.PublicKey, error) {
-	raw, err := decodeKey(encoded, ed25519.PublicKeySize)
+	key, err := ParsePublicKey(encoded)
 	if err != nil {
-		return nil, fmt.Errorf("gateway identity public key: %w", err)
+		return nil, fmt.Errorf("gateway identity public key: %w: %w", ErrIdentityKeyNotConfigured, err)
 	}
-	return ed25519.PublicKey(raw), nil
+	return key, nil
 }
 
 // GenerateIdentityKeyPair makes a new gateway key pair, encoded as ParseIdentityPrivateKey and
 // ParseIdentityPublicKey expect.
 func GenerateIdentityKeyPair() (privateKey string, publicKey string, err error) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		return "", "", fmt.Errorf("failed to generate identity key pair: %w", err)
-	}
-	return base64.StdEncoding.EncodeToString(priv.Seed()), base64.StdEncoding.EncodeToString(pub), nil
-}
-
-func decodeKey(encoded string, size int) ([]byte, error) {
-	encoded = strings.TrimSpace(encoded)
-	if encoded == "" {
-		return nil, ErrIdentityKeyNotConfigured
-	}
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		return nil, fmt.Errorf("not valid base64: %w", ErrIdentityKeyNotConfigured)
-	}
-	if len(raw) != size {
-		return nil, fmt.Errorf("decodes to %d bytes, want %d: %w", len(raw), size, ErrIdentityKeyNotConfigured)
-	}
-	return raw, nil
+	return GenerateKeyPair()
 }

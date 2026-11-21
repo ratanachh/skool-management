@@ -16,7 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
-	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -46,14 +46,13 @@ func TestTenantMailSettings_EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const secret = "platform-e2e-test-secret-0123456789abcdef"
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "tenant-service")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "notification-service")))
 	handler.NewPlatformHandler(svc).RegisterInternalRoutes(internal)
 	server := httptest.NewServer(adaptFiber(t, app))
 	defer server.Close()
 
-	source := platformclient.NewClient(server.URL, servicetoken.NewSigner(secret, "notification-service")).TenantMailerSource()
+	source := platformclient.NewClient(server.URL, servicetokentest.ServiceSigner("notification-service")).TenantMailerSource()
 	expect := func(t *testing.T, step string, tenantID string, wantHost string, wantPassword string, wantFrom string) {
 		t.Helper()
 		cfg, err := source(ctx, tenantID)

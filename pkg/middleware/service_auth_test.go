@@ -11,6 +11,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func localOrEmpty(c *fiber.Ctx, key string) string {
@@ -19,7 +20,6 @@ func localOrEmpty(c *fiber.Ctx, key string) string {
 }
 
 func TestRequireServiceToken(t *testing.T) {
-	const secret = "middleware-test-internal-secret-0123456789"
 	app := fiber.New()
 	// What UserIdentityMiddleware would have set for a request that also carried user headers.
 	app.Use(func(c *fiber.Ctx) error {
@@ -30,7 +30,7 @@ func TestRequireServiceToken(t *testing.T) {
 		c.Locals("tenant_id", c.Get("X-Tenant-ID"))
 		return c.Next()
 	})
-	app.Get("/internal/x", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "member-service")), func(c *fiber.Ctx) error {
+	app.Get("/internal/x", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "assessment-service")), func(c *fiber.Ctx) error {
 		return c.JSON(map[string]string{
 			"user_id":     middleware.UserID(c),
 			"user_role":   string(middleware.UserRole(c)),
@@ -41,7 +41,7 @@ func TestRequireServiceToken(t *testing.T) {
 		})
 	})
 
-	token, err := servicetoken.NewSigner(secret, "assessment-service").Sign("member-service", "tenant-a")
+	token, err := servicetokentest.ServiceSigner("assessment-service").Sign("member-service", "tenant-a")
 	if err != nil {
 		t.Fatal(err)
 	}

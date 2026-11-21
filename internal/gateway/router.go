@@ -99,10 +99,14 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		privateBucket = "skool-private"
 	}
 
-	// The gateway signs two kinds of token: service tokens for its own calls to tenant-service (the
-	// shared secret, like every service) and identity assertions on proxied requests (its private
-	// Ed25519 key, which no other service holds).
-	serviceSigner := servicetoken.NewSigner(cfg.Internal.ServiceSecret, servicetoken.GatewaySubject)
+	// The gateway signs two kinds of token, each with a key no other service holds: service tokens
+	// for its own calls to tenant-service (SERVICE_TOKEN_KEY_API_GATEWAY) and identity assertions on
+	// proxied requests (GATEWAY_IDENTITY_PRIVATE_KEY).
+	serviceKey, err := servicetoken.ParsePrivateKey(cfg.Internal.ServiceTokenKey)
+	if err != nil {
+		logger.Error("Gateway service-token key is unusable: platform policy lookups will fail", zap.Error(err))
+	}
+	serviceSigner := servicetoken.NewSigner(serviceKey, servicetoken.GatewaySubject)
 	identityKey, err := servicetoken.ParseIdentityPrivateKey(cfg.Internal.GatewayIdentityPrivateKey)
 	if err != nil {
 		logger.Error("Gateway identity private key is unusable: proxied requests will fail closed", zap.Error(err))

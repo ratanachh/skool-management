@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
-	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 const tenant = "tenant-1"
@@ -36,7 +36,7 @@ func fakeMember(t *testing.T, statuses ...int) (url string, calls *atomic.Int32)
 
 func newClient(url string, opts ...memberclient.Option) *memberclient.Client {
 	opts = append([]memberclient.Option{memberclient.WithRetryDelays(time.Millisecond, time.Millisecond)}, opts...)
-	return memberclient.NewClient(url, servicetoken.NewSigner(memberclienttest.Secret, "test-service"), opts...)
+	return memberclient.NewClient(url, servicetokentest.ServiceSigner(memberclienttest.Caller), opts...)
 }
 
 func TestClient_Retries(t *testing.T) {

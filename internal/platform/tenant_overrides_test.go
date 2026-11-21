@@ -24,6 +24,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -419,9 +420,8 @@ func TestInternalSMTPRoute_UsesTheTokensTenant(t *testing.T) {
 	if _, err := svc.UpdateTenantOverrides(context.Background(), schoolA, domain.TenantSettingsOverrides{SMTP: schoolSMTP(schoolSMTPPassword)}, "u1", "Root"); err != nil {
 		t.Fatal(err)
 	}
-	const secret = "platform-internal-test-secret-0123456789abcdef"
 	app := fiber.New()
-	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetoken.NewVerifier(secret, "tenant-service")))
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "notification-service")))
 	handler.NewPlatformHandler(svc).RegisterInternalRoutes(internal)
 
 	tests := []struct {
@@ -437,7 +437,7 @@ func TestInternalSMTPRoute_UsesTheTokensTenant(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token, err := servicetoken.NewSigner(secret, "notification-service").Sign("tenant-service", tt.tenantID)
+			token, err := servicetokentest.ServiceSigner("notification-service").Sign("tenant-service", tt.tenantID)
 			if err != nil {
 				t.Fatal(err)
 			}

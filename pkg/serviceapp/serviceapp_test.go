@@ -28,8 +28,6 @@ import (
 //go:embed testdata/broken
 var brokenFiles embed.FS
 
-const testSecret = "serviceapp-test-internal-service-secret-0123456789"
-
 type infra struct {
 	databaseURL string
 	natsURL     string
@@ -86,7 +84,6 @@ func useEnv(t *testing.T, in infra) int {
 	t.Setenv("NATS_URL", in.natsURL)
 	t.Setenv("ACADEMIC_SERVICE_PORT", fmt.Sprint(port))
 	t.Setenv("ZITADEL_URL", "http://127.0.0.1:1")
-	t.Setenv("INTERNAL_SERVICE_SECRET", testSecret)
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 	t.Chdir(t.TempDir())
 	return port
@@ -239,7 +236,7 @@ func TestStart_RefusesToRun(t *testing.T) {
 		},
 		{
 			name:        "required config is missing",
-			change:      func(t *testing.T, _ *serviceapp.Options) { t.Setenv("INTERNAL_SERVICE_SECRET", "short") },
+			change:      func(t *testing.T, _ *serviceapp.Options) { t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", "short") },
 			errContains: "config",
 		},
 	}

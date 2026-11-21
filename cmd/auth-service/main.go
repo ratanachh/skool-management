@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
@@ -81,7 +82,7 @@ func main() {
 
 	// Zitadel sends password-reset mail itself, so it gets the same SMTP settings as everything else.
 	smtpSync := service.NewSMTPSync(platformSettings, zitadel.NewClient(cfg.Zitadel.URL, cfg.Zitadel.OrgID, cfg.Zitadel.ProjectID, cfg.Zitadel.ClientID, cfg.Zitadel.RedirectURI,
-		zitadel.NewServiceAccountTokenSource(cfg.Zitadel.URL, cfg.Zitadel.MachineKeyPath, cfg.Zitadel.HostHeader), cfg.Zitadel.HostHeader), cfg.Zitadel.SMTPHostOverride, cfg.Internal.ServiceSecret)
+		zitadel.NewServiceAccountTokenSource(cfg.Zitadel.URL, cfg.Zitadel.MachineKeyPath, cfg.Zitadel.HostHeader), cfg.Zitadel.HostHeader), cfg.Zitadel.SMTPHostOverride, smtpFingerprintKey(cfg))
 	if err := rt.Bus.Subscribe(rt.Ctx, "PLATFORM_EVENTS", "skool.platform.settings.>", "auth-service-platform-settings", smtpSync.HandlePlatformEvent); err != nil {
 		log.Fatalf("Failed to subscribe to PLATFORM_EVENTS: %v", err)
 	}
@@ -102,4 +103,11 @@ func main() {
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("auth-service stopped: %v", err)
 	}
+}
+
+// smtpFingerprintKey keys the marker that tells whether Zitadel's SMTP provider already has the
+// platform's settings. It must be secret to auth-service, so it comes from AUTH_SEALING_KEY, with a
+// label of its own so it never equals a key the sealer derives.
+func smtpFingerprintKey(cfg *config.Config) string {
+	return "smtp-fingerprint|" + cfg.Auth.SealingKey
 }

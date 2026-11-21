@@ -12,10 +12,11 @@ import (
 
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
-// Secret is the shared internal service secret used by NewClient and NewServer.
-const Secret = "memberclienttest-internal-service-secret-0123456789"
+// Caller is the calling service NewClient signs as, and the only one NewServer trusts.
+const Caller = "test-service"
 
 const internalPrefix = "/api/v1/internal"
 
@@ -32,7 +33,7 @@ func TenantID(r *http.Request) string {
 // from r.URL.Path (e.g. "/students/authorized") and the token's tenant available via TenantID.
 func NewServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	verifier := servicetoken.NewVerifier(Secret, "member-service")
+	verifier := servicetokentest.ServiceVerifier("member-service", Caller)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path, ok := strings.CutPrefix(r.URL.Path, internalPrefix)
 		if !ok {
@@ -51,7 +52,7 @@ func NewServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
 	return srv
 }
 
-// NewClient builds a memberclient.Client for baseURL that signs its calls with Secret.
+// NewClient builds a memberclient.Client for baseURL that signs its calls as Caller.
 func NewClient(baseURL string) *memberclient.Client {
-	return memberclient.NewClient(baseURL, servicetoken.NewSigner(Secret, "test-service"))
+	return memberclient.NewClient(baseURL, servicetokentest.ServiceSigner(Caller))
 }
