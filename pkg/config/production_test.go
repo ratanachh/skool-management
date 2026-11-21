@@ -5,10 +5,22 @@ import (
 	"testing"
 
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
-func productionConfig() *config.Config {
+// devIdentitySeed is the private half of config.DevGatewayIdentityPublicKey (the development pair
+// committed in deployments/docker-compose.yml).
+const devIdentitySeed = "7sh2YFupw5YI1BMOgFdDF5b/IBJz9jn6Zvv+bGX1Lk0="
+
+// productionConfig is a valid production configuration for service: only api-gateway holds the
+// identity private key, every other service just the public key.
+func productionConfig(service string) *config.Config {
 	cfg := &config.Config{AppEnv: "production", Port: 8000}
+	if service == "api-gateway" {
+		cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	} else {
+		cfg.Internal.GatewayIdentityPublicKey = servicetokentest.PublicKey
+	}
 	cfg.Database.URL = "postgres://app:s3cret@db:5432/app"
 	cfg.Zitadel.URL = "https://id.example.com"
 	cfg.Zitadel.MachineKeyPath = "key.json"
@@ -52,11 +64,20 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		{name: "no login hint secret", service: "auth-service", change: func(c *config.Config) { c.Auth.LoginHintSecret = "" }, want: "AUTH_LOGIN_HINT_SECRET"},
 		{name: "dev login hint secret", service: "auth-service", change: func(c *config.Config) { c.Auth.LoginHintSecret = "dev-only-login-hint-secret-change-me" }, want: "AUTH_LOGIN_HINT_SECRET"},
 		{name: "emails linking to localhost", service: "notification-service", change: func(c *config.Config) { c.Web.BaseURL = "http://localhost:3000" }, want: "WEB_BASE_URL"},
+		{name: "dev identity public key", service: "member-service", change: func(c *config.Config) {
+			c.Internal.GatewayIdentityPublicKey = config.DevGatewayIdentityPublicKey
+		}, want: "GATEWAY_IDENTITY"},
+		{name: "dev identity private key", service: "api-gateway", change: func(c *config.Config) {
+			c.Internal.GatewayIdentityPrivateKey = devIdentitySeed
+		}, want: "GATEWAY_IDENTITY"},
+		{name: "identity private key on a service", service: "finance-service", change: func(c *config.Config) {
+			c.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+		}, want: "only to api-gateway"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			cfg := productionConfig()
+			cfg := productionConfig(tt.service)
 			if tt.change != nil {
 				tt.change(cfg)
 			}
@@ -82,7 +103,7 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 func TestValidate_TenantServiceNeedsTheSettingsKey(t *testing.T) {
 	t.Parallel()
 	for _, key := range []string{"", "too-short"} {
-		cfg := productionConfig()
+		cfg := productionConfig("tenant-service")
 		cfg.AppEnv = "development"
 		cfg.Internal.SettingsEncryptionKey = key
 		if err := cfg.Validate("tenant-service"); err == nil || !strings.Contains(err.Error(), "SETTINGS_ENCRYPTION_KEY") {

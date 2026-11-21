@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 const validServiceSecret = "0123456789abcdef0123456789abcdef"
@@ -34,7 +35,7 @@ func TestConfigValidation(t *testing.T) {
 					RedirectURI:    "http://auth-service:8081/internal/zitadel/callback",
 					MachineKeyPath: "/shared/zitadel-admin-sa.json",
 				},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
 			},
 			expectError: false,
 		},
@@ -97,7 +98,7 @@ func TestConfigValidation(t *testing.T) {
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
 			},
 			expectError: false,
 		},
@@ -188,7 +189,7 @@ func TestConfigValidation(t *testing.T) {
 					URL:            "http://zitadel:8080",
 					MachineKeyPath: "/shared/zitadel-admin-sa.json",
 				},
-				Internal: config.InternalConfig{ServiceSecret: validServiceSecret},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPrivateKey: servicetokentest.PrivateKey},
 			},
 			expectError: false,
 		},
@@ -213,6 +214,37 @@ func TestConfigValidation(t *testing.T) {
 				Zitadel: config.ZitadelConfig{
 					MachineKeyPath: "/shared/zitadel-admin-sa.json",
 				},
+			},
+			expectError: true,
+		},
+		{
+			name:        "api-gateway without the identity private key is invalid",
+			serviceName: "api-gateway",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPublicKey: servicetokentest.PublicKey},
+			},
+			expectError: true,
+		},
+		{
+			name:        "api-gateway with a malformed identity private key is invalid",
+			serviceName: "api-gateway",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080", MachineKeyPath: "/shared/zitadel-admin-sa.json"},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret, GatewayIdentityPrivateKey: "not-a-key"},
+			},
+			expectError: true,
+		},
+		{
+			name:        "downstream service without the identity public key is invalid",
+			serviceName: "member-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8084,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/member"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{ServiceSecret: validServiceSecret},
 			},
 			expectError: true,
 		},
@@ -329,6 +361,7 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
 	const required = "DATABASE_URL=postgres://u:p@localhost:5432/db\n" +
 		"INTERNAL_SERVICE_SECRET=" + validServiceSecret + "\n" +
+		"GATEWAY_IDENTITY_PUBLIC_KEY=Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=\n" +
 		"ZITADEL_URL=http://localhost:8090\n" +
 		"ZITADEL_REDIRECT_URI=http://auth-service:8081/internal/zitadel/callback\n" +
 		"ZITADEL_MACHINE_KEY_PATH=deployments/zitadel-shared/zitadel-admin-sa.json\n"
@@ -356,7 +389,7 @@ func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// gotenv writes to the process environment, so clear these first (t.Setenv restores them).
 			for _, key := range []string{
-				"APP_ENV", "DATABASE_URL", "INTERNAL_SERVICE_SECRET", "ZITADEL_CLIENT_ID", "ZITADEL_PROJECT_ID",
+				"APP_ENV", "DATABASE_URL", "INTERNAL_SERVICE_SECRET", "GATEWAY_IDENTITY_PUBLIC_KEY", "ZITADEL_CLIENT_ID", "ZITADEL_PROJECT_ID",
 				"ZITADEL_URL", "ZITADEL_REDIRECT_URI", "ZITADEL_MACHINE_KEY_PATH",
 			} {
 				t.Setenv(key, "")

@@ -7,11 +7,13 @@
 // Authorization, so it can never be mistaken for, or replayed as, a user's Zitadel token, and the
 // tenant comes from the signed claims rather than an X-Tenant-ID header anyone could set.
 //
-// The API gateway uses the same secret for a second kind of token, an identity assertion
-// (GatewayHeader): on every request it proxies, it signs the identity it verified (user, tenant,
-// email, name, custom permissions) for the one service it forwards to. Downstream services take tenant and profile
-// fields only from that assertion, never from raw headers. The two kinds carry a different "kind"
-// claim, so neither can be used as the other.
+// The API gateway also mints a second kind of token, an identity assertion (GatewayHeader): on
+// every request it proxies, it signs the identity it verified (user, tenant, email, name, custom
+// permissions) for the one service it forwards to. Downstream services take tenant and profile
+// fields only from that assertion, never from raw headers. Assertions are signed with the
+// gateway's own Ed25519 key, not the shared secret (see identity.go), so holding the shared secret
+// is not enough to forge one. The two kinds also carry a different "kind" claim and signing
+// method, so neither can be used as the other.
 package servicetoken
 
 import (
@@ -109,18 +111,6 @@ func (s *Signer) Sign(audience string, tenantID string) (string, error) {
 	return s.sign(audience, Claims{Kind: kindService, TenantID: tenantID})
 }
 
-// SignIdentity mints an identity assertion for audience. Only the gateway's signer (service
-// GatewaySubject) produces assertions downstream services accept.
-func (s *Signer) SignIdentity(audience string, id Identity) (string, error) {
-	if id.UserID == "" && id.TenantID == "" && id.ClientIP == "" {
-		return "", fmt.Errorf("identity assertion needs a user, a tenant or a client IP: %w", ErrInvalidToken)
-	}
-	return s.sign(audience, Claims{
-		Kind: kindIdentity, TenantID: id.TenantID, TenantSubdomain: id.TenantSubdomain,
-		UserID: id.UserID, Email: id.Email, Name: id.Name, Permissions: id.Permissions, ClientIP: id.ClientIP,
-	})
-}
-
 func (s *Signer) sign(audience string, claims Claims) (string, error) {
 	if s == nil || len(s.secret) < MinSecretLength {
 		return "", ErrSecretNotConfigured
@@ -128,14 +118,7 @@ func (s *Signer) sign(audience string, claims Claims) (string, error) {
 	if audience == "" {
 		return "", fmt.Errorf("token needs an audience: %w", ErrInvalidToken)
 	}
-	now := time.Now()
-	claims.RegisteredClaims = jwt.RegisteredClaims{
-		Issuer:    issuer,
-		Subject:   s.service,
-		Audience:  jwt.ClaimStrings{audience},
-		IssuedAt:  jwt.NewNumericDate(now),
-		ExpiresAt: jwt.NewNumericDate(now.Add(s.ttl)),
-	}
+	claims.RegisteredClaims = registeredClaims(s.service, audience, s.ttl)
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign token for %s: %w", audience, err)
@@ -168,34 +151,37 @@ func (v *Verifier) Verify(token string) (*Claims, error) {
 	return claims, nil
 }
 
-// VerifyIdentity validates an identity assertion: signed like a service token, but of the
-// identity kind, issued by the gateway, and naming a user, a tenant or a client IP.
-func (v *Verifier) VerifyIdentity(token string) (*Claims, error) {
-	claims, err := v.parse(token)
-	if err != nil {
-		return nil, err
-	}
-	if claims.Kind != kindIdentity || claims.Subject != GatewaySubject {
-		return nil, fmt.Errorf("not an identity assertion from the gateway: %w", ErrInvalidToken)
-	}
-	if claims.UserID == "" && claims.TenantID == "" && claims.ClientIP == "" {
-		return nil, fmt.Errorf("identity assertion names no user, tenant or client IP: %w", ErrInvalidToken)
-	}
-	return claims, nil
-}
-
 func (v *Verifier) parse(token string) (*Claims, error) {
 	if v == nil || len(v.secret) < MinSecretLength {
 		return nil, ErrSecretNotConfigured
 	}
+	return parseClaims(token, v.secret, jwt.SigningMethodHS256, v.audience)
+}
+
+// registeredClaims are the standard claims every token kind carries.
+func registeredClaims(subject string, audience string, ttl time.Duration) jwt.RegisteredClaims {
+	now := time.Now()
+	return jwt.RegisteredClaims{
+		Issuer:    issuer,
+		Subject:   subject,
+		Audience:  jwt.ClaimStrings{audience},
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+	}
+}
+
+// parseClaims verifies token with key, accepting only method, and checks the claims every token
+// kind must have. Pinning the method per kind is what keeps an HS256 token, made with the secret
+// every service holds, from ever passing as an EdDSA identity assertion (and vice versa).
+func parseClaims(token string, key any, method jwt.SigningMethod, audience string) (*Claims, error) {
 	if token == "" {
 		return nil, fmt.Errorf("missing token: %w", ErrInvalidToken)
 	}
 	claims := &Claims{}
-	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return v.secret, nil },
-		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return key, nil },
+		jwt.WithValidMethods([]string{method.Alg()}),
 		jwt.WithIssuer(issuer),
-		jwt.WithAudience(v.audience),
+		jwt.WithAudience(audience),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithLeeway(leeway),

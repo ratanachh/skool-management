@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func TestLoadConfig_DatabasePool(t *testing.T) {
@@ -46,6 +47,7 @@ func TestLoadConfig_DatabasePool(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 			t.Setenv("ZITADEL_URL", "http://localhost:8090")
 			t.Setenv("INTERNAL_SERVICE_SECRET", validServiceSecret)
+			t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 			t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 			for key, value := range tt.env {
 				t.Setenv(key, value)
@@ -87,6 +89,8 @@ func TestValidate_DatabaseURLRequirement(t *testing.T) {
 			cfg.Zitadel.URL = "http://localhost:8090"
 			cfg.Zitadel.MachineKeyPath = "key.json"
 			cfg.Internal.ServiceSecret = validServiceSecret
+			cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+			cfg.Internal.GatewayIdentityPublicKey = servicetokentest.PublicKey
 
 			err := cfg.Validate(tt.service)
 			if tt.wantMissing {

@@ -38,7 +38,7 @@ type GatewayServer struct {
 	assets       *service.AssetService
 	policies     *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
-	identitySigner *servicetoken.Signer
+	identitySigner *servicetoken.IdentitySigner
 }
 
 func NewGatewayServer(cfg *config.Config) *GatewayServer {
@@ -99,8 +99,16 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		privateBucket = "skool-private"
 	}
 
-	identitySigner := servicetoken.NewSigner(cfg.Internal.ServiceSecret, servicetoken.GatewaySubject)
-	policies := service.NewPlatformPolicyService(platformclient.NewClient(routing.TenantBaseURL(), identitySigner))
+	// The gateway signs two kinds of token: service tokens for its own calls to tenant-service (the
+	// shared secret, like every service) and identity assertions on proxied requests (its private
+	// Ed25519 key, which no other service holds).
+	serviceSigner := servicetoken.NewSigner(cfg.Internal.ServiceSecret, servicetoken.GatewaySubject)
+	identityKey, err := servicetoken.ParseIdentityPrivateKey(cfg.Internal.GatewayIdentityPrivateKey)
+	if err != nil {
+		logger.Error("Gateway identity private key is unusable: proxied requests will fail closed", zap.Error(err))
+	}
+	identitySigner := servicetoken.NewIdentitySigner(identityKey)
+	policies := service.NewPlatformPolicyService(platformclient.NewClient(routing.TenantBaseURL(), serviceSigner))
 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)

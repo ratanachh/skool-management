@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 // subdomainResolver is a fixed subdomain -> tenant ID table standing in for tenant-service.
@@ -50,7 +51,7 @@ func newAssertingGateway(t *testing.T, claims *iamclaims.TokenClaims) (*fiber.Ap
 }
 
 func TestProxyForwardsSignedIdentity(t *testing.T) {
-	verifier := servicetoken.NewVerifier(testServiceSecret, "member-service")
+	verifier := servicetokentest.Verifier("member-service")
 	teacher := &iamclaims.TokenClaims{
 		UserID: "kc-sarah", Username: "Sarah", Email: "sarah@greenwood.edu",
 		TenantID: "tenant-greenwood", TenantSubdomain: "greenwood",
@@ -90,7 +91,7 @@ func TestProxyForwardsSignedIdentity(t *testing.T) {
 			name:   "a client-sent assertion is replaced",
 			claims: teacher, path: "/api/v1/students",
 			headers: map[string]string{"Authorization": "Bearer x", servicetoken.GatewayHeader: func() string {
-				forged, _ := servicetoken.NewSigner(testServiceSecret, servicetoken.GatewaySubject).SignIdentity("member-service", servicetoken.Identity{UserID: "kc-sarah", TenantID: "tenant-other"})
+				forged, _ := servicetokentest.Signer().SignIdentity("member-service", servicetoken.Identity{UserID: "kc-sarah", TenantID: "tenant-other"})
 				return forged
 			}()},
 			wantUser: "kc-sarah", wantTenant: "tenant-greenwood",
@@ -193,7 +194,7 @@ func TestProxyAssertsCustomPermissions(t *testing.T) {
 			}
 			resp.Body.Close()
 			raw, _ := received.Load().(string)
-			claims, err := servicetoken.NewVerifier(testServiceSecret, "member-service").VerifyIdentity(raw)
+			claims, err := servicetokentest.Verifier("member-service").VerifyIdentity(raw)
 			if err != nil {
 				t.Fatalf("assertion does not verify: %v", err)
 			}
@@ -215,7 +216,7 @@ func TestProxyAssertsTheClientIP(t *testing.T) {
 	}
 	resp.Body.Close()
 	raw, _ := received.Load().(string)
-	claims, err := servicetoken.NewVerifier(testServiceSecret, "member-service").VerifyIdentity(raw)
+	claims, err := servicetokentest.Verifier("member-service").VerifyIdentity(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +235,7 @@ func TestProxyFailsClosedWithoutSecret(t *testing.T) {
 	routing := service.NewRoutingService(cfg)
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error { c.Locals("user_id", "kc-sarah"); return c.Next() })
-	handler.RegisterProxyRoutes(app.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), servicetoken.NewSigner("", servicetoken.GatewaySubject))
+	handler.RegisterProxyRoutes(app.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), servicetoken.NewIdentitySigner(nil))
 
 	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/students", nil), 5000)
 	if err != nil {

@@ -9,16 +9,17 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func TestCustomPermissions_ComeOnlyFromTheSignedAssertion(t *testing.T) {
 	const required = rbac.PermAuditRead // not in a teacher's default permissions
 	app := fiber.New()
-	app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetoken.NewVerifier(identityTestSecret, "member-service")))
+	app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetokentest.Verifier("member-service")))
 	app.Get("/api/v1/things", middleware.RequirePermission(required), func(c *fiber.Ctx) error { return c.SendStatus(fiber.StatusOK) })
 
-	gateway := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject)
-	assertion := func(t *testing.T, signer *servicetoken.Signer, userID string, permissions ...string) string {
+	gateway := servicetokentest.Signer()
+	assertion := func(t *testing.T, signer *servicetoken.IdentitySigner, userID string, permissions ...string) string {
 		t.Helper()
 		token, err := signer.SignIdentity("member-service", servicetoken.Identity{UserID: userID, TenantID: "t1", Permissions: permissions})
 		if err != nil {
@@ -85,7 +86,7 @@ func TestCustomPermissions_ComeOnlyFromTheSignedAssertion(t *testing.T) {
 		{
 			name: "a grant signed by another service is refused",
 			headers: func(t *testing.T) map[string]string {
-				return map[string]string{"Authorization": token, servicetoken.GatewayHeader: assertion(t, servicetoken.NewSigner(identityTestSecret, "finance-service"), "kc-sarah", required)}
+				return map[string]string{"Authorization": token, servicetoken.GatewayHeader: assertion(t, servicetokentest.ForeignSigner(), "kc-sarah", required)}
 			},
 			wantStatus: 401,
 		},

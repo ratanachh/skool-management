@@ -18,10 +18,9 @@ import (
 )
 
 // RegisterProxyRoutes mounts every entry of the routing table as a reverse-proxy forwarder guarded
-// by the per-request timeout and per-service circuit breaker from resilience. signer (the
-// gateway's, service servicetoken.GatewaySubject) signs the identity assertion sent with each
-// forwarded request.
-func RegisterProxyRoutes(router fiber.Router, routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.Signer) {
+// by the per-request timeout and per-service circuit breaker from resilience. signer (holding the
+// gateway's private Ed25519 key) signs the identity assertion sent with each forwarded request.
+func RegisterProxyRoutes(router fiber.Router, routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.IdentitySigner) {
 	for _, route := range routing.Routes() {
 		router.Use(route.Prefix, forward(routing, resilience, signer, route))
 	}
@@ -30,7 +29,7 @@ func RegisterProxyRoutes(router fiber.Router, routing *service.RoutingService, r
 // identityAssertion signs what the gateway verified about this request (the user from the auth
 // middleware, the tenant from tenant resolution, the client's address) for the one service it is
 // forwarded to. It returns "" for an anonymous request with no tenant when it can't sign.
-func identityAssertion(c *fiber.Ctx, signer *servicetoken.Signer, audience string) (string, error) {
+func identityAssertion(c *fiber.Ctx, signer *servicetoken.IdentitySigner, audience string) (string, error) {
 	id := servicetoken.Identity{
 		UserID: middleware.UserID(c), Email: middleware.UserEmail(c), Name: middleware.UserName(c),
 		TenantID: middleware.TenantID(c), TenantSubdomain: middleware.TenantSubdomain(c),
@@ -45,7 +44,7 @@ func identityAssertion(c *fiber.Ctx, signer *servicetoken.Signer, audience strin
 	return token, err
 }
 
-func forward(routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.Signer, route service.Route) fiber.Handler {
+func forward(routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.IdentitySigner, route service.Route) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		name := routing.ServiceFor(route, c.Path())
 		targetBaseURL := routing.BaseURL(name)

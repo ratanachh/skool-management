@@ -10,6 +10,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func TestLocalAccessors(t *testing.T) {
@@ -75,7 +76,7 @@ func TestLocalAccessors(t *testing.T) {
 }
 
 func TestClientIP(t *testing.T) {
-	gateway := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject)
+	gateway := servicetokentest.Signer()
 	sign := func(t *testing.T, id servicetoken.Identity) string {
 		t.Helper()
 		token, err := gateway.SignIdentity("member-service", id)
@@ -106,7 +107,7 @@ func TestClientIP(t *testing.T) {
 		{
 			name: "a forged assertion is ignored on a public route",
 			headers: func(t *testing.T) map[string]string {
-				forged, err := servicetoken.NewSigner(identityTestSecret, "finance-service").SignIdentity("member-service", servicetoken.Identity{ClientIP: "198.51.100.1"})
+				forged, err := servicetokentest.ForeignSigner().SignIdentity("member-service", servicetoken.Identity{ClientIP: "198.51.100.1"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -118,7 +119,7 @@ func TestClientIP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			app := fiber.New()
-			app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetoken.NewVerifier(identityTestSecret, "member-service")))
+			app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetokentest.Verifier("member-service")))
 			var got string
 			app.Get("/api/v1/auth/login", func(c *fiber.Ctx) error {
 				got = middleware.ClientIP(c)

@@ -31,10 +31,16 @@ type Config struct {
 
 // InternalConfig configures authentication between internal services (see pkg/servicetoken).
 type InternalConfig struct {
-	// ServiceSecret signs and verifies the tokens services send each other and the gateway's
-	// identity assertions (env INTERNAL_SERVICE_SECRET). The gateway and every service must share
-	// the same value, at least servicetoken.MinSecretLength characters.
+	// ServiceSecret signs and verifies the tokens services send each other (env
+	// INTERNAL_SERVICE_SECRET). The gateway and every service must share the same value, at least
+	// servicetoken.MinSecretLength characters.
 	ServiceSecret string `mapstructure:"service_secret"`
+	// GatewayIdentityPrivateKey signs the gateway's identity assertions (env
+	// GATEWAY_IDENTITY_PRIVATE_KEY): base64 of an Ed25519 seed. Only api-gateway may have it.
+	GatewayIdentityPrivateKey string `mapstructure:"gateway_identity_private_key"`
+	// GatewayIdentityPublicKey verifies those assertions (env GATEWAY_IDENTITY_PUBLIC_KEY): base64
+	// of the matching Ed25519 public key. Every service needs it. See pkg/servicetoken/identity.go.
+	GatewayIdentityPublicKey string `mapstructure:"gateway_identity_public_key"`
 	// SettingsEncryptionKey encrypts credentials kept in platform settings (env
 	// SETTINGS_ENCRYPTION_KEY). Only tenant-service, which owns them, needs it. Changing it makes the
 	// saved credentials unreadable, so they'd have to be entered again.
@@ -294,6 +300,8 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("zitadel.host_header", "ZITADEL_HOST_HEADER")
 	_ = v.BindEnv("zitadel.issuer", "ZITADEL_ISSUER")
 	_ = v.BindEnv("internal.service_secret", "INTERNAL_SERVICE_SECRET")
+	_ = v.BindEnv("internal.gateway_identity_private_key", "GATEWAY_IDENTITY_PRIVATE_KEY")
+	_ = v.BindEnv("internal.gateway_identity_public_key", "GATEWAY_IDENTITY_PUBLIC_KEY")
 	_ = v.BindEnv("internal.settings_encryption_key", "SETTINGS_ENCRYPTION_KEY")
 	_ = v.BindEnv("zitadel.smtp_host_override", "ZITADEL_SMTP_HOST_OVERRIDE")
 
@@ -506,15 +514,17 @@ func (c *Config) Validate(serviceName ...string) error {
 		}
 	}
 
-	// The gateway signs an identity assertion for every request it proxies and each service
-	// verifies it (middleware.UserIdentityMiddleware); member-service's /internal routes and their
-	// callers use the same secret (pkg/memberclient). See pkg/servicetoken.
+	// Services call each other's /internal routes with tokens signed by the shared secret
+	// (pkg/memberclient, pkg/tenantclient, pkg/platformclient). The gateway signs an identity
+	// assertion for every request it proxies with its own Ed25519 key, and each service verifies
+	// it with the public key (middleware.UserIdentityMiddleware). See pkg/servicetoken.
 	switch sName {
 	case "api-gateway", "auth-service", "tenant-service", "academic-service", "member-service",
 		"assessment-service", "notification-service", "finance-service":
 		if len(c.Internal.ServiceSecret) < servicetoken.MinSecretLength {
 			missing = append(missing, fmt.Sprintf("internal.service_secret (INTERNAL_SERVICE_SECRET) is required and must be at least %d characters", servicetoken.MinSecretLength))
 		}
+		missing = append(missing, c.identityKeyProblems(sName)...)
 	}
 
 	if sName == "tenant-service" && len(c.Internal.SettingsEncryptionKey) < secretbox.MinKeyLength {
@@ -531,6 +541,41 @@ func (c *Config) Validate(serviceName ...string) error {
 	return nil
 }
 
+// DevGatewayIdentityPublicKey is the public half of the development identity key pair committed in
+// deployments/docker-compose.yml and .env.example. Production refuses it (see productionProblems).
+const DevGatewayIdentityPublicKey = "Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o="
+
+// identityKeyProblems checks the gateway identity key a service needs: api-gateway signs
+// assertions, so it needs the private key; every other service only verifies them, so it needs
+// the public key. (Production also refuses the private key anywhere but the gateway; see
+// productionProblems. Locally, `make run` starts every service from one shared .env.)
+func (c *Config) identityKeyProblems(service string) []string {
+	if service == "api-gateway" {
+		if _, err := servicetoken.ParseIdentityPrivateKey(c.Internal.GatewayIdentityPrivateKey); err != nil {
+			return []string{fmt.Sprintf("internal.gateway_identity_private_key (GATEWAY_IDENTITY_PRIVATE_KEY) is required: base64 of a 32-byte Ed25519 seed (%v)", err)}
+		}
+		return nil
+	}
+	if _, err := servicetoken.ParseIdentityPublicKey(c.Internal.GatewayIdentityPublicKey); err != nil {
+		return []string{fmt.Sprintf("internal.gateway_identity_public_key (GATEWAY_IDENTITY_PUBLIC_KEY) is required: base64 of a 32-byte Ed25519 public key (%v)", err)}
+	}
+	return nil
+}
+
+// usesDevIdentityKey reports whether this service's identity key (the public key, or for the
+// gateway the public half of its private key) is the committed development pair.
+func (c *Config) usesDevIdentityKey() bool {
+	if strings.TrimSpace(c.Internal.GatewayIdentityPublicKey) == DevGatewayIdentityPublicKey {
+		return true
+	}
+	private, err := servicetoken.ParseIdentityPrivateKey(c.Internal.GatewayIdentityPrivateKey)
+	if err != nil {
+		return false
+	}
+	public, err := servicetoken.ParseIdentityPublicKey(DevGatewayIdentityPublicKey)
+	return err == nil && public.Equal(private.Public())
+}
+
 // productionProblems lists settings that work on a developer's machine but must not reach production:
 // values that are public in this repository, and defaults that assume everything runs on localhost.
 func (c *Config) productionProblems(service string) []string {
@@ -543,6 +588,14 @@ func (c *Config) productionProblems(service string) []string {
 	}
 	if strings.Contains(c.Internal.SettingsEncryptionKey, "dev-only") {
 		problems = append(problems, "internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is still the development value")
+	}
+	if c.usesDevIdentityKey() {
+		problems = append(problems, "the gateway identity key pair (GATEWAY_IDENTITY_PRIVATE_KEY, GATEWAY_IDENTITY_PUBLIC_KEY) is still the development pair; run `make identity-keys`")
+	}
+	// A service holding the gateway's private key could forge identity assertions, which is the
+	// one thing the key pair exists to prevent.
+	if service != "api-gateway" && c.Internal.GatewayIdentityPrivateKey != "" {
+		problems = append(problems, "internal.gateway_identity_private_key (GATEWAY_IDENTITY_PRIVATE_KEY) must be given only to api-gateway")
 	}
 	if c.Zitadel.SMTPHostOverride != "" {
 		problems = append(problems, "zitadel.smtp_host_override (ZITADEL_SMTP_HOST_OVERRIDE) is for local development only")

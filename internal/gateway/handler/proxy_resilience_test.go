@@ -13,11 +13,10 @@ import (
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
-const testServiceSecret = "gateway-test-internal-service-secret-0123456789"
-
-var testIdentitySigner = servicetoken.NewSigner(testServiceSecret, servicetoken.GatewaySubject)
+var testIdentitySigner = servicetokentest.Signer()
 
 // fakeBackend counts hits and answers with whatever status/delay the test currently wants.
 type fakeBackend struct {

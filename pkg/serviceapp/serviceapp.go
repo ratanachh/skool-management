@@ -140,7 +140,7 @@ func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 	server.Use(fiberLogger.New())
 	server.Use(middleware.UserIdentityMiddleware(
 		zitadel.NewTokenVerifier(cfg.Zitadel.URL, cfg.Zitadel.Issuer, cfg.Zitadel.ProjectID, cfg.Zitadel.HostHeader),
-		r.ServiceTokenVerifier(),
+		r.GatewayIdentityVerifier(),
 	))
 	health.NewHandler(r.opts.Name,
 		health.PingCheck("postgres", r.DB.Pool),
@@ -152,6 +152,17 @@ func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 // ServiceTokenVerifier checks tokens addressed to this service.
 func (r *Runtime) ServiceTokenVerifier() *servicetoken.Verifier {
 	return servicetoken.NewVerifier(r.Config.Internal.ServiceSecret, r.opts.Name)
+}
+
+// GatewayIdentityVerifier checks the API gateway's identity assertions addressed to this service,
+// against the gateway's public key. A missing or malformed key (Start's config validation
+// normally stops that first) gives a verifier that rejects every assertion.
+func (r *Runtime) GatewayIdentityVerifier() *servicetoken.IdentityVerifier {
+	key, err := servicetoken.ParseIdentityPublicKey(r.Config.Internal.GatewayIdentityPublicKey)
+	if err != nil {
+		logger.Error("Gateway identity public key is unusable: every identity assertion will be rejected", zap.Error(err))
+	}
+	return servicetoken.NewIdentityVerifier(key, r.opts.Name)
 }
 
 // ServiceTokenSigner mints the tokens this service sends when calling another one.

@@ -13,6 +13,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 const identityTestSecret = "identity-test-internal-service-secret-0123456789"
@@ -27,7 +28,7 @@ func zitadelLikeToken(userID string, role rbac.Role) string {
 
 func TestUserIdentityMiddleware(t *testing.T) {
 	app := fiber.New()
-	app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetoken.NewVerifier(identityTestSecret, "member-service")))
+	app.Use(middleware.UserIdentityMiddleware(hmacVerifier{}, servicetokentest.Verifier("member-service")))
 	echo := func(c *fiber.Ctx) error {
 		out := map[string]string{}
 		for _, k := range []string{"user_id", "user_role", "user_email", "user_name", "tenant_id", "tenant_subdomain"} {
@@ -40,8 +41,8 @@ func TestUserIdentityMiddleware(t *testing.T) {
 	app.Get("/api/v1/things", echo)
 	app.Get("/api/v1/auth/login", echo) // public route
 
-	gateway := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject)
-	assert := func(signer *servicetoken.Signer, audience string, id servicetoken.Identity) string {
+	gateway := servicetokentest.Signer()
+	assert := func(signer *servicetoken.IdentitySigner, audience string, id servicetoken.Identity) string {
 		token, err := signer.SignIdentity(audience, id)
 		if err != nil {
 			t.Fatal(err)
@@ -53,7 +54,9 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		TenantID: "tenant-greenwood-uuid-001", TenantSubdomain: "greenwood",
 	}
 	sarahToken := zitadelLikeToken("kc-sarah.teacher", rbac.RoleTeacher)
-	serviceToken, err := gateway.Sign("member-service", "tenant-greenwood-uuid-001")
+	// A service token signed with the shared secret every service holds, naming the gateway: it
+	// must never pass as an identity assertion.
+	serviceToken, err := servicetoken.NewSigner(identityTestSecret, servicetoken.GatewaySubject).Sign("member-service", "tenant-greenwood-uuid-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +168,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		{
 			name:       "assertion signed with another secret is rejected",
 			path:       "/api/v1/things",
-			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetoken.NewSigner("another-secret-0123456789abcdefghijklmn", servicetoken.GatewaySubject), "member-service", sarah)},
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetokentest.ForeignSigner(), "member-service", sarah)},
 			wantStatus: 401,
 		},
 		{
@@ -177,7 +180,7 @@ func TestUserIdentityMiddleware(t *testing.T) {
 		{
 			name:       "assertion from a service other than the gateway is rejected",
 			path:       "/api/v1/things",
-			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetoken.NewSigner(identityTestSecret, "finance-service"), "member-service", sarah)},
+			headers:    map[string]string{"Authorization": sarahToken, servicetoken.GatewayHeader: assert(servicetokentest.ForeignSigner(), "member-service", sarah)},
 			wantStatus: 401,
 		},
 		{
