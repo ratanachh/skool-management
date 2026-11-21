@@ -123,6 +123,12 @@ ON CONFLICT (id) DO UPDATE SET
 UPDATE tenants SET plan_id = 'plan-starter-monthly' WHERE plan_id IN ('starter', 'starter_monthly');
 UPDATE tenants SET plan_id = 'plan-growth-monthly' WHERE plan_id IN ('growth', 'growth_monthly');
 UPDATE tenants SET plan_id = 'plan-enterprise-monthly' WHERE plan_id IN ('enterprise', 'enterprise_monthly');
+-- 'standard' is the tenants.plan_id column default and the old name of the starter plan (see 000009).
+UPDATE tenants SET plan_id = 'plan-starter-monthly' WHERE plan_id = 'standard';
+-- Anything else that names no real plan would make the backfill below violate
+-- tenant_subscriptions' foreign key, so it falls back to the starter plan too.
+UPDATE tenants SET plan_id = 'plan-starter-monthly'
+WHERE plan_id NOT IN (SELECT id FROM subscription_plans);
 
 -- Seed sample public school tenants if they do not exist
 INSERT INTO tenants (
