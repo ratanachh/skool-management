@@ -11,7 +11,7 @@ all: openapi-gen tidy build
 openapi-gen:
 	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
 	@mkdir -p api/openapi/services/auth api/openapi/services/tenant api/openapi/services/academic api/openapi/services/member api/openapi/services/assessment api/openapi/services/notification api/openapi/services/finance
-	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
+	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/asset,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
 	swag init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o api/openapi/services/auth --instanceName auth
 	swag init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o api/openapi/services/tenant --instanceName tenant
 	swag init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o api/openapi/services/academic --instanceName academic
@@ -168,7 +168,7 @@ test-finance:
 
 test-gateway:
 	@echo "==> Running API Gateway tests..."
-	go test -v -race ./internal/gateway/... | grep -v '^\?'
+	go test -v -race ./internal/gateway/... ./internal/asset/... | grep -v '^\?'
 
 test-e2e:
 	@echo "==> Running Playwright Browser End-to-End Test Suite..."

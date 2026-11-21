@@ -1,3 +1,6 @@
+// Package service holds the asset use cases: tenant-isolated uploads, downloads and presigned URLs
+// on object storage. It is hosted by the API gateway (internal/gateway/router.go mounts its handler)
+// and depends only on pkg/, so it can move into its own service without changes.
 package service
 
 import (
@@ -93,7 +96,7 @@ type AssetMetadataDTO struct {
 }
 
 // UploadRules decides whether the platform's settings allow an upload. A size that isn't positive means
-// it isn't known. Satisfied by *PlatformPolicyService.
+// it isn't known. The API gateway, which hosts this package, passes its platform policy service.
 type UploadRules interface {
 	CheckUpload(contentType string, size int64) error
 }

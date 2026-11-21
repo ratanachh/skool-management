@@ -5,17 +5,18 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/ratanachh/skool-management/internal/gateway/handler"
-	"github.com/ratanachh/skool-management/internal/gateway/service"
-	"github.com/ratanachh/skool-management/pkg/platformclient"
+	"github.com/ratanachh/skool-management/internal/asset/handler"
+	"github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -344,26 +345,31 @@ func TestGetPublicAsset_RejectsTraversalInSharedName(t *testing.T) {
 	}
 }
 
-type uploadRulesSource struct{ limits platformclient.UploadLimits }
-
-func (s uploadRulesSource) GetGatewayPolicy(context.Context) (*platformclient.GatewayPolicy, error) {
-	return &platformclient.GatewayPolicy{Uploads: s.limits}, nil
+// allowListRules stands in for the platform's upload settings: a size cap and the allowed types.
+type allowListRules struct {
+	maxBytes int64
+	types    []string
 }
 
-func (uploadRulesSource) GetFeatureFlags(context.Context, string) (map[string]bool, error) {
-	return nil, nil
+func (r allowListRules) CheckUpload(contentType string, size int64) error {
+	if size > r.maxBytes {
+		return storage.ErrFileTooLarge
+	}
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		mediaType = contentType
+	}
+	if !slices.Contains(r.types, mediaType) {
+		return storage.ErrFileTypeNotAllowed
+	}
+	return nil
 }
 
 func TestUpload_FollowsPlatformRules(t *testing.T) {
 	const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-	policies := service.NewPlatformPolicyService(uploadRulesSource{limits: platformclient.UploadLimits{
-		MaxUploadSizeMB: 1, AllowedMIMETypes: []string{"image/png", docx},
-	}})
-	if err := policies.RefreshPolicy(context.Background()); err != nil {
-		t.Fatal(err)
-	}
+	rules := allowListRules{maxBytes: 1 << 20, types: []string{"image/png", docx}}
 	assetSvc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{
-		PublicBucket: "pub", PrivateBucket: "priv", MaxSmallUploadSize: 10 << 20, MaxLargeUploadSize: 100 << 20, UploadRules: policies,
+		PublicBucket: "pub", PrivateBucket: "priv", MaxSmallUploadSize: 10 << 20, MaxLargeUploadSize: 100 << 20, UploadRules: rules,
 	})
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {

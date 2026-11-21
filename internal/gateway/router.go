@@ -9,6 +9,8 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	fiberLogger "github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
+	assetHandler "github.com/ratanachh/skool-management/internal/asset/handler"
+	assetService "github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
@@ -35,7 +37,7 @@ type GatewayServer struct {
 	auth         *service.AuthService
 	tenantLookup *service.TenantLookupService
 	tenantIDs    handler.TenantIDResolver
-	assets       *service.AssetService
+	assets       *assetService.AssetService
 	policies     *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.IdentitySigner
@@ -117,9 +119,9 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)
 
-	var assetSvc *service.AssetService
+	var assetSvc *assetService.AssetService
 	if storageCli != nil {
-		assetSvc = service.NewAssetService(storageCli, service.AssetServiceConfig{
+		assetSvc = assetService.NewAssetService(storageCli, assetService.AssetServiceConfig{
 			PublicBucket:       publicBucket,
 			PrivateBucket:      privateBucket,
 			PresignedTTL:       cfg.Storage.PresignedTTL,
@@ -199,7 +201,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	api.Get("/ready", probes.Ready)
 	handler.NewTenantLookupHandler(s.tenantLookup).RegisterRoutes(api)
 	if s.assets != nil {
-		handler.NewAssetHandler(s.assets).RegisterRoutes(api)
+		assetHandler.NewAssetHandler(s.assets).RegisterRoutes(api)
 	}
 	handler.RegisterAuthRateLimits(api)
 	handler.RegisterProxyRoutes(api, s.routing, s.resilience, s.identitySigner)

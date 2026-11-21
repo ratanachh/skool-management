@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -264,5 +264,42 @@ func TestAssetService_PrivateStreamTenantMismatch(t *testing.T) {
 	}
 	if !errors.Is(err, storage.ErrTenantMismatch) {
 		t.Errorf("expected ErrTenantMismatch, got %v", err)
+	}
+}
+
+// fakeUploadRules stands in for the gateway's platform policy: files up to 1 MiB, PNG only.
+type fakeUploadRules struct{}
+
+func (fakeUploadRules) CheckUpload(contentType string, size int64) error {
+	if contentType != "image/png" {
+		return storage.ErrFileTypeNotAllowed
+	}
+	if size > 1<<20 {
+		return storage.ErrFileTooLarge
+	}
+	return nil
+}
+
+func TestAssetService_AppliesUploadRules(t *testing.T) {
+	ctx := context.Background()
+	cfg := defaultTestAssetConfig()
+	cfg.UploadRules = fakeUploadRules{}
+	svc := service.NewAssetService(&mockStorageClient{}, cfg)
+
+	// Below the service's own limits, so only the upload rules can refuse these.
+	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.png", ContentType: "image/png", FileSize: 2 << 20}); !errors.Is(err, storage.ErrFileTooLarge) {
+		t.Errorf("presign over the size: err = %v", err)
+	}
+	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.mp4", ContentType: "video/mp4", FileSize: 1}); !errors.Is(err, storage.ErrFileTypeNotAllowed) {
+		t.Errorf("presign blocked type: err = %v", err)
+	}
+	if _, err := svc.InitiateMultipart(ctx, service.InitiateMultipartDTO{TenantID: "t", FileName: "a.mp4", ContentType: "video/mp4"}); !errors.Is(err, storage.ErrFileTypeNotAllowed) {
+		t.Errorf("multipart blocked type: err = %v", err)
+	}
+	if _, err := svc.UploadSmallAsset(ctx, service.UploadSmallAssetDTO{TenantID: "t", Visibility: "public", Category: "c", Filename: "a.png", ContentType: "image/png", Size: 2 << 20}); !errors.Is(err, storage.ErrFileTooLarge) {
+		t.Errorf("small upload over the size: err = %v", err)
+	}
+	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.png", ContentType: "image/png", FileSize: 1024}); err != nil {
+		t.Errorf("an allowed upload was refused: %v", err)
 	}
 }

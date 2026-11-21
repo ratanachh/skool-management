@@ -147,30 +147,3 @@ func TestFeatureEnabled(t *testing.T) {
 		t.Error("a failed read must keep a school's last known flags")
 	}
 }
-
-func TestAssetService_AppliesUploadRules(t *testing.T) {
-	ctx := context.Background()
-	policies := service.NewPlatformPolicyService(&fakePolicySource{policy: &platformclient.GatewayPolicy{
-		Uploads: platformclient.UploadLimits{MaxUploadSizeMB: 1, AllowedMIMETypes: []string{"image/png"}},
-	}})
-	if err := policies.RefreshPolicy(ctx); err != nil {
-		t.Fatal(err)
-	}
-	cfg := defaultTestAssetConfig()
-	cfg.UploadRules = policies
-	svc := service.NewAssetService(&mockStorageClient{}, cfg)
-
-	// Below the gateway's own limits, so only the platform's settings can refuse these.
-	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.png", ContentType: "image/png", FileSize: 2 << 20}); !errors.Is(err, storage.ErrFileTooLarge) {
-		t.Errorf("presign over the size: err = %v", err)
-	}
-	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.mp4", ContentType: "video/mp4", FileSize: 1}); !errors.Is(err, storage.ErrFileTypeNotAllowed) {
-		t.Errorf("presign blocked type: err = %v", err)
-	}
-	if _, err := svc.InitiateMultipart(ctx, service.InitiateMultipartDTO{TenantID: "t", FileName: "a.mp4", ContentType: "video/mp4"}); !errors.Is(err, storage.ErrFileTypeNotAllowed) {
-		t.Errorf("multipart blocked type: err = %v", err)
-	}
-	if _, err := svc.UploadSmallAsset(ctx, service.UploadSmallAssetDTO{TenantID: "t", Visibility: "public", Category: "c", Filename: "a.png", ContentType: "image/png", Size: 2 << 20}); !errors.Is(err, storage.ErrFileTooLarge) {
-		t.Errorf("small upload over the size: err = %v", err)
-	}
-}
