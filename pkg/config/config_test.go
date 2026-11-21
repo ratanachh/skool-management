@@ -352,8 +352,30 @@ func TestResolveWritablePath_FallsBackToOriginalWhenNoDirectoryFound(t *testing.
 	}
 }
 
+// isolateGatewayEnv gives LoadConfig("api-gateway") exactly the settings it requires and nothing
+// else: it runs from an empty directory, so no .env is found (CI has none, and a developer's must
+// not change the result), and the PROXY_* / TRUSTED_PROXIES values of the machine are cleared.
+func isolateGatewayEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"APP_ENV", "TRUSTED_PROXIES", "PROXY_TIMEOUT", "PROXY_BREAKER_FAILURE_THRESHOLD",
+		"PROXY_BREAKER_OPEN_TIMEOUT", "PROXY_BREAKER_HALF_OPEN_MAX_REQUESTS",
+	} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ZITADEL_URL", "http://localhost:8090")
+	t.Setenv("ZITADEL_MACHINE_KEY_PATH", "deployments/zitadel-shared/zitadel-admin-sa.json")
+	t.Setenv("GATEWAY_IDENTITY_PRIVATE_KEY", servicetokentest.PrivateKey)
+	t.Setenv("SERVICE_TOKEN_KEY_API_GATEWAY", servicetokentest.ServiceKey("api-gateway"))
+	t.Chdir(t.TempDir())
+}
+
 func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 	t.Run("defaults", func(t *testing.T) {
+		isolateGatewayEnv(t)
 		cfg, err := config.LoadConfig("api-gateway")
 		if err != nil {
 			t.Fatalf("LoadConfig: %v", err)
@@ -365,6 +387,7 @@ func TestLoadConfig_ProxyResilienceSettings(t *testing.T) {
 	})
 
 	t.Run("env overrides", func(t *testing.T) {
+		isolateGatewayEnv(t)
 		t.Setenv("PROXY_TIMEOUT", "3s")
 		t.Setenv("PROXY_BREAKER_FAILURE_THRESHOLD", "9")
 		t.Setenv("PROXY_BREAKER_OPEN_TIMEOUT", "1m")
