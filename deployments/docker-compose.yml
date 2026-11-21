@@ -199,9 +199,9 @@ services:
       # Local web client running on the host, seen through Docker's network.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,172.16.0.0/12,192.168.0.0/16}
       PORT: 8080
-      # Shared by the gateway and every service: signs the gateway's identity assertions and
-      # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
-      # (32+ characters) elsewhere.
+      # The gateway's own Ed25519 keys (pkg/servicetoken): one signs its calls to tenant-service, the
+      # other the identity assertions on proxied requests. Dev values only; generate real ones with
+      # `make service-keys` and `make identity-keys`.
       SERVICE_TOKEN_KEY_API_GATEWAY: ${SERVICE_TOKEN_KEY_API_GATEWAY:-mJnnaVEUslX+UETsMtbhpdZEEheuy5Wa6pvHfmM3hGk=}
       GATEWAY_IDENTITY_PRIVATE_KEY: ${GATEWAY_IDENTITY_PRIVATE_KEY:-7sh2YFupw5YI1BMOgFdDF5b/IBJz9jn6Zvv+bGX1Lk0=}
       # The gateway enriches token claims with tenant/role metadata at validation time, using
@@ -211,6 +211,8 @@ services:
       # See bootstrap-service's ZITADEL_HOST_HEADER comment above for why this is needed.
       ZITADEL_HOST_HEADER: localhost
       ZITADEL_MACHINE_KEY_PATH: /shared/zitadel-admin-sa.json
+      # Permission changes from auth-service, applied at once instead of after the metadata cache TTL.
+      NATS_URL: nats://nats:4222
       AUTH_SERVICE_HOST: auth-service
       TENANT_SERVICE_HOST: tenant-service
       ACADEMIC_SERVICE_HOST: academic-service

@@ -89,6 +89,38 @@ func (b *NATSBus) Publish(ctx context.Context, evt Event) error {
 	return nil
 }
 
+// Watch hands handler every message published to subjectFilter on streamName from now on, until
+// ctx is cancelled. Unlike Subscribe it keeps no durable state: every running instance sees every
+// message (a fan-out, not a work queue), nothing is acknowledged or redelivered, and messages
+// published while the instance was down are never seen. Use it for notices each instance acts on
+// locally, such as dropping a cache entry, where missing one only delays the change.
+func (b *NATSBus) Watch(ctx context.Context, streamName string, subjectFilter string, handler func(ctx context.Context, evt Event)) error {
+	cons, err := b.js.OrderedConsumer(ctx, streamName, jetstream.OrderedConsumerConfig{
+		FilterSubjects: []string{subjectFilter},
+		DeliverPolicy:  jetstream.DeliverNewPolicy,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to watch %s on stream %s: %w", subjectFilter, streamName, err)
+	}
+	consumeCtx, err := cons.Consume(func(msg jetstream.Msg) {
+		var evt Event
+		if err := json.Unmarshal(msg.Data(), &evt); err != nil {
+			logger.Error("eventbus: ignoring watched message that is not a valid event",
+				zap.String("stream", streamName), zap.String("subject", msg.Subject()), zap.Error(err))
+			return
+		}
+		handler(ctx, evt)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to start watching %s on stream %s: %w", subjectFilter, streamName, err)
+	}
+	go func() {
+		<-ctx.Done()
+		consumeCtx.Stop()
+	}()
+	return nil
+}
+
 // MaxDeliveries is how many times a message is delivered before the subscriber gives up on it.
 const MaxDeliveries = 10
 

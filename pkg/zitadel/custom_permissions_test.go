@@ -108,3 +108,49 @@ func TestJWTValidator_ValidateToken_ReadsCustomPermissionsFromMetadata(t *testin
 		})
 	}
 }
+
+func TestJWTValidator_ForgetReloadsPermissions(t *testing.T) {
+	iss := newTestIssuer(t)
+	source := &fakeMetadataSource{metadata: map[string]string{
+		iamclaims.MetadataKeyCustomPermissions: `["grades:write"]`,
+	}}
+	v := zitadel.NewJWTValidator(iss.verifier(), source)
+	tokenFor := func(userID string) string { return iss.sign(t, iamclaims.TokenClaims{UserID: userID}) }
+	permissions := func(userID string) []string {
+		t.Helper()
+		claims, err := v.ValidateToken(context.Background(), tokenFor(userID))
+		if err != nil {
+			t.Fatalf("ValidateToken: %v", err)
+		}
+		return claims.CustomPermissions
+	}
+
+	if got := permissions("user-1"); !slices.Equal(got, []string{"grades:write"}) {
+		t.Fatalf("permissions = %v, want [grades:write]", got)
+	}
+	// The permission is revoked in Zitadel.
+	source.mu.Lock()
+	source.metadata = map[string]string{}
+	source.mu.Unlock()
+
+	if got := permissions("user-1"); len(got) != 1 {
+		t.Fatalf("permissions before Forget = %v, want the cached [grades:write]", got)
+	}
+	v.Forget("user-2") // someone else
+	if got := permissions("user-1"); len(got) != 1 {
+		t.Fatalf("forgetting another user dropped this one: %v", got)
+	}
+	v.Forget("user-1")
+	if got := permissions("user-1"); len(got) != 0 {
+		t.Errorf("permissions after Forget = %v, want none", got)
+	}
+
+	permissions("user-3")
+	calls := source.calls
+	v.ForgetAll()
+	permissions("user-1")
+	permissions("user-3")
+	if source.calls != calls+2 {
+		t.Errorf("metadata reads after ForgetAll = %d, want 2", source.calls-calls)
+	}
+}

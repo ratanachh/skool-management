@@ -1109,6 +1109,14 @@ func TestAuthService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		if payload.UserID != "usr-greenwood-student-004" || len(payload.GrantedPermissions) != 1 || payload.GrantedPermissions[0] != rbac.PermAttendanceWrite {
 			t.Errorf("unexpected payload: %+v", payload)
 		}
+		// The gateway drops its cached permissions by the Zitadel ID.
+		user, err := userRepo.FindByID(ctx, "usr-greenwood-student-004")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload.ExternalID == "" || payload.ExternalID != user.ExternalID {
+			t.Errorf("external_id = %q, want the user's Zitadel ID %q", payload.ExternalID, user.ExternalID)
+		}
 	})
 }
 

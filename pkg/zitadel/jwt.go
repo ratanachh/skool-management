@@ -103,7 +103,7 @@ func (v *JWTValidator) lookupMetadata(ctx context.Context, userID string) (map[s
 
 // metadataCache is a minimal TTL cache keyed by user ID. Tenant and role are set once at
 // provisioning time, but custom permissions change at runtime, so the TTL is also the longest a
-// granted or revoked permission takes to apply at the gateway.
+// granted or revoked permission takes to apply at the gateway when the change notice (Forget) is missed.
 type metadataCache struct {
 	ttl time.Duration
 
@@ -130,8 +130,43 @@ func (c *metadataCache) get(userID string) (map[string]string, bool) {
 	return entry.metadata, true
 }
 
+// metadataCacheSweepSize is the entry count past which set drops expired entries, so users who
+// stop calling don't stay in memory forever.
+const metadataCacheSweepSize = 4096
+
 func (c *metadataCache) set(userID string, metadata map[string]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.entries[userID] = cacheEntry{metadata: metadata, expiresAt: time.Now().Add(c.ttl)}
+	now := time.Now()
+	if len(c.entries) >= metadataCacheSweepSize {
+		for id, entry := range c.entries {
+			if now.After(entry.expiresAt) {
+				delete(c.entries, id)
+			}
+		}
+	}
+	c.entries[userID] = cacheEntry{metadata: metadata, expiresAt: now.Add(c.ttl)}
+}
+
+func (c *metadataCache) forget(userID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.entries, userID)
+}
+
+func (c *metadataCache) forgetAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.entries)
+}
+
+// Forget drops the cached metadata of the user with this Zitadel ID, so their next request reads
+// it again. Call it when their permissions change, rather than waiting out the cache TTL.
+func (v *JWTValidator) Forget(userID string) {
+	v.cache.forget(userID)
+}
+
+// ForgetAll drops every user's cached metadata.
+func (v *JWTValidator) ForgetAll() {
+	v.cache.forgetAll()
 }

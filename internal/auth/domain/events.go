@@ -27,9 +27,11 @@ type UserProvisionedPayload struct {
 	ExternalID string `json:"external_id,omitempty"`
 }
 
-// UserPermissionsGrantedPayload backs EventUserPermissionsGranted.
+// UserPermissionsGrantedPayload backs EventUserPermissionsGranted. The API gateway drops its cached
+// copy of the user's permissions when it sees one, keyed by ExternalID (the Zitadel user ID).
 type UserPermissionsGrantedPayload struct {
 	UserID             string   `json:"user_id"`
+	ExternalID         string   `json:"external_id,omitempty"`
 	TenantID           string   `json:"tenant_id,omitempty"`
 	GrantedPermissions []string `json:"granted_permissions"`
 	OperatorUserID     string   `json:"operator_user_id,omitempty"`

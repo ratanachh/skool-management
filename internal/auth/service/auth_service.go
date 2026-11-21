@@ -791,7 +791,7 @@ func (s *AuthService) GrantCustomPermissions(ctx context.Context, userID string,
 			return fmt.Errorf("failed to update user permissions: %w", err)
 		}
 		return s.publish(ctx, tx, domain.EventUserPermissionsGranted, user.TenantID, domain.UserPermissionsGrantedPayload{
-			UserID: user.ID, TenantID: user.TenantID, GrantedPermissions: perms, OperatorUserID: operatorUserID,
+			UserID: user.ID, ExternalID: user.ExternalID, TenantID: user.TenantID, GrantedPermissions: perms, OperatorUserID: operatorUserID,
 		})
 	})
 	if err != nil {

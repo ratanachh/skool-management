@@ -80,6 +80,63 @@ func TestNATSBus_EnsureStreamCapsRetention(t *testing.T) {
 	}
 }
 
+func TestNATSBus_WatchFansOutNewEvents(t *testing.T) {
+	bus, url := startNATS(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	before, _ := eventbus.NewEvent("member.student.enrolled.v1", "school-1", "member-service", map[string]string{"n": "before"})
+	if err := bus.Publish(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+
+	// Two instances watching, as two gateway replicas would.
+	second, err := eventbus.NewNATSBus(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(second.Close)
+	var mu sync.Mutex
+	seen := map[string][]string{}
+	for name, b := range map[string]*eventbus.NATSBus{"a": bus, "b": second} {
+		if err := b.Watch(ctx, "MEMBER_EVENTS", "skool.member.student.>", func(_ context.Context, evt eventbus.Event) {
+			mu.Lock()
+			seen[name] = append(seen[name], evt.ID)
+			mu.Unlock()
+		}); err != nil {
+			t.Fatalf("watch %s: %v", name, err)
+		}
+	}
+
+	after, _ := eventbus.NewEvent("member.student.enrolled.v1", "school-1", "member-service", map[string]string{"n": "after"})
+	other, _ := eventbus.NewEvent("member.staff.leave.approved.v1", "school-1", "member-service", map[string]string{})
+	for _, evt := range []eventbus.Event{other, after} {
+		if err := bus.Publish(ctx, evt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		done := len(seen["a"]) >= 1 && len(seen["b"]) >= 1
+		mu.Unlock()
+		if done || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond) // let anything unexpected arrive
+
+	mu.Lock()
+	defer mu.Unlock()
+	for _, name := range []string{"a", "b"} {
+		if len(seen[name]) != 1 || seen[name][0] != after.ID {
+			t.Errorf("watcher %s saw %v, want only the event published after it started (%s)", name, seen[name], after.ID)
+		}
+	}
+}
+
 func TestNATSBus_DropsRepublishedEvents(t *testing.T) {
 	bus, _ := startNATS(t)
 	ctx := context.Background()

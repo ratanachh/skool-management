@@ -16,6 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/circuitbreaker"
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/health"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
@@ -37,8 +38,10 @@ type GatewayServer struct {
 	auth         *service.AuthService
 	tenantLookup *service.TenantLookupService
 	tenantIDs    handler.TenantIDResolver
-	assets       *assetService.AssetService
-	policies     *service.PlatformPolicyService
+	// tokens is the token validator, whose cached user metadata permission changes drop.
+	tokens   *zitadel.JWTValidator
+	assets   *assetService.AssetService
+	policies *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.IdentitySigner
 }
@@ -131,13 +134,15 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		})
 	}
 
+	tokens := newTokenValidator(cfg)
 	return &GatewayServer{
 		web:          cfg.Web,
 		app:          app,
 		routing:      routing,
 		resilience:   resilience,
 		docs:         service.NewDocsService(),
-		auth:         service.NewAuthService(newTokenValidator(cfg)),
+		auth:         service.NewAuthService(tokens),
+		tokens:       tokens,
 		tenantLookup: tenantLookup,
 		tenantIDs:    resolver,
 		assets:       assetSvc,
@@ -165,11 +170,24 @@ func logBreakerStateChange(name string, from circuitbreaker.State, to circuitbre
 // fields (org/project/client ID, redirect URI) are irrelevant to metadata lookups, so they're
 // passed empty here — this constructed Client is used purely as a zitadel.MetadataSource, never
 // for login/session calls.
-func newTokenValidator(cfg *config.Config) service.TokenValidator {
+func newTokenValidator(cfg *config.Config) *zitadel.JWTValidator {
 	tokens := zitadel.NewServiceAccountTokenSource(cfg.Zitadel.URL, cfg.Zitadel.MachineKeyPath, cfg.Zitadel.HostHeader)
 	metadataSource := zitadel.NewClient(cfg.Zitadel.URL, "", "", "", "", tokens, cfg.Zitadel.HostHeader)
 	verifier := zitadel.NewTokenVerifier(cfg.Zitadel.URL, cfg.Zitadel.Issuer, cfg.Zitadel.ProjectID, cfg.Zitadel.HostHeader)
 	return zitadel.NewJWTValidator(verifier, metadataSource)
+}
+
+// WatchPermissionChanges applies permission changes as soon as auth-service publishes them, by
+// dropping the user's cached metadata, until ctx is cancelled. Run it in the background: it keeps
+// retrying while NATS is unreachable, and the metadata cache TTL covers the time until it connects.
+func (s *GatewayServer) WatchPermissionChanges(ctx context.Context, natsURL string) {
+	service.NewPermissionChangeListener(s.tokens).Run(ctx, func() (service.EventWatcher, func(), error) {
+		bus, err := eventbus.NewNATSBus(natsURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		return bus, bus.Close, nil
+	})
 }
 
 // SetupRoutes registers all public and protected gateway routes.
