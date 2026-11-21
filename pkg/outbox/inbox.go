@@ -66,6 +66,33 @@ func (i *Inbox) Idempotent(consumer string, handler eventbus.Handler) eventbus.H
 	}
 }
 
+// InboxRetention is how long handled-event records are kept: as long as a stream keeps the event
+// itself. An event is handled after it's published, so a record older than this belongs to an
+// event the stream has already dropped and can never deliver again, even to a consumer replaying
+// the whole stream.
+const InboxRetention = eventbus.StreamMaxAge
+
+// PruneDaily deletes records older than InboxRetention now and then once a day, until ctx is
+// cancelled. Run it in the background of a service that consumes through the inbox.
+func (i *Inbox) PruneDaily(ctx context.Context) {
+	ticker := time.NewTicker(24 * time.Hour)
+	defer ticker.Stop()
+	for {
+		pruneCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		if n, err := i.Prune(pruneCtx, InboxRetention); err != nil {
+			logger.Warn("Failed to prune handled-event records", zap.Error(err))
+		} else if n > 0 {
+			logger.Info("Pruned handled-event records", zap.Int64("rows", n))
+		}
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // Prune deletes records of events handled before olderThan ago. Events older than the stream's
 // redelivery horizon can't be delivered again, so their records are no longer needed.
 func (i *Inbox) Prune(ctx context.Context, olderThan time.Duration) (int64, error) {
