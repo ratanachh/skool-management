@@ -130,37 +130,8 @@ UPDATE tenants SET plan_id = 'plan-starter-monthly' WHERE plan_id = 'standard';
 UPDATE tenants SET plan_id = 'plan-starter-monthly'
 WHERE plan_id NOT IN (SELECT id FROM subscription_plans);
 
--- Seed sample public school tenants if they do not exist
-INSERT INTO tenants (
-    id, name, subdomain, email, status, plan_id, quota_json, onboarding_step, trial_ends_at, created_at, updated_at
-) VALUES
-(
-    'tenant-angkorwat-uuid-003',
-    'Angkor Wat Public High School',
-    'angkorwat',
-    'admin@angkorwat.edu.kh',
-    'ACTIVE',
-    'plan-public-free',
-    '{"max_students": 600, "max_teachers": 40, "max_storage_mb": 20480}'::jsonb,
-    4,
-    NOW() + INTERVAL '365 days',
-    NOW() - INTERVAL '120 days',
-    NOW()
-),
-(
-    'tenant-ppmodel-uuid-004',
-    'Phnom Penh Model Public School',
-    'ppmodel',
-    'admin@ppmodel.edu.kh',
-    'ACTIVE',
-    'plan-public-pro',
-    '{"max_students": 2500, "max_teachers": 150, "max_storage_mb": 102400}'::jsonb,
-    4,
-    NOW() + INTERVAL '365 days',
-    NOW() - INTERVAL '90 days',
-    NOW()
-)
-ON CONFLICT (id) DO NOTHING;
+-- Sample schools are seed data, not schema: cmd/bootstrap-service seeds them
+-- (tenants/seeds/tenants.json) with the platform's trial length.
 
 -- Backfill tenant_subscriptions for all tenants
 INSERT INTO tenant_subscriptions (

@@ -46,6 +46,53 @@
       "school_motto": "Innovate, Discover, Excel"
     },
     "onboarding_step": 5
+  },
+  {
+    "id": "tenant-angkorwat-uuid-003",
+    "name": "Angkor Wat Public High School",
+    "subdomain": "angkorwat",
+    "custom_domain": "",
+    "registration_number": "",
+    "email": "admin@angkorwat.edu.kh",
+    "phone": "",
+    "address": "",
+    "status": "ACTIVE",
+    "plan_id": "plan-public-free",
+    "quota": {
+      "max_students": 600,
+      "max_teachers": 40,
+      "max_storage_mb": 20480
+    },
+    "branding": {
+      "logo_url": "/branding/angkorwat-logo.png",
+      "primary_color": "#B45309",
+      "accent_color": "#F59E0B",
+      "school_motto": "Knowledge Builds the Nation"
+    },
+    "onboarding_step": 4
+  },
+  {
+    "id": "tenant-ppmodel-uuid-004",
+    "name": "Phnom Penh Model Public School",
+    "subdomain": "ppmodel",
+    "custom_domain": "",
+    "registration_number": "",
+    "email": "admin@ppmodel.edu.kh",
+    "phone": "",
+    "address": "",
+    "status": "ACTIVE",
+    "plan_id": "plan-public-pro",
+    "quota": {
+      "max_students": 2500,
+      "max_teachers": 150,
+      "max_storage_mb": 102400
+    },
+    "branding": {
+      "logo_url": "/branding/ppmodel-logo.png",
+      "primary_color": "#1D4ED8",
+      "accent_color": "#60A5FA",
+      "school_motto": "Learning for Every Child"
+    },
+    "onboarding_step": 4
   }
 ]
-
