@@ -28,7 +28,7 @@ type NewSchoolDefaultsSource interface {
 // regional settings are left empty here, so it follows the tenant domain's own defaults.
 var builtinSchoolDefaults = NewSchoolDefaults{
 	TrialDays:    30,
-	PlanID:       "starter",
+	PlanID:       domain.DefaultPlanID,
 	MaxStudents:  500,
 	MaxTeachers:  50,
 	MaxStorageMB: 10000,

@@ -335,7 +335,8 @@ func TestAlignSettingsMigration(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := m.Up(); err != nil {
+			// 000009 is the migration under test; later ones (000011 renames plan IDs) change these values again.
+			if err := m.Migrate(9); err != nil {
 				t.Fatalf("up: %v", err)
 			}
 			got := map[[2]string]string{}

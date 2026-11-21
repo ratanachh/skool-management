@@ -16,6 +16,7 @@ var (
 	ErrQuotaExceeded         = apperr.New("tenant quota limit exceeded for current subscription plan")
 	ErrInvalidStatusChange   = apperr.New("invalid tenant status transition")
 	ErrInvalidOnboardingStep = apperr.New("invalid onboarding step")
+	ErrUnknownPlan           = apperr.New("subscription plan does not exist or is no longer offered")
 )
 
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)

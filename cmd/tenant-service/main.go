@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 
 	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
+	billingDomain "github.com/ratanachh/skool-management/internal/billing/domain"
 	billingHandlerPkg "github.com/ratanachh/skool-management/internal/billing/handler"
 	billingInfra "github.com/ratanachh/skool-management/internal/billing/infrastructure"
 	billingSvcPkg "github.com/ratanachh/skool-management/internal/billing/service"
@@ -34,6 +37,29 @@ import (
 // @in header
 // @name Authorization
 // @description Type "Bearer" followed by a space and a valid JWT access token.
+
+// billingPlanReader is the part of billing's repository billingPlanLimits needs.
+type billingPlanReader interface {
+	GetPlan(ctx context.Context, id string) (*billingDomain.SubscriptionPlan, error)
+}
+
+// billingPlanLimits gives the tenant service the limits of billing's subscription plans, so a new
+// school's quota is its plan's. A plan that is missing or no longer offered can't be joined.
+type billingPlanLimits struct {
+	plans billingPlanReader
+}
+
+// PlanLimits implements service.PlanLimitsSource.
+func (b billingPlanLimits) PlanLimits(ctx context.Context, planID string) (*service.PlanLimits, error) {
+	plan, err := b.plans.GetPlan(ctx, planID)
+	if errors.Is(err, billingDomain.ErrPlanNotFound) || (err == nil && !plan.IsActive) {
+		return nil, tenantDomain.ErrUnknownPlan
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read plan %s: %w", planID, err)
+	}
+	return &service.PlanLimits{MaxStudents: plan.MaxStudents, MaxTeachers: plan.MaxTeachers, MaxStorageMB: plan.MaxStorageMB}, nil
+}
 
 // platformSchoolDefaults gives the tenant service the platform's defaults for new schools. Both live in
 // this binary, and this is the one place that knows about both packages.
@@ -107,6 +133,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to initialize PostgreSQL billing repository: %v", err)
 	}
+	tenantSvc.UsePlanLimits(billingPlanLimits{billingRepo})
 	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
 
 	planSvc := billingSvcPkg.NewPlanService(billingRepo, billingRepo, rt.Outbox)

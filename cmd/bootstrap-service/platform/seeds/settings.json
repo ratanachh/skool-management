@@ -40,7 +40,7 @@
   "subscription": {
     "default_trial_days": 30,
     "grace_period_days": 7,
-    "default_plan_id": "starter",
+    "default_plan_id": "plan-starter-monthly",
     "default_max_students": 500,
     "default_max_teachers": 50,
     "default_storage_mb": 10000

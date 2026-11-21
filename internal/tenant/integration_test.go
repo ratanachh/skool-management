@@ -146,7 +146,7 @@ func TestPostgresTenantSettings_WithTestcontainers(t *testing.T) {
 	if got.Name != name || got.Phone != phone || got.Branding.PrimaryColor != color || got.Regional.Timezone != zone || got.Regional.Currency != currency || !got.Policies.RequireStaff2FA {
 		t.Errorf("settings weren't persisted: %+v", got)
 	}
-	if got.Status != domain.StatusSuspended || got.PlanID != "growth" || got.Subdomain != "school-a" || got.Quota.MaxStudents != schoolA.Quota.MaxStudents {
+	if got.Status != domain.StatusSuspended || got.PlanID != domain.PlanGrowthMonthly || got.Subdomain != "school-a" || got.Quota.MaxStudents != schoolA.Quota.MaxStudents {
 		t.Errorf("platform fields changed by a settings save: %+v", got)
 	}
 	if got.Branding.AccentColor != schoolA.Branding.AccentColor {

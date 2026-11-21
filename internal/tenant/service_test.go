@@ -405,16 +405,16 @@ func TestRegisterTenant_StartsFromPlatformSettings(t *testing.T) {
 		wantQuota    domain.TenantQuota
 		wantCurrency string
 	}{
-		{name: "saved values", source: fakeSchoolDefaults{defaults: saved}, wantTrial: 7, wantPlan: "starter",
+		{name: "saved values", source: fakeSchoolDefaults{defaults: saved}, wantTrial: 7, wantPlan: domain.PlanStarterMonthly,
 			wantQuota: domain.TenantQuota{MaxStudents: 80, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
 		{name: "a default plan is used only when none is chosen", source: fakeSchoolDefaults{defaults: service.NewSchoolDefaults{PlanID: "custom"}},
 			wantTrial: 30, wantPlan: "custom", wantQuota: builtin, wantCurrency: "USD"},
-		{name: "a chosen plan still raises limits", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{PlanTier: "growth"}, wantTrial: 7, wantPlan: "growth",
-			wantQuota: domain.TenantQuota{MaxStudents: 1500, MaxTeachers: 100, MaxStorageMB: 50000}, wantCurrency: "KHR"},
-		{name: "limits in the registration win", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{MaxStudents: 42}, wantTrial: 7, wantPlan: "starter",
+		{name: "without plan limits a chosen plan keeps the default quota", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{PlanTier: "growth"}, wantTrial: 7, wantPlan: domain.PlanGrowthMonthly,
+			wantQuota: domain.TenantQuota{MaxStudents: 80, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
+		{name: "limits in the registration win", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{MaxStudents: 42}, wantTrial: 7, wantPlan: domain.PlanStarterMonthly,
 			wantQuota: domain.TenantQuota{MaxStudents: 42, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
-		{name: "a failed read doesn't stop registration", source: fakeSchoolDefaults{err: errors.New("down")}, wantTrial: 30, wantPlan: "starter", wantQuota: builtin, wantCurrency: "USD"},
-		{name: "no source", wantTrial: 30, wantPlan: "starter", wantQuota: builtin, wantCurrency: "USD"},
+		{name: "a failed read doesn't stop registration", source: fakeSchoolDefaults{err: errors.New("down")}, wantTrial: 30, wantPlan: domain.PlanStarterMonthly, wantQuota: builtin, wantCurrency: "USD"},
+		{name: "no source", wantTrial: 30, wantPlan: domain.PlanStarterMonthly, wantQuota: builtin, wantCurrency: "USD"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

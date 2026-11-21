@@ -9,7 +9,7 @@
     "phone": "+1-555-0100",
     "address": "100 Academy Lane, Greenwood, CA",
     "status": "ACTIVE",
-    "plan_id": "growth_monthly",
+    "plan_id": "plan-growth-monthly",
     "quota": {
       "max_students": 1500,
       "max_teachers": 100,
@@ -33,7 +33,7 @@
     "phone": "+1-555-0200",
     "address": "450 Silicon Blvd, Oakridge, CA",
     "status": "ACTIVE",
-    "plan_id": "starter_monthly",
+    "plan_id": "plan-starter-monthly",
     "quota": {
       "max_students": 500,
       "max_teachers": 30,

@@ -58,6 +58,8 @@ type TenantService struct {
 	source string
 	// Set by UseNewSchoolDefaults.
 	defaults NewSchoolDefaultsSource
+	// Set by UsePlanLimits.
+	plans PlanLimitsSource
 }
 
 func NewTenantService(repo domain.TenantRepository, txs TxRunner, outboxStore OutboxAppender) *TenantService {
@@ -99,38 +101,23 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 
 	defaults := s.newSchoolDefaults(ctx)
 
-	planTier := strings.ToLower(strings.TrimSpace(dto.PlanTier))
-	if planTier == "" {
-		planTier = defaults.PlanID
+	// Registrations and platform settings may still name a legacy tier ("growth", "starter"); the
+	// school must get the real plan ID it means, or it names no plan in subscription_plans.
+	planID := domain.NormalizePlanID(dto.PlanTier)
+	if planID == "" {
+		planID = domain.NormalizePlanID(defaults.PlanID)
 	}
 
-	quota := domain.TenantQuota{
-		MaxStudents:  defaults.MaxStudents,
-		MaxTeachers:  defaults.MaxTeachers,
-		MaxStorageMB: defaults.MaxStorageMB,
+	quota, err := s.planQuota(ctx, planID, defaults)
+	if err != nil {
+		return nil, err
 	}
+	// Limits written into the registration itself win over the plan's.
 	if dto.MaxStudents > 0 {
 		quota.MaxStudents = dto.MaxStudents
 	}
 	if dto.MaxTeachers > 0 {
 		quota.MaxTeachers = dto.MaxTeachers
-	}
-	if planTier == "growth_monthly" || planTier == "growth" || planTier == "professional" {
-		if quota.MaxStudents < 1500 {
-			quota.MaxStudents = 1500
-		}
-		if quota.MaxTeachers < 100 {
-			quota.MaxTeachers = 100
-		}
-		quota.MaxStorageMB = 50000
-	} else if planTier == "enterprise_monthly" || planTier == "enterprise" {
-		if quota.MaxStudents < 5000 {
-			quota.MaxStudents = 5000
-		}
-		if quota.MaxTeachers < 300 {
-			quota.MaxTeachers = 300
-		}
-		quota.MaxStorageMB = 200000
 	}
 
 	tenant := &domain.SchoolTenant{
@@ -143,7 +130,7 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		Phone:          dto.ContactPhone,
 		Address:        dto.Address,
 		Status:         domain.StatusTrial,
-		PlanID:         planTier,
+		PlanID:         planID,
 		Quota:          quota,
 		Branding: domain.TenantBranding{
 			LogoURL:      "/branding/" + dto.Subdomain + "-logo.png",
