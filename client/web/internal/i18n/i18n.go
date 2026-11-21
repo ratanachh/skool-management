@@ -9,7 +9,7 @@ import (
 )
 
 // DefaultMaintenanceNotice is the platform-wide default maintenance message across seeds and configuration.
-const DefaultMaintenanceNotice = "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly."
+const DefaultMaintenanceNotice = "Skool Management is undergoing scheduled maintenance. Services will resume shortly."
 
 // LocalizeNoticeMessage returns the localized maintenance notice if the message is empty or matches
 // the platform default, otherwise returning the custom administrator notice message as-is.
@@ -17,9 +17,10 @@ func LocalizeNoticeMessage(lang, message string) string {
 	msg := strings.TrimSpace(message)
 	if msg == "" ||
 		msg == DefaultMaintenanceNotice ||
-		msg == "Skool Management is undergoing scheduled maintenance. Services will resume shortly." ||
+		msg == "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly." ||
 		msg == "The service will be back shortly." ||
-		strings.EqualFold(strings.TrimSuffix(msg, "."), "skool management is undergoing scheduled maintenance. services will resume shortly") {
+		strings.EqualFold(strings.TrimSuffix(msg, "."), "skool management is undergoing scheduled maintenance. services will resume shortly") ||
+		strings.EqualFold(strings.TrimSuffix(msg, "."), "skool management saas is undergoing scheduled maintenance. services will resume shortly") {
 		return T(lang, "maintenance.defaultNotice")
 	}
 	return msg

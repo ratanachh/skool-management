@@ -119,7 +119,7 @@ func TestLogin_ShowsPlatformIdentityAndMaintenance(t *testing.T) {
 	platforminfo.Refresh(ctx, platformSource{
 		status: domain.MaintenanceStatus{
 			IsActive:      true,
-			NoticeMessage: "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
+			NoticeMessage: "Skool Management is undergoing scheduled maintenance. Services will resume shortly.",
 		},
 	})
 	var kmBuf bytes.Buffer
@@ -127,11 +127,11 @@ func TestLogin_ShowsPlatformIdentityAndMaintenance(t *testing.T) {
 		t.Fatalf("failed to render login in Khmer: %v", err)
 	}
 	kmPage := html.UnescapeString(kmBuf.String())
-	wantKhmerNotice := "ប្រព័ន្ធ Skool Management SaaS កំពុងស្ថិតក្រោមការថែទាំតាមកាលវិភាគ។ សេវាកម្មនឹងដំណើរការឡើងវិញក្នុងពេលឆាប់ៗ។"
+	wantKhmerNotice := "ប្រព័ន្ធ Skool Management កំពុងស្ថិតក្រោមការថែទាំតាមកាលវិភាគ។ សេវាកម្មនឹងដំណើរការឡើងវិញក្នុងពេលឆាប់ៗ។"
 	if !strings.Contains(kmPage, wantKhmerNotice) {
 		t.Errorf("expected Khmer localized maintenance notice %q in login page: %s", wantKhmerNotice, kmPage)
 	}
-	if strings.Contains(kmPage, "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.") {
+	if strings.Contains(kmPage, "Skool Management is undergoing scheduled maintenance. Services will resume shortly.") {
 		t.Errorf("unlocalized English default notice found in Khmer login page render: %s", kmPage)
 	}
 }
