@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	ErrInvalidSubdomain      = apperr.New("subdomain must be 3-63 characters, alphanumeric and hyphens only")
+	ErrInvalidSubdomain      = apperr.New("subdomain must be 1-63 characters: lowercase letters, digits and inner hyphens")
 	ErrSubdomainAlreadyTaken = apperr.New("subdomain is already registered")
 	ErrTenantNotFound        = apperr.New("tenant not found")
 	ErrQuotaExceeded         = apperr.New("tenant quota limit exceeded for current subscription plan")
@@ -19,7 +19,7 @@ var (
 	ErrUnknownPlan           = apperr.New("subscription plan does not exist or is no longer offered")
 )
 
-var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{1,61}[a-z0-9])?$`)
+var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // TenantStatus represents the SaaS lifecycle state of a school
 type TenantStatus string
