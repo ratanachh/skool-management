@@ -42,18 +42,37 @@ func NewNATSBus(url string) (*NATSBus, error) {
 // repeats. It covers the outbox relay re-sending a batch after a failed commit or a restart.
 const DuplicateWindow = 10 * time.Minute
 
+// Stream retention. Several streams have no consumer yet (their events are published for future
+// readers), and JetStream keeps messages forever by default, so every stream is capped by age and
+// size and drops its oldest messages first. A consumer that falls further behind than StreamMaxAge
+// misses events, which is far beyond any outage the services are meant to ride out.
+const (
+	StreamMaxAge   = 30 * 24 * time.Hour
+	StreamMaxBytes = 1 << 30 // 1 GiB
+)
+
 // EnsureStream idempotently creates or updates the named stream. Call once at service startup.
+// Updating also applies the retention limits to streams created before they existed.
 func (b *NATSBus) EnsureStream(ctx context.Context, name string, subjects []string) error {
-	_, err := b.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-		Name:       name,
-		Subjects:   subjects,
-		Storage:    jetstream.FileStorage,
-		Duplicates: DuplicateWindow,
-	})
+	_, err := b.js.CreateOrUpdateStream(ctx, streamConfig(name, subjects))
 	if err != nil {
 		return fmt.Errorf("failed to ensure JetStream stream %s: %w", name, err)
 	}
 	return nil
+}
+
+// streamConfig is the configuration every service's streams share.
+func streamConfig(name string, subjects []string) jetstream.StreamConfig {
+	return jetstream.StreamConfig{
+		Name:       name,
+		Subjects:   subjects,
+		Storage:    jetstream.FileStorage,
+		Duplicates: DuplicateWindow,
+		Retention:  jetstream.LimitsPolicy,
+		Discard:    jetstream.DiscardOld,
+		MaxAge:     StreamMaxAge,
+		MaxBytes:   StreamMaxBytes,
+	}
 }
 
 // Publish marshals evt and publishes it to its derived subject (see Event.Subject). The event ID

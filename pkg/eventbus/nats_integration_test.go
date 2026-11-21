@@ -41,6 +41,45 @@ func startNATS(t *testing.T) (*eventbus.NATSBus, string) {
 	return bus, url
 }
 
+func TestNATSBus_EnsureStreamCapsRetention(t *testing.T) {
+	bus, url := startNATS(t)
+	ctx := context.Background()
+
+	conn, err := nats.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	js, err := jetstream.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A stream made before retention limits existed keeps everything forever.
+	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{Name: "OLD_EVENTS", Subjects: []string{"skool.old.>"}, Storage: jetstream.FileStorage}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"MEMBER_EVENTS", "OLD_EVENTS"} {
+		subjects := map[string][]string{"MEMBER_EVENTS": {"skool.member.>"}, "OLD_EVENTS": {"skool.old.>"}}[name]
+		if err := bus.EnsureStream(ctx, name, subjects); err != nil {
+			t.Fatalf("EnsureStream(%s): %v", name, err)
+		}
+		stream, err := js.Stream(ctx, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := stream.CachedInfo().Config
+		if cfg.MaxAge != eventbus.StreamMaxAge || cfg.MaxBytes != eventbus.StreamMaxBytes ||
+			cfg.Discard != jetstream.DiscardOld || cfg.Retention != jetstream.LimitsPolicy {
+			t.Errorf("%s: max age %v, max bytes %d, discard %v, retention %v; want %v, %d, old, limits",
+				name, cfg.MaxAge, cfg.MaxBytes, cfg.Discard, cfg.Retention, eventbus.StreamMaxAge, int64(eventbus.StreamMaxBytes))
+		}
+		if cfg.Duplicates != eventbus.DuplicateWindow {
+			t.Errorf("%s: duplicate window %v, want %v", name, cfg.Duplicates, eventbus.DuplicateWindow)
+		}
+	}
+}
+
 func TestNATSBus_DropsRepublishedEvents(t *testing.T) {
 	bus, _ := startNATS(t)
 	ctx := context.Background()
