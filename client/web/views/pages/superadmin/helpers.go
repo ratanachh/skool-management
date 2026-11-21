@@ -90,3 +90,12 @@ func FormatLogDetails(details map[string]interface{}) string {
 	}
 	return string(bytes)
 }
+
+// ActiveLevel normalizes log severity filter level for UI buttons and Alpine state.
+func ActiveLevel(lvl string) string {
+	clean := strings.ToLower(strings.TrimSpace(lvl))
+	if clean == "" {
+		return "all"
+	}
+	return clean
+}

@@ -656,7 +656,7 @@ func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
 
 	stats := computeLogStats(clusterHealth, logsPage.Total)
 
-	return Render(c, superadmin.Logs(lang, *logsPage, stats, tenants, user, schoolName))
+	return Render(c, superadmin.Logs(lang, *logsPage, stats, tenants, filter, user, schoolName))
 }
 
 // SuperAdminLogsTable
@@ -768,7 +768,7 @@ func (h *PageHandler) SuperAdminExportLogs(c *fiber.Ctx) error {
 func (h *PageHandler) fetchAuditLogs(ctx context.Context, token string, filter domain.SuperAdminLogFilter) (*domain.AuditLogPage, error) {
 	if h.client != nil {
 		res, err := h.client.ListSuperAdminAuditLogs(ctx, token, filter)
-		if err == nil && res != nil && len(res.Logs) > 0 {
+		if err == nil && res != nil {
 			return res, nil
 		}
 		if err != nil {

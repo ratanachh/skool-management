@@ -65,9 +65,17 @@ func TestLogs_Render(t *testing.T) {
 		{ID: "t-1", Name: "Greenwood Academy", Subdomain: "greenwood"},
 	}
 
+	filter := domain.SuperAdminLogFilter{
+		Level:    "all",
+		Search:   "",
+		TenantID: "all",
+		Page:     1,
+		PageSize: 20,
+	}
+
 	t.Run("Full Page Render", func(t *testing.T) {
 		var buf bytes.Buffer
-		err := superadmin.Logs("en", logsPage, stats, tenants, user, "Skool Cloud").Render(context.Background(), &buf)
+		err := superadmin.Logs("en", logsPage, stats, tenants, filter, user, "Skool Cloud").Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render superadmin Logs: %v", err)
 		}
@@ -93,6 +101,7 @@ func TestLogs_Render(t *testing.T) {
 			"Security Audits",
 			"Cluster Services",
 			"Scroll horizontally to view details",
+			"logs-event-count",
 		} {
 			if !strings.Contains(html, want) {
 				t.Errorf("rendered superadmin Logs missing %q", want)
@@ -109,7 +118,7 @@ func TestLogs_Render(t *testing.T) {
 			PageSize:   20,
 			TotalPages: 1,
 		}
-		err := superadmin.Logs("en", emptyPage, stats, tenants, user, "Skool Cloud").Render(context.Background(), &buf)
+		err := superadmin.Logs("en", emptyPage, stats, tenants, filter, user, "Skool Cloud").Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render empty superadmin Logs: %v", err)
 		}
@@ -117,6 +126,9 @@ func TestLogs_Render(t *testing.T) {
 		html := buf.String()
 		if !strings.Contains(html, "No audit log events found") {
 			t.Errorf("expected empty state message in rendered HTML")
+		}
+		if !strings.Contains(html, "Clear All Filters") {
+			t.Errorf("expected Clear All Filters button in rendered HTML")
 		}
 	})
 

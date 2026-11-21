@@ -459,6 +459,56 @@ func TestSuperAdmin_Logs(t *testing.T) {
 		}
 	})
 
+	t.Run("GET /superadmin/logs/table with multi-token search filter", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/table?q=bad+actor", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "bad.actor") {
+			t.Errorf("expected search match for 'bad.actor', got: %s", html)
+		}
+		if strings.Contains(html, "sarah.teacher") {
+			t.Errorf("did not expect 'sarah.teacher' when searching for 'bad actor'")
+		}
+	})
+
+	t.Run("GET /superadmin/logs/table with no matches displays empty state without mock fallback", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/table?q=nonexistent_user_query_12345", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "No audit log events found") {
+			t.Errorf("expected empty state message, got: %s", html)
+		}
+		if !strings.Contains(html, "Clear All Filters") {
+			t.Errorf("expected Clear All Filters button, got: %s", html)
+		}
+	})
+
 	t.Run("GET /superadmin/logs/export returns CSV file", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs/export", nil)
 		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})

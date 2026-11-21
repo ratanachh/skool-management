@@ -441,29 +441,68 @@ func (c *GatewayClient) ListSuperAdminAuditLogs(ctx context.Context, token strin
 	}
 
 	// Filter in-memory if level or search keyword are specified
+	isFiltered := false
 	if filter.Level != "" && filter.Level != "all" {
-		var filtered []domain.AuditLog
+		isFiltered = true
+		var matched []domain.AuditLog
 		for _, l := range logs {
 			if strings.EqualFold(l.Level(), filter.Level) {
-				filtered = append(filtered, l)
+				matched = append(matched, l)
 			}
 		}
-		logs = filtered
+		logs = matched
 	}
 
 	if filter.Search != "" {
-		q := strings.ToLower(filter.Search)
-		var filtered []domain.AuditLog
-		for _, l := range logs {
-			if strings.Contains(strings.ToLower(l.Username), q) ||
-				strings.Contains(strings.ToLower(l.Action), q) ||
-				strings.Contains(strings.ToLower(l.Resource), q) ||
-				strings.Contains(strings.ToLower(l.IPAddress), q) ||
-				strings.Contains(strings.ToLower(l.TenantID), q) {
-				filtered = append(filtered, l)
+		isFiltered = true
+		tokens := strings.Fields(strings.ToLower(strings.TrimSpace(filter.Search)))
+		if len(tokens) > 0 {
+			var matched []domain.AuditLog
+			for _, l := range logs {
+				detailsStr := ""
+				if len(l.Details) > 0 {
+					if b, err := json.Marshal(l.Details); err == nil {
+						detailsStr = strings.ToLower(string(b))
+					}
+				}
+				usernameLower := strings.ToLower(l.Username)
+				if usernameLower == "" {
+					usernameLower = "system worker"
+				}
+				actionLower := strings.ToLower(l.Action)
+				resourceLower := strings.ToLower(l.Resource)
+				ipLower := strings.ToLower(l.IPAddress)
+				tenantLower := strings.ToLower(l.TenantID)
+				levelLower := strings.ToLower(l.Level())
+
+				allTokensMatch := true
+				for _, token := range tokens {
+					tokenMatches := strings.Contains(usernameLower, token) ||
+						strings.Contains(actionLower, token) ||
+						strings.Contains(resourceLower, token) ||
+						strings.Contains(ipLower, token) ||
+						strings.Contains(tenantLower, token) ||
+						strings.Contains(levelLower, token) ||
+						strings.Contains(detailsStr, token)
+					if !tokenMatches {
+						allTokensMatch = false
+						break
+					}
+				}
+				if allTokensMatch {
+					matched = append(matched, l)
+				}
 			}
+			logs = matched
 		}
-		logs = filtered
+	}
+
+	if isFiltered {
+		total = len(logs)
+		totalPages = (total + pageSize - 1) / pageSize
+		if totalPages < 1 {
+			totalPages = 1
+		}
 	}
 
 	return &domain.AuditLogPage{

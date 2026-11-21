@@ -3,8 +3,10 @@ package mock_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ratanachh/skool-management/client/web/internal/config"
@@ -389,4 +391,88 @@ func TestMock_Handler_Refresh(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetMockSuperAdminAuditLogs_Filters(t *testing.T) {
+	t.Run("Filter by Level WARN", func(t *testing.T) {
+		res := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			Level: "warn",
+		})
+		if len(res.Logs) == 0 {
+			t.Fatal("expected at least 1 WARN log")
+		}
+		for _, l := range res.Logs {
+			if l.Level() != "WARN" {
+				t.Errorf("expected level WARN, got %s for log %s", l.Level(), l.ID)
+			}
+		}
+	})
+
+	t.Run("Filter by Search 'admin'", func(t *testing.T) {
+		res := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			Search: "admin",
+		})
+		if len(res.Logs) == 0 {
+			t.Fatal("expected logs matching 'admin'")
+		}
+		foundSuperAdmin := false
+		for _, l := range res.Logs {
+			if l.Username == "superadmin" || strings.Contains(l.Username, "admin") {
+				foundSuperAdmin = true
+			}
+		}
+		if !foundSuperAdmin {
+			t.Errorf("expected to find superadmin or admin user in results")
+		}
+	})
+
+	t.Run("Filter by Multi-Token Search 'user admin'", func(t *testing.T) {
+		res := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			Search: "user admin",
+		})
+		if len(res.Logs) == 0 {
+			t.Fatal("expected logs matching 'user admin'")
+		}
+		for _, l := range res.Logs {
+			// Each log should match both tokens "user" and "admin" across fields
+			hasUser := strings.Contains(strings.ToLower(l.Action), "user") ||
+				strings.Contains(strings.ToLower(l.Username), "user") ||
+				strings.Contains(strings.ToLower(fmt.Sprintf("%v", l.Details)), "user")
+			hasAdmin := strings.Contains(strings.ToLower(l.Action), "admin") ||
+				strings.Contains(strings.ToLower(l.Username), "admin") ||
+				strings.Contains(strings.ToLower(fmt.Sprintf("%v", l.Details)), "admin")
+			if !hasUser || !hasAdmin {
+				t.Errorf("log %s does not match both 'user' and 'admin'", l.ID)
+			}
+		}
+	})
+
+	t.Run("Filter by Tenant System", func(t *testing.T) {
+		res := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			TenantID: "system",
+		})
+		if len(res.Logs) == 0 {
+			t.Fatal("expected platform system logs")
+		}
+		for _, l := range res.Logs {
+			if l.TenantID != "system" && l.TenantID != "system-global" && l.TenantID != "" {
+				t.Errorf("expected system tenant, got %s", l.TenantID)
+			}
+		}
+	})
+
+	t.Run("Filter by Tenant UUID Normalization", func(t *testing.T) {
+		resSub := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			TenantID: "greenwood",
+		})
+		resUUID := mock.GetMockSuperAdminAuditLogs(domain.SuperAdminLogFilter{
+			TenantID: "tenant-greenwood-uuid-001",
+		})
+		if len(resSub.Logs) == 0 {
+			t.Fatal("expected logs for greenwood")
+		}
+		if len(resSub.Logs) != len(resUUID.Logs) {
+			t.Errorf("tenant UUID and subdomain should match same count: got %d vs %d", len(resUUID.Logs), len(resSub.Logs))
+		}
+	})
 }

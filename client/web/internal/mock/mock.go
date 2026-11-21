@@ -423,7 +423,7 @@ func GetMockPlatformSettings() domain.PlatformSettings {
 		},
 		Maintenance: domain.MaintenanceConfig{
 			IsActive:      false,
-			NoticeMessage: "Skool Management SaaS is undergoing scheduled maintenance. Services will resume shortly.",
+			NoticeMessage: "Skool Management is undergoing scheduled maintenance. Services will resume shortly.",
 			AllowedIPs:    []string{"127.0.0.1", "::1"},
 		},
 		BackupSchedule: domain.BackupScheduleConfig{
@@ -671,8 +671,24 @@ func GetMockSuperAdminAuditLogs(filter domain.SuperAdminLogFilter) *domain.Audit
 	for _, l := range allMockSuperAdminAuditLogs {
 		// Filter Tenant
 		if filter.TenantID != "" && !strings.EqualFold(filter.TenantID, "all") {
-			if !strings.EqualFold(l.TenantID, filter.TenantID) {
-				continue
+			if strings.EqualFold(filter.TenantID, "system") {
+				if l.TenantID != "" && !strings.EqualFold(l.TenantID, "system") && !strings.EqualFold(l.TenantID, "system-global") {
+					continue
+				}
+			} else {
+				match := strings.EqualFold(l.TenantID, filter.TenantID)
+				if !match {
+					for _, t := range GetMockSchoolTenants() {
+						if (strings.EqualFold(t.ID, filter.TenantID) || strings.EqualFold(t.Subdomain, filter.TenantID)) &&
+							(strings.EqualFold(l.TenantID, t.Subdomain) || strings.EqualFold(l.TenantID, t.ID)) {
+							match = true
+							break
+						}
+					}
+				}
+				if !match {
+					continue
+				}
 			}
 		}
 		// Filter Level
@@ -681,16 +697,43 @@ func GetMockSuperAdminAuditLogs(filter domain.SuperAdminLogFilter) *domain.Audit
 				continue
 			}
 		}
-		// Filter Search Keyword
+		// Filter Search Keyword (Multi-token, multi-field matching)
 		if filter.Search != "" {
-			q := strings.ToLower(strings.TrimSpace(filter.Search))
-			match := strings.Contains(strings.ToLower(l.Username), q) ||
-				strings.Contains(strings.ToLower(l.Action), q) ||
-				strings.Contains(strings.ToLower(l.Resource), q) ||
-				strings.Contains(strings.ToLower(l.IPAddress), q) ||
-				strings.Contains(strings.ToLower(l.TenantID), q)
-			if !match {
-				continue
+			tokens := strings.Fields(strings.ToLower(strings.TrimSpace(filter.Search)))
+			if len(tokens) > 0 {
+				detailsStr := ""
+				if len(l.Details) > 0 {
+					if b, err := json.Marshal(l.Details); err == nil {
+						detailsStr = strings.ToLower(string(b))
+					}
+				}
+				usernameLower := strings.ToLower(l.Username)
+				if usernameLower == "" {
+					usernameLower = "system worker"
+				}
+				actionLower := strings.ToLower(l.Action)
+				resourceLower := strings.ToLower(l.Resource)
+				ipLower := strings.ToLower(l.IPAddress)
+				tenantLower := strings.ToLower(l.TenantID)
+				levelLower := strings.ToLower(l.Level())
+
+				allTokensMatch := true
+				for _, token := range tokens {
+					tokenMatches := strings.Contains(usernameLower, token) ||
+						strings.Contains(actionLower, token) ||
+						strings.Contains(resourceLower, token) ||
+						strings.Contains(ipLower, token) ||
+						strings.Contains(tenantLower, token) ||
+						strings.Contains(levelLower, token) ||
+						strings.Contains(detailsStr, token)
+					if !tokenMatches {
+						allTokensMatch = false
+						break
+					}
+				}
+				if !allTokensMatch {
+					continue
+				}
 			}
 		}
 		filtered = append(filtered, l)
