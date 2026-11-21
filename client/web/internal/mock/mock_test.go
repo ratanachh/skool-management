@@ -476,3 +476,102 @@ func TestGetMockSuperAdminAuditLogs_Filters(t *testing.T) {
 		}
 	})
 }
+
+func TestMock_HandleCreateTenant(t *testing.T) {
+	cfg := &config.Config{MockMode: true}
+	h := mock.NewHandler(cfg)
+
+	t.Run("successful provisioning", func(t *testing.T) {
+		payload := domain.CreateTenantRequest{
+			SchoolName:   "Cambridge Test Academy",
+			Subdomain:    "cambridge-test",
+			AdminEmail:   "admin@cambridge-test.edu",
+			PlanTier:     "plan-public-pro",
+			MaxStudents:  1200,
+			PrimaryColor: "#4F46E5",
+		}
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		h.ServeHTTP(w, req)
+
+		if w.Code != http.StatusCreated {
+			t.Fatalf("expected 201 Created, got %d: %s", w.Code, w.Body.String())
+		}
+
+		var res domain.SingleTenantResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("failed to decode response: %v", err)
+		}
+		if res.Data == nil || res.Data.Subdomain != "cambridge-test" {
+			t.Fatalf("unexpected tenant data: %+v", res.Data)
+		}
+		if res.Data.PlanID != "plan-public-pro" {
+			t.Errorf("expected plan-public-pro, got %s", res.Data.PlanID)
+		}
+		if res.Data.Quota.MaxStudents != 1200 {
+			t.Errorf("expected max students 1200, got %d", res.Data.Quota.MaxStudents)
+		}
+
+		// Verify it appears in GET /api/v1/tenants
+		listReq := httptest.NewRequest(http.MethodGet, "/api/v1/tenants", nil)
+		listW := httptest.NewRecorder()
+		h.ServeHTTP(listW, listReq)
+
+		if listW.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK from list, got %d", listW.Code)
+		}
+		var listRes domain.TenantListResponse
+		if err := json.Unmarshal(listW.Body.Bytes(), &listRes); err != nil {
+			t.Fatalf("failed to decode list response: %v", err)
+		}
+		found := false
+		for _, tenant := range listRes.Data {
+			if tenant.Subdomain == "cambridge-test" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("newly created tenant 'cambridge-test' not found in tenant list")
+		}
+	})
+
+	t.Run("duplicate subdomain rejection", func(t *testing.T) {
+		payload := domain.CreateTenantRequest{
+			SchoolName: "Duplicate Cambridge",
+			Subdomain:  "duplicate-cambridge",
+			AdminEmail: "admin2@cambridge-test.edu",
+		}
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		h.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for duplicate, got %d: %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "subdomain is already registered") {
+			t.Errorf("expected 'subdomain is already registered', got %s", w.Body.String())
+		}
+	})
+
+	t.Run("missing required fields", func(t *testing.T) {
+		payload := domain.CreateTenantRequest{
+			SchoolName: "",
+			Subdomain:  "no-name",
+			AdminEmail: "admin@no-name.edu",
+		}
+		body, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants", bytes.NewReader(body))
+		w := httptest.NewRecorder()
+
+		h.ServeHTTP(w, req)
+
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 Bad Request for missing school name, got %d", w.Code)
+		}
+	})
+}

@@ -16,6 +16,9 @@ import (
 var (
 	mockSettingsMu sync.RWMutex
 	mockSettings   = GetMockPlatformSettings()
+
+	mockTenantsMu sync.RWMutex
+	mockTenants   = GetMockSchoolTenants()
 )
 
 // MockHandler is a standalone HTTP handler that mocks backend microservices and the API gateway.
@@ -265,7 +268,11 @@ func (h *MockHandler) handleAssets(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *MockHandler) handleListTenants(w http.ResponseWriter, r *http.Request) {
-	tenants := GetMockSchoolTenants()
+	mockTenantsMu.RLock()
+	tenants := make([]domain.SchoolTenant, len(mockTenants))
+	copy(tenants, mockTenants)
+	mockTenantsMu.RUnlock()
+
 	statusFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
 
 	filtered := make([]domain.SchoolTenant, 0, len(tenants))
@@ -290,7 +297,77 @@ func (h *MockHandler) handleListTenants(w http.ResponseWriter, r *http.Request) 
 
 func (h *MockHandler) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	var req domain.CreateTenantRequest
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "Invalid request payload"})
+		return
+	}
+
+	req.SchoolName = strings.TrimSpace(req.SchoolName)
+	req.Subdomain = strings.ToLower(strings.TrimSpace(req.Subdomain))
+	req.AdminEmail = strings.TrimSpace(req.AdminEmail)
+
+	if req.SchoolName == "" || req.Subdomain == "" || req.AdminEmail == "" {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "School name, subdomain, and admin email are required"})
+		return
+	}
+
+	if strings.HasPrefix(req.Subdomain, "duplicate") {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "subdomain is already registered"})
+		return
+	}
+
+	planID := req.PlanTier
+	if planID == "" {
+		planID = "plan-growth-monthly"
+	}
+	maxStudents := req.MaxStudents
+	if maxStudents <= 0 {
+		maxStudents = 500
+	}
+	primaryColor := req.PrimaryColor
+	if primaryColor == "" {
+		primaryColor = "#2563EB"
+	}
+
+	mockTenantsMu.Lock()
+	defer mockTenantsMu.Unlock()
+
+	for i, t := range mockTenants {
+		if strings.EqualFold(t.Subdomain, req.Subdomain) {
+			updatedTenant := domain.SchoolTenant{
+				ID:        t.ID,
+				Name:      req.SchoolName,
+				Subdomain: req.Subdomain,
+				Email:     req.AdminEmail,
+				Status:    t.Status,
+				PlanID:    planID,
+				Quota: domain.TenantQuota{
+					MaxStudents: maxStudents,
+					MaxTeachers: req.MaxTeachers,
+				},
+				Branding: domain.TenantBranding{
+					PrimaryColor: primaryColor,
+				},
+				OnboardingStep: 1,
+				CreatedAt:      t.CreatedAt,
+			}
+			mockTenants[i] = updatedTenant
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(domain.SingleTenantResponse{
+				Success: true,
+				Data:    &updatedTenant,
+				Message: "School provisioned successfully",
+			})
+			return
+		}
+	}
 
 	newTenant := domain.SchoolTenant{
 		ID:        "tenant-" + req.Subdomain + "-uuid-999",
@@ -298,17 +375,19 @@ func (h *MockHandler) handleCreateTenant(w http.ResponseWriter, r *http.Request)
 		Subdomain: req.Subdomain,
 		Email:     req.AdminEmail,
 		Status:    "ACTIVE",
-		PlanID:    req.PlanTier,
+		PlanID:    planID,
 		Quota: domain.TenantQuota{
-			MaxStudents: req.MaxStudents,
+			MaxStudents: maxStudents,
 			MaxTeachers: req.MaxTeachers,
 		},
 		Branding: domain.TenantBranding{
-			PrimaryColor: req.PrimaryColor,
+			PrimaryColor: primaryColor,
 		},
 		OnboardingStep: 1,
 		CreatedAt:      time.Now().Format(time.RFC3339),
 	}
+
+	mockTenants = append([]domain.SchoolTenant{newTenant}, mockTenants...)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
@@ -320,6 +399,32 @@ func (h *MockHandler) handleCreateTenant(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *MockHandler) handleUpdateTenantStatus(w http.ResponseWriter, r *http.Request) {
+	path := r.URL.Path
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	var tenantID string
+	for i, p := range parts {
+		if p == "tenants" && i+1 < len(parts) {
+			tenantID = parts[i+1]
+			break
+		}
+	}
+
+	var req struct {
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	if tenantID != "" && req.Status != "" {
+		mockTenantsMu.Lock()
+		for i := range mockTenants {
+			if mockTenants[i].ID == tenantID {
+				mockTenants[i].Status = strings.ToUpper(strings.TrimSpace(req.Status))
+				break
+			}
+		}
+		mockTenantsMu.Unlock()
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{

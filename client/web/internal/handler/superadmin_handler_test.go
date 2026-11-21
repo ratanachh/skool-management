@@ -705,3 +705,155 @@ func TestSuperAdmin_Subscriptions(t *testing.T) {
 		}
 	})
 }
+
+func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	t.Run("missing required fields returns 400", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {}, false)
+
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader("school_name=Test&subdomain="))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400", resp.StatusCode)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "School name, subdomain, and admin email are required") {
+			t.Errorf("unexpected body: %s", string(body))
+		}
+	})
+
+	t.Run("gateway domain error is propagated to client", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": false,
+				"error":   "subdomain is already registered",
+			})
+		}, false)
+
+		form := "school_name=Taken+School&subdomain=taken&admin_email=admin@taken.edu"
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusInternalServerError {
+			t.Errorf("status = %d, want 500", resp.StatusCode)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if !strings.Contains(string(body), "subdomain is already registered") {
+			t.Errorf("expected 'subdomain is already registered', got %s", string(body))
+		}
+	})
+
+	t.Run("successful provisioning with HTMX returns row and OOB mobile card", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/api/v1/tenants" {
+				var cr domain.CreateTenantRequest
+				_ = json.NewDecoder(r.Body).Decode(&cr)
+
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(domain.SingleTenantResponse{
+					Success: true,
+					Data: &domain.SchoolTenant{
+						ID:        "tenant-cambridge-uuid-001",
+						Name:      cr.SchoolName,
+						Subdomain: cr.Subdomain,
+						Email:     cr.AdminEmail,
+						Status:    "ACTIVE",
+						PlanID:    cr.PlanTier,
+						Quota: domain.TenantQuota{
+							MaxStudents: 1500,
+							MaxTeachers: 100,
+						},
+						Branding: domain.TenantBranding{
+							PrimaryColor: cr.PrimaryColor,
+						},
+					},
+				})
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}, false)
+
+		form := "school_name=Cambridge+Academy&subdomain=cambridge&admin_email=admin@cambridge.edu&plan_tier=plan-public-pro&max_students=1500"
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+
+		body, _ := io.ReadAll(resp.Body)
+		html := string(body)
+
+		if !strings.Contains(html, "Cambridge Academy") {
+			t.Errorf("expected Cambridge Academy in response HTML, got %s", html)
+		}
+		if !strings.Contains(html, "cambridge.skool.app") {
+			t.Errorf("expected cambridge.skool.app in response HTML, got %s", html)
+		}
+		if !strings.Contains(html, "hx-swap-oob=\"afterbegin\"") {
+			t.Errorf("expected hx-swap-oob for mobile card in response HTML, got %s", html)
+		}
+	})
+
+	t.Run("successful provisioning without HTMX redirects to /superadmin/tenants", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(domain.SingleTenantResponse{
+				Success: true,
+				Data: &domain.SchoolTenant{
+					ID:        "tenant-redirect-uuid",
+					Name:      "Redirect High",
+					Subdomain: "redirect-high",
+					Email:     "admin@redirect.edu",
+					Status:    "ACTIVE",
+				},
+			})
+		}, false)
+
+		form := "school_name=Redirect+High&subdomain=redirect-high&admin_email=admin@redirect.edu"
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Errorf("status = %d, want 303 See Other", resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); loc != "/superadmin/tenants" {
+			t.Errorf("location = %q, want /superadmin/tenants", loc)
+		}
+	})
+}

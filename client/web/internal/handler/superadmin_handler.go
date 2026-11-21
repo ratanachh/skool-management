@@ -353,7 +353,7 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 	}
 
 	if req.SchoolName == "" || req.Subdomain == "" || req.AdminEmail == "" {
-		return c.Status(fiber.StatusBadRequest).SendString("school_name, subdomain, and admin_email are required")
+		return c.Status(fiber.StatusBadRequest).SendString("School name, subdomain, and admin email are required")
 	}
 
 	newTenant, err := h.client.CreateTenant(ctx, token, req)
@@ -364,9 +364,9 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadGateway).SendString("Failed to provision tenant: empty response from gateway")
 	}
 
-	// For HTMX partial requests, return the new row to prepend in-place
+	// For HTMX partial requests, return the new row to prepend in-place alongside OOB mobile card
 	if c.Get("HX-Request") == "true" {
-		return Render(c, superadmin.TenantRow(lang, *newTenant))
+		return Render(c, superadmin.TenantRowWithOOB(lang, *newTenant))
 	}
 	return c.Redirect("/superadmin/tenants", fiber.StatusSeeOther)
 }

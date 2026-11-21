@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -88,6 +89,24 @@ func (c *GatewayClient) CreateTenant(ctx context.Context, token string, tenantRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		respBody, _ := io.ReadAll(resp.Body)
+		var apiErr struct {
+			Success bool   `json:"success"`
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if jsonErr := json.Unmarshal(respBody, &apiErr); jsonErr == nil {
+			if apiErr.Error != "" {
+				return nil, fmt.Errorf("%s", apiErr.Error)
+			}
+			if apiErr.Message != "" {
+				return nil, fmt.Errorf("%s", apiErr.Message)
+			}
+		}
+		bodyStr := strings.TrimSpace(string(respBody))
+		if bodyStr != "" {
+			return nil, fmt.Errorf("%s", bodyStr)
+		}
 		return nil, fmt.Errorf("failed to create tenant with status: %d", resp.StatusCode)
 	}
 
