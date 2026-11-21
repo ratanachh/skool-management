@@ -218,6 +218,35 @@ definitions:
     - StudentStatusGraduated
     - StudentStatusSuspended
     - StudentStatusWithdrawn
+  handler.LinkGuardianUserRequest:
+    properties:
+      email:
+        type: string
+      first_name:
+        type: string
+      last_name:
+        type: string
+      student_id:
+        type: string
+      user_id:
+        type: string
+    type: object
+  handler.VerifyGuardianClaimRequest:
+    properties:
+      admission_number:
+        type: string
+      date_of_birth:
+        type: string
+      email:
+        type: string
+    type: object
+  handler.VerifyGuardianClaimResponse:
+    properties:
+      matched:
+        type: boolean
+      student_id:
+        type: string
+    type: object
   response.APIResponse:
     properties:
       data: {}
@@ -773,6 +802,101 @@ paths:
       summary: Get guardian by ID
       tags:
       - guardians
+  /internal/guardians/link-user:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Records the platform user created for a parent on the matching guardian record.
+        Used by auth-service after parent self-registration. The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Guardian and parent account
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/handler.LinkGuardianUserRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Link a new parent account to its guardian record'
+      tags:
+      - internal
+  /internal/guardians/verify-claim:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Matches the admission number, date of birth and guardian email against the school's records.
+        Used by auth-service for parent self-registration. The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: The parent's claim
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/handler.VerifyGuardianClaimRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.VerifyGuardianClaimResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Check a parent''s claim to be a student''s guardian'
+      tags:
+      - internal
   /internal/students/authorized:
     get:
       description: |-

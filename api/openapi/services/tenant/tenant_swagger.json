@@ -832,6 +832,340 @@
                 }
             }
         },
+        "/internal/platform/feature-flags": {
+            "get": {
+                "description": "Platform feature flags with the school's overrides applied. Only api-gateway and auth-service may call it.\nThe school comes from the service token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a school's effective feature flags",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "type": "boolean"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/platform/gateway-policy": {
+            "get": {
+                "description": "Maintenance state and upload limits. Only api-gateway may call it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get the policy the gateway enforces",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.GatewayPolicyDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/platform/security": {
+            "get": {
+                "description": "Platform security settings with the school's overrides applied. Only auth-service may call it.\nThe school comes from the service token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a school's effective security policy",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.SecurityPolicyConfig"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/platform/smtp": {
+            "get": {
+                "description": "Outgoing email settings with the password decrypted. Only auth-service and notification-service may call it.\nThe school comes from the service token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get the SMTP settings for sending mail",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.SMTPDeliveryDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/tenant/policies": {
+            "get": {
+                "description": "Access policies of the school named by the service token. Callers are limited by servicetoken.AllowedCallers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a school's access policies",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.TenantPolicies"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/plans": {
             "get": {
                 "security": [
@@ -3001,12 +3335,14 @@
                 "STARTER",
                 "GROWTH",
                 "ENTERPRISE",
+                "PUBLIC",
                 "CUSTOM"
             ],
             "x-enum-varnames": [
                 "PlanTierStarter",
                 "PlanTierGrowth",
                 "PlanTierEnterprise",
+                "PlanTierPublic",
                 "PlanTierCustom"
             ]
         },
@@ -3108,19 +3444,23 @@
             "type": "string",
             "enum": [
                 "PER_STUDENT",
-                "FLAT_FEE"
+                "FLAT_FEE",
+                "FREE"
             ],
             "x-enum-comments": {
                 "PricingModelFlatFee": "flat institution fee per billing cycle",
+                "PricingModelFree": "100% free community or public school tier",
                 "PricingModelPerStudent": "charged per enrolled student per billing cycle"
             },
             "x-enum-descriptions": [
                 "charged per enrolled student per billing cycle",
-                "flat institution fee per billing cycle"
+                "flat institution fee per billing cycle",
+                "100% free community or public school tier"
             ],
             "x-enum-varnames": [
                 "PricingModelPerStudent",
-                "PricingModelFlatFee"
+                "PricingModelFlatFee",
+                "PricingModelFree"
             ]
         },
         "domain.PublicTenant": {
@@ -3663,6 +4003,17 @@
                 }
             }
         },
+        "service.GatewayPolicyDTO": {
+            "type": "object",
+            "properties": {
+                "maintenance": {
+                    "$ref": "#/definitions/domain.MaintenanceConfig"
+                },
+                "uploads": {
+                    "$ref": "#/definitions/service.UploadLimitsDTO"
+                }
+            }
+        },
         "service.InitiateOnlinePaymentDTO": {
             "type": "object",
             "properties": {
@@ -3836,6 +4187,48 @@
                 }
             }
         },
+        "service.SMTPDeliveryDTO": {
+            "type": "object",
+            "properties": {
+                "encryption": {
+                    "description": "TLS, SSL, NONE",
+                    "type": "string"
+                },
+                "from_email": {
+                    "type": "string"
+                },
+                "from_name": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "is_enabled": {
+                    "type": "boolean"
+                },
+                "managed_by_school": {
+                    "description": "ManagedBySchool marks a server a school admin chose. It's only ever set by the service, and it\nlimits where mail may connect (see PlatformService.GetSMTPForDelivery).",
+                    "type": "boolean"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "provider": {
+                    "description": "SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP",
+                    "type": "string"
+                },
+                "public_network_only": {
+                    "description": "PublicNetworkOnly tells the sender to refuse any address that isn't public when it connects. The\ncheck made on saving isn't enough, because what a host name points at can change afterwards.",
+                    "type": "boolean"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
         "service.SchoolEffectiveSettingsDTO": {
             "type": "object",
             "properties": {
@@ -3994,6 +4387,20 @@
                 },
                 "subscription": {
                     "$ref": "#/definitions/domain.SubscriptionDefaultsConfig"
+                }
+            }
+        },
+        "service.UploadLimitsDTO": {
+            "type": "object",
+            "properties": {
+                "allowed_mime_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "max_upload_size_mb": {
+                    "type": "integer"
                 }
             }
         }

@@ -80,8 +80,18 @@ func tokenSchool(c *fiber.Ctx) string {
 	return tenantID
 }
 
-// GetGatewayPolicy returns the maintenance state and upload limits the gateway enforces. Internal, so
-// not in the API docs.
+// GetGatewayPolicy returns the maintenance state and upload limits the gateway enforces.
+// @Summary      [Internal] Get the policy the gateway enforces
+// @Description  Maintenance state and upload limits. Only api-gateway may call it.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=service.GatewayPolicyDTO}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/platform/gateway-policy [get]
 func (h *PlatformHandler) GetGatewayPolicy(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
@@ -93,7 +103,18 @@ func (h *PlatformHandler) GetGatewayPolicy(c *fiber.Ctx) error {
 }
 
 // GetEffectiveSecurity returns the security policy in effect for the school the service token names.
-// Internal, so not in the API docs.
+// @Summary      [Internal] Get a school's effective security policy
+// @Description  Platform security settings with the school's overrides applied. Only auth-service may call it.
+// @Description  The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=domain.SecurityPolicyConfig}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/platform/security [get]
 func (h *PlatformHandler) GetEffectiveSecurity(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
@@ -105,7 +126,18 @@ func (h *PlatformHandler) GetEffectiveSecurity(c *fiber.Ctx) error {
 }
 
 // GetEffectiveFeatureFlags returns the feature flags in effect for the school the service token names.
-// Internal, so not in the API docs.
+// @Summary      [Internal] Get a school's effective feature flags
+// @Description  Platform feature flags with the school's overrides applied. Only api-gateway and auth-service may call it.
+// @Description  The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=map[string]bool}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/platform/feature-flags [get]
 func (h *PlatformHandler) GetEffectiveFeatureFlags(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
@@ -135,7 +167,19 @@ func (h *PlatformHandler) GetPublicInfo(c *fiber.Ctx) error {
 }
 
 // GetSMTPForDelivery returns the outgoing email settings with the password decrypted, so unlike
-// /platform/settings it's limited to the services that send mail. Internal, so not in the API docs.
+// /platform/settings it's limited to the services that send mail.
+// @Summary      [Internal] Get the SMTP settings for sending mail
+// @Description  Outgoing email settings with the password decrypted. Only auth-service and notification-service may call it.
+// @Description  The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=service.SMTPDeliveryDTO}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/platform/smtp [get]
 func (h *PlatformHandler) GetSMTPForDelivery(c *fiber.Ctx) error {
 	if !slices.Contains(smtpReaders, middleware.ServiceCaller(c)) {
 		return response.Error(c, fiber.StatusForbidden, "This service may not read SMTP settings")

@@ -122,12 +122,14 @@ definitions:
     - STARTER
     - GROWTH
     - ENTERPRISE
+    - PUBLIC
     - CUSTOM
     type: string
     x-enum-varnames:
     - PlanTierStarter
     - PlanTierGrowth
     - PlanTierEnterprise
+    - PlanTierPublic
     - PlanTierCustom
   domain.PlatformAnalyticsKPIs:
     properties:
@@ -196,16 +198,20 @@ definitions:
     enum:
     - PER_STUDENT
     - FLAT_FEE
+    - FREE
     type: string
     x-enum-comments:
       PricingModelFlatFee: flat institution fee per billing cycle
+      PricingModelFree: 100% free community or public school tier
       PricingModelPerStudent: charged per enrolled student per billing cycle
     x-enum-descriptions:
     - charged per enrolled student per billing cycle
     - flat institution fee per billing cycle
+    - 100% free community or public school tier
     x-enum-varnames:
     - PricingModelPerStudent
     - PricingModelFlatFee
+    - PricingModelFree
   domain.PublicTenant:
     properties:
       branding:
@@ -566,6 +572,13 @@ definitions:
       trial_days:
         type: integer
     type: object
+  service.GatewayPolicyDTO:
+    properties:
+      maintenance:
+        $ref: '#/definitions/domain.MaintenanceConfig'
+      uploads:
+        $ref: '#/definitions/service.UploadLimitsDTO'
+    type: object
   service.InitiateOnlinePaymentDTO:
     properties:
       amount:
@@ -677,6 +690,39 @@ definitions:
       subdomain:
         type: string
     type: object
+  service.SMTPDeliveryDTO:
+    properties:
+      encryption:
+        description: TLS, SSL, NONE
+        type: string
+      from_email:
+        type: string
+      from_name:
+        type: string
+      host:
+        type: string
+      is_enabled:
+        type: boolean
+      managed_by_school:
+        description: |-
+          ManagedBySchool marks a server a school admin chose. It's only ever set by the service, and it
+          limits where mail may connect (see PlatformService.GetSMTPForDelivery).
+        type: boolean
+      password:
+        type: string
+      port:
+        type: integer
+      provider:
+        description: SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP
+        type: string
+      public_network_only:
+        description: |-
+          PublicNetworkOnly tells the sender to refuse any address that isn't public when it connects. The
+          check made on saving isn't enough, because what a host name points at can change afterwards.
+        type: boolean
+      username:
+        type: string
+    type: object
   service.SchoolEffectiveSettingsDTO:
     properties:
       feature_flags:
@@ -781,6 +827,15 @@ definitions:
         $ref: '#/definitions/domain.StorageConfig'
       subscription:
         $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
+    type: object
+  service.UploadLimitsDTO:
+    properties:
+      allowed_mime_types:
+        items:
+          type: string
+        type: array
+      max_upload_size_mb:
+        type: integer
     type: object
 host: localhost:8000
 info:
@@ -1307,6 +1362,220 @@ paths:
       summary: Update a coupon
       tags:
       - coupons
+  /internal/platform/feature-flags:
+    get:
+      description: |-
+        Platform feature flags with the school's overrides applied. Only api-gateway and auth-service may call it.
+        The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  additionalProperties:
+                    type: boolean
+                  type: object
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get a school''s effective feature flags'
+      tags:
+      - internal
+  /internal/platform/gateway-policy:
+    get:
+      description: Maintenance state and upload limits. Only api-gateway may call
+        it.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.GatewayPolicyDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get the policy the gateway enforces'
+      tags:
+      - internal
+  /internal/platform/security:
+    get:
+      description: |-
+        Platform security settings with the school's overrides applied. Only auth-service may call it.
+        The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.SecurityPolicyConfig'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get a school''s effective security policy'
+      tags:
+      - internal
+  /internal/platform/smtp:
+    get:
+      description: |-
+        Outgoing email settings with the password decrypted. Only auth-service and notification-service may call it.
+        The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.SMTPDeliveryDTO'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get the SMTP settings for sending mail'
+      tags:
+      - internal
+  /internal/tenant/policies:
+    get:
+      description: Access policies of the school named by the service token. Callers
+        are limited by servicetoken.AllowedCallers.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TenantPolicies'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get a school''s access policies'
+      tags:
+      - internal
   /plans:
     get:
       parameters:

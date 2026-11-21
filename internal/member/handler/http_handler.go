@@ -80,14 +80,37 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/link-user", h.LinkGuardianUser)
 }
 
-// VerifyGuardianClaim answers auth-service's parent registration check. Internal only.
+// VerifyGuardianClaimRequest is what a parent signing up gives to prove they are a student's guardian.
+type VerifyGuardianClaimRequest struct {
+	AdmissionNumber string `json:"admission_number"`
+	DateOfBirth     string `json:"date_of_birth"`
+	Email           string `json:"email"`
+}
+
+// VerifyGuardianClaimResponse says whether the claim matches a guardian on record, and for which student.
+type VerifyGuardianClaimResponse struct {
+	Matched   bool   `json:"matched"`
+	StudentID string `json:"student_id"`
+}
+
+// VerifyGuardianClaim answers auth-service's parent registration check.
+// @Summary      [Internal] Check a parent's claim to be a student's guardian
+// @Description  Matches the admission number, date of birth and guardian email against the school's records.
+// @Description  Used by auth-service for parent self-registration. The school comes from the service token.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        payload body VerifyGuardianClaimRequest true "The parent's claim"
+// @Success      200 {object} response.APIResponse{data=VerifyGuardianClaimResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/guardians/verify-claim [post]
 func (h *MemberHTTPHandler) VerifyGuardianClaim(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	var body struct {
-		AdmissionNumber string `json:"admission_number"`
-		DateOfBirth     string `json:"date_of_birth"`
-		Email           string `json:"email"`
-	}
+	var body VerifyGuardianClaimRequest
 	if err := c.BodyParser(&body); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
@@ -99,19 +122,36 @@ func (h *MemberHTTPHandler) VerifyGuardianClaim(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, fiber.Map{"matched": matched, "student_id": studentID})
+	return response.Success(c, VerifyGuardianClaimResponse{Matched: matched, StudentID: studentID})
 }
 
-// LinkGuardianUser records a new parent account on their guardian record. Internal only.
+// LinkGuardianUserRequest names the guardian (by student and email) and the parent account to link.
+type LinkGuardianUserRequest struct {
+	StudentID string `json:"student_id"`
+	Email     string `json:"email"`
+	UserID    string `json:"user_id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+// LinkGuardianUser records a new parent account on their guardian record.
+// @Summary      [Internal] Link a new parent account to its guardian record
+// @Description  Records the platform user created for a parent on the matching guardian record.
+// @Description  Used by auth-service after parent self-registration. The school comes from the service token.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        payload body LinkGuardianUserRequest true "Guardian and parent account"
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/guardians/link-user [post]
 func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
-	var body struct {
-		StudentID string `json:"student_id"`
-		Email     string `json:"email"`
-		UserID    string `json:"user_id"`
-		FirstName string `json:"first_name"`
-		LastName  string `json:"last_name"`
-	}
+	var body LinkGuardianUserRequest
 	if err := c.BodyParser(&body); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}

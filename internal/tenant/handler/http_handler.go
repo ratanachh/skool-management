@@ -133,8 +133,21 @@ func isSettingsValidationError(err error) bool {
 	return errors.As(err, &validation)
 }
 
-// GetTenantPolicies returns the access policies of the tenant named by the service token. Internal
-// only: never routed by the gateway.
+// GetTenantPolicies godoc
+// GetTenantPolicies returns the access policies of the tenant named by the service token. Never routed by
+// the gateway.
+// @Summary      [Internal] Get a school's access policies
+// @Description  Access policies of the school named by the service token. Callers are limited by servicetoken.AllowedCallers.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=domain.TenantPolicies}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/tenant/policies [get]
 func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 5*time.Second)
 	defer cancel()

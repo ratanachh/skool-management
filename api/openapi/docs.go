@@ -15153,12 +15153,14 @@ const docTemplate = `{
                 "STARTER",
                 "GROWTH",
                 "ENTERPRISE",
+                "PUBLIC",
                 "CUSTOM"
             ],
             "x-enum-varnames": [
                 "PlanTierStarter",
                 "PlanTierGrowth",
                 "PlanTierEnterprise",
+                "PlanTierPublic",
                 "PlanTierCustom"
             ]
         },
@@ -15260,19 +15262,23 @@ const docTemplate = `{
             "type": "string",
             "enum": [
                 "PER_STUDENT",
-                "FLAT_FEE"
+                "FLAT_FEE",
+                "FREE"
             ],
             "x-enum-comments": {
                 "PricingModelFlatFee": "flat institution fee per billing cycle",
+                "PricingModelFree": "100% free community or public school tier",
                 "PricingModelPerStudent": "charged per enrolled student per billing cycle"
             },
             "x-enum-descriptions": [
                 "charged per enrolled student per billing cycle",
-                "flat institution fee per billing cycle"
+                "flat institution fee per billing cycle",
+                "100% free community or public school tier"
             ],
             "x-enum-varnames": [
                 "PricingModelPerStudent",
-                "PricingModelFlatFee"
+                "PricingModelFlatFee",
+                "PricingModelFree"
             ]
         },
         "domain.Priority": {

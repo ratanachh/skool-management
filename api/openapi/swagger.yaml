@@ -600,12 +600,14 @@ definitions:
     - STARTER
     - GROWTH
     - ENTERPRISE
+    - PUBLIC
     - CUSTOM
     type: string
     x-enum-varnames:
     - PlanTierStarter
     - PlanTierGrowth
     - PlanTierEnterprise
+    - PlanTierPublic
     - PlanTierCustom
   domain.PlatformAnalyticsKPIs:
     properties:
@@ -674,16 +676,20 @@ definitions:
     enum:
     - PER_STUDENT
     - FLAT_FEE
+    - FREE
     type: string
     x-enum-comments:
       PricingModelFlatFee: flat institution fee per billing cycle
+      PricingModelFree: 100% free community or public school tier
       PricingModelPerStudent: charged per enrolled student per billing cycle
     x-enum-descriptions:
     - charged per enrolled student per billing cycle
     - flat institution fee per billing cycle
+    - 100% free community or public school tier
     x-enum-varnames:
     - PricingModelPerStudent
     - PricingModelFlatFee
+    - PricingModelFree
   domain.Priority:
     enum:
     - NORMAL
