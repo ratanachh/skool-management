@@ -13,8 +13,10 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/asset/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 	"github.com/ratanachh/skool-management/pkg/storage"
 	"go.uber.org/zap"
@@ -37,16 +39,58 @@ func (h *AssetHandler) RegisterRoutes(router fiber.Router) {
 	// /public/<file> reads a shared object at the public bucket root.
 	assets.Get("/public/*", h.GetPublicAsset)
 
-	// Protected asset endpoints
-	assets.Get("/private/*", h.GetPrivateAsset)
-	assets.Post("/private/presign-download", h.PresignDownload)
-	assets.Post("/upload", h.UploadSmallAsset)
-	assets.Post("/upload/presign", h.PresignUpload)
-	assets.Post("/upload/multipart/initiate", h.InitiateMultipart)
-	assets.Post("/upload/multipart/presign-parts", h.PresignMultipartParts)
-	assets.Post("/upload/multipart/complete", h.CompleteMultipart)
-	assets.Post("/upload/multipart/abort", h.AbortMultipart)
-	assets.Delete("/*", h.DeleteAsset)
+	// Protected asset endpoints: staff only (C-09). No portal feature uses files in increment 1,
+	// so PARENT and STUDENT are refused before any key, body or object is looked at.
+	assets.Get("/private/*", requireStaffRole, h.GetPrivateAsset)
+	assets.Post("/private/presign-download", requireStaffRole, h.PresignDownload)
+	assets.Post("/upload", requireStaffRole, h.UploadSmallAsset)
+	assets.Post("/upload/presign", requireStaffRole, h.PresignUpload)
+	assets.Post("/upload/multipart/initiate", requireStaffRole, h.InitiateMultipart)
+	assets.Post("/upload/multipart/presign-parts", requireStaffRole, h.PresignMultipartParts)
+	assets.Post("/upload/multipart/complete", requireStaffRole, h.CompleteMultipart)
+	assets.Post("/upload/multipart/abort", requireStaffRole, h.AbortMultipart)
+	assets.Delete("/*", requireStaffRole, h.DeleteAsset)
+}
+
+// errAssetForbidden is the one generic answer every refused role gets (C-10): it names no key,
+// tenant or file.
+var errAssetForbidden = apperr.New("Forbidden")
+
+// assetStaffRoles may use the protected asset routes. Anything else, including PARENT, STUDENT
+// and a missing role, is refused (deny by default).
+var assetStaffRoles = map[rbac.Role]bool{
+	rbac.RoleSuperAdmin:  true,
+	rbac.RoleSchoolAdmin: true,
+	rbac.RoleTeacher:     true,
+}
+
+// requireStaffRole refuses every caller whose verified role is not a staff role (C-09).
+func requireStaffRole(c *fiber.Ctx) error {
+	if !assetStaffRoles[middleware.UserRole(c)] {
+		return response.FromError(c, fiber.StatusForbidden, errAssetForbidden)
+	}
+	return c.Next()
+}
+
+// setDeliveryHeaders sets the headers every asset delivery carries. nosniff stops a browser from
+// reading a file as a type other than the one stated; an SVG can carry script, so it also gets a
+// CSP that forbids running or loading anything when it is opened directly (C-15, DR-8).
+func setDeliveryHeaders(c *fiber.Ctx, contentType string, objectKey string) {
+	c.Set("Content-Type", contentType)
+	c.Set("X-Content-Type-Options", "nosniff")
+	if isSVG(contentType, objectKey) {
+		c.Set("Content-Security-Policy", "default-src 'none'")
+	}
+}
+
+// isSVG reports whether a delivery is SVG by its stored type or, when that is missing or generic,
+// by its extension.
+func isSVG(contentType string, objectKey string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	if strings.EqualFold(strings.TrimSpace(mediaType), "image/svg+xml") {
+		return true
+	}
+	return strings.EqualFold(filepath.Ext(objectKey), ".svg")
 }
 
 // GetPublicAsset godoc
@@ -89,7 +133,7 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream public asset")
 	}
 
-	c.Set("Content-Type", info.ContentType)
+	setDeliveryHeaders(c, info.ContentType, relativePath)
 	c.Set("Content-Length", strconv.FormatInt(info.Size, 10))
 	c.Set("ETag", info.ETag)
 	c.Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=3600")
@@ -156,7 +200,7 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream private asset")
 	}
 
-	c.Set("Content-Type", info.ContentType)
+	setDeliveryHeaders(c, info.ContentType, objectKey)
 	c.Set("ETag", info.ETag)
 	c.Set("Accept-Ranges", "bytes")
 
@@ -231,6 +275,7 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse{data=service.AssetMetadataDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /assets/upload [post]
 func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
@@ -304,6 +349,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.PresignUploadResult}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /assets/upload/presign [post]
 func (h *AssetHandler) PresignUpload(c *fiber.Ctx) error {
@@ -362,6 +408,7 @@ type initiateMultipartRequest struct {
 // @Success      200 {object} response.APIResponse{data=service.InitiateMultipartResult}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /assets/upload/multipart/initiate [post]
 func (h *AssetHandler) InitiateMultipart(c *fiber.Ctx) error {
