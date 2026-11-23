@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// Grading shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
 func Grading(lang string, userName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -48,65 +49,7 @@ func Grading(lang string, userName ...string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"grid grid-cols-1 sm:grid-cols-3 gap-4\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "teacher.stats.pendingGrading"), "18 submissions", "Awaiting evaluation", false, "check-circle", "amber").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard("Graded This Week", "45 papers", "100% on schedule", true, "clipboard-check", "emerald").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard("Class Average", "86.4%", "+2.1% improvement", true, "chart-bar", "blue").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl\"><div class=\"overflow-x-auto\"><table class=\"w-full text-left text-sm text-zinc-300\"><thead class=\"bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5\"><tr><th class=\"px-6 py-4\">Assignment Title</th><th class=\"px-6 py-4\">Class</th><th class=\"px-6 py-4\">Due Date</th><th class=\"px-6 py-4\">Submissions</th><th class=\"px-6 py-4\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var3 string
-			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "common.status"))
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/teacher/grading.templ`, Line: 26, Col: 60}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</th><th class=\"px-6 py-4 text-right\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			var templ_7745c5c3_Var4 string
-			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "common.actions"))
-			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/teacher/grading.templ`, Line: 27, Col: 72}
-			}
-			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</th></tr></thead> <tbody class=\"divide-y divide-white/5\"><tr class=\"hover:bg-white/[0.02] transition-colors\"><td class=\"px-6 py-4 font-semibold text-white\"><div>Physics Lab Report #3: Momentum</div><div class=\"text-xs text-zinc-500\">Weight: 15% of final grade</div></td><td class=\"px-6 py-4\">Advanced Physics 101</td><td class=\"px-6 py-4 text-zinc-400\">Oct 14, 2026</td><td class=\"px-6 py-4 font-bold text-amber-400\">18 / 24 submitted</td><td class=\"px-6 py-4\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge(i18n.T(lang, "common.inProgress"), "warning").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</td><td class=\"px-6 py-4 text-right\"><button class=\"px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold transition-colors\">Grade Papers</button></td></tr><tr class=\"hover:bg-white/[0.02] transition-colors\"><td class=\"px-6 py-4 font-semibold text-white\"><div>Newton's Laws Problem Set</div><div class=\"text-xs text-zinc-500\">Weight: 10% of final grade</div></td><td class=\"px-6 py-4\">Intro to Mechanics</td><td class=\"px-6 py-4 text-zinc-400\">Oct 08, 2026</td><td class=\"px-6 py-4 font-bold text-emerald-400\">30 / 30 evaluated</td><td class=\"px-6 py-4\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge(i18n.T(lang, "common.completed"), "success").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</td><td class=\"px-6 py-4 text-right\"><button class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-semibold transition-colors\">View Marks</button></td></tr></tbody></table></div></div>")
+			templ_7745c5c3_Err = ui.NotAvailable(lang, "teacher.notAvailable.grading").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

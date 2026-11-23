@@ -17,6 +17,7 @@ templ Logs(
 	stats domain.LogSystemStats,
 	tenants []domain.SchoolTenant,
 	filter domain.SuperAdminLogFilter,
+	loadErrs LoadErrors,
 	user navigation.UserInfo,
 	schoolName ...string,
 ) {
@@ -96,9 +97,21 @@ templ Logs(
 
 			<!-- Dynamic Live Stat Cards -->
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-				@ui.StatCard("Gateway Latency", stats.GatewayLatency, stats.GatewayStatus, true, "server", "emerald")
-				@ui.StatCard("Security Audits", fmt.Sprintf("%d Audits", stats.SecurityAudits), stats.SecuritySubtext, true, "clipboard-check", "blue")
-				@ui.StatCard("Cluster Services", fmt.Sprintf("%d / %d Online", stats.HealthyServices, stats.TotalServices), stats.WorkersSubtext, true, "terminal", "purple")
+				if loadErrs.Stats {
+					@ui.StatCard("Gateway Latency", statUnavailable, i18n.T(lang, "common.error.generic"), false, "server", "emerald")
+				} else {
+					@ui.StatCard("Gateway Latency", stats.GatewayLatency, stats.GatewayStatus, true, "server", "emerald")
+				}
+				if loadErrs.List {
+					@ui.StatCard("Security Audits", statUnavailable, i18n.T(lang, "common.error.generic"), false, "clipboard-check", "blue")
+				} else {
+					@ui.StatCard("Security Audits", fmt.Sprintf("%d Audits", stats.SecurityAudits), stats.SecuritySubtext, true, "clipboard-check", "blue")
+				}
+				if loadErrs.Stats {
+					@ui.StatCard("Cluster Services", statUnavailable, i18n.T(lang, "common.error.generic"), false, "terminal", "purple")
+				} else {
+					@ui.StatCard("Cluster Services", fmt.Sprintf("%d / %d Online", stats.HealthyServices, stats.TotalServices), stats.WorkersSubtext, true, "terminal", "purple")
+				}
 			</div>
 
 			<!-- Log Stream Card with Search & HTMX Filtering -->
@@ -232,7 +245,9 @@ templ Logs(
 						</div>
 
 						<span id="logs-event-count" class="text-xs text-zinc-400 font-mono px-2.5 py-1 bg-zinc-900/60 rounded-lg border border-white/5 hidden lg:inline-block">
-							{ fmt.Sprintf("%d events recorded", data.Total) }
+							if !loadErrs.List {
+								{ fmt.Sprintf("%d events recorded", data.Total) }
+							}
 						</span>
 					</div>
 				</div>
@@ -250,7 +265,7 @@ templ Logs(
 
 				<!-- Dynamic Table Container swapped via HTMX -->
 				<div id="logs-table-container">
-					@LogsTablePartial(lang, data)
+					@LogsTablePartial(lang, data, loadErrs.List)
 				</div>
 			</div>
 
@@ -357,10 +372,12 @@ templ Logs(
 	}
 }
 
-templ LogsTablePartial(lang string, data domain.AuditLogPage) {
+templ LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) {
 	<!-- Out-of-band update for the top event counter badge -->
 	<span id="logs-event-count" hx-swap-oob="true" class="text-xs text-zinc-400 font-mono px-2.5 py-1 bg-zinc-900/60 rounded-lg border border-white/5 hidden lg:inline-block">
-		{ fmt.Sprintf("%d events recorded", data.Total) }
+		if !loadFailed {
+			{ fmt.Sprintf("%d events recorded", data.Total) }
+		}
 	</span>
 
 	<div class="overflow-x-auto w-full overscroll-x-contain">
@@ -377,9 +394,15 @@ templ LogsTablePartial(lang string, data domain.AuditLogPage) {
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-white/5 bg-black/20 text-zinc-300">
-				if len(data.Logs) == 0 {
+				if loadFailed {
 					<tr>
-						<td colspan="7" class="px-4 py-12 text-center text-zinc-400 font-sans">
+						<td colspan="7" class="px-4 font-sans">
+							@loadErrorState(lang)
+						</td>
+					</tr>
+				} else if len(data.Logs) == 0 {
+					<tr>
+						<td colspan="7" class="px-4 py-12 text-center text-zinc-400 font-sans" data-state="empty">
 							<div class="flex flex-col items-center justify-center gap-3">
 								<div class="w-12 h-12 rounded-full bg-zinc-800/80 border border-white/10 flex items-center justify-center text-zinc-500">
 									<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -387,7 +410,7 @@ templ LogsTablePartial(lang string, data domain.AuditLogPage) {
 									</svg>
 								</div>
 								<div>
-									<p class="text-sm font-semibold text-zinc-200">No audit log events found</p>
+									<p class="text-sm font-semibold text-zinc-200">{ i18n.T(lang, "superadmin.logs.empty") }</p>
 									<p class="text-xs text-zinc-500 mt-1">Try adjusting your search keywords, tenant filter, or severity levels.</p>
 								</div>
 								<button

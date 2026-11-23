@@ -151,3 +151,21 @@ func TestUI_ActivityDot(t *testing.T) {
 		}
 	}
 }
+
+func TestUI_NotAvailable(t *testing.T) {
+	var buf bytes.Buffer
+	err := ui.NotAvailable("en", "teacher.notAvailable.dashboard").Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatalf("failed to render NotAvailable: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Coming in a later update") {
+		t.Errorf("NotAvailable missing localized title, got: %s", out)
+	}
+	if !strings.Contains(out, "Your teaching overview will be available here in a later update.") {
+		t.Errorf("NotAvailable missing localized body, got: %s", out)
+	}
+	if !strings.Contains(out, `data-testid="not-available"`) {
+		t.Errorf("NotAvailable missing data-testid, got: %s", out)
+	}
+}

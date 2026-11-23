@@ -15,9 +15,16 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 )
 
+// MockFallbackAllowed reports whether a failed gateway call may be answered by the mock.
+// Only reads may: a write answered by the mock would tell the user it succeeded when
+// nothing was saved.
+func MockFallbackAllowed(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
+}
+
 // GatewayTransport is an http.RoundTripper middleware that intercepts gateway calls
-// and automatically forwards them to a local MockHandler when MOCK_API=true or
-// when the real API Gateway is unreachable/timing out.
+// and forwards them to a local MockHandler when MOCK_API=true, or, for reads only and
+// only when MOCK_FALLBACK=true, when the real API Gateway is unreachable/timing out.
 type GatewayTransport struct {
 	Base         http.RoundTripper
 	MockHandler  http.Handler
@@ -70,7 +77,7 @@ func (t *GatewayTransport) roundTrip(req *http.Request) (*http.Response, error) 
 	isOfflineOrUnavailable := err != nil || (resp != nil && resp.Header.Get(GatewayNoticeHeader) == "" &&
 		(resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable))
 
-	if isOfflineOrUnavailable && t.MockFallback && t.MockHandler != nil {
+	if isOfflineOrUnavailable && t.MockFallback && t.MockHandler != nil && MockFallbackAllowed(req.Method) {
 		if resp != nil {
 			_ = resp.Body.Close()
 		}

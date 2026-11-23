@@ -47,7 +47,7 @@ func setupTestApp() *fiber.App {
 	cfg := &config.Config{
 		DefaultTenant: "admin",
 		MockMode:      true,
-		MockFallback:  true,
+		MockFallback:  false,
 	}
 	// Same wiring as cmd/web: the gateway client answers from the mock API in mock mode.
 	dashHandler := handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg)))
