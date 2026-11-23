@@ -302,4 +302,3 @@ func TestProtectedAssetRoutes_TenantIsolation(t *testing.T) {
 		}
 	}
 }
-
