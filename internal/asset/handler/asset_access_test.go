@@ -275,3 +275,31 @@ func TestPublicSVG_NotModifiedKeepsHeaders(t *testing.T) {
 		t.Errorf("headers = %v, want nosniff and CSP", resp.Header)
 	}
 }
+
+// Staff callers in one tenant are strictly forbidden from accessing private assets of another tenant.
+func TestProtectedAssetRoutes_TenantIsolation(t *testing.T) {
+	otherTenantKey := "private/tenant_other/kyc/passport.pdf"
+	routes := []assetRoute{
+		{name: "private GET other tenant", method: http.MethodGet, path: "/api/v1/assets/" + otherTenantKey},
+		{name: "presign download other tenant", method: http.MethodPost, path: "/api/v1/assets/private/presign-download", body: jsonBody(`{"object_key":"` + otherTenantKey + `"}`)},
+		{name: "multipart presign parts other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/presign-parts", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1","part_numbers":[1]}`)},
+		{name: "multipart complete other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/complete", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1","parts":[{"part_number":1,"etag":"e"}]}`)},
+		{name: "multipart abort other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/abort", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1"}`)},
+		{name: "delete other tenant", method: http.MethodDelete, path: "/api/v1/assets/" + otherTenantKey},
+	}
+	for _, role := range []string{"SCHOOL_ADMIN", "TEACHER"} {
+		for _, r := range routes {
+			t.Run(role+"/"+r.name, func(t *testing.T) {
+				app := appWithRole(&mockStorageClient{}, role)
+				status, body := send(t, app, r)
+				if status != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403 (body %s)", status, body)
+				}
+				if !strings.Contains(body, "Forbidden") {
+					t.Errorf("body = %s, want Forbidden message", body)
+				}
+			})
+		}
+	}
+}
+
