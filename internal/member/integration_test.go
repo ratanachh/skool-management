@@ -2,6 +2,8 @@ package member_test
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +216,11 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("AdmitStudent() failed in real postgres: %v", err)
 	}
 	student.UserID = "kc-user-percy"
+	// Sensitive fields the portal must never return (C-04).
+	student.MedicalNotes = "Severe peanut allergy"
+	student.Address = "12 Secret Street"
+	student.PreviousSchool = "Old Hill School"
+	student.KYCDocuments = []domain.KYCDocument{{ID: "kyc-1", Type: "PASSPORT", FileName: "passport.pdf", FileURL: "https://files.example/kyc/passport.pdf"}}
 	if err := repo.UpdateStudent(ctx, student); err != nil {
 		t.Fatalf("failed to link student user_id in real postgres: %v", err)
 	}
@@ -240,6 +247,59 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 	studentProfile, err := svc.GetMyStudentProfile(ctx, schoolID, student.UserID)
 	if err != nil || studentProfile.ID != student.ID {
 		t.Fatalf("GetMyStudentProfile() failed in real postgres: %v", err)
+	}
+
+	// C-04: the stored row keeps its sensitive fields, but the portal DTO carries only the allow-list.
+	stored, err := repo.GetStudent(ctx, schoolID, student.ID)
+	if err != nil || stored.MedicalNotes == "" || len(stored.KYCDocuments) == 0 {
+		t.Fatalf("sensitive fields not stored in real postgres: %+v (err: %v)", stored, err)
+	}
+	profileJSON, err := json.Marshal(studentProfile)
+	if err != nil {
+		t.Fatalf("marshal portal profile: %v", err)
+	}
+	if keys := sortedKeys(t, profileJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("portal profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, profileJSON)
+
+	// C-04 & A5: Verify ListMyChildren and GetMyChild against real Postgres return allow-listed DTOs
+	children, err := svc.ListMyChildren(ctx, schoolID, guardian.UserID)
+	if err != nil || len(children) != 1 || children[0].ID != student.ID {
+		t.Fatalf("ListMyChildren() failed in real postgres: %+v (err: %v)", children, err)
+	}
+	childJSON, err := json.Marshal(children[0])
+	if err != nil {
+		t.Fatalf("marshal child profile: %v", err)
+	}
+	if keys := sortedKeys(t, childJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("child profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, childJSON)
+
+	childProfile, err := svc.GetMyChild(ctx, schoolID, guardian.UserID, student.ID)
+	if err != nil || childProfile.ID != student.ID {
+		t.Fatalf("GetMyChild() failed in real postgres: %+v (err: %v)", childProfile, err)
+	}
+	singleChildJSON, err := json.Marshal(childProfile)
+	if err != nil {
+		t.Fatalf("marshal single child profile: %v", err)
+	}
+	if keys := sortedKeys(t, singleChildJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("single child profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, singleChildJSON)
+
+	// Cross-tenant: guardian and student from schoolID queried under otherSchool return error/empty
+	const otherSchool = "tenant-riverside-uuid-002"
+	if _, err := svc.GetMyStudentProfile(ctx, otherSchool, student.UserID); err == nil {
+		t.Errorf("cross-tenant GetMyStudentProfile succeeded unexpectedly")
+	}
+	if otherChildren, err := svc.ListMyChildren(ctx, otherSchool, guardian.UserID); err == nil && len(otherChildren) > 0 {
+		t.Errorf("cross-tenant ListMyChildren returned data: %+v", otherChildren)
+	}
+	if _, err := svc.GetMyChild(ctx, otherSchool, guardian.UserID, student.ID); err == nil {
+		t.Errorf("cross-tenant GetMyChild succeeded unexpectedly")
 	}
 
 	authorized, err := svc.ResolveAuthorizedStudents(ctx, schoolID, guardian.UserID)
