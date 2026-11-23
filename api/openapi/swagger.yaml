@@ -686,32 +686,6 @@ definitions:
       updated_at:
         type: string
     type: object
-  domain.PortalStudent:
-    properties:
-      admission_number:
-        type: string
-      class_name:
-        type: string
-      date_of_birth:
-        description: YYYY-MM-DD, "" when unknown
-        type: string
-      first_name:
-        type: string
-      gender:
-        type: string
-      id:
-        type: string
-      last_name:
-        type: string
-      photo_url:
-        type: string
-      roll_number:
-        description: '"" when not assigned'
-        type: string
-      section_name:
-        type: string
-      status:
-        type: string
   domain.PortalInvoice:
     properties:
       amount_due:
@@ -753,6 +727,33 @@ definitions:
         $ref: '#/definitions/domain.FeeHeadType'
       net_amount:
         type: number
+    type: object
+  domain.PortalStudent:
+    properties:
+      admission_number:
+        type: string
+      class_name:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD, "" when unknown
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+      photo_url:
+        type: string
+      roll_number:
+        description: '"" when not assigned'
+        type: string
+      section_name:
+        type: string
+      status:
+        type: string
     type: object
   domain.PricingModel:
     enum:

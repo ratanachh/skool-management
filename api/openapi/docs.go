@@ -15401,23 +15401,6 @@ const docTemplate = `{
                 }
             }
         },
-        "domain.PortalStudent": {
-            "type": "object",
-            "properties": {
-                "admission_number": {
-                    "type": "string"
-                },
-                "class_name": {
-                    "type": "string"
-                },
-                "date_of_birth": {
-                    "description": "YYYY-MM-DD, \"\" when unknown",
-                    "type": "string"
-                },
-                "first_name": {
-                    "type": "string"
-                },
-                "gender": {
         "domain.PortalInvoice": {
             "type": "object",
             "properties": {
@@ -15436,21 +15419,6 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
-                "last_name": {
-                    "type": "string"
-                },
-                "photo_url": {
-                    "type": "string"
-                },
-                "roll_number": {
-                    "description": "\"\" when not assigned",
-                    "type": "string"
-                },
-                "section_name": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
                 "issue_date": {
                     "type": "string"
                 },
@@ -15494,6 +15462,46 @@ const docTemplate = `{
                 },
                 "net_amount": {
                     "type": "number"
+                }
+            }
+        },
+        "domain.PortalStudent": {
+            "type": "object",
+            "properties": {
+                "admission_number": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "date_of_birth": {
+                    "description": "YYYY-MM-DD, \"\" when unknown",
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "gender": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "photo_url": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "description": "\"\" when not assigned",
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
