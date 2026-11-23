@@ -41,3 +41,10 @@ Whenever tasked with developing, implementing, modifying, or refactoring feature
 ## Autonomous Pipeline Execution Rule
 **Do not stop after Stage 1 or ask the user to manually trigger the next stage.**
 Seamlessly chain **Developer ➔ Team Lead Review & Auto-Fix ➔ Test Suite Execution & Verification** in a single continuous automated workflow.
+
+---
+
+## AI Product Team (Orca)
+- Orca workers: read your role file in `team/roles/` first, then run `scripts/link-shared.sh` (links the untracked `docs/` into your worktree).
+- Workflow, gates and hard limits: `team/WORKFLOW.md`. Full guide: `docs/GUIDE.md`. Decisions: `docs/decisions/`.
+- Only the Team lead merges into `develop`; nobody pushes to `main` without a resolved release gate.
