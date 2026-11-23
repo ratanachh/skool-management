@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/finance/domain"
 	"github.com/ratanachh/skool-management/internal/finance/service"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
@@ -57,12 +58,12 @@ func accessErrorStatus(err error) int {
 
 // ListMyInvoices godoc
 // @Summary      List my invoices
-// @Description  Lists the authenticated STUDENT's own fee invoices
+// @Description  Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (C-14: money fields only)
 // @Tags         student-portal
 // @Produce      json
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=[]domain.PortalInvoice}
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -80,17 +81,19 @@ func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, list)
+	return response.Success(c, domain.ToPortalInvoices(list))
 }
 
 // GetMyInvoice godoc
 // @Summary      Get one of my invoices
+// @Description  Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (C-14: money fields only)
 // @Tags         student-portal
 // @Produce      json
 // @Param        invoiceId path string true "Invoice ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=domain.PortalInvoice}
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/invoices/{invoiceId} [get]
@@ -112,12 +115,13 @@ func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 
 // ListChildInvoices godoc
 // @Summary      List a child's invoices
+// @Description  Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (C-14: money fields only)
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=[]domain.PortalInvoice}
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -135,18 +139,20 @@ func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, list)
+	return response.Success(c, domain.ToPortalInvoices(list))
 }
 
 // GetChildInvoice godoc
 // @Summary      Get a linked child's invoice
+// @Description  Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (C-14: money fields only)
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
 // @Param        invoiceId path string true "Invoice ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=domain.PortalInvoice}
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/invoices/{invoiceId} [get]
@@ -192,5 +198,5 @@ func (h *PortalHTTPHandler) respondInvoiceIfOwnedBy(c *fiber.Ctx, ctx context.Co
 	if inv.StudentID != studentID {
 		return response.Error(c, fiber.StatusForbidden, "invoice does not belong to this student")
 	}
-	return response.Success(c, inv)
+	return response.Success(c, domain.ToPortalInvoice(inv))
 }
