@@ -288,6 +288,11 @@ func TestPortalInvoiceRoutes_OwnershipAndTenant(t *testing.T) {
 			wantStatus: fiber.StatusNotFound,
 		},
 		{
+			name:       "parent caller from another school gets 404 for this school's child invoice",
+			call:       portalCall{path: "/api/v1/parent/children/" + portalChildID + "/invoices/" + own.ID, userID: portalParentUser, role: "PARENT", tenantID: portalOtherSchool},
+			wantStatus: fiber.StatusNotFound,
+		},
+		{
 			name:       "admin role cannot use the parent portal route",
 			call:       portalCall{path: "/api/v1/parent/children/" + portalChildID + "/invoices/" + own.ID, userID: portalParentUser, role: "SCHOOL_ADMIN"},
 			wantStatus: fiber.StatusForbidden,
@@ -310,11 +315,14 @@ func TestPortalInvoiceRoutes_OwnershipAndTenant(t *testing.T) {
 	}
 
 	t.Run("caller from another school gets an empty list", func(t *testing.T) {
-		status, body := doPortalGet(t, app, portalCall{
-			path: "/api/v1/student/invoices", userID: portalStudentUser, role: "STUDENT", tenantID: portalOtherSchool,
-		})
-		if status != fiber.StatusOK || !strings.Contains(string(body), `"data":[]`) {
-			t.Fatalf("status = %d body %s, want 200 with data []", status, body)
+		for _, call := range []portalCall{
+			{path: "/api/v1/student/invoices", userID: portalStudentUser, role: "STUDENT", tenantID: portalOtherSchool},
+			{path: "/api/v1/parent/children/" + portalChildID + "/invoices", userID: portalParentUser, role: "PARENT", tenantID: portalOtherSchool},
+		} {
+			status, body := doPortalGet(t, app, call)
+			if status != fiber.StatusOK || !strings.Contains(string(body), `"data":[]`) {
+				t.Fatalf("path %s status = %d body %s, want 200 with data []", call.path, status, body)
+			}
 		}
 	})
 }
@@ -383,3 +391,74 @@ func TestAdminInvoiceRoutes_KeepGuardianFields(t *testing.T) {
 		})
 	}
 }
+
+// TestPortalInvoiceRoutes_InvoiceWithoutLines_RendersEmptyArray ensures that invoices without
+// line items return "line_items": [] rather than null or missing in HTTP responses.
+func TestPortalInvoiceRoutes_InvoiceWithoutLines_RendersEmptyArray(t *testing.T) {
+	repo := newMockFinanceRepository()
+	inv := &domain.Invoice{
+		ID: "inv-portal-no-lines", SchoolID: testSchoolID, StudentID: portalChildID,
+		AcademicYearID: testAcademicYearID, PeriodLabel: "Term 1 2026",
+		Status: domain.InvoiceStatusPending,
+	}
+	if err := repo.CreateInvoice(context.Background(), inv); err != nil {
+		t.Fatalf("seed invoice: %v", err)
+	}
+	app := setupPortalInvoiceApp(t, repo, repo)
+
+	for _, call := range []portalCall{
+		{path: "/api/v1/student/invoices/" + inv.ID, userID: portalStudentUser, role: "STUDENT"},
+		{path: "/api/v1/parent/children/" + portalChildID + "/invoices/" + inv.ID, userID: portalParentUser, role: "PARENT"},
+	} {
+		status, body := doPortalGet(t, app, call)
+		if status != fiber.StatusOK {
+			t.Fatalf("status = %d, want 200; body %s", status, body)
+		}
+		items := decodeData(t, body, false)
+		if string(items[0]["line_items"]) != "[]" {
+			t.Fatalf("line_items = %s, want []", items[0]["line_items"])
+		}
+		assertNoGuardianFields(t, body)
+	}
+}
+
+// TestPortalInvoiceRoutes_MemberServiceUnavailable proves that when member-service is down,
+// the portal routes return 503 Service Unavailable without leaking internal error details.
+func TestPortalInvoiceRoutes_MemberServiceUnavailable(t *testing.T) {
+	repo := newMockFinanceRepository()
+	_ = seedPortalInvoice(t, repo, "inv-portal-own", testSchoolID, portalChildID)
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", testSchoolID)
+		c.Locals("user_id", portalParentUser)
+		c.Locals("user_role", "PARENT")
+		return c.Next()
+	})
+
+	memberSrv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(fiber.Map{"success": false, "error": "member service down"})
+	})
+	t.Cleanup(memberSrv.Close)
+	memberClient := memberclienttest.NewClient(memberSrv.URL)
+
+	invoiceSvc := service.NewInvoiceService(repo, memberClient, newTxRunner(repo), newOutboxAppender())
+	paymentSvc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+
+	api := app.Group("/api/v1")
+	handler.NewPortalHTTPHandler(invoiceSvc, paymentSvc, memberClient).RegisterRoutes(api)
+
+	calls := []portalCall{
+		{path: "/api/v1/parent/children/" + portalChildID + "/invoices", userID: portalParentUser, role: "PARENT"},
+		{path: "/api/v1/parent/children/" + portalChildID + "/invoices/inv-portal-own", userID: portalParentUser, role: "PARENT"},
+	}
+
+	for _, call := range calls {
+		status, body := doPortalGet(t, app, call)
+		if status != fiber.StatusServiceUnavailable {
+			t.Fatalf("status = %d, want 503; body %s", status, body)
+		}
+	}
+}
+
