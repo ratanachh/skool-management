@@ -2,6 +2,8 @@ package member_test
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -214,6 +216,11 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("AdmitStudent() failed in real postgres: %v", err)
 	}
 	student.UserID = "kc-user-percy"
+	// Sensitive fields the portal must never return (C-04).
+	student.MedicalNotes = "Severe peanut allergy"
+	student.Address = "12 Secret Street"
+	student.PreviousSchool = "Old Hill School"
+	student.KYCDocuments = []domain.KYCDocument{{ID: "kyc-1", Type: "PASSPORT", FileName: "passport.pdf", FileURL: "https://files.example/kyc/passport.pdf"}}
 	if err := repo.UpdateStudent(ctx, student); err != nil {
 		t.Fatalf("failed to link student user_id in real postgres: %v", err)
 	}
@@ -241,6 +248,20 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 	if err != nil || studentProfile.ID != student.ID {
 		t.Fatalf("GetMyStudentProfile() failed in real postgres: %v", err)
 	}
+
+	// C-04: the stored row keeps its sensitive fields, but the portal DTO carries only the allow-list.
+	stored, err := repo.GetStudent(ctx, schoolID, student.ID)
+	if err != nil || stored.MedicalNotes == "" || len(stored.KYCDocuments) == 0 {
+		t.Fatalf("sensitive fields not stored in real postgres: %+v (err: %v)", stored, err)
+	}
+	profileJSON, err := json.Marshal(studentProfile)
+	if err != nil {
+		t.Fatalf("marshal portal profile: %v", err)
+	}
+	if keys := sortedKeys(t, profileJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("portal profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, profileJSON)
 
 	authorized, err := svc.ResolveAuthorizedStudents(ctx, schoolID, guardian.UserID)
 	if err != nil || authorized.Role != "PARENT" || len(authorized.StudentIDs) != 1 || authorized.StudentIDs[0] != student.ID {

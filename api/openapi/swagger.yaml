@@ -672,6 +672,33 @@ definitions:
       updated_at:
         type: string
     type: object
+  domain.PortalStudent:
+    properties:
+      admission_number:
+        type: string
+      class_name:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD, "" when unknown
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+      photo_url:
+        type: string
+      roll_number:
+        description: '"" when not assigned'
+        type: string
+      section_name:
+        type: string
+      status:
+        type: string
+    type: object
   domain.PricingModel:
     enum:
     - PER_STUDENT
@@ -8506,14 +8533,21 @@ paths:
   /parent/children:
     get:
       description: 'Multi-child switcher: lists every student linked to the authenticated
-        PARENT/guardian'
+        PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalStudent'
+                  type: array
+              type: object
         "404":
           description: Not Found
           schema:
@@ -8529,8 +8563,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}:
     get:
-      description: Returns a single child's profile after verifying the caller is
-        a linked guardian
+      description: Returns a single child's allow-listed profile (C-04) after verifying
+        the caller is a linked guardian
       parameters:
       - description: Student ID
         in: path
@@ -8543,7 +8577,12 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -11141,15 +11180,20 @@ paths:
       - student-portal
   /student/me:
     get:
-      description: Resolves and returns the authenticated STUDENT's own admissions
-        profile
+      description: Returns the authenticated STUDENT's own profile as an allow-listed
+        portal DTO (C-04)
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "404":
           description: Not Found
           schema:

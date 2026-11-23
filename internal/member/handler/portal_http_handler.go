@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -67,11 +68,11 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 
 // GetMyStudentProfile godoc
 // @Summary      Get my student profile
-// @Description  Resolves and returns the authenticated STUDENT's own admissions profile
+// @Description  Returns the authenticated STUDENT's own profile as an allow-listed portal DTO (C-04)
 // @Tags         student-portal
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=domain.PortalStudent}
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/me [get]
@@ -80,11 +81,13 @@ func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	student, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
+	// Portal routes answer with the allow-listed DTO only (C-04), never domain.Student.
+	var profile *domain.PortalStudent
+	profile, err := h.svc.GetMyStudentProfile(ctx, schoolID, userID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
-	return response.Success(c, student)
+	return response.Success(c, profile)
 }
 
 // ListMyLeaveRequestsAsStudent godoc
@@ -119,11 +122,11 @@ func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 
 // ListMyChildren godoc
 // @Summary      List my children
-// @Description  Multi-child switcher: lists every student linked to the authenticated PARENT/guardian
+// @Description  Multi-child switcher: lists every student linked to the authenticated PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked
 // @Tags         parent-portal
 // @Produce      json
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=[]domain.PortalStudent}
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children [get]
@@ -132,6 +135,7 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	var children []domain.PortalStudent
 	children, err := h.svc.ListMyChildren(ctx, schoolID, userID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
@@ -141,12 +145,12 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 
 // GetMyChild godoc
 // @Summary      Get one linked child's profile
-// @Description  Returns a single child's profile after verifying the caller is a linked guardian
+// @Description  Returns a single child's allow-listed profile (C-04) after verifying the caller is a linked guardian
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=domain.PortalStudent}
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId} [get]
@@ -155,11 +159,12 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	student, err := h.svc.GetMyChild(ctx, schoolID, userID, c.Params("studentId"))
+	var child *domain.PortalStudent
+	child, err := h.svc.GetMyChild(ctx, schoolID, userID, c.Params("studentId"))
 	if err != nil {
 		return response.FromError(c, fiber.StatusForbidden, err)
 	}
-	return response.Success(c, student)
+	return response.Success(c, child)
 }
 
 // -------------------------------------------------------------

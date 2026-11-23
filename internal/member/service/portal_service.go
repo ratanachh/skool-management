@@ -47,16 +47,44 @@ type RespondPTMAppointmentDTO struct {
 // Self-Service Identity Resolution
 // -------------------------------------------------------------
 
-// GetMyStudentProfile resolves the caller's own Student record from their platform user ID (STUDENT role)
-func (s *MemberService) GetMyStudentProfile(ctx context.Context, schoolID string, userID string) (*domain.Student, error) {
+// GetMyStudentProfile resolves the caller's own Student record from their platform user ID (STUDENT
+// role) and returns it as the allow-listed portal DTO (C-04).
+func (s *MemberService) GetMyStudentProfile(ctx context.Context, schoolID string, userID string) (*domain.PortalStudent, error) {
 	if userID == "" {
 		return nil, fmt.Errorf("user_id is required: %w", domain.ErrStudentNotFound)
 	}
-	return s.repo.GetStudentByUserID(ctx, schoolID, userID)
+	student, err := s.repo.GetStudentByUserID(ctx, schoolID, userID)
+	if err != nil {
+		return nil, err
+	}
+	dto := domain.ToPortalStudent(student)
+	return &dto, nil
 }
 
-// ListMyChildren resolves the caller's linked Guardian record and returns all associated students (PARENT role)
-func (s *MemberService) ListMyChildren(ctx context.Context, schoolID string, userID string) ([]*domain.Student, error) {
+// ListMyChildren resolves the caller's linked Guardian record and returns all associated students
+// (PARENT role) as allow-listed portal DTOs (C-04). The result is never nil: no linked child is [].
+func (s *MemberService) ListMyChildren(ctx context.Context, schoolID string, userID string) ([]domain.PortalStudent, error) {
+	children, err := s.myChildren(ctx, schoolID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return domain.ToPortalStudents(children), nil
+}
+
+// GetMyChild resolves a single child's profile, verifying the caller is a linked guardian of that
+// student, and returns it as the allow-listed portal DTO (C-04).
+func (s *MemberService) GetMyChild(ctx context.Context, schoolID string, userID string, studentID string) (*domain.PortalStudent, error) {
+	child, err := s.myChild(ctx, schoolID, userID, studentID)
+	if err != nil {
+		return nil, err
+	}
+	dto := domain.ToPortalStudent(child)
+	return &dto, nil
+}
+
+// myChildren returns the full Student records linked to the caller's Guardian record. It is for
+// internal ownership checks only; portal responses must go through ToPortalStudent.
+func (s *MemberService) myChildren(ctx context.Context, schoolID string, userID string) ([]*domain.Student, error) {
 	guardian, err := s.repo.GetGuardianByUserID(ctx, schoolID, userID)
 	if err != nil {
 		return nil, err
@@ -64,14 +92,14 @@ func (s *MemberService) ListMyChildren(ctx context.Context, schoolID string, use
 	return s.repo.ListGuardianStudents(ctx, schoolID, guardian.ID)
 }
 
-// GetMyChild resolves a single child's profile, verifying the caller is a linked guardian of that student
-func (s *MemberService) GetMyChild(ctx context.Context, schoolID string, userID string, studentID string) (*domain.Student, error) {
-	children, err := s.ListMyChildren(ctx, schoolID, userID)
+// myChild returns the full Student record of studentID if the caller is a linked guardian of it.
+func (s *MemberService) myChild(ctx context.Context, schoolID string, userID string, studentID string) (*domain.Student, error) {
+	children, err := s.myChildren(ctx, schoolID, userID)
 	if err != nil {
 		return nil, err
 	}
 	for _, child := range children {
-		if child.ID == studentID {
+		if child != nil && child.ID == studentID {
 			return child, nil
 		}
 	}
@@ -108,7 +136,7 @@ func (s *MemberService) ResolveAuthorizedStudents(ctx context.Context, schoolID 
 // ApplyStudentLeave submits an absence excuse / advance leave request on behalf of a linked child.
 // requestedByUserID must be the caller's own platform user ID; ownership of studentID is verified first.
 func (s *MemberService) ApplyStudentLeave(ctx context.Context, schoolID string, requestedByUserID string, studentID string, dto ApplyStudentLeaveDTO) (*domain.StudentLeaveRequest, error) {
-	student, err := s.GetMyChild(ctx, schoolID, requestedByUserID, studentID)
+	student, err := s.myChild(ctx, schoolID, requestedByUserID, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +215,7 @@ func (s *MemberService) RequestPTMAppointment(ctx context.Context, schoolID stri
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.GetMyChild(ctx, schoolID, guardianUserID, studentID); err != nil {
+	if _, err := s.myChild(ctx, schoolID, guardianUserID, studentID); err != nil {
 		return nil, err
 	}
 	if _, err := s.repo.GetStaff(ctx, schoolID, dto.StaffID); err != nil {

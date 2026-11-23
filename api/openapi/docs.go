@@ -8580,7 +8580,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multi-child switcher: lists every student linked to the authenticated PARENT/guardian",
+                "description": "Multi-child switcher: lists every student linked to the authenticated PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked",
                 "produces": [
                     "application/json"
                 ],
@@ -8592,7 +8592,22 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalStudent"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "404": {
@@ -8617,7 +8632,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single child's profile after verifying the caller is a linked guardian",
+                "description": "Returns a single child's allow-listed profile (C-04) after verifying the caller is a linked guardian",
                 "produces": [
                     "application/json"
                 ],
@@ -8638,7 +8653,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalStudent"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
@@ -12711,7 +12738,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Resolves and returns the authenticated STUDENT's own admissions profile",
+                "description": "Returns the authenticated STUDENT's own profile as an allow-listed portal DTO (C-04)",
                 "produces": [
                     "application/json"
                 ],
@@ -12723,7 +12750,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalStudent"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "404": {
@@ -15254,6 +15293,46 @@ const docTemplate = `{
                     "$ref": "#/definitions/domain.SubscriptionDefaultsConfig"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalStudent": {
+            "type": "object",
+            "properties": {
+                "admission_number": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "date_of_birth": {
+                    "description": "YYYY-MM-DD, \"\" when unknown",
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "gender": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "photo_url": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "description": "\"\" when not assigned",
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "status": {
                     "type": "string"
                 }
             }
