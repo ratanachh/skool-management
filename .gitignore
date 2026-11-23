@@ -19,3 +19,7 @@ deployments/zitadel-shared/*
 
 ui_screenshots/
 bin/
+# Orca team runtime state (limit markers, notification log, snapshots)
+.team-state/
+.env.*
+!.env.example
