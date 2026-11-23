@@ -409,6 +409,20 @@ definitions:
       min_score:
         type: number
     type: object
+  domain.InvoiceStatus:
+    enum:
+    - PENDING
+    - PARTIALLY_PAID
+    - PAID
+    - OVERDUE
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - InvoiceStatusPending
+    - InvoiceStatusPartiallyPaid
+    - InvoiceStatusPaid
+    - InvoiceStatusOverdue
+    - InvoiceStatusCancelled
   domain.KYCDocument:
     properties:
       file_name:
@@ -698,6 +712,47 @@ definitions:
         type: string
       status:
         type: string
+  domain.PortalInvoice:
+    properties:
+      amount_due:
+        type: number
+      amount_paid:
+        type: number
+      discount_total:
+        type: number
+      due_date:
+        type: string
+      id:
+        type: string
+      issue_date:
+        type: string
+      late_fine_total:
+        type: number
+      line_items:
+        items:
+          $ref: '#/definitions/domain.PortalInvoiceLine'
+        type: array
+      period_label:
+        type: string
+      status:
+        $ref: '#/definitions/domain.InvoiceStatus'
+      sub_total:
+        type: number
+      total_amount:
+        type: number
+    type: object
+  domain.PortalInvoiceLine:
+    properties:
+      amount:
+        type: number
+      description:
+        type: string
+      discount_amount:
+        type: number
+      fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      net_amount:
+        type: number
     type: object
   domain.PricingModel:
     enum:
@@ -4966,6 +5021,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5092,6 +5151,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5179,6 +5242,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -8725,6 +8792,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices:
     get:
+      description: 'Lists a linked child''s invoices for the authenticated PARENT
+        as portal invoice DTOs (C-14: money fields only)'
       parameters:
       - description: Student ID
         in: path
@@ -8741,7 +8810,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalInvoice'
+                  type: array
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -8761,6 +8837,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices/{invoiceId}:
     get:
+      description: 'Returns one invoice of a linked child for the authenticated PARENT
+        as the portal invoice DTO (C-14: money fields only)'
       parameters:
       - description: Student ID
         in: path
@@ -8778,9 +8856,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalInvoice'
+              type: object
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -11092,7 +11179,8 @@ paths:
       - student-portal
   /student/invoices:
     get:
-      description: Lists the authenticated STUDENT's own fee invoices
+      description: 'Lists the authenticated STUDENT''s own fee invoices as portal
+        invoice DTOs (C-14: money fields only)'
       parameters:
       - description: Filter by status
         in: query
@@ -11104,7 +11192,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalInvoice'
+                  type: array
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -11124,6 +11219,8 @@ paths:
       - student-portal
   /student/invoices/{invoiceId}:
     get:
+      description: 'Returns one of the authenticated STUDENT''s own invoices as the
+        portal invoice DTO (C-14: money fields only)'
       parameters:
       - description: Invoice ID
         in: path
@@ -11136,9 +11233,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalInvoice'
+              type: object
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
