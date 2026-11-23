@@ -263,6 +263,45 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 	}
 	assertNoSensitiveData(t, profileJSON)
 
+	// C-04 & A5: Verify ListMyChildren and GetMyChild against real Postgres return allow-listed DTOs
+	children, err := svc.ListMyChildren(ctx, schoolID, guardian.UserID)
+	if err != nil || len(children) != 1 || children[0].ID != student.ID {
+		t.Fatalf("ListMyChildren() failed in real postgres: %+v (err: %v)", children, err)
+	}
+	childJSON, err := json.Marshal(children[0])
+	if err != nil {
+		t.Fatalf("marshal child profile: %v", err)
+	}
+	if keys := sortedKeys(t, childJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("child profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, childJSON)
+
+	childProfile, err := svc.GetMyChild(ctx, schoolID, guardian.UserID, student.ID)
+	if err != nil || childProfile.ID != student.ID {
+		t.Fatalf("GetMyChild() failed in real postgres: %+v (err: %v)", childProfile, err)
+	}
+	singleChildJSON, err := json.Marshal(childProfile)
+	if err != nil {
+		t.Fatalf("marshal single child profile: %v", err)
+	}
+	if keys := sortedKeys(t, singleChildJSON); !reflect.DeepEqual(keys, portalStudentKeys) {
+		t.Errorf("single child profile keys = %v, want %v", keys, portalStudentKeys)
+	}
+	assertNoSensitiveData(t, singleChildJSON)
+
+	// Cross-tenant: guardian and student from schoolID queried under otherSchool return error/empty
+	const otherSchool = "tenant-riverside-uuid-002"
+	if _, err := svc.GetMyStudentProfile(ctx, otherSchool, student.UserID); err == nil {
+		t.Errorf("cross-tenant GetMyStudentProfile succeeded unexpectedly")
+	}
+	if otherChildren, err := svc.ListMyChildren(ctx, otherSchool, guardian.UserID); err == nil && len(otherChildren) > 0 {
+		t.Errorf("cross-tenant ListMyChildren returned data: %+v", otherChildren)
+	}
+	if _, err := svc.GetMyChild(ctx, otherSchool, guardian.UserID, student.ID); err == nil {
+		t.Errorf("cross-tenant GetMyChild succeeded unexpectedly")
+	}
+
 	authorized, err := svc.ResolveAuthorizedStudents(ctx, schoolID, guardian.UserID)
 	if err != nil || authorized.Role != "PARENT" || len(authorized.StudentIDs) != 1 || authorized.StudentIDs[0] != student.ID {
 		t.Fatalf("ResolveAuthorizedStudents() for guardian failed in real postgres: %+v (err: %v)", authorized, err)
