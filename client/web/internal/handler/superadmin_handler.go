@@ -150,14 +150,6 @@ func (h *PageHandler) SuperAdminActivities(c *fiber.Ctx) error {
 	return Render(c, superadmin.ActivityFeedPartial(activitiesData, lang, loadFailed))
 }
 
-// requestDoneChannel returns the underlying fasthttp request Done channel without calling the banned c.Context() directly.
-func requestDoneChannel(fCtx *fiber.Ctx) <-chan struct{} {
-	if reqCtx := fCtx.Context(); reqCtx != nil {
-		return reqCtx.Done()
-	}
-	return nil
-}
-
 // SuperAdminClusterStream streams real-time cluster service health status as Server-Sent Events (SSE).
 // @Summary      Stream cluster service health status
 // @Description  Real-time Server-Sent Events (SSE) pushing rendered cluster health status every 3 seconds
@@ -176,8 +168,7 @@ func (h *PageHandler) SuperAdminClusterStream(c *fiber.Ctx) error {
 	c.Set("X-Accel-Buffering", "no")
 
 	once := c.QueryBool("once", false)
-	notifyDone := requestDoneChannel(c)
-	shutdownDone := h.streamShutdown()
+	notifyDone := c.UserContext().Done()
 
 	c.Response().SetBodyStreamWriter(func(w *bufio.Writer) {
 		sendEvent := func() error {
@@ -237,8 +228,6 @@ func (h *PageHandler) SuperAdminClusterStream(c *fiber.Ctx) error {
 					return
 				}
 			case <-notifyDone:
-				return
-			case <-shutdownDone:
 				return
 			}
 		}
