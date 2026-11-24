@@ -415,10 +415,52 @@ func TestPayrollSalary_Create(t *testing.T) {
 
 		// Second post with the same consumed token
 		resp2 := sendReq()
-		resp2.Body.Close()
+		defer resp2.Body.Close()
 
 		if count := gateway.callCount("POST /api/v1/salary-structures"); count != 1 {
 			t.Fatalf("expected exactly 1 gateway call on double post, got: %d", count)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp2.Body)
+		body := string(bodyBytes)
+		assertContains(t, body, "Form expired or already submitted", `name="form_token"`)
+	})
+
+	t.Run("rejected form token re-renders with fresh token", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		app := payrollApp(t, gateway)
+
+		form := url.Values{
+			"form_token":     {"invalid-expired-token"},
+			"staff_id":       {"sf-2"},
+			"base_salary":    {"3000.00"},
+			"effective_from": {"2026-11-01"},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		assertContains(t, body, "Form expired or already submitted", `role="alert"`, `name="form_token"`)
+		if gateway.called("POST /api/v1/salary-structures") {
+			t.Error("gateway was called on rejected form token")
 		}
 	})
 }
@@ -459,33 +501,202 @@ func TestPayrollSalary_Update(t *testing.T) {
 }
 
 func TestPayrollSalary_Delete(t *testing.T) {
-	gateway := newFakePayrollGateway()
-	app := payrollApp(t, gateway)
+	t.Run("happy path deletes and redirects", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		app := payrollApp(t, gateway)
 
-	tok := formtoken.Issue("admin.user", "payroll.salary", "")
+		tok := formtoken.Issue("admin.user", "payroll.salary", "")
 
-	form := url.Values{
-		"form_token": {tok},
-	}
+		form := url.Values{
+			"form_token": {tok},
+		}
 
-	req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("HX-Request", "true")
-	req.AddCookie(&http.Cookie{
-		Name:  "access_token",
-		Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+		if resp.Header.Get("HX-Redirect") != "/admin/payroll?tab=salary" {
+			t.Fatalf("expected HX-Redirect to /admin/payroll?tab=salary, got: %s", resp.Header.Get("HX-Redirect"))
+		}
+		if !gateway.called("DELETE /api/v1/salary-structures/ss-101") {
+			t.Error("gateway DELETE was not called")
+		}
 	})
 
-	resp, err := app.Test(req, 5000)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-	defer resp.Body.Close()
+	t.Run("rejected form token renders error state with fresh token", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		app := payrollApp(t, gateway)
 
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
-	}
-	if !gateway.called("DELETE /api/v1/salary-structures/ss-101") {
-		t.Error("gateway DELETE was not called")
-	}
+		form := url.Values{
+			"form_token": {"expired-or-invalid-token"},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		assertContains(t, body, "Form expired or already submitted", `role="alert"`, `name="form_token"`)
+		if gateway.called("DELETE /api/v1/salary-structures/ss-101") {
+			t.Error("gateway DELETE was called despite rejected token")
+		}
+	})
+
+	t.Run("backend 404 renders apperr message and no Go error leak", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		const notFoundMsg = "salary structure not found"
+		gateway.overrides["DELETE /api/v1/salary-structures/ss-101"] = func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": notFoundMsg})
+		}
+		app := payrollApp(t, gateway)
+
+		tok := formtoken.Issue("admin.user", "payroll.salary", "")
+		form := url.Values{
+			"form_token": {tok},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		// Renders apperr error message, role="alert", fresh token
+		assertContains(t, body, notFoundMsg, `role="alert"`, `name="form_token"`)
+		// Asserts no internal Go error leaks
+		if strings.Contains(body, "status 404") || strings.Contains(body, "gateway returned") {
+			t.Fatalf("internal Go error leaked into HTML: %s", body)
+		}
+	})
+
+	t.Run("backend 500 renders generic error and no Go error leak", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		const internalError = "pq: database disk full on node-3 (connection reset)"
+		gateway.overrides["DELETE /api/v1/salary-structures/ss-101"] = func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": internalError})
+		}
+		app := payrollApp(t, gateway)
+
+		tok := formtoken.Issue("admin.user", "payroll.salary", "")
+		form := url.Values{
+			"form_token": {tok},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		// Shows generic user-facing error message, role="alert", fresh token
+		assertContains(t, body, "Your changes", "saved", `role="alert"`, `name="form_token"`)
+		// Asserts internal Go error string is NOT leaked
+		if strings.Contains(body, internalError) || strings.Contains(body, "pq:") || strings.Contains(body, "gateway returned status") {
+			t.Fatalf("internal Go error leaked into HTML: %s", body)
+		}
+	})
+
+	t.Run("backend 503 renders generic error and no Go error leak", func(t *testing.T) {
+		gateway := newFakePayrollGateway()
+		const serviceDown = "upstream payroll-service connection timeout"
+		gateway.overrides["DELETE /api/v1/salary-structures/ss-101"] = func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": serviceDown})
+		}
+		app := payrollApp(t, gateway)
+
+		tok := formtoken.Issue("admin.user", "payroll.salary", "")
+		form := url.Values{
+			"form_token": {tok},
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/admin/payroll/salary/ss-101/delete", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{
+			Name:  "access_token",
+			Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+		})
+
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+		}
+
+		bodyBytes, _ := io.ReadAll(resp.Body)
+		body := string(bodyBytes)
+
+		// Shows generic user-facing error message, role="alert", fresh token
+		assertContains(t, body, "Your changes", "saved", `role="alert"`, `name="form_token"`)
+		// Asserts internal Go error string is NOT leaked
+		if strings.Contains(body, serviceDown) || strings.Contains(body, "gateway returned status") {
+			t.Fatalf("internal Go error leaked into HTML: %s", body)
+		}
+	})
 }

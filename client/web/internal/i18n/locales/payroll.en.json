@@ -2,6 +2,7 @@
   "payroll.nav": "Payroll",
   "payroll.title": "Payroll",
   "payroll.subtitle": "Manage staff compensation, salary structures, and monthly disbursement cycles.",
+  "payroll.tabs.ariaLabel": "Tabs",
   "payroll.tabs.runs": "Payroll runs",
   "payroll.tabs.salary": "Salary structures",
   "payroll.runs.empty": "No payroll runs yet",
@@ -48,5 +49,6 @@
   "payroll.deduction.pension": "Pension",
   "payroll.deduction.other": "Other",
   "payroll.form.invalidBaseSalary": "Base salary must be greater than zero",
-  "payroll.form.staffRequired": "Please select a staff member"
+  "payroll.form.staffRequired": "Please select a staff member",
+  "payroll.form.tokenExpired": "Form expired or already submitted. Please try again."
 }

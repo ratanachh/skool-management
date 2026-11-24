@@ -2,6 +2,7 @@
   "payroll.nav": "បើកប្រាក់បៀវត្សរ៍",
   "payroll.title": "បើកប្រាក់បៀវត្សរ៍",
   "payroll.subtitle": "គ្រប់គ្រងប្រាក់បៀវត្សរ៍បុគ្គលិក រចនាសម្ព័ន្ធបៀវត្សរ៍ និងវដ្តបើកប្រាក់ប្រចាំខែ។",
+  "payroll.tabs.ariaLabel": "ផ្ទាំង",
   "payroll.tabs.runs": "ដំណើរការបើកប្រាក់បៀវត្សរ៍",
   "payroll.tabs.salary": "រចនាសម្ព័ន្ធប្រាក់បៀវត្សរ៍",
   "payroll.runs.empty": "មិនទាន់មានដំណើរការបើកប្រាក់បៀវត្សរ៍នៅឡើយទេ",
@@ -48,5 +49,6 @@
   "payroll.deduction.pension": "ប្រាក់សោធន",
   "payroll.deduction.other": "ផ្សេងៗ",
   "payroll.form.invalidBaseSalary": "ប្រាក់បៀវត្សរ៍គោលត្រូវតែធំជាងសូន្យ",
-  "payroll.form.staffRequired": "សូមជ្រើសរើសបុគ្គលិកម្នាក់"
+  "payroll.form.staffRequired": "សូមជ្រើសរើសបុគ្គលិកម្នាក់",
+  "payroll.form.tokenExpired": "ទម្រង់បានផុតកំណត់ ឬត្រូវបានបញ្ជូនរួចហើយ។ សូមព្យាយាមម្តងទៀត។"
 }

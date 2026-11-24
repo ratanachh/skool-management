@@ -25,7 +25,7 @@ templ Payroll(page layouts.AdminContext, data PayrollPageData) {
 					@addSalaryButton(lang)
 				}
 			}
-			<nav class="flex border-b border-white/10 space-x-4" aria-label="Tabs">
+			<nav class="flex border-b border-white/10 space-x-4" aria-label={ i18n.T(lang, "payroll.tabs.ariaLabel") }>
 				<a
 					href="/admin/payroll?tab=salary"
 					class={ "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors", templ.KV("border-blue-500 text-blue-400 font-semibold", isSalary), templ.KV("border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700", !isSalary) }

@@ -2,11 +2,13 @@ package handler
 
 import (
 	"context"
+	"log"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
@@ -126,17 +128,20 @@ func (h *PageHandler) AdminCreateSalaryStructure(c *fiber.Ctx) error {
 
 	sentToken := c.FormValue("form_token")
 	if !formtoken.Consume(userTokenKey(c), "payroll.salary", "", sentToken) {
-		return redirectAfterSave(c, "/admin/payroll?tab=salary")
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.tokenExpired"), freshToken))
 	}
 
 	staffID := strings.TrimSpace(c.FormValue("staff_id"))
 	if staffID == "" {
-		return Render(c, admin.FormError(i18n.T(lang, "payroll.form.staffRequired")))
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.staffRequired"), freshToken))
 	}
 
 	baseSalary, err := strconv.ParseFloat(strings.TrimSpace(c.FormValue("base_salary")), 64)
 	if err != nil || baseSalary <= 0 {
-		return Render(c, admin.FormError(i18n.T(lang, "payroll.form.invalidBaseSalary")))
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.invalidBaseSalary"), freshToken))
 	}
 
 	effectiveFrom, err := time.Parse("2006-01-02", strings.TrimSpace(c.FormValue("effective_from")))
@@ -176,7 +181,12 @@ func (h *PageHandler) AdminCreateSalaryStructure(c *fiber.Ctx) error {
 
 	_, err = h.client.CreateSalaryStructure(ctx, token, req)
 	if err != nil {
-		return adminFormFailure(c, lang, "create salary structure", err)
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		if message, ok := client.ValidationMessage(err); ok {
+			return Render(c, admin.SalaryFormError(message, freshToken))
+		}
+		log.Printf("[admin] create salary structure: %v", err)
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "admin.saveFailed"), freshToken))
 	}
 
 	return redirectAfterSave(c, "/admin/payroll?tab=salary")
@@ -200,13 +210,15 @@ func (h *PageHandler) AdminUpdateSalaryStructure(c *fiber.Ctx) error {
 
 	sentToken := c.FormValue("form_token")
 	if !formtoken.Consume(userTokenKey(c), "payroll.salary", "", sentToken) {
-		return redirectAfterSave(c, "/admin/payroll?tab=salary")
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.tokenExpired"), freshToken))
 	}
 
 	id := c.Params("id")
 	baseSalary, err := strconv.ParseFloat(strings.TrimSpace(c.FormValue("base_salary")), 64)
 	if err != nil || baseSalary <= 0 {
-		return Render(c, admin.FormError(i18n.T(lang, "payroll.form.invalidBaseSalary")))
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.invalidBaseSalary"), freshToken))
 	}
 
 	effectiveFrom, err := time.Parse("2006-01-02", strings.TrimSpace(c.FormValue("effective_from")))
@@ -248,7 +260,12 @@ func (h *PageHandler) AdminUpdateSalaryStructure(c *fiber.Ctx) error {
 
 	_, err = h.client.UpdateSalaryStructure(ctx, token, id, req)
 	if err != nil {
-		return adminFormFailure(c, lang, "update salary structure", err)
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		if message, ok := client.ValidationMessage(err); ok {
+			return Render(c, admin.SalaryFormError(message, freshToken))
+		}
+		log.Printf("[admin] update salary structure %s: %v", id, err)
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "admin.saveFailed"), freshToken))
 	}
 
 	return redirectAfterSave(c, "/admin/payroll?tab=salary")
@@ -266,14 +283,25 @@ func (h *PageHandler) AdminDeleteSalaryStructure(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
 
 	sentToken := c.FormValue("form_token")
 	if !formtoken.Consume(userTokenKey(c), "payroll.salary", "", sentToken) {
-		return redirectAfterSave(c, "/admin/payroll?tab=salary")
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "payroll.form.tokenExpired"), freshToken))
 	}
 
 	id := c.Params("id")
-	_ = h.client.DeleteSalaryStructure(ctx, token, id)
+	err := h.client.DeleteSalaryStructure(ctx, token, id)
+	if err != nil {
+		freshToken := formtoken.Issue(userTokenKey(c), "payroll.salary", "")
+		if message, ok := client.ValidationMessage(err); ok {
+			return Render(c, admin.SalaryFormError(message, freshToken))
+		}
+		log.Printf("[admin] delete salary structure %s: %v", id, err)
+		return Render(c, admin.SalaryFormError(i18n.T(lang, "admin.saveFailed"), freshToken))
+	}
+
 	return redirectAfterSave(c, "/admin/payroll?tab=salary")
 }

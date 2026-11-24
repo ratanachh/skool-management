@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
@@ -86,7 +87,7 @@ templ SalaryStructuresView(page layouts.AdminContext, data SalaryStructuresData,
 			</div>
 		</div>
 	}
-	@addSalaryModal(lang, formToken, staff)
+	@addSalaryModal(lang, formToken, staff, page.Currency)
 	@editSalaryModal(lang, formToken)
 	@deleteSalaryModal(lang, formToken)
 }
@@ -98,12 +99,25 @@ templ addSalaryActionButton(lang string) {
 	</button>
 }
 
-templ addSalaryModal(lang string, formToken string, staff []SalaryStaffOption) {
+templ addSalaryModal(lang string, formToken string, staff []SalaryStaffOption, currency string) {
+	{{
+		curr := strings.ToUpper(strings.TrimSpace(currency))
+		if curr == "" {
+			curr = "USD"
+		}
+		decimals := 2
+		symbol := "$"
+		if curr == "KHR" {
+			decimals = 0
+			symbol = "៛"
+		}
+		xDataExpr := fmt.Sprintf("{ base: 0, housing: 0, transport: 0, medical: 0, otherAllow: 0, taxRate: 0, ssnRate: 0, pension: 0, otherDeduct: 0, currency: %q, symbol: %q, decimals: %d, formatMoney(val) { const isNeg = val < 0; const abs = Math.abs(val); const formatted = abs.toLocaleString('en-US', { minimumFractionDigits: this.decimals, maximumFractionDigits: this.decimals }); if (this.currency === 'USD') return (isNeg ? '-$' : '$') + formatted; if (this.currency === 'KHR') return (isNeg ? '-៛' : '៛') + formatted; return (isNeg ? '-' : '') + this.currency + ' ' + formatted; } }", curr, symbol, decimals)
+	}}
 	<div x-show="showAdd" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
 		<div
 			class="bg-[#1c1c1e] text-white w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5"
 			@click.outside="showAdd = false"
-			x-data="{ base: 0, housing: 0, transport: 0, medical: 0, otherAllow: 0, taxRate: 0, ssnRate: 0, pension: 0, otherDeduct: 0 }"
+			x-data={ xDataExpr }
 		>
 			<div class="flex items-center justify-between pb-4 border-b border-white/10 mb-5">
 				<h3 class="text-xl font-bold tracking-tight text-white">{ i18n.T(lang, "payroll.salary.add") }</h3>
@@ -113,7 +127,7 @@ templ addSalaryModal(lang string, formToken string, staff []SalaryStaffOption) {
 			</div>
 			<div id="add-salary-error" class="mb-4 empty:hidden"></div>
 			<form action="/admin/payroll/salary" method="POST" hx-post="/admin/payroll/salary" hx-target="#add-salary-error" class="space-y-4">
-				<input type="hidden" name="form_token" value={ formToken }/>
+				<input id="add-salary-form-token" type="hidden" name="form_token" value={ formToken }/>
 				<div>
 					<label for="add-staff-id" class={ labelClass }>{ i18n.T(lang, "payroll.salary.staff") }</label>
 					<select id="add-staff-id" name="staff_id" required class={ inputClass }>
@@ -179,7 +193,7 @@ templ addSalaryModal(lang string, formToken string, staff []SalaryStaffOption) {
 					<span class="text-xs text-zinc-400 font-medium">{ i18n.T(lang, "payroll.salary.estimatedNet") }</span>
 					<span
 						class="text-sm font-bold text-emerald-400 tabular-nums"
-						x-text="((base + housing + transport + medical + otherAllow) - (((base + housing + transport + medical + otherAllow) * (taxRate + ssnRate) / 100) + pension + otherDeduct)).toFixed(2)"
+						x-text="formatMoney((base + housing + transport + medical + otherAllow) - (((base + housing + transport + medical + otherAllow) * (taxRate + ssnRate) / 100) + pension + otherDeduct))"
 					></span>
 				</div>
 				@formActions(lang, "showAdd")
@@ -208,7 +222,7 @@ templ editSalaryModal(lang string, formToken string) {
 				hx-target="#edit-salary-error"
 				class="space-y-4"
 			>
-				<input type="hidden" name="form_token" value={ formToken }/>
+				<input id="edit-salary-form-token" type="hidden" name="form_token" value={ formToken }/>
 				<div>
 					<label class={ labelClass }>{ i18n.T(lang, "payroll.salary.staff") }</label>
 					<div class="px-3.5 py-2.5 bg-zinc-800/60 border border-white/5 rounded-xl text-sm text-zinc-300 font-medium">
@@ -281,8 +295,15 @@ templ deleteSalaryModal(lang string, formToken string) {
 		<div class="bg-[#1c1c1e] text-white w-full max-w-md rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5 space-y-4" @click.outside="showDelete = false">
 			<h3 class="text-lg font-bold tracking-tight text-white">{ i18n.T(lang, "payroll.salary.delete") }</h3>
 			<p class="text-sm text-zinc-400">{ i18n.T(lang, "payroll.salary.deleteConfirm") }</p>
-			<form x-bind:action="'/admin/payroll/salary/' + deleteId + '/delete'" method="POST" class="pt-2 flex justify-end gap-2">
-				<input type="hidden" name="form_token" value={ formToken }/>
+			<div id="delete-salary-error" class="mb-4 empty:hidden"></div>
+			<form
+				x-bind:action="'/admin/payroll/salary/' + deleteId + '/delete'"
+				method="POST"
+				x-bind:hx-post="'/admin/payroll/salary/' + deleteId + '/delete'"
+				hx-target="#delete-salary-error"
+				class="pt-2 flex justify-end gap-2"
+			>
+				<input id="delete-salary-form-token" type="hidden" name="form_token" value={ formToken }/>
 				<button type="button" @click="showDelete = false" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">
 					{ i18n.T(lang, "common.cancel") }
 				</button>
@@ -292,4 +313,16 @@ templ deleteSalaryModal(lang string, formToken string) {
 			</form>
 		</div>
 	</div>
+}
+
+// SalaryFormError renders an error alert inside modal with a fresh form token out-of-band swap (DR-6b).
+templ SalaryFormError(message string, freshToken string) {
+	<div role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">
+		{ message }
+	</div>
+	if freshToken != "" {
+		<input id="add-salary-form-token" type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+		<input id="edit-salary-form-token" type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+		<input id="delete-salary-form-token" type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+	}
 }
