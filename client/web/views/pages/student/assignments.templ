@@ -6,59 +6,240 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Assignments(lang string, userName ...string) {
-	@layouts.StudentLayout(i18n.T(lang, "nav.assignments"), "assignments", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "student.assignments.title"), i18n.T(lang, "student.assignments.subtitle"))
-		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-			@ui.StatCard(i18n.T(lang, "common.pending"), "3 Tasks", "Due this week", false, "document-text", "amber")
-			@ui.StatCard(i18n.T(lang, "common.completed"), "24 Tasks", "Submitted on time", true, "clipboard-check", "emerald")
-			@ui.StatCard("Average Score", "95.2%", "Top percentile", true, "chart-bar", "indigo")
-		</div>
-		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm text-zinc-300">
-					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
-						<tr>
-							<th class="px-6 py-4">Title</th>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.subject") }</th>
-							<th class="px-6 py-4">Due Date</th>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.score") }</th>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.status") }</th>
-							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-white/5">
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">Physics Lab Report #3: Momentum</td>
-							<td class="px-6 py-4">Advanced Physics 101</td>
-							<td class="px-6 py-4 text-zinc-400">Oct 14, 2026</td>
-							<td class="px-6 py-4 text-zinc-400">—</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.pending"), "warning")
-							</td>
-							<td class="px-6 py-4 text-right">
-								<button class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-xs font-semibold">
-									Submit Work
-								</button>
-							</td>
-						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">Calculus Problem Set #4</td>
-							<td class="px-6 py-4">Calculus BC</td>
-							<td class="px-6 py-4 text-zinc-400">Oct 08, 2026</td>
-							<td class="px-6 py-4 font-bold text-emerald-400">98 / 100</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.completed"), "success")
-							</td>
-							<td class="px-6 py-4 text-right">
-								<button class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-lg text-xs font-semibold">
-									View Feedback
-								</button>
-							</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
-		</div>
+// Homework filter tabs (S-ST-ASSIGNMENTS).
+const (
+	AssignmentFilterAll  = "all"
+	AssignmentFilterTodo = "todo"
+	AssignmentFilterDone = "done"
+)
+
+// AssignmentsPage carries the page chrome shared by the list and the detail view.
+type AssignmentsPage struct {
+	Lang       string
+	UserName   string
+	SchoolName string
+}
+
+// AssignmentCard is one homework row on the list. All text comes from the portal
+// homework endpoint; status keys are i18n keys chosen by the handler.
+type AssignmentCard struct {
+	ID         string
+	Title      string
+	Subject    string
+	DueDate    string
+	StatusKey  string
+	StatusTone string
+	Overdue    bool
+	Href       string
+}
+
+// AssignmentsListData is the list state: LoadError, empty (Total == 0), filtered-empty, or rows.
+type AssignmentsListData struct {
+	Filter    string
+	Total     int
+	Items     []AssignmentCard
+	LoadError bool
+}
+
+// AssignmentDetail is the read-only header of one homework item.
+type AssignmentDetail struct {
+	Title        string
+	Subject      string
+	DueDate      string
+	Instructions string
+	StatusKey    string
+	StatusTone   string
+	Overdue      bool
+}
+
+// SubmissionView is the student's own submission for one homework item.
+type SubmissionView struct {
+	SubmittedAt string
+	StatusKey   string
+	StatusTone  string
+	Marks       string
+	Feedback    string
+}
+
+// AssignmentDetailData is the detail state. Submission is nil with SubmissionMissing when
+// the backend answers 404 ("Not submitted yet"), and SubmissionFailed on any other error.
+type AssignmentDetailData struct {
+	LoadError         bool
+	RetryHref         string
+	Assignment        *AssignmentDetail
+	Submission        *SubmissionView
+	SubmissionMissing bool
+	SubmissionFailed  bool
+}
+
+templ Assignments(page AssignmentsPage, data AssignmentsListData) {
+	@layouts.StudentLayout(i18n.T(page.Lang, "nav.assignments"), "assignments", page.Lang, page.UserName, page.SchoolName) {
+		@ui.PageHeader(i18n.T(page.Lang, "student.assignments.title"), i18n.T(page.Lang, "student.assignments.subtitle"))
+		<p class="text-sm text-zinc-400" data-testid="assignments-read-only">{ i18n.T(page.Lang, "student.assignments.readOnly") }</p>
+		if data.LoadError {
+			@ui.ListError(page.Lang, "/student/assignments")
+		} else if data.Total == 0 {
+			@ui.ListEmpty(page.Lang, "student.assignments.empty", nil)
+		} else {
+			@assignmentFilterTabs(page.Lang, data.Filter)
+			if len(data.Items) == 0 {
+				@ui.ListEmpty(page.Lang, "student.assignments.emptyFiltered", showAllLink(page.Lang))
+			} else {
+				<ul class="flex flex-col gap-3" data-testid="assignments-list">
+					for _, item := range data.Items {
+						@assignmentRow(page.Lang, item)
+					}
+				</ul>
+			}
+		}
 	}
+}
+
+templ assignmentFilterTabs(lang string, active string) {
+	<nav class="flex gap-2 overflow-x-auto" aria-label={ i18n.T(lang, "student.assignments.filter.label") }>
+		@assignmentFilterTab(lang, AssignmentFilterAll, active)
+		@assignmentFilterTab(lang, AssignmentFilterTodo, active)
+		@assignmentFilterTab(lang, AssignmentFilterDone, active)
+	</nav>
+}
+
+templ assignmentFilterTab(lang string, filter string, active string) {
+	<a
+		href={ templ.SafeURL("/student/assignments?filter=" + filter) }
+		if filter == active {
+			aria-current="page"
+		}
+		class={ "inline-flex items-center py-3 px-4 rounded-xl text-sm font-medium border transition-colors",
+			templ.KV("bg-indigo-500/15 text-indigo-400 border-indigo-500/30", filter == active),
+			templ.KV("bg-white/5 text-zinc-300 border-white/10 hover:bg-white/10", filter != active) }
+	>
+		{ i18n.T(lang, "student.assignments.filter." + filter) }
+	</a>
+}
+
+templ showAllLink(lang string) {
+	<a href="/student/assignments" class="inline-flex items-center py-3 px-4 text-sm font-medium text-white bg-white/10 hover:bg-white/15 rounded-xl border border-white/10">
+		{ i18n.T(lang, "student.assignments.showAll") }
+	</a>
+}
+
+templ assignmentRow(lang string, item AssignmentCard) {
+	<li
+		class={ "bg-[#1c1c1e] border rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3",
+			templ.KV("border-rose-500/30", item.Overdue),
+			templ.KV("border-white/5", !item.Overdue) }
+		data-testid="assignment-row"
+		if item.Overdue {
+			data-overdue="true"
+		}
+	>
+		<div class="flex-1 min-w-0">
+			<p class="text-base font-semibold text-white">{ item.Title }</p>
+			<p class="text-sm text-zinc-400">
+				if item.Subject != "" {
+					<span>{ item.Subject }</span>
+					<span aria-hidden="true">·</span>
+				}
+				<span>{ i18n.T(lang, "student.assignments.dueDate") }: { item.DueDate }</span>
+			</p>
+		</div>
+		<div class="flex items-center gap-2 flex-wrap">
+			@ui.Badge(i18n.T(lang, item.StatusKey), item.StatusTone)
+			if item.Overdue {
+				@ui.Badge(i18n.T(lang, "student.assignments.status.overdue"), "danger")
+			}
+			<a href={ templ.SafeURL(item.Href) } class="inline-flex items-center py-3 px-4 text-sm font-medium text-white bg-white/10 hover:bg-white/15 rounded-xl border border-white/10">
+				{ i18n.T(lang, "student.assignments.view") }
+			</a>
+		</div>
+	</li>
+}
+
+templ AssignmentView(page AssignmentsPage, data AssignmentDetailData) {
+	@layouts.StudentLayout(i18n.T(page.Lang, "nav.assignments"), "assignments", page.Lang, page.UserName, page.SchoolName) {
+		<a href="/student/assignments" class="inline-flex items-center py-3 text-sm text-zinc-400 hover:text-white">
+			{ i18n.T(page.Lang, "student.assignments.back") }
+		</a>
+		if data.LoadError || data.Assignment == nil {
+			@ui.ListError(page.Lang, data.RetryHref)
+		} else {
+			@assignmentHeader(page.Lang, *data.Assignment)
+			@submissionBlock(page.Lang, data)
+			<p class="text-sm text-zinc-400" data-testid="assignments-read-only">{ i18n.T(page.Lang, "student.assignments.readOnly") }</p>
+		}
+	}
+}
+
+templ assignmentHeader(lang string, a AssignmentDetail) {
+	<section class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-5 flex flex-col gap-3" data-testid="assignment-detail">
+		<p class="text-xs text-zinc-500">{ i18n.T(lang, "student.assignments.detail.title") }</p>
+		<h1 class="text-xl font-semibold text-white">{ a.Title }</h1>
+		<dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+			if a.Subject != "" {
+				<div>
+					<dt class="text-zinc-500">{ i18n.T(lang, "common.subject") }</dt>
+					<dd class="text-zinc-200">{ a.Subject }</dd>
+				</div>
+			}
+			<div>
+				<dt class="text-zinc-500">{ i18n.T(lang, "student.assignments.dueDate") }</dt>
+				<dd class="text-zinc-200">{ a.DueDate }</dd>
+			</div>
+			<div>
+				<dt class="text-zinc-500">{ i18n.T(lang, "common.status") }</dt>
+				<dd class="flex gap-2 flex-wrap">
+					@ui.Badge(i18n.T(lang, a.StatusKey), a.StatusTone)
+					if a.Overdue {
+						@ui.Badge(i18n.T(lang, "student.assignments.status.overdue"), "danger")
+					}
+				</dd>
+			</div>
+		</dl>
+		if a.Instructions != "" {
+			<div>
+				<h2 class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.instructions") }</h2>
+				<p class="text-sm text-zinc-300">{ a.Instructions }</p>
+			</div>
+		}
+	</section>
+}
+
+templ submissionBlock(lang string, data AssignmentDetailData) {
+	<section class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-5 flex flex-col gap-3" data-testid="submission">
+		<h2 class="text-base font-semibold text-white">{ i18n.T(lang, "student.assignments.submission.title") }</h2>
+		if data.SubmissionFailed {
+			@ui.ListError(lang, data.RetryHref)
+		} else if data.SubmissionMissing || data.Submission == nil {
+			<p class="text-sm text-zinc-300" data-testid="submission-none">{ i18n.T(lang, "student.assignments.submission.none") }</p>
+		} else {
+			<dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+				<div>
+					<dt class="text-zinc-500">{ i18n.T(lang, "student.assignments.submission.submittedAt") }</dt>
+					<dd class="text-zinc-200">{ data.Submission.SubmittedAt }</dd>
+				</div>
+				<div>
+					<dt class="text-zinc-500">{ i18n.T(lang, "common.status") }</dt>
+					<dd>
+						@ui.Badge(i18n.T(lang, data.Submission.StatusKey), data.Submission.StatusTone)
+					</dd>
+				</div>
+				<div>
+					<dt class="text-zinc-500">{ i18n.T(lang, "student.assignments.submission.marks") }</dt>
+					<dd class="text-zinc-200" data-testid="submission-marks">
+						if data.Submission.Marks != "" {
+							{ data.Submission.Marks }
+						} else {
+							{ i18n.T(lang, "student.assignments.submission.notGraded") }
+						}
+					</dd>
+				</div>
+			</dl>
+			if data.Submission.Feedback != "" {
+				<div>
+					<h3 class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.submission.feedback") }</h3>
+					<p class="text-sm text-zinc-300" data-testid="submission-feedback">{ data.Submission.Feedback }</p>
+				</div>
+			}
+		}
+	</section>
 }
