@@ -2887,6 +2887,73 @@
                 }
             }
         },
+        "/tenants/me/currency": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the ISO 4217 currency of the school the caller belongs to, taken from their verified identity. USD when the school has not set one. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Get the caller's school currency",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SchoolCurrency"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/tenants/public/{subdomain}": {
             "get": {
                 "description": "Resolves school logo, name, and primary branding without authentication",
@@ -3868,6 +3935,15 @@
                 "StatusSuspended",
                 "StatusDeactivated"
             ]
+        },
+        "handler.SchoolCurrency": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string",
+                    "example": "KHR"
+                }
+            }
         },
         "response.APIResponse": {
             "type": "object",
