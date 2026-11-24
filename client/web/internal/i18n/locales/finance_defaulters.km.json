@@ -1,1 +1,22 @@
-{}
+{
+	"collections.nav": "ការប្រមូលប្រាក់",
+	"collections.title": "ការប្រមូលប្រាក់",
+	"collections.period": "ពី %s ដល់ %s",
+	"collections.summary.label": "សេចក្តីសង្ខេបការប្រមូលប្រាក់",
+	"collections.summary.billed": "បានចេញវិក្កយបត្រ",
+	"collections.summary.collected": "បានប្រមូល",
+	"collections.summary.outstanding": "នៅជំពាក់",
+	"collections.list.title": "គ្រួសារដែលហួសកាលកំណត់បង់ប្រាក់",
+	"collections.list.subtitle": "សិស្សដែលមានវិក្កយបត្រហួសកាលកំណត់ ដោយចាប់ផ្តើមពីចំនួនថ្ងៃហួសច្រើនបំផុត",
+	"collections.col.student": "សិស្ស",
+	"collections.col.class": "ថ្នាក់",
+	"collections.col.guardian": "អាណាព្យាបាល",
+	"collections.col.amount": "ចំនួនទឹកប្រាក់ហួសកាលកំណត់",
+	"collections.col.days": "ចំនួនថ្ងៃហួសកាលកំណត់",
+	"collections.col.action": "សកម្មភាព",
+	"collections.daysOverdue": "%d ថ្ងៃ",
+	"collections.dueDate": "ផុតកំណត់ %s",
+	"collections.guardian.none": "មិនមានព័ត៌មានទំនាក់ទំនងអាណាព្យាបាល",
+	"collections.viewInvoices": "មើលវិក្កយបត្រ",
+	"collections.empty": "មិនមានវិក្កយបត្រហួសកាលកំណត់ទេ"
+}

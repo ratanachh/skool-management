@@ -2,7 +2,8 @@ package handler
 
 import "github.com/gofiber/fiber/v2"
 
-// setupFinanceDefaultersRoutes registers fee defaulter and collection summary routes (INC1-12).
-// Registers no routes until filled.
+// setupFinanceDefaultersRoutes registers the collections page: fee defaulters and the
+// collection summary (INC1-12, S-DEFAULTERS).
 func (h *PageHandler) setupFinanceDefaultersRoutes(router fiber.Router) {
+	router.Get("/collections", h.AdminCollections)
 }
