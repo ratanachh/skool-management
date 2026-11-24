@@ -60,6 +60,9 @@ templ ParentRegistrationUnavailable(cfg *config.Config, tenantData *domain.Tenan
 	@authShell(cfg, tenantData, lang, i18n.T(lang, "register.title")) {
 		@backToLogin(cfg, tenantData, lang)
 		<p class="text-zinc-300 text-sm font-medium text-center" data-testid="registration-unavailable">{ i18n.T(lang, "register.unavailable") }</p>
+		<div class="mt-4 text-center text-xs text-zinc-400">
+			<a href="/privacy" class="hover:text-white underline transition-colors">{ i18n.T(lang, "privacy.link") }</a>
+		</div>
 	}
 }
 
@@ -72,6 +75,9 @@ templ ParentRegistration(cfg *config.Config, tenantData *domain.TenantData, lang
 			<div class="flex flex-col items-center text-center" data-testid="registration-sent">
 				<h1 class="text-2xl sm:text-[28px] font-bold tracking-tight mb-3">{ i18n.T(lang, "register.sentTitle") }</h1>
 				<p class="text-zinc-400 text-sm font-medium leading-relaxed">{ i18n.T(lang, "register.sentBody") }</p>
+				<div class="mt-4 text-center text-xs text-zinc-400">
+					<a href="/privacy" class="hover:text-white underline transition-colors">{ i18n.T(lang, "privacy.link") }</a>
+				</div>
 			</div>
 		} else {
 			<div class="flex flex-col items-center mb-8 text-center">
@@ -95,6 +101,9 @@ templ ParentRegistration(cfg *config.Config, tenantData *domain.TenantData, lang
 				@formError(errMessage)
 				<div class="pt-2">
 					@primaryButton(cfg, tenantData, i18n.T(lang, "register.submit"))
+				</div>
+				<div class="pt-2 text-center text-xs text-zinc-400">
+					<a href="/privacy" class="hover:text-white underline transition-colors">{ i18n.T(lang, "privacy.link") }</a>
 				</div>
 			</form>
 		}

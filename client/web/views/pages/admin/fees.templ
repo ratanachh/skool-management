@@ -1,0 +1,1028 @@
+package admin
+
+import (
+	"fmt"
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// FeesData is what the fees and discounts page shows.
+type FeesData struct {
+	ActiveTab      string
+	Structures     []domain.FeeStructure
+	Discounts      []domain.StudentDiscount
+	AcademicYears  []domain.AcademicYear
+	Classes        []domain.GradeClass
+	Students       []domain.Student
+	SelectedYearID string
+	StructuresErr  bool
+	DiscountsErr   bool
+	FormToken      string
+}
+
+func getClassName(classID string, classes []domain.GradeClass, lang string) string {
+	if classID == "" {
+		return i18n.T(lang, "finance.structures.allClasses")
+	}
+	for _, c := range classes {
+		if c.ID == classID {
+			return c.Name
+		}
+	}
+	return classID
+}
+
+func getStudentDisplayName(studentID string, students []domain.Student, lang string) string {
+	if studentID == "" {
+		return i18n.T(lang, "finance.discounts.allStudents")
+	}
+	for _, s := range students {
+		if s.ID == studentID {
+			if s.FirstName != "" || s.LastName != "" {
+				return s.FirstName + " " + s.LastName
+			}
+			return s.AdmissionNumber
+		}
+	}
+	return studentID
+}
+
+func feeCycleLabel(lang string, c domain.FeeCycle) string {
+	switch c {
+	case domain.FeeCycleMonthly:
+		return i18n.T(lang, "finance.cycle.monthly")
+	case domain.FeeCycleTermly:
+		return i18n.T(lang, "finance.cycle.termly")
+	case domain.FeeCycleAnnual:
+		return i18n.T(lang, "finance.cycle.annual")
+	case domain.FeeCycleOneTime:
+		return i18n.T(lang, "finance.cycle.oneTime")
+	default:
+		return string(c)
+	}
+}
+
+func feeHeadTypeLabel(lang string, t domain.FeeHeadType) string {
+	switch t {
+	case domain.FeeHeadTuition:
+		return i18n.T(lang, "finance.head.tuition")
+	case domain.FeeHeadAdmission:
+		return i18n.T(lang, "finance.head.admission")
+	case domain.FeeHeadExam:
+		return i18n.T(lang, "finance.head.exam")
+	case domain.FeeHeadLab:
+		return i18n.T(lang, "finance.head.lab")
+	case domain.FeeHeadSports:
+		return i18n.T(lang, "finance.head.sports")
+	case domain.FeeHeadTransport:
+		return i18n.T(lang, "finance.head.transport")
+	case domain.FeeHeadLibrary:
+		return i18n.T(lang, "finance.head.library")
+	case domain.FeeHeadOther:
+		return i18n.T(lang, "finance.head.other")
+	default:
+		return string(t)
+	}
+}
+
+func discountReasonLabel(lang string, r domain.DiscountReason) string {
+	switch r {
+	case domain.DiscountReasonMerit:
+		return i18n.T(lang, "finance.discounts.reasonMerit")
+	case domain.DiscountReasonSibling:
+		return i18n.T(lang, "finance.discounts.reasonSibling")
+	case domain.DiscountReasonFinancialAid:
+		return i18n.T(lang, "finance.discounts.reasonFinancialAid")
+	case domain.DiscountReasonStaffWard:
+		return i18n.T(lang, "finance.discounts.reasonStaffWard")
+	case domain.DiscountReasonOther:
+		return i18n.T(lang, "finance.discounts.reasonOther")
+	default:
+		return string(r)
+	}
+}
+
+func discountTypeLabel(lang string, t domain.DiscountType) string {
+	switch t {
+	case domain.DiscountTypePercentage:
+		return i18n.T(lang, "finance.discounts.typePercentage")
+	case domain.DiscountTypeFlat:
+		return i18n.T(lang, "finance.discounts.typeFlat")
+	default:
+		return string(t)
+	}
+}
+
+func discountAppliesToLabel(lang string, head domain.FeeHeadType, yearID string, years []domain.AcademicYear) string {
+	headLabel := i18n.T(lang, "finance.discounts.allHeads")
+	if head != "" {
+		headLabel = feeHeadTypeLabel(lang, head)
+	}
+	if yearID == "" {
+		return headLabel
+	}
+	yearName := yearID
+	for _, y := range years {
+		if y.ID == yearID {
+			yearName = y.Name
+			break
+		}
+	}
+	return headLabel + " (" + yearName + ")"
+}
+
+templ Fees(page layouts.AdminContext, data FeesData) {
+	{{ lang := page.Lang }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "finance.title"), "fees", page) {
+		<div
+			x-data="{
+				openStructureModal: false,
+				isEditStructure: false,
+				structureID: '',
+				structureName: '',
+				structureYearID: '',
+				structureClassID: '',
+				structureHeadType: 'TUITION',
+				structureAmount: '',
+				structureCycle: 'TERMLY',
+				structureDueDays: '',
+				showLateFine: false,
+				lateFineType: '',
+				lateFineValue: '',
+				lateFineGraceDays: '',
+				showEarlyBird: false,
+				earlyBirdPercentage: '',
+				earlyBirdDeadline: '',
+				structureIsActive: true,
+
+				openDeleteStructure: false,
+				deleteStructureID: '',
+				deleteStructureName: '',
+
+				openDiscountModal: false,
+				isEditDiscount: false,
+				discountID: '',
+				discountStudentID: '',
+				discountName: '',
+				discountType: 'PERCENTAGE',
+				discountValue: '',
+				discountReason: 'MERIT',
+				discountFeeHeadType: '',
+				discountYearID: '',
+				discountIsActive: true,
+
+				openDeleteDiscount: false,
+				deleteDiscountID: '',
+				deleteDiscountName: '',
+
+				pending: false,
+
+				addStructure() {
+					this.isEditStructure = false;
+					this.structureID = '';
+					this.structureName = '';
+					this.structureYearID = '';
+					this.structureClassID = '';
+					this.structureHeadType = 'TUITION';
+					this.structureAmount = '';
+					this.structureCycle = 'TERMLY';
+					this.structureDueDays = '';
+					this.showLateFine = false;
+					this.lateFineType = '';
+					this.lateFineValue = '';
+					this.lateFineGraceDays = '';
+					this.showEarlyBird = false;
+					this.earlyBirdPercentage = '';
+					this.earlyBirdDeadline = '';
+					this.structureIsActive = true;
+					this.openStructureModal = true;
+				},
+
+				editStructure(fs) {
+					this.isEditStructure = true;
+					this.structureID = fs.id;
+					this.structureName = fs.name;
+					this.structureYearID = fs.academic_year_id;
+					this.structureClassID = fs.class_id || '';
+					this.structureHeadType = fs.fee_head_type || 'TUITION';
+					this.structureAmount = fs.amount;
+					this.structureCycle = fs.cycle || 'TERMLY';
+					this.structureDueDays = fs.due_day_offset;
+					this.lateFineType = fs.late_fine_type || '';
+					this.lateFineValue = fs.late_fine_value || '';
+					this.lateFineGraceDays = fs.late_fine_grace_days || '';
+					this.showLateFine = !!fs.late_fine_type;
+					this.earlyBirdPercentage = fs.early_bird_discount_percentage || '';
+					this.earlyBirdDeadline = fs.early_bird_discount_deadline_days || '';
+					this.showEarlyBird = !!fs.early_bird_discount_percentage;
+					this.structureIsActive = fs.is_active;
+					this.openStructureModal = true;
+				},
+
+				confirmDeleteStructure(id, name) {
+					this.deleteStructureID = id;
+					this.deleteStructureName = name;
+					this.openDeleteStructure = true;
+				},
+
+				addDiscount() {
+					this.isEditDiscount = false;
+					this.discountID = '';
+					this.discountStudentID = '';
+					this.discountName = '';
+					this.discountType = 'PERCENTAGE';
+					this.discountValue = '';
+					this.discountReason = 'MERIT';
+					this.discountFeeHeadType = '';
+					this.discountYearID = '';
+					this.discountIsActive = true;
+					this.openDiscountModal = true;
+				},
+
+				editDiscount(d) {
+					this.isEditDiscount = true;
+					this.discountID = d.id;
+					this.discountStudentID = d.student_id;
+					this.discountName = d.name;
+					this.discountType = d.type || 'PERCENTAGE';
+					this.discountValue = d.value;
+					this.discountReason = d.reason || 'MERIT';
+					this.discountFeeHeadType = d.applicable_fee_head_type || '';
+					this.discountYearID = d.academic_year_id || '';
+					this.discountIsActive = d.is_active;
+					this.openDiscountModal = true;
+				},
+
+				confirmDeleteDiscount(id, name) {
+					this.deleteDiscountID = id;
+					this.deleteDiscountName = name;
+					this.openDeleteDiscount = true;
+				}
+			}"
+			class="space-y-6 sm:space-y-8"
+		>
+			@ui.PageHeader(i18n.T(lang, "finance.title"), i18n.T(lang, "finance.subtitle")) {
+				<div class="flex items-center gap-3">
+					if data.ActiveTab == "discounts" {
+						<button
+							type="button"
+							@click="addDiscount()"
+							class={ primaryButtonClass + " flex items-center gap-2" }
+						>
+							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+							<span>{ i18n.T(lang, "finance.discounts.add") }</span>
+						</button>
+					} else {
+						<button
+							type="button"
+							@click="addStructure()"
+							class={ primaryButtonClass + " flex items-center gap-2" }
+						>
+							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+							<span>{ i18n.T(lang, "finance.structures.add") }</span>
+						</button>
+					}
+				</div>
+			}
+			<!-- Tabs Navigation -->
+			<div class="border-b border-white/10">
+				<nav class="flex gap-4 sm:gap-8 -mb-px" aria-label="Tabs">
+					if data.ActiveTab != "discounts" {
+						<a
+							href="/admin/fees?tab=structures"
+							class="pb-4 text-sm font-semibold border-b-2 border-blue-500 text-blue-400 transition-colors"
+							aria-current="page"
+						>
+							{ i18n.T(lang, "finance.tab.structures") }
+						</a>
+					} else {
+						<a
+							href="/admin/fees?tab=structures"
+							class="pb-4 text-sm font-semibold border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors"
+						>
+							{ i18n.T(lang, "finance.tab.structures") }
+						</a>
+					}
+					if data.ActiveTab == "discounts" {
+						<a
+							href="/admin/fees?tab=discounts"
+							class="pb-4 text-sm font-semibold border-b-2 border-blue-500 text-blue-400 transition-colors"
+							aria-current="page"
+						>
+							{ i18n.T(lang, "finance.tab.discounts") }
+						</a>
+					} else {
+						<a
+							href="/admin/fees?tab=discounts"
+							class="pb-4 text-sm font-semibold border-b-2 border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700 transition-colors"
+						>
+							{ i18n.T(lang, "finance.tab.discounts") }
+						</a>
+					}
+				</nav>
+			</div>
+			<!-- Active Tab Content -->
+			if data.ActiveTab == "discounts" {
+				@discountsContent(lang, page, data)
+			} else {
+				@structuresContent(lang, page, data)
+			}
+			<!-- Fee Structure Create/Edit Modal -->
+			@feeStructureModal(lang, page, data)
+			<!-- Fee Structure Delete Confirmation Modal -->
+			@feeStructureDeleteModal(lang, data)
+			<!-- Discount Create/Edit Modal -->
+			@discountModal(lang, page, data)
+			<!-- Discount Delete Confirmation Modal -->
+			@discountDeleteModal(lang, data)
+		</div>
+	}
+}
+
+templ structuresContent(lang string, page layouts.AdminContext, data FeesData) {
+	if data.StructuresErr {
+		@ui.ListError(lang, "/admin/fees")
+	} else {
+		if len(data.AcademicYears) > 1 {
+			<div class="flex items-center justify-between gap-4">
+				<div class="w-full sm:w-64">
+					<label for="filter-academic-year" class="sr-only">{ i18n.T(lang, "finance.structures.academicYear") }</label>
+					<select
+						id="filter-academic-year"
+						onchange="window.location.href='/admin/fees?tab=structures&year_id=' + this.value"
+						class={ inputClass }
+					>
+						<option value="">{ i18n.T(lang, "finance.filter.allYears") }</option>
+						for _, y := range data.AcademicYears {
+							<option value={ y.ID } selected?={ y.ID == data.SelectedYearID }>{ y.Name }</option>
+						}
+					</select>
+				</div>
+			</div>
+		}
+		if len(data.Structures) == 0 {
+			@ui.ListEmpty(lang, "finance.structures.empty", addStructureTrigger(lang))
+		} else {
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+				<!-- Desktop Table -->
+				<div class="hidden md:block overflow-x-auto">
+					<table class="w-full text-left text-sm text-zinc-300">
+						<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+							<tr>
+								<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.name") }</th>
+								<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.class") }</th>
+								<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.feeType") }</th>
+								<th class="px-6 py-4 text-right">{ i18n.T(lang, "finance.structures.amount") }</th>
+								<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.cycle") }</th>
+								<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.dueDays") }</th>
+								<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-white/5">
+							for _, fs := range data.Structures {
+								<tr class="hover:bg-white/[0.02] transition-colors">
+									<td class="px-6 py-4 font-semibold text-white">
+										<div>{ fs.Name }</div>
+										if fs.AcademicYearID != "" {
+											<div class="text-xs text-zinc-500">{ fs.AcademicYearID }</div>
+										}
+									</td>
+									<td class="px-6 py-4">{ getClassName(fs.ClassID, data.Classes, lang) }</td>
+									<td class="px-6 py-4">{ feeHeadTypeLabel(lang, fs.FeeHeadType) }</td>
+									<td class="px-6 py-4 text-right font-medium text-white">
+										@ui.Money(fs.Amount, page.Currency)
+									</td>
+									<td class="px-6 py-4">{ feeCycleLabel(lang, fs.Cycle) }</td>
+									<td class="px-6 py-4 text-zinc-400">
+										{ fmt.Sprintf(i18n.T(lang, "finance.structures.dueDaysFormat"), fs.DueDayOffset) }
+									</td>
+									<td class="px-6 py-4 text-right">
+										<div class="flex items-center justify-end gap-2">
+											<button
+												type="button"
+												aria-label={ i18n.T(lang, "finance.actions.edit") + " " + fs.Name }
+												class="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+												@click={ fmt.Sprintf("editStructure({id:%q,name:%q,academic_year_id:%q,class_id:%q,fee_head_type:%q,amount:%f,cycle:%q,due_day_offset:%d,late_fine_type:%q,late_fine_value:%f,late_fine_grace_days:%d,early_bird_discount_percentage:%f,early_bird_discount_deadline_days:%d,is_active:%t})", fs.ID, fs.Name, fs.AcademicYearID, fs.ClassID, string(fs.FeeHeadType), fs.Amount, string(fs.Cycle), fs.DueDayOffset, string(fs.LateFineType), fs.LateFineValue, fs.LateFineGraceDays, fs.EarlyBirdDiscountPercentage, fs.EarlyBirdDiscountDeadlineDays, fs.IsActive) }
+											>
+												<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+											</button>
+											<button
+												type="button"
+												aria-label={ i18n.T(lang, "finance.actions.delete") + " " + fs.Name }
+												class="p-1.5 text-rose-400 hover:text-rose-300 rounded-lg hover:bg-rose-500/10 transition-colors"
+												@click={ fmt.Sprintf("confirmDeleteStructure(%q, %q)", fs.ID, fs.Name) }
+											>
+												<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+											</button>
+										</div>
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+				<!-- Mobile Cards -->
+				<div class="md:hidden divide-y divide-white/5">
+					for _, fs := range data.Structures {
+						<div class="p-4 space-y-3">
+							<div class="flex items-start justify-between gap-3">
+								<div>
+									<h4 class="font-semibold text-white">{ fs.Name }</h4>
+									<p class="text-xs text-zinc-400">{ getClassName(fs.ClassID, data.Classes, lang) } • { feeHeadTypeLabel(lang, fs.FeeHeadType) }</p>
+								</div>
+								<div class="text-right font-medium text-white">
+									@ui.Money(fs.Amount, page.Currency)
+								</div>
+							</div>
+							<div class="flex items-center justify-between text-xs text-zinc-400">
+								<span>{ feeCycleLabel(lang, fs.Cycle) }</span>
+								<span>{ fmt.Sprintf(i18n.T(lang, "finance.structures.dueDaysFormat"), fs.DueDayOffset) }</span>
+							</div>
+							<div class="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
+								<button
+									type="button"
+									aria-label={ i18n.T(lang, "finance.actions.edit") + " " + fs.Name }
+									class="px-3 py-1.5 text-xs text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors"
+									@click={ fmt.Sprintf("editStructure({id:%q,name:%q,academic_year_id:%q,class_id:%q,fee_head_type:%q,amount:%f,cycle:%q,due_day_offset:%d,late_fine_type:%q,late_fine_value:%f,late_fine_grace_days:%d,early_bird_discount_percentage:%f,early_bird_discount_deadline_days:%d,is_active:%t})", fs.ID, fs.Name, fs.AcademicYearID, fs.ClassID, string(fs.FeeHeadType), fs.Amount, string(fs.Cycle), fs.DueDayOffset, string(fs.LateFineType), fs.LateFineValue, fs.LateFineGraceDays, fs.EarlyBirdDiscountPercentage, fs.EarlyBirdDiscountDeadlineDays, fs.IsActive) }
+								>
+									{ i18n.T(lang, "finance.actions.edit") }
+								</button>
+								<button
+									type="button"
+									aria-label={ i18n.T(lang, "finance.actions.delete") + " " + fs.Name }
+									class="px-3 py-1.5 text-xs text-rose-300 hover:text-white bg-rose-500/10 hover:bg-rose-500/20 rounded-lg transition-colors"
+									@click={ fmt.Sprintf("confirmDeleteStructure(%q, %q)", fs.ID, fs.Name) }
+								>
+									{ i18n.T(lang, "finance.actions.delete") }
+								</button>
+							</div>
+						</div>
+					}
+				</div>
+			</div>
+		}
+	}
+}
+
+templ discountsContent(lang string, page layouts.AdminContext, data FeesData) {
+	if data.DiscountsErr {
+		@ui.ListError(lang, "/admin/fees?tab=discounts")
+	} else if len(data.Discounts) == 0 {
+		@ui.ListEmpty(lang, "finance.discounts.empty", addDiscountTrigger(lang))
+	} else {
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<!-- Desktop Table -->
+			<div class="hidden md:block overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+						<tr>
+							<th class="px-6 py-4">{ i18n.T(lang, "finance.structures.name") }</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "finance.discounts.student") }</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "finance.discounts.type") }</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "finance.discounts.value") }</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "finance.discounts.appliesTo") }</th>
+							<th class="px-6 py-4">{ i18n.T(lang, "finance.discounts.reason") }</th>
+							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.actions") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						for _, d := range data.Discounts {
+							<tr class="hover:bg-white/[0.02] transition-colors">
+								<td class="px-6 py-4 font-semibold text-white">{ d.Name }</td>
+								<td class="px-6 py-4">{ getStudentDisplayName(d.StudentID, data.Students, lang) }</td>
+								<td class="px-6 py-4">{ discountTypeLabel(lang, d.Type) }</td>
+								<td class="px-6 py-4 text-right font-medium text-white">
+									if d.Type == domain.DiscountTypePercentage {
+										<span>{ fmt.Sprintf("%.0f%%", d.Value) }</span>
+									} else {
+										@ui.Money(d.Value, page.Currency)
+									}
+								</td>
+								<td class="px-6 py-4">{ discountAppliesToLabel(lang, d.ApplicableFeeHeadType, d.AcademicYearID, data.AcademicYears) }</td>
+								<td class="px-6 py-4">{ discountReasonLabel(lang, d.Reason) }</td>
+								<td class="px-6 py-4 text-right">
+									<div class="flex items-center justify-end gap-2">
+										<button
+											type="button"
+											aria-label={ i18n.T(lang, "finance.actions.edit") + " " + d.Name }
+											class="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors"
+											@click={ fmt.Sprintf("editDiscount({id:%q,student_id:%q,name:%q,type:%q,value:%f,reason:%q,applicable_fee_head_type:%q,academic_year_id:%q,is_active:%t})", d.ID, d.StudentID, d.Name, string(d.Type), d.Value, string(d.Reason), string(d.ApplicableFeeHeadType), d.AcademicYearID, d.IsActive) }
+										>
+											<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+										</button>
+										<button
+											type="button"
+											aria-label={ i18n.T(lang, "finance.actions.delete") + " " + d.Name }
+											class="p-1.5 text-rose-400 hover:text-rose-300 rounded-lg hover:bg-rose-500/10 transition-colors"
+											@click={ fmt.Sprintf("confirmDeleteDiscount(%q, %q)", d.ID, d.Name) }
+										>
+											<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+										</button>
+									</div>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<!-- Mobile Cards -->
+			<div class="md:hidden divide-y divide-white/5">
+				for _, d := range data.Discounts {
+					<div class="p-4 space-y-3">
+						<div class="flex items-start justify-between gap-3">
+							<div>
+								<h4 class="font-semibold text-white">{ d.Name }</h4>
+								<p class="text-xs text-zinc-400">{ getStudentDisplayName(d.StudentID, data.Students, lang) }</p>
+							</div>
+							<div class="text-right font-medium text-white">
+								if d.Type == domain.DiscountTypePercentage {
+									<span>{ fmt.Sprintf("%.0f%%", d.Value) }</span>
+								} else {
+									@ui.Money(d.Value, page.Currency)
+								}
+							</div>
+						</div>
+						<div class="flex items-center justify-between text-xs text-zinc-400">
+							<span>{ discountAppliesToLabel(lang, d.ApplicableFeeHeadType, d.AcademicYearID, data.AcademicYears) }</span>
+							<span>{ discountReasonLabel(lang, d.Reason) }</span>
+						</div>
+						<div class="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
+							<button
+								type="button"
+								aria-label={ i18n.T(lang, "finance.actions.edit") + " " + d.Name }
+								class="px-3 py-1.5 text-xs text-zinc-300 hover:text-white bg-zinc-800 hover:bg-zinc-700 rounded-lg transition-colors"
+								@click={ fmt.Sprintf("editDiscount({id:%q,student_id:%q,name:%q,type:%q,value:%f,reason:%q,applicable_fee_head_type:%q,academic_year_id:%q,is_active:%t})", d.ID, d.StudentID, d.Name, string(d.Type), d.Value, string(d.Reason), string(d.ApplicableFeeHeadType), d.AcademicYearID, d.IsActive) }
+							>
+								{ i18n.T(lang, "finance.actions.edit") }
+							</button>
+							<button
+								type="button"
+								aria-label={ i18n.T(lang, "finance.actions.delete") + " " + d.Name }
+								class="px-3 py-1.5 text-xs text-rose-300 hover:text-white bg-rose-500/10 hover:bg-rose-500/20 rounded-lg transition-colors"
+								@click={ fmt.Sprintf("confirmDeleteDiscount(%q, %q)", d.ID, d.Name) }
+							>
+								{ i18n.T(lang, "finance.actions.delete") }
+							</button>
+						</div>
+					</div>
+				}
+			</div>
+		</div>
+	}
+}
+
+templ addStructureTrigger(lang string) {
+	<button
+		type="button"
+		@click="addStructure()"
+		class={ primaryButtonClass }
+	>
+		{ i18n.T(lang, "finance.structures.add") }
+	</button>
+}
+
+templ addDiscountTrigger(lang string) {
+	<button
+		type="button"
+		@click="addDiscount()"
+		class={ primaryButtonClass }
+	>
+		{ i18n.T(lang, "finance.discounts.add") }
+	</button>
+}
+
+templ feeStructureModal(lang string, page layouts.AdminContext, data FeesData) {
+	@modal("openStructureModal", i18n.T(lang, "finance.structures.add")) {
+		<form
+			:action="isEditStructure ? '/admin/fees/structures/' + structureID : '/admin/fees/structures'"
+			method="POST"
+			@submit="pending = true"
+			class="space-y-4"
+		>
+			<input type="hidden" name="form_token" value={ data.FormToken }/>
+			<template x-if="isEditStructure">
+				<input type="hidden" name="_method" value="PUT"/>
+			</template>
+			<div id="fee-structure-error"></div>
+			<div>
+				<label for="field-fs-name" class={ labelClass }>{ i18n.T(lang, "finance.structures.name") }</label>
+				<input
+					id="field-fs-name"
+					type="text"
+					name="name"
+					x-model="structureName"
+					required
+					class={ inputClass }
+				/>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label for="field-fs-year" class={ labelClass }>{ i18n.T(lang, "finance.structures.academicYear") }</label>
+					<select
+						id="field-fs-year"
+						name="academic_year_id"
+						x-model="structureYearID"
+						required
+						class={ inputClass }
+					>
+						<option value="">—</option>
+						for _, y := range data.AcademicYears {
+							<option value={ y.ID }>{ y.Name }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="field-fs-class" class={ labelClass }>{ i18n.T(lang, "finance.structures.class") }</label>
+					<select
+						id="field-fs-class"
+						name="class_id"
+						x-model="structureClassID"
+						class={ inputClass }
+					>
+						<option value="">{ i18n.T(lang, "finance.structures.allClasses") }</option>
+						for _, c := range data.Classes {
+							<option value={ c.ID }>{ c.Name }</option>
+						}
+					</select>
+				</div>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label for="field-fs-head" class={ labelClass }>{ i18n.T(lang, "finance.structures.feeType") }</label>
+					<select
+						id="field-fs-head"
+						name="fee_head_type"
+						x-model="structureHeadType"
+						class={ inputClass }
+					>
+						<option value="TUITION">{ i18n.T(lang, "finance.head.tuition") }</option>
+						<option value="ADMISSION">{ i18n.T(lang, "finance.head.admission") }</option>
+						<option value="EXAM">{ i18n.T(lang, "finance.head.exam") }</option>
+						<option value="LAB">{ i18n.T(lang, "finance.head.lab") }</option>
+						<option value="SPORTS">{ i18n.T(lang, "finance.head.sports") }</option>
+						<option value="TRANSPORT">{ i18n.T(lang, "finance.head.transport") }</option>
+						<option value="LIBRARY">{ i18n.T(lang, "finance.head.library") }</option>
+						<option value="OTHER">{ i18n.T(lang, "finance.head.other") }</option>
+					</select>
+				</div>
+				<div>
+					<label for="field-fs-amount" class={ labelClass }>{ i18n.T(lang, "finance.structures.amount") }</label>
+					<div class="relative">
+						<span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-zinc-400 text-sm">{ page.Currency }</span>
+						<input
+							id="field-fs-amount"
+							type="number"
+							step="0.01"
+							min="0.01"
+							name="amount"
+							x-model="structureAmount"
+							required
+							class={ inputClass + " pl-12" }
+						/>
+					</div>
+				</div>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label for="field-fs-cycle" class={ labelClass }>{ i18n.T(lang, "finance.structures.cycle") }</label>
+					<select
+						id="field-fs-cycle"
+						name="cycle"
+						x-model="structureCycle"
+						class={ inputClass }
+					>
+						<option value="MONTHLY">{ i18n.T(lang, "finance.cycle.monthly") }</option>
+						<option value="TERMLY">{ i18n.T(lang, "finance.cycle.termly") }</option>
+						<option value="ANNUAL">{ i18n.T(lang, "finance.cycle.annual") }</option>
+						<option value="ONE_TIME">{ i18n.T(lang, "finance.cycle.oneTime") }</option>
+					</select>
+				</div>
+				<div>
+					<label for="field-fs-due-days" class={ labelClass }>{ i18n.T(lang, "finance.structures.dueDays") }</label>
+					<input
+						id="field-fs-due-days"
+						type="number"
+						min="0"
+						name="due_day_offset"
+						x-model="structureDueDays"
+						class={ inputClass }
+					/>
+				</div>
+			</div>
+			<!-- Late Fine Disclosure -->
+			<div class="border border-white/5 rounded-xl p-3 bg-zinc-900/50">
+				<button
+					type="button"
+					@click="showLateFine = !showLateFine"
+					class="w-full flex items-center justify-between text-xs font-semibold text-zinc-300 uppercase tracking-wider"
+				>
+					<span>{ i18n.T(lang, "finance.structures.lateFine") }</span>
+					<svg class="w-4 h-4 transition-transform" :class="{ 'rotate-180': showLateFine }" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+				</button>
+				<div x-show="showLateFine" class="mt-3 space-y-3 pt-3 border-t border-white/5">
+					<div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+						<div>
+							<label for="field-fs-late-type" class={ labelClass }>{ i18n.T(lang, "finance.structures.lateFineType") }</label>
+							<select
+								id="field-fs-late-type"
+								name="late_fine_type"
+								x-model="lateFineType"
+								class={ inputClass }
+							>
+								<option value="">—</option>
+								<option value="FLAT">{ i18n.T(lang, "finance.discounts.typeFlat") }</option>
+								<option value="PERCENTAGE">{ i18n.T(lang, "finance.discounts.typePercentage") }</option>
+							</select>
+						</div>
+						<div>
+							<label for="field-fs-late-val" class={ labelClass }>{ i18n.T(lang, "finance.structures.lateFineValue") }</label>
+							<input
+								id="field-fs-late-val"
+								type="number"
+								step="0.01"
+								name="late_fine_value"
+								x-model="lateFineValue"
+								class={ inputClass }
+							/>
+						</div>
+						<div>
+							<label for="field-fs-late-grace" class={ labelClass }>{ i18n.T(lang, "finance.structures.lateFineGraceDays") }</label>
+							<input
+								id="field-fs-late-grace"
+								type="number"
+								min="0"
+								name="late_fine_grace_days"
+								x-model="lateFineGraceDays"
+								class={ inputClass }
+							/>
+						</div>
+					</div>
+				</div>
+			</div>
+			<!-- Early Bird Disclosure -->
+			<div class="border border-white/5 rounded-xl p-3 bg-zinc-900/50">
+				<button
+					type="button"
+					@click="showEarlyBird = !showEarlyBird"
+					class="w-full flex items-center justify-between text-xs font-semibold text-zinc-300 uppercase tracking-wider"
+				>
+					<span>{ i18n.T(lang, "finance.structures.earlyBird") }</span>
+					<svg class="w-4 h-4 transition-transform" :class="{ 'rotate-180': showEarlyBird }" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+				</button>
+				<div x-show="showEarlyBird" class="mt-3 space-y-3 pt-3 border-t border-white/5">
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label for="field-fs-early-pct" class={ labelClass }>{ i18n.T(lang, "finance.structures.earlyBirdPercentage") }</label>
+							<input
+								id="field-fs-early-pct"
+								type="number"
+								step="0.01"
+								min="0"
+								max="100"
+								name="early_bird_discount_percentage"
+								x-model="earlyBirdPercentage"
+								class={ inputClass }
+							/>
+						</div>
+						<div>
+							<label for="field-fs-early-days" class={ labelClass }>{ i18n.T(lang, "finance.structures.earlyBirdDeadline") }</label>
+							<input
+								id="field-fs-early-days"
+								type="number"
+								min="0"
+								name="early_bird_discount_deadline_days"
+								x-model="earlyBirdDeadline"
+								class={ inputClass }
+							/>
+						</div>
+					</div>
+				</div>
+			</div>
+			<div class="pt-2 flex justify-end gap-2">
+				<button
+					type="button"
+					@click="openStructureModal = false"
+					class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+				>
+					{ i18n.T(lang, "common.cancel") }
+				</button>
+				<button
+					type="submit"
+					:disabled="pending"
+					class={ primaryButtonClass }
+				>
+					<span x-show="!pending">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.saving") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}
+
+templ feeStructureDeleteModal(lang string, data FeesData) {
+	@modal("openDeleteStructure", i18n.T(lang, "finance.actions.confirmDelete")) {
+		<form
+			:action="'/admin/fees/structures/' + deleteStructureID + '/delete'"
+			method="POST"
+			@submit="pending = true"
+			class="space-y-4"
+		>
+			<input type="hidden" name="form_token" value={ data.FormToken }/>
+			<input type="hidden" name="_method" value="DELETE"/>
+			<p class="text-sm text-zinc-300">
+				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.structures.deleteConfirm")) + ".replace('%s', deleteStructureName)" }>{ i18n.T(lang, "finance.structures.deleteConfirm") }</span>
+			</p>
+			<div class="pt-2 flex justify-end gap-2">
+				<button
+					type="button"
+					@click="openDeleteStructure = false"
+					class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+				>
+					{ i18n.T(lang, "common.cancel") }
+				</button>
+				<button
+					type="submit"
+					:disabled="pending"
+					class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer"
+				>
+					<span x-show="!pending">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.deleting") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}
+
+templ discountModal(lang string, page layouts.AdminContext, data FeesData) {
+	@modal("openDiscountModal", i18n.T(lang, "finance.discounts.add")) {
+		<form
+			:action="isEditDiscount ? '/admin/fees/discounts/' + discountID : '/admin/fees/discounts'"
+			method="POST"
+			@submit="pending = true"
+			class="space-y-4"
+		>
+			<input type="hidden" name="form_token" value={ data.FormToken }/>
+			<template x-if="isEditDiscount">
+				<input type="hidden" name="_method" value="PUT"/>
+			</template>
+			<div id="discount-error"></div>
+			<div>
+				<label for="field-disc-name" class={ labelClass }>{ i18n.T(lang, "finance.structures.name") }</label>
+				<input
+					id="field-disc-name"
+					type="text"
+					name="name"
+					x-model="discountName"
+					class={ inputClass }
+				/>
+			</div>
+			<div>
+				<label for="field-disc-student" class={ labelClass }>{ i18n.T(lang, "finance.discounts.student") }</label>
+				<select
+					id="field-disc-student"
+					name="student_id"
+					x-model="discountStudentID"
+					required
+					class={ inputClass }
+				>
+					<option value="">—</option>
+					for _, s := range data.Students {
+						<option value={ s.ID }>{ s.FirstName } { s.LastName } ({ s.AdmissionNumber })</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label class={ labelClass }>{ i18n.T(lang, "finance.discounts.type") }</label>
+				<div class="flex items-center gap-6 mt-1">
+					<label class="flex items-center gap-2 cursor-pointer text-sm text-zinc-300">
+						<input type="radio" name="type" value="PERCENTAGE" x-model="discountType" class="text-blue-600 focus:ring-blue-500"/>
+						<span>{ i18n.T(lang, "finance.discounts.typePercentage") }</span>
+					</label>
+					<label class="flex items-center gap-2 cursor-pointer text-sm text-zinc-300">
+						<input type="radio" name="type" value="FLAT" x-model="discountType" class="text-blue-600 focus:ring-blue-500"/>
+						<span>{ i18n.T(lang, "finance.discounts.typeFlat") }</span>
+					</label>
+				</div>
+			</div>
+			<div>
+				<label for="field-disc-val" class={ labelClass }>{ i18n.T(lang, "finance.discounts.value") }</label>
+				<div class="relative">
+					<span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-zinc-400 text-sm" x-text={ "discountType === 'PERCENTAGE' ? '%' : " + fmt.Sprintf("%q", page.Currency) }></span>
+					<input
+						id="field-disc-val"
+						type="number"
+						step="0.01"
+						min="0.01"
+						name="value"
+						x-model="discountValue"
+						required
+						class={ inputClass + " pl-12" }
+					/>
+				</div>
+			</div>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label for="field-disc-reason" class={ labelClass }>{ i18n.T(lang, "finance.discounts.reason") }</label>
+					<select
+						id="field-disc-reason"
+						name="reason"
+						x-model="discountReason"
+						class={ inputClass }
+					>
+						<option value="MERIT">{ i18n.T(lang, "finance.discounts.reasonMerit") }</option>
+						<option value="SIBLING">{ i18n.T(lang, "finance.discounts.reasonSibling") }</option>
+						<option value="FINANCIAL_AID">{ i18n.T(lang, "finance.discounts.reasonFinancialAid") }</option>
+						<option value="STAFF_WARD">{ i18n.T(lang, "finance.discounts.reasonStaffWard") }</option>
+						<option value="OTHER">{ i18n.T(lang, "finance.discounts.reasonOther") }</option>
+					</select>
+				</div>
+				<div>
+					<label for="field-disc-head" class={ labelClass }>{ i18n.T(lang, "finance.discounts.appliesTo") }</label>
+					<select
+						id="field-disc-head"
+						name="applicable_fee_head_type"
+						x-model="discountFeeHeadType"
+						class={ inputClass }
+					>
+						<option value="">{ i18n.T(lang, "finance.discounts.allHeads") }</option>
+						<option value="TUITION">{ i18n.T(lang, "finance.head.tuition") }</option>
+						<option value="ADMISSION">{ i18n.T(lang, "finance.head.admission") }</option>
+						<option value="EXAM">{ i18n.T(lang, "finance.head.exam") }</option>
+						<option value="LAB">{ i18n.T(lang, "finance.head.lab") }</option>
+						<option value="SPORTS">{ i18n.T(lang, "finance.head.sports") }</option>
+						<option value="TRANSPORT">{ i18n.T(lang, "finance.head.transport") }</option>
+						<option value="LIBRARY">{ i18n.T(lang, "finance.head.library") }</option>
+						<option value="OTHER">{ i18n.T(lang, "finance.head.other") }</option>
+					</select>
+				</div>
+			</div>
+			<div>
+				<label for="field-disc-year" class={ labelClass }>{ i18n.T(lang, "finance.structures.academicYear") }</label>
+				<select
+					id="field-disc-year"
+					name="academic_year_id"
+					x-model="discountYearID"
+					class={ inputClass }
+				>
+					<option value="">{ i18n.T(lang, "finance.discounts.allYears") }</option>
+					for _, y := range data.AcademicYears {
+						<option value={ y.ID }>{ y.Name }</option>
+					}
+				</select>
+			</div>
+			<div class="pt-2 flex justify-end gap-2">
+				<button
+					type="button"
+					@click="openDiscountModal = false"
+					class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+				>
+					{ i18n.T(lang, "common.cancel") }
+				</button>
+				<button
+					type="submit"
+					:disabled="pending"
+					class={ primaryButtonClass }
+				>
+					<span x-show="!pending">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.saving") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}
+
+templ discountDeleteModal(lang string, data FeesData) {
+	@modal("openDeleteDiscount", i18n.T(lang, "finance.actions.confirmDelete")) {
+		<form
+			:action="'/admin/fees/discounts/' + deleteDiscountID + '/delete'"
+			method="POST"
+			@submit="pending = true"
+			class="space-y-4"
+		>
+			<input type="hidden" name="form_token" value={ data.FormToken }/>
+			<input type="hidden" name="_method" value="DELETE"/>
+			<p class="text-sm text-zinc-300">
+				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.discounts.deleteConfirm")) + ".replace('%s', deleteDiscountName)" }>{ i18n.T(lang, "finance.discounts.deleteConfirm") }</span>
+			</p>
+			<div class="pt-2 flex justify-end gap-2">
+				<button
+					type="button"
+					@click="openDeleteDiscount = false"
+					class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+				>
+					{ i18n.T(lang, "common.cancel") }
+				</button>
+				<button
+					type="submit"
+					:disabled="pending"
+					class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer"
+				>
+					<span x-show="!pending">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.deleting") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}

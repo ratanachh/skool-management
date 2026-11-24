@@ -1,0 +1,71 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+type PayrollPageData struct {
+	ActiveTab    string
+	SalaryData   SalaryStructuresData
+	FormToken    string
+	StaffMembers []SalaryStaffOption
+}
+
+templ Payroll(page layouts.AdminContext, data PayrollPageData) {
+	{{
+		lang := page.Lang
+		isSalary := data.ActiveTab == "salary" || data.ActiveTab == ""
+	}}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "payroll.title"), "payroll", page) {
+		<div x-data="{ showAdd: false, showEdit: false, showDelete: false, editItem: {}, deleteId: '' }" class="space-y-6">
+			@ui.PageHeader(i18n.T(lang, "payroll.title"), i18n.T(lang, "payroll.subtitle")) {
+				if isSalary {
+					@addSalaryButton(lang)
+				}
+			}
+			<nav class="flex border-b border-white/10 space-x-4" aria-label={ i18n.T(lang, "payroll.tabs.ariaLabel") }>
+				<a
+					href="/admin/payroll?tab=salary"
+					class={ "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors", templ.KV("border-blue-500 text-blue-400 font-semibold", isSalary), templ.KV("border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700", !isSalary) }
+					aria-current={ activeTabAttr(isSalary) }
+				>
+					{ i18n.T(lang, "payroll.tabs.salary") }
+				</a>
+				<a
+					href="/admin/payroll?tab=runs"
+					class={ "px-4 py-2.5 text-sm font-medium border-b-2 transition-colors", templ.KV("border-blue-500 text-blue-400 font-semibold", !isSalary), templ.KV("border-transparent text-zinc-400 hover:text-zinc-200 hover:border-zinc-700", isSalary) }
+					aria-current={ activeTabAttr(!isSalary) }
+				>
+					{ i18n.T(lang, "payroll.tabs.runs") }
+				</a>
+			</nav>
+			if isSalary {
+				@SalaryStructuresView(page, data.SalaryData, data.FormToken, data.StaffMembers)
+			} else {
+				<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-8 sm:p-12 text-center space-y-3">
+					<div class="p-3 w-12 h-12 mx-auto rounded-full bg-white/5 text-zinc-400 flex items-center justify-center">
+						<svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+					</div>
+					<h3 class="text-base font-semibold text-white">{ i18n.T(lang, "payroll.runs.empty") }</h3>
+					<p class="text-sm text-zinc-400 max-w-md mx-auto">{ i18n.T(lang, "payroll.runs.comingSoon") }</p>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ addSalaryButton(lang string) {
+	<button type="button" @click="showAdd = true" class={ primaryButtonClass + " flex items-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "payroll.salary.add") }
+	</button>
+}
+
+func activeTabAttr(active bool) string {
+	if active {
+		return "page"
+	}
+	return "false"
+}

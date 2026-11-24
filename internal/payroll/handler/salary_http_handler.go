@@ -2,9 +2,12 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
+	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -55,6 +58,9 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 	}
 	ss, err := h.svc.CreateSalaryStructure(ctx, schoolID, dto)
 	if err != nil {
+		if errors.Is(err, memberDomain.ErrStaffNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, err)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, ss)
@@ -128,6 +134,9 @@ func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 	}
 	ss, err := h.svc.UpdateSalaryStructure(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
+		if errors.Is(err, domain.ErrSalaryStructureNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, err)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, ss)
