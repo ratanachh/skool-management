@@ -222,38 +222,42 @@ func TestPayrollSalaryPage_EmptyList(t *testing.T) {
 }
 
 func TestPayrollSalaryPage_BackendError(t *testing.T) {
-	gateway := newFakePayrollGateway()
-	const rawErrorString = "connection reset by peer on socket 10.0.0.1:5432"
-	gateway.overrides["GET /api/v1/salary-structures"] = func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": rawErrorString})
+	for _, status := range []int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusInternalServerError} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			gateway := newFakePayrollGateway()
+			const rawErrorString = "connection reset by peer on socket 10.0.0.1:5432"
+			gateway.overrides["GET /api/v1/salary-structures"] = func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": rawErrorString})
+			}
+			app := payrollApp(t, gateway)
+
+			req := httptest.NewRequest(http.MethodGet, "/admin/payroll?tab=salary", nil)
+			req.AddCookie(&http.Cookie{
+				Name:  "access_token",
+				Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
+			})
+
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
+			}
+
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			body := string(bodyBytes)
+
+			// W5 Assertion: page shows error state, and NO internal Go error text is leaked
+			if strings.Contains(body, rawErrorString) {
+				t.Fatalf("raw backend error string was leaked into HTML: %s", body)
+			}
+			assertContains(t, body, "Something went wrong")
+		})
 	}
-	app := payrollApp(t, gateway)
-
-	req := httptest.NewRequest(http.MethodGet, "/admin/payroll?tab=salary", nil)
-	req.AddCookie(&http.Cookie{
-		Name:  "access_token",
-		Value: makeHandlerTestJWT("school_admin", "admin.user", "Admin User", "Riverside Academy"),
-	})
-
-	resp, err := app.Test(req, 5000)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 OK, got: %d", resp.StatusCode)
-	}
-
-	bodyBytes, _ := io.ReadAll(resp.Body)
-	body := string(bodyBytes)
-
-	// W5 Assertion: page shows error state, and NO internal Go error text is leaked
-	if strings.Contains(body, rawErrorString) {
-		t.Fatalf("raw backend error string was leaked into HTML: %s", body)
-	}
-	assertContains(t, body, "Something went wrong")
 }
 
 func TestPayrollSalaryPage_RBAC(t *testing.T) {

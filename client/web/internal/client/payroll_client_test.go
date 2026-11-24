@@ -45,6 +45,10 @@ func TestPayrollClient_AllMethods(t *testing.T) {
 			sendJSON(http.StatusOK, true, domain.SalaryStructure{
 				ID: "ss-1", StaffID: "staff-1", BaseSalary: 2000.0, IsActive: true,
 			}, "")
+		case "GET /api/v1/salary-structures/sim-500":
+			sendJSON(http.StatusInternalServerError, false, nil, "internal server error")
+		case "GET /api/v1/salary-structures/sim-503":
+			sendJSON(http.StatusServiceUnavailable, false, nil, "service unavailable")
 		case "POST /api/v1/salary-structures":
 			sendJSON(http.StatusCreated, true, domain.SalaryStructure{
 				ID: "ss-new", StaffID: "staff-1", BaseSalary: 2500.0, IsActive: true,
@@ -339,6 +343,28 @@ func TestPayrollClient_AllMethods(t *testing.T) {
 		var apiErr *client.APIError
 		if ok := errorsAs(err, &apiErr); !ok || apiErr.Status != http.StatusNotFound {
 			t.Fatalf("expected 404 APIError, got: %v", err)
+		}
+	})
+
+	t.Run("Error_InternalServerError", func(t *testing.T) {
+		_, err := gc.GetSalaryStructure(ctx, token, "sim-500")
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		var apiErr *client.APIError
+		if ok := errorsAs(err, &apiErr); !ok || apiErr.Status != http.StatusInternalServerError {
+			t.Fatalf("expected 500 APIError, got: %v", err)
+		}
+	})
+
+	t.Run("Error_ServiceUnavailable", func(t *testing.T) {
+		_, err := gc.GetSalaryStructure(ctx, token, "sim-503")
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		var apiErr *client.APIError
+		if ok := errorsAs(err, &apiErr); !ok || apiErr.Status != http.StatusServiceUnavailable {
+			t.Fatalf("expected 503 APIError, got: %v", err)
 		}
 	})
 }
