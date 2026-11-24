@@ -1,1 +1,24 @@
-{}
+{
+  "student.grades.lead": "Your published exam results and report cards.",
+  "student.grades.empty": "No published exams yet",
+  "student.grades.notPublished": "Results are not published yet",
+  "student.grades.exams.title": "Exams",
+  "student.grades.examType.midterm": "Mid-term",
+  "student.grades.examType.final": "Final",
+  "student.grades.examType.quiz": "Quiz",
+  "student.grades.examType.unitTest": "Unit test",
+  "student.grades.results.title": "Results",
+  "student.grades.results.empty": "No results recorded for this exam yet",
+  "student.grades.results.subject": "Subject",
+  "student.grades.results.marks": "Marks",
+  "student.grades.results.grade": "Grade",
+  "student.grades.results.remark": "Remark",
+  "student.grades.results.absent": "Absent",
+  "student.grades.card.title": "Report card",
+  "student.grades.card.total": "Total",
+  "student.grades.card.percentage": "Percentage",
+  "student.grades.card.grade": "Grade",
+  "student.grades.card.rank": "Class rank",
+  "student.grades.card.rankOf": "of",
+  "student.grades.card.remarks": "Remarks"
+}
