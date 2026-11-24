@@ -3,6 +3,7 @@
   "onboarding.pageSubtitle": "Complete the setup wizard to get your school ready",
   "onboarding.stepper.stepOf": "Step %d of %d",
   "onboarding.stepper.step": "Step %d",
+  "onboarding.stepper.progress": "Progress",
   "onboarding.step1.title": "School info",
   "onboarding.step2.title": "Academic calendar",
   "onboarding.step3.title": "Classes",

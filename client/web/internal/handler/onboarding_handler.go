@@ -364,6 +364,8 @@ func (h *PageHandler) submitStep2(
 		data.FieldErrors["terms"] = i18n.T(lang, "onboarding.form.termRequired")
 	}
 
+	data.TermDrafts = populateTermDrafts(termNames, termStarts, termEnds)
+
 	if len(data.FieldErrors) > 0 {
 		data.FormToken = formtoken.Issue(userID, formName, tenantID)
 		return Render(c, admin.Onboarding(req.page, data))
@@ -445,6 +447,16 @@ func (h *PageHandler) submitStep3(
 			data.FieldErrors["grade_level"] = i18n.T(lang, "onboarding.form.gradeLevelRequired")
 		}
 	}
+
+	secNames := values["section_name[]"]
+	if len(secNames) == 0 {
+		secNames = values["section_name"]
+	}
+	secCapacities := values["section_capacity[]"]
+	if len(secCapacities) == 0 {
+		secCapacities = values["section_capacity"]
+	}
+	data.SectionDrafts = populateSectionDrafts(secNames, secCapacities)
 
 	if len(data.FieldErrors) > 0 {
 		_ = h.loadStepData(ctx, req.token, &data)
@@ -626,6 +638,13 @@ func (h *PageHandler) loadStepData(ctx context.Context, token string, data *doma
 			terms, err := h.client.ListAcademicTerms(ctx, token, year.ID)
 			if err == nil {
 				data.Terms = terms
+				for _, t := range terms {
+					data.TermDrafts = append(data.TermDrafts, domain.OnboardingTermDraft{
+						Name:      t.Name,
+						StartDate: t.StartDate.Format("2006-01-02"),
+						EndDate:   t.EndDate.Format("2006-01-02"),
+					})
+				}
 			}
 		}
 	case domain.OnboardingStepClasses:
@@ -685,4 +704,38 @@ func encodeSessionUsers(c *fiber.Ctx, users []domain.WizardSessionUser) {
 		SameSite: "Lax",
 		Path:     "/admin/onboarding",
 	})
+}
+
+func populateTermDrafts(termNames, termStarts, termEnds []string) []domain.OnboardingTermDraft {
+	var drafts []domain.OnboardingTermDraft
+	for i := range termNames {
+		var sStart, sEnd string
+		if i < len(termStarts) {
+			sStart = termStarts[i]
+		}
+		if i < len(termEnds) {
+			sEnd = termEnds[i]
+		}
+		drafts = append(drafts, domain.OnboardingTermDraft{
+			Name:      termNames[i],
+			StartDate: sStart,
+			EndDate:   sEnd,
+		})
+	}
+	return drafts
+}
+
+func populateSectionDrafts(secNames, secCaps []string) []domain.OnboardingSectionDraft {
+	var drafts []domain.OnboardingSectionDraft
+	for i := range secNames {
+		capVal := 0
+		if i < len(secCaps) {
+			capVal, _ = strconv.Atoi(secCaps[i])
+		}
+		drafts = append(drafts, domain.OnboardingSectionDraft{
+			Name:     secNames[i],
+			Capacity: capVal,
+		})
+	}
+	return drafts
 }
