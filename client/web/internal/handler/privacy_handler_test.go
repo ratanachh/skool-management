@@ -316,7 +316,7 @@ func TestEveryPortalPage_IncludesPrivacyFooterLink(t *testing.T) {
 			{"parent_dashboard", parent.Dashboard(parent.DashboardProps{Lang: lang, UserName: "Parent User"})},
 			{"parent_children", parent.Children(parent.ChildrenProps{Lang: lang, UserName: "Parent User"})},
 			{"parent_attendance", parent.Attendance(parent.AttendanceProps{Lang: lang, UserName: "Parent User"})},
-			{"parent_progress", parent.Progress(lang, "Parent User")},
+			{"parent_progress", parent.Progress(parent.ProgressProps{Lang: lang, UserName: "Parent User"})},
 			{"parent_tuition", parent.Tuition(parent.TuitionProps{Lang: lang, UserName: "Parent User"})},
 			{"student_dashboard", student.Dashboard(student.DashboardProps{Lang: lang, UserName: "Student User"})},
 			{"student_courses", student.Courses(lang, "Student User")},
