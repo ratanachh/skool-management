@@ -503,3 +503,52 @@ func TestPayrollCreateRun(t *testing.T) {
 		}
 	})
 }
+
+func TestPayrollRuns_RBAC(t *testing.T) {
+	gateway := newFakeRunsGateway()
+	app := payrollApp(t, gateway)
+
+	endpoints := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/admin/payroll"},
+		{http.MethodGet, "/admin/payroll?tab=runs"},
+		{http.MethodPost, "/admin/payroll/runs"},
+		{http.MethodPost, "/admin/payroll/runs/run-draft/submit"},
+		{http.MethodPost, "/admin/payroll/runs/run-pending/approve"},
+		{http.MethodPost, "/admin/payroll/runs/run-approved/mark-paid"},
+		{http.MethodPost, "/admin/payroll/runs/run-draft/cancel"},
+	}
+
+	for _, ep := range endpoints {
+		t.Run(ep.method+" "+ep.path, func(t *testing.T) {
+			for _, role := range []string{"teacher", "parent", "student"} {
+				t.Run(role+" forbidden", func(t *testing.T) {
+					req := httptest.NewRequest(ep.method, ep.path, nil)
+					req.AddCookie(&http.Cookie{
+						Name:  "access_token",
+						Value: makeHandlerTestJWT(role, role+".user", role),
+					})
+					resp, err := app.Test(req, 5000)
+					if err != nil {
+						t.Fatalf("request failed: %v", err)
+					}
+					if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusForbidden {
+						t.Errorf("expected 404 or 403, got %d", resp.StatusCode)
+					}
+				})
+			}
+			t.Run("unauthenticated redirected", func(t *testing.T) {
+				req := httptest.NewRequest(ep.method, ep.path, nil)
+				resp, err := app.Test(req, 5000)
+				if err != nil {
+					t.Fatalf("request failed: %v", err)
+				}
+				if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther {
+					t.Errorf("expected redirect (302/303), got %d", resp.StatusCode)
+				}
+			})
+		})
+	}
+}
