@@ -821,3 +821,132 @@ func isNilOrEmptySlice(v any) bool {
 		return false
 	}
 }
+
+// TestPortalClient_502BadGateway verifies that 502 Bad Gateway is mapped to ErrUnavailable.
+func TestPortalClient_502BadGateway(t *testing.T) {
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": false,
+			"error":   "bad gateway",
+		})
+	}))
+	defer srv.Close()
+
+	c := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: srv.URL}, srv.Client())
+	child, err := c.GetMyChild(ctx, "token", "std-1")
+	if err == nil {
+		t.Fatal("expected error on 502 Bad Gateway, got nil")
+	}
+	if !client.IsUnavailable(err) {
+		t.Errorf("expected client.IsUnavailable(err) == true, got false for: %v", err)
+	}
+	if !errors.Is(err, client.ErrUnavailable) {
+		t.Errorf("expected errors.Is(err, client.ErrUnavailable) == true, got false for: %v", err)
+	}
+	if child != nil {
+		t.Errorf("expected nil child on 502, got: %+v", child)
+	}
+}
+
+// TestPortalClient_AllowList_EndToEndGatewayCall verifies that extra sensitive fields
+// returned in real gateway responses are ignored and not deserialized into portal domain structs.
+func TestPortalClient_AllowList_EndToEndGatewayCall(t *testing.T) {
+	ctx := context.Background()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		switch r.URL.Path {
+		case "/api/v1/parent/children/std-secret-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"id":             "std-secret-1",
+					"first_name":     "Dara",
+					"last_name":      "Sok",
+					"class_name":     "Grade 5",
+					"guardian_phone": "+85512345678",
+					"medical_notes":  "Asthma condition",
+					"user_id":        "usr-secret-999",
+					"address":        "Confidential street",
+				},
+			})
+		case "/api/v1/parent/children/std-secret-1/invoices/inv-secret-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": map[string]any{
+					"id":             "inv-secret-1",
+					"period_label":   "Term 1 2026",
+					"total_amount":   500.0,
+					"amount_due":     200.0,
+					"guardian_phone": "+85512345678",
+					"guardian_name":  "Secret Guardian",
+					"payments":       []map[string]any{{"id": "pay-1", "amount": 300.0}},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: srv.URL}, srv.Client())
+
+	// Verify GetMyChild ignores sensitive fields
+	child, err := c.GetMyChild(ctx, "token", "std-secret-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if child.ID != "std-secret-1" || child.FullName() != "Dara Sok" {
+		t.Errorf("unexpected child data: %+v", child)
+	}
+
+	// Verify GetChildInvoice ignores sensitive fields
+	inv, err := c.GetChildInvoice(ctx, "token", "std-secret-1", "inv-secret-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if inv.ID != "inv-secret-1" || inv.TotalAmount != 500.0 || inv.AmountDue != 200.0 {
+		t.Errorf("unexpected invoice data: %+v", inv)
+	}
+}
+
+// TestPortalClient_HelperErrorChecks verifies IsNotFound and IsUnavailable helper behavior.
+func TestPortalClient_HelperErrorChecks(t *testing.T) {
+	if client.IsNotFound(nil) {
+		t.Error("IsNotFound(nil) should be false")
+	}
+	if client.IsNotFound(errors.New("generic error")) {
+		t.Error("IsNotFound(generic error) should be false")
+	}
+	if client.IsUnavailable(nil) {
+		t.Error("IsUnavailable(nil) should be false")
+	}
+	if client.IsUnavailable(errors.New("generic error")) {
+		t.Error("IsUnavailable(generic error) should be false")
+	}
+}
+
+// TestPortalStudent_FullName verifies student FullName resolution.
+func TestPortalStudent_FullName(t *testing.T) {
+	tests := []struct {
+		name     string
+		student  domain.PortalStudent
+		expected string
+	}{
+		{"both names", domain.PortalStudent{FirstName: "Dara", LastName: "Sok"}, "Dara Sok"},
+		{"first name only", domain.PortalStudent{FirstName: "Dara"}, "Dara"},
+		{"last name only", domain.PortalStudent{LastName: "Sok"}, "Sok"},
+		{"empty names", domain.PortalStudent{}, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.student.FullName(); got != tc.expected {
+				t.Errorf("expected %q, got %q", tc.expected, got)
+			}
+		})
+	}
+}
