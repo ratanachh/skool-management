@@ -610,8 +610,16 @@ func (h *PageHandler) submitStep4(
 		return Render(c, admin.Onboarding(req.page, data))
 	}
 
-	// Action is finish: send step 5 only (AC4, B1)
-	// Earlier users are NOT re-sent, preventing duplicate creation
+	// Action is finish: send step 4 first, then step 5 (domain.OnboardingStepFinished).
+	// This satisfies the backend state machine (internal/tenant/domain/tenant.go AdvanceOnboarding)
+	// where step 5 is only reachable from step 4 (StepAdminCredentials).
+	// Earlier users are NOT re-sent, preventing duplicate creation.
+	if _, err := h.client.CompleteOnboardingStep(ctx, req.token, tenantID, domain.OnboardingStepUsers); err != nil {
+		data.FormToken = formtoken.Issue(userID, formName, tenantID)
+		data.Error = formatFormError(lang, err)
+		return Render(c, admin.Onboarding(req.page, data))
+	}
+
 	updatedSchool, err := h.client.CompleteOnboardingStep(ctx, req.token, tenantID, domain.OnboardingStepFinished)
 	if err != nil {
 		data.FormToken = formtoken.Issue(userID, formName, tenantID)

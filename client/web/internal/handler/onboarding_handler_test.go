@@ -20,17 +20,18 @@ import (
 )
 
 type onboardingFakeGateway struct {
-	mu           sync.Mutex
-	calls        []string
-	schoolStep   int
-	schoolStatus string
-	classes      []domain.GradeClass
-	sections     []domain.Section
-	terms        []domain.AcademicTerm
-	failMethod   string
-	failPath     string
-	failStatus   int
-	failMessage  string
+	mu              sync.Mutex
+	calls           []string
+	onboardingSteps []int
+	schoolStep      int
+	schoolStatus    string
+	classes         []domain.GradeClass
+	sections        []domain.Section
+	terms           []domain.AcademicTerm
+	failMethod      string
+	failPath        string
+	failStatus      int
+	failMessage     string
 }
 
 func newOnboardingFakeGateway() *onboardingFakeGateway {
@@ -56,6 +57,14 @@ func (g *onboardingFakeGateway) callCount(prefix string) int {
 		}
 	}
 	return count
+}
+
+func (g *onboardingFakeGateway) getOnboardingSteps() []int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	copied := make([]int, len(g.onboardingSteps))
+	copy(copied, g.onboardingSteps)
+	return copied
 }
 
 func (g *onboardingFakeGateway) hasCall(callKey string) bool {
@@ -139,20 +148,39 @@ func (g *onboardingFakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 		var req domain.CompleteOnboardingStepRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		g.mu.Lock()
-		g.schoolStep = req.Step
-		if req.Step == 5 {
-			g.schoolStatus = "ACTIVE"
+		g.onboardingSteps = append(g.onboardingSteps, req.Step)
+		// Enforce INC1-07 order rule:
+		// - step <= current is no-op (leaves stored step unchanged)
+		// - step != current + 1 returns 400 ErrOnboardingStepOutOfOrder
+		// - step == current + 1 advances step; step 5 moves status to ACTIVE
+		if req.Step <= g.schoolStep {
+			// no-op: re-saving at or below current step leaves stored step unchanged
+		} else if req.Step != g.schoolStep+1 {
+			g.mu.Unlock()
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": false,
+				"error":   "complete the previous onboarding step first",
+			})
+			return
+		} else {
+			g.schoolStep = req.Step
+			if req.Step == 5 {
+				g.schoolStatus = "ACTIVE"
+			}
 		}
-		newStatus := g.schoolStatus
+		curStep := g.schoolStep
+		curStatus := g.schoolStatus
 		g.mu.Unlock()
+
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"success": true,
 			"data": domain.SchoolTenant{
 				ID:             "tenant-1",
 				Name:           "Riverside Academy",
-				Status:         newStatus,
-				OnboardingStep: req.Step,
+				Status:         curStatus,
+				OnboardingStep: curStep,
 			},
 		})
 
@@ -677,16 +705,75 @@ func TestAdminOnboarding_Step4_FinishSetup_OnlyOnLastStep(t *testing.T) {
 		t.Fatalf("expected 200, got %d", resp.StatusCode)
 	}
 
-	// 1. CompleteOnboardingStep(5) was sent
-	if gw.callCount("POST /api/v1/tenants/") == 0 {
-		t.Error("expected CompleteOnboardingStep(5) call")
+	// 1. Assert step 4 then step 5 were sent in order
+	steps := gw.getOnboardingSteps()
+	if len(steps) != 2 || steps[0] != 4 || steps[1] != 5 {
+		t.Errorf("expected onboarding steps [4, 5] sent in order, got: %v", steps)
 	}
-	// 2. Response shows ACTIVE status badge and ready message
+
+	// 2. School step is 5 and status becomes ACTIVE
+	if gw.schoolStep != 5 {
+		t.Errorf("expected schoolStep to be 5, got %d", gw.schoolStep)
+	}
+	if gw.schoolStatus != "ACTIVE" {
+		t.Errorf("expected schoolStatus to be ACTIVE, got %s", gw.schoolStatus)
+	}
+
+	// 3. Response shows ACTIVE status badge and ready message
 	if !strings.Contains(body, "ACTIVE") {
 		t.Error("expected ACTIVE status badge on finish")
 	}
 	if !strings.Contains(body, "Your school is ready") {
 		t.Error("expected ready message")
+	}
+}
+
+// TestAdminOnboarding_Step4_Finish_SendsStep4ThenStep5_StatusActive directly verifies
+// the state machine requirement from INC1-07: starting at schoolStep = 3, clicking Finish
+// must send step 4 first, then step 5, and the school status becomes ACTIVE.
+func TestAdminOnboarding_Step4_Finish_SendsStep4ThenStep5_StatusActive(t *testing.T) {
+	gw := newOnboardingFakeGateway()
+	gw.schoolStep = 3 // Starting at schoolStep = 3
+	app := setupOnboardingTestApp(t, gw)
+
+	tok := formtoken.Issue(testUserID, "onboarding.step.4", testTenantID)
+	form := url.Values{
+		"form_token": {tok},
+		"step":       {"4"},
+		"action":     {"finish"},
+	}
+
+	resp, body := doOnboardingRequest(t, app, http.MethodPost, "/admin/onboarding", form)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	// Assert step 4 then step 5 are sent in order
+	steps := gw.getOnboardingSteps()
+	if len(steps) != 2 {
+		t.Fatalf("expected exactly 2 CompleteOnboardingStep calls, got %d: %v", len(steps), steps)
+	}
+	if steps[0] != 4 {
+		t.Errorf("expected first step call to be 4, got %d", steps[0])
+	}
+	if steps[1] != 5 {
+		t.Errorf("expected second step call to be 5, got %d", steps[1])
+	}
+
+	// Assert school status becomes ACTIVE and school step is 5
+	if gw.schoolStatus != "ACTIVE" {
+		t.Errorf("expected school status to become ACTIVE, got %q", gw.schoolStatus)
+	}
+	if gw.schoolStep != 5 {
+		t.Errorf("expected final schoolStep to be 5, got %d", gw.schoolStep)
+	}
+
+	// Assert completion view rendered
+	if !strings.Contains(body, "ACTIVE") {
+		t.Error("expected body to contain ACTIVE status badge")
+	}
+	if !strings.Contains(body, "Your school is ready") {
+		t.Error("expected body to contain 'Your school is ready'")
 	}
 }
 
