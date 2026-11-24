@@ -139,6 +139,65 @@ func (a *Assignment) Validate() error {
 	return nil
 }
 
+// IsPublished reports whether the assignment is visible on the Student & Parent Portal.
+func (a *Assignment) IsPublished() bool {
+	return a != nil && a.Status == AssignmentStatusPublished
+}
+
+// PortalAssignment is the allow-listed view of an assignment on the Student & Parent Portal. It
+// omits school, class, section and teacher identifiers, the description, attachment and the
+// submission count, so new Assignment fields never reach a portal client. ID is kept because the
+// portal opens one assignment through /student/homework/:assignmentId/submission.
+type PortalAssignment struct {
+	ID        string           `json:"id"`
+	SubjectID string           `json:"subject_id"`
+	Title     string           `json:"title"`
+	DueDate   time.Time        `json:"due_date"`
+	Status    AssignmentStatus `json:"status"`
+}
+
+// PortalHomeworkSubmission is the allow-listed view of the caller's own submission: its status,
+// grade and feedback. It omits the submission and student identifiers, the grader and the content.
+type PortalHomeworkSubmission struct {
+	Status        SubmissionStatus `json:"status"`
+	SubmittedAt   time.Time        `json:"submitted_at"`
+	MarksObtained *float64         `json:"marks_obtained,omitempty"`
+	MaxMarks      float64          `json:"max_marks,omitempty"`
+	Feedback      string           `json:"feedback,omitempty"`
+	GradedAt      *time.Time       `json:"graded_at,omitempty"`
+}
+
+// PortalHomeworkItem pairs a portal assignment with the caller's own submission, if any.
+type PortalHomeworkItem struct {
+	Assignment PortalAssignment          `json:"assignment"`
+	Submission *PortalHomeworkSubmission `json:"submission,omitempty"`
+}
+
+// NewPortalHomeworkItem copies the portal-visible fields of an assignment and of the student's
+// own submission (nil when the student has not submitted).
+func NewPortalHomeworkItem(a *Assignment, sub *AssignmentSubmission) PortalHomeworkItem {
+	item := PortalHomeworkItem{
+		Assignment: PortalAssignment{
+			ID:        a.ID,
+			SubjectID: a.SubjectID,
+			Title:     a.Title,
+			DueDate:   a.DueDate,
+			Status:    a.Status,
+		},
+	}
+	if sub != nil {
+		item.Submission = &PortalHomeworkSubmission{
+			Status:        sub.Status,
+			SubmittedAt:   sub.SubmittedAt,
+			MarksObtained: sub.MarksObtained,
+			MaxMarks:      sub.MaxMarks,
+			Feedback:      sub.Feedback,
+			GradedAt:      sub.GradedAt,
+		}
+	}
+	return item
+}
+
 // AssignmentSubmission represents a student's submitted coursework
 type AssignmentSubmission struct {
 	ID                string           `json:"id"`

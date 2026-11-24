@@ -8922,7 +8922,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views homework assigned to a linked child's class/section, merged with submission status",
+                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -8940,19 +8940,6 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
                         "description": "Subject ID",
                         "name": "subject_id",
                         "in": "query"
@@ -8962,11 +8949,38 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12675,7 +12689,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists homework assigned to the authenticated STUDENT's class/section, merged with their own submission status",
+                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -12684,19 +12698,6 @@ const docTemplate = `{
                 ],
                 "summary": "List my assigned homework",
                 "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
                     {
                         "type": "string",
                         "description": "Subject ID",
@@ -12708,11 +12709,38 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -15710,6 +15738,26 @@ const docTemplate = `{
                 }
             }
         },
+        "domain.PortalAssignment": {
+            "type": "object",
+            "properties": {
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AssignmentStatus"
+                },
+                "subject_id": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "domain.PortalExam": {
             "type": "object",
             "properties": {
@@ -15735,6 +15783,40 @@ const docTemplate = `{
                     "$ref": "#/definitions/domain.ExamStatus"
                 },
                 "term_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalHomeworkItem": {
+            "type": "object",
+            "properties": {
+                "assignment": {
+                    "$ref": "#/definitions/domain.PortalAssignment"
+                },
+                "submission": {
+                    "$ref": "#/definitions/domain.PortalHomeworkSubmission"
+                }
+            }
+        },
+        "domain.PortalHomeworkSubmission": {
+            "type": "object",
+            "properties": {
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submitted_at": {
                     "type": "string"
                 }
             }
@@ -16345,6 +16427,19 @@ const docTemplate = `{
                 "SubjectTypeElective",
                 "SubjectTypeExtraCurricular",
                 "SubjectTypeLanguage"
+            ]
+        },
+        "domain.SubmissionStatus": {
+            "type": "string",
+            "enum": [
+                "SUBMITTED",
+                "GRADED",
+                "LATE"
+            ],
+            "x-enum-varnames": [
+                "SubmissionStatusSubmitted",
+                "SubmissionStatusGraded",
+                "SubmissionStatusLate"
             ]
         },
         "domain.SubscriptionDefaultsConfig": {

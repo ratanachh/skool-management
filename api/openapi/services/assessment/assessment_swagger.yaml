@@ -102,6 +102,19 @@ definitions:
       min_score:
         type: number
     type: object
+  domain.PortalAssignment:
+    properties:
+      due_date:
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/domain.AssignmentStatus'
+      subject_id:
+        type: string
+      title:
+        type: string
+    type: object
   domain.PortalExam:
     properties:
       academic_year_id:
@@ -119,6 +132,28 @@ definitions:
       status:
         $ref: '#/definitions/domain.ExamStatus'
       term_id:
+        type: string
+    type: object
+  domain.PortalHomeworkItem:
+    properties:
+      assignment:
+        $ref: '#/definitions/domain.PortalAssignment'
+      submission:
+        $ref: '#/definitions/domain.PortalHomeworkSubmission'
+    type: object
+  domain.PortalHomeworkSubmission:
+    properties:
+      feedback:
+        type: string
+      graded_at:
+        type: string
+      marks_obtained:
+        type: number
+      max_marks:
+        type: number
+      status:
+        $ref: '#/definitions/domain.SubmissionStatus'
+      submitted_at:
         type: string
     type: object
   domain.ScaleType:
@@ -150,6 +185,16 @@ definitions:
       total:
         $ref: '#/definitions/domain.AttendanceSummary'
     type: object
+  domain.SubmissionStatus:
+    enum:
+    - SUBMITTED
+    - GRADED
+    - LATE
+    type: string
+    x-enum-varnames:
+    - SubmissionStatusSubmitted
+    - SubmissionStatusGraded
+    - SubmissionStatusLate
   response.APIResponse:
     properties:
       data: {}
@@ -1383,22 +1428,14 @@ paths:
       - parent-portal
   /parent/children/{studentId}/homework:
     get:
-      description: Guardian views homework assigned to a linked child's class/section,
-        merged with submission status
+      description: Guardian lists the PUBLISHED homework of a linked child's own class
+        and section (resolved from the enrolment record), each with the child's submission
+        status, grade and feedback. Always an array; empty when the child has no class.
       parameters:
       - description: Student ID
         in: path
         name: studentId
         required: true
-        type: string
-      - description: Class ID
-        in: query
-        name: class_id
-        required: true
-        type: string
-      - description: Section ID
-        in: query
-        name: section_id
         type: string
       - description: Subject ID
         in: query
@@ -1410,9 +1447,24 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalHomeworkItem'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -1599,18 +1651,11 @@ paths:
       - student-portal
   /student/homework:
     get:
-      description: Lists homework assigned to the authenticated STUDENT's class/section,
-        merged with their own submission status
+      description: Lists the PUBLISHED homework of the authenticated STUDENT's own
+        class and section (resolved from the enrolment record), each with the student's
+        own submission status, grade and feedback. Always an array; empty when the
+        student has no class.
       parameters:
-      - description: Class ID
-        in: query
-        name: class_id
-        required: true
-        type: string
-      - description: Section ID
-        in: query
-        name: section_id
-        type: string
       - description: Subject ID
         in: query
         name: subject_id
@@ -1621,9 +1666,24 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalHomeworkItem'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":

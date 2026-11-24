@@ -84,14 +84,24 @@ var errStudentNotFound = apperr.New("student not found")
 // the access check. ErrUnavailable becomes 503; any other failure means the student is not in
 // this school and becomes 404.
 func (h *PortalHTTPHandler) studentClassID(ctx context.Context, schoolID string, studentID string) (string, int, error) {
+	student, status, err := h.studentEnrolment(ctx, schoolID, studentID)
+	if err != nil {
+		return "", status, err
+	}
+	return student.ClassID, 0, nil
+}
+
+// studentEnrolment returns the student's member-service record (current class and section) in the
+// caller's school, with the same status mapping as studentClassID.
+func (h *PortalHTTPHandler) studentEnrolment(ctx context.Context, schoolID string, studentID string) (*memberclient.Student, int, error) {
 	student, err := h.memberClient.GetStudent(ctx, schoolID, studentID)
 	if err != nil {
 		if errors.Is(err, memberclient.ErrUnavailable) {
-			return "", fiber.StatusServiceUnavailable, err
+			return nil, fiber.StatusServiceUnavailable, err
 		}
-		return "", fiber.StatusNotFound, errStudentNotFound
+		return nil, fiber.StatusNotFound, errStudentNotFound
 	}
-	return student.ClassID, 0, nil
+	return student, 0, nil
 }
 
 // ensureExamVisible resolves the student's class and returns a non-zero status unless the exam is
@@ -190,15 +200,15 @@ func (h *PortalHTTPHandler) respondAttendance(c *fiber.Ctx, ctx context.Context,
 
 // ListMyHomework godoc
 // @Summary      List my assigned homework
-// @Description  Lists homework assigned to the authenticated STUDENT's class/section, merged with their own submission status
+// @Description  Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.
 // @Tags         student-portal
 // @Produce      json
-// @Param        class_id query string true "Class ID"
-// @Param        section_id query string false "Section ID"
 // @Param        subject_id query string false "Subject ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=[]domain.PortalHomeworkItem}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/homework [get]
@@ -216,16 +226,16 @@ func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 
 // ListChildHomework godoc
 // @Summary      List a child's assigned homework
-// @Description  Guardian views homework assigned to a linked child's class/section, merged with submission status
+// @Description  Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
-// @Param        class_id query string true "Class ID"
-// @Param        section_id query string false "Section ID"
 // @Param        subject_id query string false "Subject ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=[]domain.PortalHomeworkItem}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/homework [get]
@@ -242,12 +252,11 @@ func (h *PortalHTTPHandler) ListChildHomework(c *fiber.Ctx) error {
 }
 
 func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, schoolID string, studentID string) error {
-	classID := c.Query("class_id")
-	if classID == "" {
-		return response.Error(c, fiber.StatusBadRequest, "class_id is required")
+	student, status, err := h.studentEnrolment(ctx, schoolID, studentID)
+	if err != nil {
+		return response.FromError(c, status, err)
 	}
-
-	items, err := h.portalSvc.ListStudentHomework(ctx, schoolID, studentID, classID, c.Query("section_id"), c.Query("subject_id"))
+	items, err := h.portalSvc.ListStudentHomework(ctx, schoolID, studentID, student.ClassID, student.SectionID, c.Query("subject_id"))
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
