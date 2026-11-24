@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/pkg/internalhttp"
 	"github.com/ratanachh/skool-management/pkg/mailer"
@@ -14,6 +15,11 @@ import (
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
+
+// generousTimeouts replaces the client's production deadlines (2 s per attempt, 5 s in all) in tests
+// whose server answers at once. Under a full -race run the CPU is shared by every package, and a local
+// httptest round trip can take seconds to be scheduled; that is load, not the behaviour under test.
+var generousTimeouts = internalhttp.WithTimeouts(30*time.Second, 60*time.Second)
 
 func TestGetSMTP(t *testing.T) {
 	const body = `{"success":true,"data":{"host":"smtp.x.io","port":587,"username":"u","password":"p","from_email":"a@x.io","from_name":"X","encryption":"TLS","is_enabled":true}}`
@@ -30,7 +36,7 @@ func TestGetSMTP(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	got, err := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service")).GetSMTP(context.Background())
+	got, err := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service"), generousTimeouts).GetSMTP(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +59,7 @@ func TestGetTenantSMTP_SignsTheSchoolIntoTheToken(t *testing.T) {
 		_, _ = w.Write([]byte(`{"success":true,"data":{"host":"h","is_enabled":false}}`))
 	}))
 	defer srv.Close()
-	client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("notification-service"))
+	client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("notification-service"), generousTimeouts)
 
 	tests := []struct{ tenantID, want string }{
 		{"tenant-a", "tenant-a"},
@@ -86,7 +92,7 @@ func TestGetSMTP_Failures(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer srv.Close()
-			client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service"), internalhttp.WithRetryDelays())
+			client := platformclient.NewClient(srv.URL, servicetokentest.ServiceSigner("auth-service"), generousTimeouts, internalhttp.WithRetryDelays())
 			if got, err := client.GetSMTP(context.Background()); err == nil {
 				t.Errorf("got %+v, want an error", got)
 			}
