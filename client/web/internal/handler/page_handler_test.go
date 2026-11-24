@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,7 +19,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 )
 
 func makeHandlerTestJWT(role, username, fullName string, school ...string) string {
@@ -41,22 +41,243 @@ func makeHandlerTestJWT(role, username, fullName string, school ...string) strin
 	return fmt.Sprintf("%s.%s.%s", header, payload, sig)
 }
 
-func setupTestApp() *fiber.App {
+var (
+	testTenantOverridesMu sync.Mutex
+	testTenantOverrides   = map[string]domain.TenantSettingsOverrides{}
+
+	testPlatformSettingsMu sync.Mutex
+	testPlatformSettings   = domain.PlatformSettings{
+		General: domain.GeneralConfig{
+			PlatformName: "Skool Management Cloud",
+			SupportEmail: "admin@skool.com",
+		},
+		Localization: domain.LocalizationConfig{
+			DefaultTimezone:    "Asia/Phnom_Penh",
+			DefaultCurrency:    "USD",
+			DateFormat:         "YYYY-MM-DD",
+			DefaultLanguage:    "en",
+			SupportedLanguages: []string{"en", "km"},
+		},
+	}
+)
+
+func pageTestGateway(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case strings.Contains(r.URL.Path, "/platform/tenants/") && strings.Contains(r.URL.Path, "/settings"):
+		_, rest, _ := strings.Cut(r.URL.Path, "/platform/tenants/")
+		parts := strings.Split(rest, "/")
+		tenantID := parts[0]
+
+		testTenantOverridesMu.Lock()
+		ov := testTenantOverrides[tenantID]
+		switch {
+		case r.Method == http.MethodPut:
+			var update domain.TenantSettingsOverrides
+			_ = json.NewDecoder(r.Body).Decode(&update)
+			if update.FeatureFlags != nil {
+				ov.FeatureFlags = update.FeatureFlags
+			}
+			if update.Security != nil {
+				ov.Security = update.Security
+			}
+			if update.SMTP != nil {
+				ov.SMTP = update.SMTP
+			}
+			if update.SMS != nil {
+				ov.SMS = update.SMS
+			}
+		case r.Method == http.MethodDelete && len(parts) >= 3:
+			switch parts[2] {
+			case "feature_flags":
+				ov.FeatureFlags = nil
+			case "security":
+				ov.Security = nil
+			case "smtp":
+				ov.SMTP = nil
+			case "sms":
+				ov.SMS = nil
+			}
+		}
+		testTenantOverrides[tenantID] = ov
+		testTenantOverridesMu.Unlock()
+
+		global := domain.TenantSettingsOverrides{
+			FeatureFlags: map[string]bool{
+				"enable_khqr_payments":  true,
+				"enable_sms_broadcasts": true,
+			},
+			Security: &domain.SecurityPolicyConfig{
+				MinPasswordLength: 8,
+			},
+			SMTP: &domain.SMTPConfig{
+				Host: "global.smtp.org",
+				Port: 587,
+			},
+			SMS: &domain.SMSConfig{
+				Provider: "twilio",
+			},
+		}
+		effective := global
+		effective.FeatureFlags = map[string]bool{}
+		for k, v := range global.FeatureFlags {
+			effective.FeatureFlags[k] = v
+		}
+		for k, v := range ov.FeatureFlags {
+			effective.FeatureFlags[k] = v
+		}
+		if ov.Security != nil {
+			effective.Security = ov.Security
+		}
+		if ov.SMTP != nil {
+			effective.SMTP = ov.SMTP
+		}
+		if ov.SMS != nil {
+			effective.SMS = ov.SMS
+		}
+
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": domain.TenantSettingsView{
+				Overrides: ov,
+				Global:    global,
+				Effective: effective,
+			},
+		})
+	case r.URL.Path == "/api/v1/platform/analytics":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": domain.PlatformDashboardData{
+				KPIs: &domain.PlatformAnalyticsKPIs{
+					TotalSchools:  10,
+					ActiveSchools: 8,
+				},
+			},
+		})
+	case r.URL.Path == "/api/v1/subscriptions":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []domain.TenantSubscription{
+				{
+					ID:         "sub-1",
+					TenantID:   "tenant-oakridge-uuid-002",
+					SchoolName: "Oakridge STEM Academy",
+					PlanTier:   "GROWTH",
+					Status:     "ACTIVE",
+				},
+			},
+		})
+	case r.URL.Path == "/api/v1/plans":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []domain.SubscriptionPlan{
+				{
+					ID:        "plan-1",
+					Tier:      "GROWTH",
+					Name:      "Growth",
+					FlatPrice: 199,
+				},
+			},
+		})
+	case r.URL.Path == "/api/v1/auth/audit-logs":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": []domain.AuditLog{
+				{
+					ID:        "log-1",
+					Username:  "admin@greenwood.edu",
+					Action:    "LOGIN",
+					IPAddress: "127.0.0.1",
+				},
+			},
+			"meta": map[string]any{"total": 1, "page": 1, "page_size": 20, "total_pages": 1},
+		})
+	case r.URL.Path == "/api/v1/tenants/me":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": domain.SchoolTenant{
+				ID:        "t1",
+				Name:      "Riverside Academy",
+				Subdomain: "riverside",
+			},
+		})
+	case strings.HasPrefix(r.URL.Path, "/api/v1/tenants"):
+		switch {
+		case r.Method == http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data": domain.SchoolTenant{
+					ID:        "tenant-riverdale-uuid",
+					Name:      "Riverdale Academy",
+					Subdomain: "riverdale",
+					Status:    "ACTIVE",
+				},
+			})
+		case r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "/status"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			_ = json.NewEncoder(w).Encode(domain.TenantListResponse{
+				Success: true,
+				Data: []domain.SchoolTenant{
+					{
+						ID:        "tenant-oakridge-uuid-002",
+						Name:      "Oakridge STEM Academy",
+						Subdomain: "oakridge",
+						Status:    "ACTIVE",
+					},
+				},
+				Meta: domain.TenantListMeta{
+					Total:    1,
+					Page:     1,
+					PageSize: 20,
+				},
+			})
+		}
+	case r.URL.Path == "/api/v1/platform/settings":
+		testPlatformSettingsMu.Lock()
+		if r.Method == http.MethodPut {
+			var update domain.UpdatePlatformSettingsDTO
+			_ = json.NewDecoder(r.Body).Decode(&update)
+			if update.General != nil {
+				testPlatformSettings.General = *update.General
+			}
+			if update.Localization != nil {
+				testPlatformSettings.Localization = *update.Localization
+			}
+		}
+		data := testPlatformSettings
+		testPlatformSettingsMu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data":    data,
+		})
+	case r.URL.Path == "/api/v1/platform/maintenance":
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data": domain.MaintenanceConfig{
+				IsActive:      true,
+				NoticeMessage: "Scheduled maintenance in progress",
+			},
+		})
+	default:
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
+	}
+}
+
+func setupTestApp(t ...*testing.T) *fiber.App {
+	srv := httptest.NewServer(http.HandlerFunc(pageTestGateway))
+	if len(t) > 0 && t[0] != nil {
+		t[0].Cleanup(srv.Close)
+	}
+	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
 	app.Use(middleware.I18n())
-	cfg := &config.Config{
-		DefaultTenant: "admin",
-		MockMode:      true,
-		MockFallback:  true,
-	}
-	// Same wiring as cmd/web: the gateway client answers from the mock API in mock mode.
-	dashHandler := handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg)))
+	dashHandler := handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, srv.Client()))
 	dashHandler.SetupRoutes(app)
 	return app
 }
 
 func TestGetDashboard_UnauthenticatedRedirectsToLogin(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	resp, err := app.Test(req)
 	if err != nil {
@@ -85,7 +306,7 @@ func TestGetDashboard_RoleRendering(t *testing.T) {
 		{"super_admin", "Super Admin"},
 	}
 
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	for _, tt := range tests {
 		t.Run(tt.role, func(t *testing.T) {
@@ -160,7 +381,7 @@ func TestDashboard_RoleSubpagesNavigationAndAuthorization(t *testing.T) {
 		{"Parent accessing teacher grading returns not found", "/teacher/grading", "parent", http.StatusNotFound, "Page Not Found"},
 	}
 
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -186,7 +407,7 @@ func TestDashboard_RoleSubpagesNavigationAndAuthorization(t *testing.T) {
 }
 
 func TestDashboard_LocalizationKhmerSupport(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	// Admin students with Khmer cookie and valid access_token
 	req := httptest.NewRequest(http.MethodGet, "/admin/students", nil)
@@ -215,7 +436,7 @@ func TestDashboard_LocalizationKhmerSupport(t *testing.T) {
 }
 
 func TestDashboard_HandlerTimeoutContext(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	// Verify handler processes with timeout safely
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -235,7 +456,7 @@ func TestDashboard_HandlerTimeoutContext(t *testing.T) {
 }
 
 func TestPageHandler_PlaintextCookieWithoutTokenIsRejected(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	// Attacker tries to forge credentials by injecting user_role=admin cookie
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
@@ -292,7 +513,7 @@ func TestAdminLayout_TokenClaimsExtraction(t *testing.T) {
 }
 
 func TestTeacherLayout_TokenClaimsExtraction(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 
 	token := makeHandlerTestJWT("teacher", "charles.xavier", "Charles Xavier", "Xavier School for Gifted Youngsters")
 
@@ -564,7 +785,7 @@ func TestRequireAuth_ExpiredTokenWithoutRefreshTokenRedirectsToLogin(t *testing.
 }
 
 func TestSuperAdmin_CreateTenant(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
 	t.Run("Valid Form Submission Provisions Tenant", func(t *testing.T) {
@@ -623,7 +844,7 @@ func TestSuperAdmin_CreateTenant(t *testing.T) {
 }
 
 func TestSuperAdmin_UpdateTenantStatus(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
 	t.Run("Successful Status Toggle via PATCH Returns Updated Row Fragment", func(t *testing.T) {
@@ -664,7 +885,7 @@ func TestSuperAdmin_UpdateTenantStatus(t *testing.T) {
 }
 
 func TestSuperAdmin_TenantsTablePartial(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
 	t.Run("HTMX Partial Query Returns Filtered Table HTML", func(t *testing.T) {
@@ -689,7 +910,7 @@ func TestSuperAdmin_TenantsTablePartial(t *testing.T) {
 }
 
 func TestSuperAdmin_SettingsLifecycle(t *testing.T) {
-	app := setupTestApp()
+	app := setupTestApp(t)
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
 	t.Run("GET /superadmin/settings renders tab navigation and config sections", func(t *testing.T) {

@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -197,11 +196,9 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	if err != nil {
 		return Render(c, auth.Login(h.cfg, tenantData, 2, i18n.T(lang, "authServiceUnavailable"), lang, username))
 	}
-	defer func(Body io.ReadCloser) {
-		err := Body.Close()
-		if err != nil {
-		}
-	}(resp.Body)
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		var apiErr domain.AuthResponse
@@ -365,23 +362,4 @@ func (h *AuthHandler) PostRefresh(c *fiber.Ctx) error {
 		"success":    true,
 		"expires_in": authResp.Data.ExpiresIn,
 	})
-}
-
-// normalizeRole maps downstream IAM role identifiers (e.g. SCHOOL_ADMIN, SUPER_ADMIN)
-// into client web internal role slugs.
-func normalizeRole(rawRole string) string {
-	switch strings.ToUpper(strings.TrimSpace(rawRole)) {
-	case "SUPER_ADMIN", "SUPERADMIN":
-		return "superadmin"
-	case "SCHOOL_ADMIN", "ADMIN":
-		return "admin"
-	case "TEACHER":
-		return "teacher"
-	case "STUDENT":
-		return "student"
-	case "PARENT":
-		return "parent"
-	default:
-		return ""
-	}
 }

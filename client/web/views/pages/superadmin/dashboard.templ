@@ -11,12 +11,38 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// LoadErrors marks the sections of a super admin page whose gateway call failed. A failed
+// section renders the shared error state; it never shows zeros or sample data instead.
+type LoadErrors struct {
+	Stats bool // stat tiles
+	List  bool // the page's main list (activities, audit logs, subscriptions)
+	Plans bool // the plan catalog (subscriptions page)
+}
+
+// statUnavailable is the value a stat tile shows when its data could not be loaded.
+const statUnavailable = "—"
+
+// loadErrorState is the shared, localized message for a section that could not be loaded.
+templ loadErrorState(lang string) {
+	<div class="py-10 text-center text-xs text-rose-300" data-state="error">
+		{ i18n.T(lang, "common.error.generic") }
+	</div>
+}
+
+// emptyState is a list's own localized "nothing here yet" message.
+templ emptyState(lang string, messageKey string) {
+	<div class="py-10 text-center text-zinc-500 text-xs" data-state="empty">
+		{ i18n.T(lang, messageKey) }
+	</div>
+}
+
 templ Dashboard(
 	lang string,
 	data domain.PlatformDashboardData,
 	tenants []domain.SchoolTenant,
 	clusterHealth []domain.ClusterServiceStatus,
 	activities domain.PlatformActivitiesData,
+	loadErrs LoadErrors,
 	user navigation.UserInfo,
 	schoolName ...string,
 ) {
@@ -80,6 +106,12 @@ templ Dashboard(
 
 		// Stat 4: System Health & Uptime
 		overallHealth, overallSubtext := clusterOverallStatus(clusterHealth)
+
+		// Students and users come only from the analytics call: on failure show a dash, never 0.
+		if loadErrs.Stats {
+			studentsMetric, studentsSubtext = statUnavailable, i18n.T(lang, "common.error.generic")
+			usersMetric, usersSubtext = statUnavailable, i18n.T(lang, "common.error.generic")
+		}
 	}}
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemOverview"), "overview", lang, user, schoolName...) {
 		<script>
@@ -201,11 +233,11 @@ templ Dashboard(
 			</div>
 		</div>
 		<!-- Live Platform Activity Events Feed with HTMX Pagination -->
-		@ActivityFeedSection(activities, lang)
+		@ActivityFeedSection(activities, lang, loadErrs.List)
 	}
 }
 
-templ ActivityFeedSection(activities domain.PlatformActivitiesData, lang string) {
+templ ActivityFeedSection(activities domain.PlatformActivitiesData, lang string, loadFailed bool) {
 	@ui.Card("Live Platform Activity Feed", "Real-time administrative operations and school tenant lifecycle events") {
 		<div class="space-y-4">
 			<!-- Header status & loading indicator -->
@@ -213,9 +245,11 @@ templ ActivityFeedSection(activities domain.PlatformActivitiesData, lang string)
 				<div class="flex items-center gap-2.5">
 					<div class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0"></div>
 					<span class="text-xs font-semibold text-zinc-300 uppercase tracking-wider">Audit & Operations Stream</span>
-					<span class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/5 text-zinc-400">
-						{ fmt.Sprintf("%d Total Events", activities.Total) }
-					</span>
+					if !loadFailed {
+						<span class="text-[11px] font-mono px-2 py-0.5 rounded-md bg-white/5 text-zinc-400">
+							{ fmt.Sprintf("%d Total Events", activities.Total) }
+						</span>
+					}
 				</div>
 				<!-- HTMX Activity Spinner -->
 				<div
@@ -240,17 +274,17 @@ templ ActivityFeedSection(activities domain.PlatformActivitiesData, lang string)
 			</div>
 			<!-- Dynamic Container for HTMX Paginated Swap -->
 			<div id="activity-feed-container">
-				@ActivityFeedPartial(activities, lang)
+				@ActivityFeedPartial(activities, lang, loadFailed)
 			</div>
 		</div>
 	}
 }
 
-templ ActivityFeedPartial(activities domain.PlatformActivitiesData, lang string) {
-	if len(activities.Events) == 0 {
-		<div class="py-10 text-center text-zinc-500 text-xs">
-			No platform activity events recorded yet.
-		</div>
+templ ActivityFeedPartial(activities domain.PlatformActivitiesData, lang string, loadFailed bool) {
+	if loadFailed {
+		@loadErrorState(lang)
+	} else if len(activities.Events) == 0 {
+		@emptyState(lang, "superadmin.activity.empty")
 	} else {
 		<div class="divide-y divide-white/5">
 			for _, act := range activities.Events {

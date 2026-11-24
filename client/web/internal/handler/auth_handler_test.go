@@ -517,8 +517,7 @@ func TestPostLogin_OfflineFallback(t *testing.T) {
 		MockMode:      false,
 		MockFallback:  true,
 	}
-	mockHandler := mock.NewHandler(cfg)
-	gatewayClient := client.NewGatewayClient(cfg, mockHandler)
+	gatewayClient := client.NewGatewayClient(cfg, nil)
 	authHandler := handler.NewAuthHandler(cfg, gatewayClient)
 	authHandler.SetupRoutes(app)
 
@@ -537,22 +536,21 @@ func TestPostLogin_OfflineFallback(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
 	}
-	if hxRedirect := resp.Header.Get("HX-Redirect"); hxRedirect != "/" {
-		t.Fatalf("expected HX-Redirect to '/', got %q", hxRedirect)
+	// Under INC1-01 / AC3, non-GET requests must never fall back to mock data
+	if hxRedirect := resp.Header.Get("HX-Redirect"); hxRedirect != "" {
+		t.Fatalf("expected no HX-Redirect on gateway failure (POST must not fall back to mock), got %q", hxRedirect)
 	}
 
-	cookies := map[string]*http.Cookie{}
+	body, _ := io.ReadAll(resp.Body)
+	bodyStr := string(body)
+	if strings.Contains(bodyStr, "dial tcp") || strings.Contains(bodyStr, "connection refused") {
+		t.Errorf("found Go error text in body: %s", bodyStr)
+	}
+
 	for _, c := range resp.Cookies() {
-		cookies[c.Name] = c
-	}
-	if c, ok := cookies["access_token"]; !ok || c.Value == "" {
-		t.Fatalf("expected non-empty access_token cookie, got %v", c)
-	}
-	if _, ok := cookies["user_role"]; ok {
-		t.Fatalf("user_role cookie should NOT be set")
-	}
-	if c, ok := cookies["tenant_subdomain"]; ok {
-		t.Fatalf("tenant_subdomain cookie should NOT be set, got %v", c)
+		if c.Name == "access_token" && c.Value != "" {
+			t.Fatalf("access_token cookie should NOT be set on gateway failure")
+		}
 	}
 }
 

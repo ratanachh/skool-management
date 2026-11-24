@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
@@ -175,6 +177,18 @@ var SeedUsers = []MockUser{
 }
 
 // GetTenant returns mock branding information for a given subdomain.
+// titleCase uppercases the first rune of each space-separated word.
+func titleCase(s string) string {
+	words := strings.Fields(s)
+	for i, w := range words {
+		r, size := utf8.DecodeRuneInString(w)
+		if r != utf8.RuneError {
+			words[i] = string(unicode.ToUpper(r)) + w[size:]
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 func GetTenant(subdomain string, defaultTenant, defaultLogo, defaultColor string) *domain.TenantData {
 	sub := strings.TrimSpace(strings.ToLower(subdomain))
 	if sub == "" || sub == defaultTenant {
@@ -186,7 +200,7 @@ func GetTenant(subdomain string, defaultTenant, defaultLogo, defaultColor string
 	}
 
 	// Dynamically generate branding for arbitrary school subdomains in dev
-	titleName := strings.Title(strings.ReplaceAll(sub, "-", " ")) + " School"
+	titleName := titleCase(strings.ReplaceAll(sub, "-", " ")) + " School"
 	return &domain.TenantData{
 		TenantID:      fmt.Sprintf("mock-tenant-%s-uuid", sub),
 		Subdomain:     sub,
@@ -269,7 +283,7 @@ func Authenticate(username, password, subdomain, tenantID string) (*domain.AuthR
 		return makeAuthResponse(username, username+"@skool.app", "Mock Student", "STUDENT", tid, sub, []string{"student"}), nil
 	default:
 		// Default to student for arbitrary accounts in mock dev mode
-		return makeAuthResponse(username, username+"@skool.app", strings.Title(username), "STUDENT", tid, sub, []string{"student"}), nil
+		return makeAuthResponse(username, username+"@skool.app", titleCase(username), "STUDENT", tid, sub, []string{"student"}), nil
 	}
 }
 

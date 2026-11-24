@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// Classes shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
 func Classes(lang string, userName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -48,31 +49,7 @@ func Classes(lang string, userName ...string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6\"><!-- Class 1 --><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 relative overflow-hidden group hover:border-white/10 transition-colors shadow-lg\"><div class=\"flex items-start justify-between gap-4 mb-4\"><div><span class=\"text-xs font-bold text-emerald-400 tracking-wider uppercase\">PHY-301</span><h3 class=\"text-lg font-bold text-white mt-1\">Advanced Physics 101</h3><p class=\"text-xs text-zinc-400 mt-0.5\">Section A • Room 402</p></div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge(i18n.T(lang, "common.active"), "success").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"py-4 border-y border-white/5 space-y-2 text-xs text-zinc-300\"><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Enrolled Students:</span> <span class=\"font-bold text-white\">24 students</span></div><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Schedule:</span> <span>Mon, Wed, Fri (09:00 - 10:30)</span></div></div><div class=\"mt-4 flex items-center justify-between gap-3\"><a href=\"/teacher/attendance\" class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-lg transition-colors\">Attendance</a> <a href=\"/teacher/grading\" class=\"px-3 py-1.5 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 text-xs font-semibold rounded-lg transition-colors\">Grade Submissions</a></div></div><!-- Class 2 --><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 relative overflow-hidden group hover:border-white/10 transition-colors shadow-lg\"><div class=\"flex items-start justify-between gap-4 mb-4\"><div><span class=\"text-xs font-bold text-blue-400 tracking-wider uppercase\">PHY-102</span><h3 class=\"text-lg font-bold text-white mt-1\">Intro to Mechanics</h3><p class=\"text-xs text-zinc-400 mt-0.5\">Section B • Room 405</p></div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge(i18n.T(lang, "common.active"), "success").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div><div class=\"py-4 border-y border-white/5 space-y-2 text-xs text-zinc-300\"><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Enrolled Students:</span> <span class=\"font-bold text-white\">30 students</span></div><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Schedule:</span> <span>Tue, Thu (11:30 - 01:00)</span></div></div><div class=\"mt-4 flex items-center justify-between gap-3\"><a href=\"/teacher/attendance\" class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-lg transition-colors\">Attendance</a> <a href=\"/teacher/grading\" class=\"px-3 py-1.5 bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 text-xs font-semibold rounded-lg transition-colors\">Grade Submissions</a></div></div><!-- Class 3 --><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 relative overflow-hidden group hover:border-white/10 transition-colors shadow-lg\"><div class=\"flex items-start justify-between gap-4 mb-4\"><div><span class=\"text-xs font-bold text-purple-400 tracking-wider uppercase\">LAB-201</span><h3 class=\"text-lg font-bold text-white mt-1\">Lab: Thermodynamics</h3><p class=\"text-xs text-zinc-400 mt-0.5\">Section C • Science Lab B</p></div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge(i18n.T(lang, "common.active"), "success").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</div><div class=\"py-4 border-y border-white/5 space-y-2 text-xs text-zinc-300\"><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Enrolled Students:</span> <span class=\"font-bold text-white\">15 students</span></div><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Schedule:</span> <span>Wed (02:00 - 04:30)</span></div></div><div class=\"mt-4 flex items-center justify-between gap-3\"><a href=\"/teacher/attendance\" class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-lg transition-colors\">Attendance</a> <a href=\"/teacher/grading\" class=\"px-3 py-1.5 bg-purple-600/20 text-purple-400 hover:bg-purple-600/30 text-xs font-semibold rounded-lg transition-colors\">Grade Submissions</a></div></div></div>")
+			templ_7745c5c3_Err = ui.NotAvailable(lang, "teacher.notAvailable.classes").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -16,7 +16,6 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
@@ -35,14 +34,19 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 		token = c.Cookies("access_token")
 	}
 
+	var loadErrs superadmin.LoadErrors
+
 	// 1. Fetch live platform analytics KPIs and activities from API
 	var analyticsData domain.PlatformDashboardData
 	if h.client != nil {
 		if data, err := h.client.GetPlatformAnalytics(ctx, token); err == nil && data != nil {
 			analyticsData = *data
 		} else if err != nil {
-			log.Printf("[superadmin] fetch platform analytics API: %v (falling back to local aggregation)", err)
+			log.Printf("[superadmin] fetch platform analytics API: %v", err)
+			loadErrs.Stats = true
 		}
+	} else {
+		loadErrs.Stats = true
 	}
 
 	// 2. Fetch live cluster and microservice health probe statuses
@@ -79,10 +83,13 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 		if actData, err := h.client.GetPlatformActivities(ctx, token, 1, 5); err == nil && actData != nil {
 			activitiesData = *actData
 		} else if err != nil {
-			log.Printf("[superadmin] fetch platform activities API: %v (falling back to analytics recent activities)", err)
+			log.Printf("[superadmin] fetch platform activities API: %v", err)
+			loadErrs.List = true
 		}
+	} else {
+		loadErrs.List = true
 	}
-	if len(activitiesData.Events) == 0 && len(analyticsData.RecentActivities) > 0 {
+	if !loadErrs.List && len(activitiesData.Events) == 0 && len(analyticsData.RecentActivities) > 0 {
 		activitiesData = domain.PlatformActivitiesData{
 			Events:     analyticsData.RecentActivities,
 			Page:       1,
@@ -95,7 +102,7 @@ func (h *PageHandler) SuperAdminOverview(c *fiber.Ctx) error {
 		}
 	}
 
-	return Render(c, superadmin.Dashboard(lang, analyticsData, tenants, clusterHealth, activitiesData, user, schoolName))
+	return Render(c, superadmin.Dashboard(lang, analyticsData, tenants, clusterHealth, activitiesData, loadErrs, user, schoolName))
 }
 
 // SuperAdminActivities
@@ -128,18 +135,19 @@ func (h *PageHandler) SuperAdminActivities(c *fiber.Ctx) error {
 	}
 
 	var activitiesData domain.PlatformActivitiesData
+	loadFailed := false
 	if h.client != nil {
 		if actData, err := h.client.GetPlatformActivities(ctx, token, page, pageSize); err == nil && actData != nil {
 			activitiesData = *actData
 		} else if err != nil {
-			log.Printf("[superadmin] fetch platform activities: %v (falling back to mock)", err)
-			activitiesData = mock.GetMockPlatformActivities(page, pageSize)
+			log.Printf("[superadmin] fetch platform activities: %v", err)
+			loadFailed = true
 		}
 	} else {
-		activitiesData = mock.GetMockPlatformActivities(page, pageSize)
+		loadFailed = true
 	}
 
-	return Render(c, superadmin.ActivityFeedPartial(activitiesData, lang))
+	return Render(c, superadmin.ActivityFeedPartial(activitiesData, lang, loadFailed))
 }
 
 // SuperAdminClusterStream streams real-time cluster service health status as Server-Sent Events (SSE).
@@ -160,9 +168,9 @@ func (h *PageHandler) SuperAdminClusterStream(c *fiber.Ctx) error {
 	c.Set("X-Accel-Buffering", "no")
 
 	once := c.QueryBool("once", false)
-	notifyDone := c.Context().Done()
+	notifyDone := c.UserContext().Done()
 
-	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
+	c.Response().SetBodyStreamWriter(func(w *bufio.Writer) {
 		sendEvent := func() error {
 			var health []domain.ClusterServiceStatus
 			if h.client != nil {
@@ -358,10 +366,12 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 
 	newTenant, err := h.client.CreateTenant(ctx, token, req)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString("Failed to provision tenant: " + err.Error())
+		log.Printf("[superadmin] provision tenant failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
 	}
 	if newTenant == nil {
-		return c.Status(fiber.StatusBadGateway).SendString("Failed to provision tenant: empty response from gateway")
+		log.Printf("[superadmin] provision tenant: empty response from gateway")
+		return c.Status(fiber.StatusBadGateway).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	// For HTMX partial requests, return the new row to prepend in-place alongside OOB mobile card
@@ -402,7 +412,8 @@ func (h *PageHandler) SuperAdminUpdateTenantStatus(c *fiber.Ctx) error {
 	}
 
 	if err := h.client.UpdateTenantStatus(ctx, token, tenantID, status); err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString("Failed to update status: " + err.Error())
+		log.Printf("[superadmin] update status failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	// Re-read the tenant so the swapped-in row shows what the gateway now holds. If it can't be
@@ -450,23 +461,39 @@ func (h *PageHandler) SuperAdminSubscriptions(c *fiber.Ctx) error {
 	lang, user, schoolName := h.getAuthenticatedUser(c, "role.superadmin")
 	token := c.Cookies("access_token")
 
-	plans, _ := h.fetchSubscriptionPlans(ctx, token)
-	allSubsPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+	var loadErrs superadmin.LoadErrors
+
+	plans, errPlans := h.fetchSubscriptionPlans(ctx, token)
+	if errPlans != nil {
+		loadErrs.Plans = true
+	}
+
+	allSubsPage, errAllSubs := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
 		Page:     1,
 		PageSize: 1000,
 	})
+	if errAllSubs != nil {
+		loadErrs.Stats = true
+	}
+
 	var allSubs []domain.TenantSubscription
 	if allSubsPage != nil {
 		allSubs = allSubsPage.Subscriptions
 	}
-	stats := h.fetchSubscriptionStats(ctx, token, plans, allSubs)
+	stats := computeSubscriptionStats(plans, allSubs)
 
-	page, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
+	page, errSubs := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
 		Page:     1,
 		PageSize: 10,
 	})
+	var subPage domain.SubscriptionPage
+	if errSubs != nil {
+		loadErrs.List = true
+	} else if page != nil {
+		subPage = *page
+	}
 
-	return Render(c, superadmin.Subscriptions(lang, stats, plans, *page, user, schoolName))
+	return Render(c, superadmin.Subscriptions(lang, stats, plans, subPage, loadErrs, user, schoolName))
 }
 
 // SuperAdminSubscriptionsTable
@@ -500,11 +527,15 @@ func (h *PageHandler) SuperAdminSubscriptionsTable(c *fiber.Ctx) error {
 		Page:     page,
 		PageSize: pageSize,
 	})
+	loadFailed := false
+	var data domain.SubscriptionPage
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString("Failed to load subscriptions")
+		loadFailed = true
+	} else if subPage != nil {
+		data = *subPage
 	}
 
-	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, data, plans, loadFailed))
 }
 
 // SuperAdminChangeSubscriptionPlan
@@ -523,31 +554,36 @@ func (h *PageHandler) SuperAdminChangeSubscriptionPlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+
 	id := c.Params("id")
 	newPlanID := c.FormValue("new_plan_id")
 	if strings.TrimSpace(newPlanID) == "" {
-		return c.Status(fiber.StatusBadRequest).SendString("New plan ID is required")
+		return c.Status(fiber.StatusBadRequest).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	token := c.Cookies("access_token")
 	var err error
 	if h.client != nil {
 		err = h.client.ChangeTenantSubscriptionPlan(ctx, token, id, newPlanID)
-		if err != nil {
-			log.Printf("[superadmin] change subscription plan live failed: %v (falling back to mock)", err)
-		}
-	}
-	if h.client == nil || err != nil {
-		_, err = mock.ChangeMockSubscriptionPlan(id, newPlanID)
+	} else {
+		err = fmt.Errorf("gateway client is not configured")
 	}
 
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString(fmt.Sprintf("Failed to change plan: %v", err))
+		log.Printf("[superadmin] change subscription plan failed: %v", err)
+		return c.Status(fiber.StatusBadGateway).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
-	c.Set("HX-Trigger", `{"showToast": {"success": true, "message": "Subscription plan updated successfully"}}`)
+	toastMsg := i18n.T(lang, "superadmin.subscriptions.planChanged")
+	toastJSON, _ := json.Marshal(map[string]interface{}{
+		"showToast": map[string]interface{}{
+			"success": true,
+			"message": toastMsg,
+		},
+	})
+	c.Set("HX-Trigger", string(toastJSON))
 
-	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
 	plans, _ := h.fetchSubscriptionPlans(ctx, token)
 	subPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
 		Page:     c.QueryInt("page", 1),
@@ -556,7 +592,11 @@ func (h *PageHandler) SuperAdminChangeSubscriptionPlan(c *fiber.Ctx) error {
 		Search:   c.Query("q", ""),
 		PlanID:   c.Query("plan_id", "all"),
 	})
-	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
+	var pageData domain.SubscriptionPage
+	if subPage != nil {
+		pageData = *subPage
+	}
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, pageData, plans, false))
 }
 
 // SuperAdminCancelSubscription
@@ -573,26 +613,31 @@ func (h *PageHandler) SuperAdminCancelSubscription(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
+
 	id := c.Params("id")
 	token := c.Cookies("access_token")
 	var err error
 	if h.client != nil {
 		err = h.client.CancelTenantSubscription(ctx, token, id, true)
-		if err != nil {
-			log.Printf("[superadmin] cancel subscription live failed: %v (falling back to mock)", err)
-		}
-	}
-	if h.client == nil || err != nil {
-		err = mock.CancelMockSubscription(id)
+	} else {
+		err = fmt.Errorf("gateway client is not configured")
 	}
 
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString(fmt.Sprintf("Failed to cancel subscription: %v", err))
+		log.Printf("[superadmin] cancel subscription failed: %v", err)
+		return c.Status(fiber.StatusBadGateway).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
-	c.Set("HX-Trigger", `{"showToast": {"success": true, "message": "Subscription cancelled successfully"}}`)
+	toastMsg := i18n.T(lang, "superadmin.subscriptions.cancelled")
+	toastJSON, _ := json.Marshal(map[string]interface{}{
+		"showToast": map[string]interface{}{
+			"success": true,
+			"message": toastMsg,
+		},
+	})
+	c.Set("HX-Trigger", string(toastJSON))
 
-	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
 	plans, _ := h.fetchSubscriptionPlans(ctx, token)
 	subPage, _ := h.fetchTenantSubscriptions(ctx, token, domain.SubscriptionFilter{
 		Page:     c.QueryInt("page", 1),
@@ -601,7 +646,11 @@ func (h *PageHandler) SuperAdminCancelSubscription(c *fiber.Ctx) error {
 		Search:   c.Query("q", ""),
 		PlanID:   c.Query("plan_id", "all"),
 	})
-	return Render(c, superadmin.SubscriptionsTablePartial(lang, *subPage, plans))
+	var pageData domain.SubscriptionPage
+	if subPage != nil {
+		pageData = *subPage
+	}
+	return Render(c, superadmin.SubscriptionsTablePartial(lang, pageData, plans, false))
 }
 
 // SuperAdminLogs
@@ -636,9 +685,15 @@ func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
 		PageSize: c.QueryInt("page_size", 20),
 	}
 
+	var loadErrs superadmin.LoadErrors
+
 	logsPage, err := h.fetchAuditLogs(ctx, token, filter)
+	var data domain.AuditLogPage
 	if err != nil {
 		log.Printf("[superadmin] fetch audit logs: %v", err)
+		loadErrs.List = true
+	} else if logsPage != nil {
+		data = *logsPage
 	}
 
 	// Fetch cluster health for stats
@@ -648,15 +703,19 @@ func (h *PageHandler) SuperAdminLogs(c *fiber.Ctx) error {
 		defer probeCancel()
 		if health, hErr := h.client.GetClusterHealth(probeCtx); hErr == nil {
 			clusterHealth = health
+		} else {
+			loadErrs.Stats = true
 		}
+	} else {
+		loadErrs.Stats = true
 	}
 
 	// Fetch tenants for tenant filter dropdown
 	tenants, _ := h.listTenants(ctx, token, "all", 1, 100)
 
-	stats := computeLogStats(clusterHealth, logsPage.Total)
+	stats := computeLogStats(clusterHealth, data.Total)
 
-	return Render(c, superadmin.Logs(lang, *logsPage, stats, tenants, filter, user, schoolName))
+	return Render(c, superadmin.Logs(lang, data, stats, tenants, filter, loadErrs, user, schoolName))
 }
 
 // SuperAdminLogsTable
@@ -693,11 +752,16 @@ func (h *PageHandler) SuperAdminLogsTable(c *fiber.Ctx) error {
 	}
 
 	logsPage, err := h.fetchAuditLogs(ctx, token, filter)
+	loadFailed := false
+	var data domain.AuditLogPage
 	if err != nil {
 		log.Printf("[superadmin] fetch audit logs partial: %v", err)
+		loadFailed = true
+	} else if logsPage != nil {
+		data = *logsPage
 	}
 
-	return Render(c, superadmin.LogsTablePartial(lang, *logsPage))
+	return Render(c, superadmin.LogsTablePartial(lang, data, loadFailed))
 }
 
 // SuperAdminExportLogs
@@ -714,7 +778,7 @@ func (h *PageHandler) SuperAdminExportLogs(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
 	defer cancel()
 
-	_, _, _ = h.getAuthenticatedUser(c, "role.superadmin")
+	lang, _, _ := h.getAuthenticatedUser(c, "role.superadmin")
 	token, _ := c.Locals("token").(string)
 	if token == "" {
 		token = c.Cookies("access_token")
@@ -731,7 +795,7 @@ func (h *PageHandler) SuperAdminExportLogs(c *fiber.Ctx) error {
 	logsPage, err := h.fetchAuditLogs(ctx, token, filter)
 	if err != nil {
 		log.Printf("[superadmin] export audit logs: %v", err)
-		return c.Status(fiber.StatusInternalServerError).SendString("failed to export logs: " + err.Error())
+		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	var buf bytes.Buffer
@@ -764,7 +828,7 @@ func (h *PageHandler) SuperAdminExportLogs(c *fiber.Ctx) error {
 	return c.Send(buf.Bytes())
 }
 
-// fetchAuditLogs wraps client call with fallback to mock data when gateway fails or is unavailable.
+// fetchAuditLogs wraps client call with error return (no mock fallback).
 func (h *PageHandler) fetchAuditLogs(ctx context.Context, token string, filter domain.SuperAdminLogFilter) (*domain.AuditLogPage, error) {
 	if h.client != nil {
 		res, err := h.client.ListSuperAdminAuditLogs(ctx, token, filter)
@@ -772,16 +836,17 @@ func (h *PageHandler) fetchAuditLogs(ctx context.Context, token string, filter d
 			return res, nil
 		}
 		if err != nil {
-			log.Printf("[superadmin] fetch audit logs: %v (falling back to mock)", err)
+			log.Printf("[superadmin] fetch audit logs: %v", err)
+			return nil, err
 		}
 	}
-	return mock.GetMockSuperAdminAuditLogs(filter), nil
+	return nil, fmt.Errorf("gateway client is not configured")
 }
 
 // computeLogStats calculates summary metrics for top cards.
 func computeLogStats(clusterHealth []domain.ClusterServiceStatus, totalAudits int) domain.LogSystemStats {
-	gwLatency := "12ms P95"
-	gwStatus := "100% operational"
+	gwLatency := "—"
+	gwStatus := "—"
 	healthyCount := 0
 	totalCount := len(clusterHealth)
 
@@ -799,13 +864,8 @@ func computeLogStats(clusterHealth []domain.ClusterServiceStatus, totalAudits in
 		}
 	}
 
-	if totalCount == 0 {
-		healthyCount = 11
-		totalCount = 11
-	}
-
 	workersSubtext := fmt.Sprintf("%d / %d Healthy", healthyCount, totalCount)
-	if healthyCount == totalCount {
+	if totalCount > 0 && healthyCount == totalCount {
 		workersSubtext = fmt.Sprintf("%d / %d Healthy • Cluster Optimal", healthyCount, totalCount)
 	}
 
@@ -828,14 +888,13 @@ func computeLogStats(clusterHealth []domain.ClusterServiceStatus, totalAudits in
 func (h *PageHandler) fetchSubscriptionPlans(ctx context.Context, token string) ([]domain.SubscriptionPlan, error) {
 	if h.client != nil {
 		plans, err := h.client.ListSubscriptionPlans(ctx, token, false)
-		if err == nil && len(plans) > 0 {
+		if err == nil {
 			return plans, nil
 		}
-		if err != nil {
-			log.Printf("[superadmin] fetch subscription plans: %v (falling back to mock)", err)
-		}
+		log.Printf("[superadmin] fetch subscription plans: %v", err)
+		return nil, err
 	}
-	return mock.GetMockSubscriptionPlans(), nil
+	return nil, fmt.Errorf("gateway client is not configured")
 }
 
 func (h *PageHandler) fetchTenantSubscriptions(ctx context.Context, token string, filter domain.SubscriptionFilter) (*domain.SubscriptionPage, error) {
@@ -845,24 +904,14 @@ func (h *PageHandler) fetchTenantSubscriptions(ctx context.Context, token string
 			return page, nil
 		}
 		if err != nil {
-			log.Printf("[superadmin] fetch tenant subscriptions: %v (falling back to mock)", err)
+			log.Printf("[superadmin] fetch tenant subscriptions: %v", err)
+			return nil, err
 		}
 	}
-	return mock.GetMockTenantSubscriptions(filter), nil
-}
-
-func (h *PageHandler) fetchSubscriptionStats(ctx context.Context, token string, plans []domain.SubscriptionPlan, subs []domain.TenantSubscription) domain.SubscriptionStats {
-	if len(subs) > 0 {
-		return computeSubscriptionStats(plans, subs)
-	}
-	return mock.GetMockSubscriptionStats()
+	return nil, fmt.Errorf("gateway client is not configured")
 }
 
 func computeSubscriptionStats(plans []domain.SubscriptionPlan, subs []domain.TenantSubscription) domain.SubscriptionStats {
-	if len(subs) == 0 {
-		return mock.GetMockSubscriptionStats()
-	}
-
 	planMap := make(map[string]domain.SubscriptionPlan, len(plans))
 	for _, p := range plans {
 		planMap[p.ID] = p
@@ -883,21 +932,6 @@ func computeSubscriptionStats(plans []domain.SubscriptionPlan, subs []domain.Ten
 						} else {
 							totalMRR += p.FlatPrice
 						}
-					} else if p.PricePerStudent > 0 {
-						totalMRR += p.PricePerStudent * 500
-					}
-				}
-			} else {
-				switch s.PlanTier {
-				case domain.PlanTierStarter:
-					totalMRR += 499
-				case domain.PlanTierGrowth:
-					totalMRR += 1199
-				case domain.PlanTierEnterprise:
-					totalMRR += 2499
-				case domain.PlanTierPublic:
-					if strings.Contains(s.PlanID, "pro") {
-						totalMRR += 149
 					}
 				}
 			}
@@ -914,7 +948,6 @@ func computeSubscriptionStats(plans []domain.SubscriptionPlan, subs []domain.Ten
 
 	return domain.SubscriptionStats{
 		MRR:            fmt.Sprintf("$%s", formatPriceComma(int64(totalMRR))),
-		MRRGrowth:      "+12.8% MoM growth",
 		ARR:            fmt.Sprintf("$%s", formatPriceComma(int64(arr))),
 		ARRSubtext:     "Based on 12-month run-rate",
 		ActiveCount:    active,
@@ -1076,10 +1109,11 @@ func (h *PageHandler) SuperAdminUpdateSettings(c *fiber.Ctx) error {
 	}
 
 	if _, err := h.client.UpdatePlatformSettings(ctx, token, dto); err != nil {
+		log.Printf("[superadmin] update settings failed: %v", err)
 		if c.Get("HX-Request") == "true" {
-			return Render(c, superadmin.SettingsToast(false, "Failed to save: "+err.Error()))
+			return Render(c, superadmin.SettingsToast(false, i18n.T(lang, "common.error.generic")))
 		}
-		return c.Status(fiber.StatusInternalServerError).SendString(err.Error())
+		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	if c.Get("HX-Request") == "true" {
@@ -1158,10 +1192,12 @@ func (h *PageHandler) SuperAdminToggleMaintenance(c *fiber.Ctx) error {
 
 	resConfig, err := h.client.ToggleMaintenance(ctx, token, dto)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).SendString("Failed to toggle maintenance: " + err.Error())
+		log.Printf("[superadmin] toggle maintenance failed: %v", err)
+		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
 	}
 	if resConfig == nil {
-		return c.Status(fiber.StatusBadGateway).SendString("Failed to toggle maintenance: empty response from gateway")
+		log.Printf("[superadmin] toggle maintenance: empty response from gateway")
+		return c.Status(fiber.StatusBadGateway).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
 	if c.Get("HX-Request") == "true" {
