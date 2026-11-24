@@ -12,7 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
-	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
 	"github.com/ratanachh/skool-management/client/web/views/pages/student"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
@@ -163,7 +162,7 @@ func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
 	case "student":
 		return Render(c, student.Dashboard(lang, userName, schoolName))
 	case "parent":
-		return Render(c, parent.Dashboard(lang, userName, schoolName))
+		return h.ParentOverview(c)
 	case "superadmin", "super_admin":
 		return h.SuperAdminOverview(c)
 	default:

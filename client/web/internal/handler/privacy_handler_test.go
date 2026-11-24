@@ -313,8 +313,8 @@ func TestEveryPortalPage_IncludesPrivacyFooterLink(t *testing.T) {
 			name string
 			comp templ.Component
 		}{
-			{"parent_dashboard", parent.Dashboard(lang, "Parent User")},
-			{"parent_children", parent.Children(lang, "Parent User")},
+			{"parent_dashboard", parent.Dashboard(parent.DashboardProps{Lang: lang, UserName: "Parent User"})},
+			{"parent_children", parent.Children(parent.ChildrenProps{Lang: lang, UserName: "Parent User"})},
 			{"parent_attendance", parent.Attendance(lang, "Parent User")},
 			{"parent_progress", parent.Progress(lang, "Parent User")},
 			{"parent_tuition", parent.Tuition(lang, "Parent User")},
