@@ -3,6 +3,7 @@ package handler_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -379,4 +380,84 @@ func TestStudentGrades_ForbiddenForOtherRoles(t *testing.T) {
 	if gw.totalCalls() != 0 {
 		t.Errorf("student endpoints must not be called for other roles")
 	}
+}
+
+func TestStudentGrades_UnauthenticatedRedirect(t *testing.T) {
+	gw := newFakeGradesGateway()
+	app := parentApp(t, gw)
+
+	req := httptest.NewRequest(http.MethodGet, "/student/grades", nil)
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("GET /student/grades: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusSeeOther && resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want redirect or 401", resp.StatusCode)
+	}
+	if gw.totalCalls() != 0 {
+		t.Errorf("student endpoints must not be called for unauthenticated requests, got %d calls", gw.totalCalls())
+	}
+}
+
+func TestStudentGrades_ForeignExam_NoDataLeaked(t *testing.T) {
+	gw := newFakeGradesGateway()
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "student", "/student/grades?exam=unknown-exam-999")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	// Sidebar still renders the published exams
+	assertContains(t, body, "Term Two Assessment 2026", "Spelling Check Nine")
+	// None is marked as selected
+	if strings.Contains(body, `data-testid="exam-item-selected"`) {
+		t.Errorf("expected no exam item to be marked selected for unknown exam")
+	}
+	// Both results and report card show "Results are not published yet"
+	if n := strings.Count(body, "Results are not published yet"); n != 2 {
+		t.Errorf("expected 2 not-published notices, got %d", n)
+	}
+	// Zero result rows or report card figures from examA or examB
+	assertNotContains(t, body,
+		"Khmer Literature", "Applied Geometry", "English Spelling",
+		"73.5 / 80", "17 / 25", "73.5 / 140", "52.5%", "68.0%", "Attend the geometry retake",
+	)
+	if strings.Contains(body, `data-testid="result-row"`) {
+		t.Errorf("expected no result rows in body")
+	}
+	if strings.Contains(body, `data-testid="report-card"`) {
+		t.Errorf("expected no report card dl in body")
+	}
+}
+
+func TestStudentGrades_EmptyKhmer(t *testing.T) {
+	gw := newFakeGradesGateway()
+	gw.exams = []domain.PortalExam{}
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "student", "/student/grades", "km")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	assertContains(t, body, "មិនទាន់មានការប្រឡងដែលបានផ្សព្វផ្សាយនៅឡើយទេ", `data-testid="list-empty"`)
+}
+
+func TestStudentGrades_ExamTypeBadge(t *testing.T) {
+	gw := newFakeGradesGateway()
+	gw.exams = []domain.PortalExam{
+		{ID: "e1", Name: "Exam 1", ExamType: "FINAL", StartDate: "2026-12-01", Status: "PUBLISHED"},
+		{ID: "e2", Name: "Exam 2", ExamType: "UNIT_TEST", StartDate: "2026-11-01", Status: "PUBLISHED"},
+		{ID: "e3", Name: "Exam 3", ExamType: "CUSTOM_TYPE", StartDate: "2026-10-01", Status: "PUBLISHED"},
+	}
+	app := parentApp(t, gw)
+
+	// English
+	_, bodyEN := getAs(t, app, "student", "/student/grades")
+	assertContains(t, bodyEN, "Final", "Unit test", "CUSTOM_TYPE")
+
+	// Khmer
+	_, bodyKM := getAs(t, app, "student", "/student/grades", "km")
+	assertContains(t, bodyKM, "ប្រឡងបញ្ចប់", "តេស្តតាមមេរៀន", "CUSTOM_TYPE")
 }
