@@ -408,3 +408,74 @@ func TestStudentAssignments_ForbiddenForOtherRoles(t *testing.T) {
 		t.Errorf("student endpoints must not be called for other roles")
 	}
 }
+
+func TestStudentAssignments_UnauthenticatedRedirects(t *testing.T) {
+	gw := newStudentAssignmentsGateway()
+	studentAssignmentsSeed(gw)
+	app := studentAssignmentsApp(t, gw)
+
+	for _, path := range []string{"/student/assignments", "/student/assignments/hw-graded"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.StatusCode != http.StatusFound {
+			t.Errorf("expected 302 redirect for %s, got %d", path, resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); loc != "/login" {
+			t.Errorf("expected redirect to /login, got %s", loc)
+		}
+	}
+	if gw.callCount(studentAssignmentsHomeworkPath) != 0 || gw.callCount(studentAssignmentsSubmissionPath("hw-graded")) != 0 {
+		t.Errorf("gateway must not be called for unauthenticated requests")
+	}
+}
+
+func TestStudentAssignments_FilteredEmptyTodo(t *testing.T) {
+	gw := newStudentAssignmentsGateway()
+	studentAssignmentsSeed(gw)
+	gw.homework = []domain.PortalHomeworkItem{gw.homework[2]}
+	app := studentAssignmentsApp(t, gw)
+
+	_, body := getAs(t, app, "student", "/student/assignments?filter=todo")
+	if !strings.Contains(body, "No homework matches this filter") {
+		t.Errorf("filtered-empty state missing for todo tab")
+	}
+	if strings.Contains(body, "No homework assigned yet") {
+		t.Errorf("filtered-empty must not show the no-homework state")
+	}
+}
+
+func TestStudentAssignmentDetail_ZeroDueDateAndMarksWithoutMax(t *testing.T) {
+	gw := newStudentAssignmentsGateway()
+	gw.homework = []domain.PortalHomeworkItem{
+		{
+			Assignment: &domain.PortalAssignment{ID: "hw-nodue", Title: "Reading task", SubjectName: "History", Status: "PUBLISHED"},
+			Submission: &domain.PortalSubmission{ID: "sub-nodue", AssignmentID: "hw-nodue", Status: "GRADED"},
+		},
+	}
+	gw.submissions["hw-nodue"] = &domain.PortalSubmission{
+		ID:            "sub-nodue",
+		AssignmentID:  "hw-nodue",
+		Status:        "GRADED",
+		MarksObtained: studentAssignmentsFloat(9.5),
+		MaxMarks:      0,
+	}
+	app := studentAssignmentsApp(t, gw)
+
+	status, body := getAs(t, app, "student", "/student/assignments/hw-nodue")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	if !strings.Contains(body, "Reading task") {
+		t.Errorf("expected title to be present")
+	}
+	if !strings.Contains(body, "9.5") {
+		t.Errorf("expected marks 9.5")
+	}
+	if strings.Contains(body, "9.5 /") {
+		t.Errorf("expected marks without max marks divisor")
+	}
+	assertNotContains(t, body, "Overdue")
+}
