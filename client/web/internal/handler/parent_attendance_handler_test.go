@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -256,4 +257,50 @@ func TestParentAttendance_OtherRolesForbidden(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParentAttendance_Unauthenticated(t *testing.T) {
+	gw := parentAttendanceGateway()
+	app := parentApp(t, gw)
+
+	req := httptest.NewRequest(http.MethodGet, "/parent/attendance", nil)
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		t.Fatalf("unauthenticated request must not return 200 OK")
+	}
+	if n := gw.callCount(parentAttendanceAPIPath("stu-1")); n != 0 {
+		t.Errorf("unauthenticated request triggered %d gateway calls", n)
+	}
+}
+
+func TestParentAttendance_ZeroExcusedHidesCard(t *testing.T) {
+	gw := parentAttendanceGateway()
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "parent", "/parent/attendance?child=stu-2")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	assertContains(t, body, `sm:grid-cols-3`)
+	assertNotContains(t, body, `sm:grid-cols-2 lg:grid-cols-4`, "Excused")
+}
+
+func TestParentAttendance_UnknownStatusAndExcuseFallback(t *testing.T) {
+	gw := newFakeParentGateway()
+	gw.attendance["stu-1"] = &domain.PortalAttendanceView{
+		Records: []domain.PortalAttendanceRecord{
+			{ID: "r1", Date: "2026-11-01", Status: "UNRECORDED", ExcuseReason: "Severe flooding"},
+		},
+	}
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "parent", "/parent/attendance")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	assertContains(t, body, "Other", "Severe flooding")
 }
