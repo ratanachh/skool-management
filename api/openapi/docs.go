@@ -8765,6 +8765,85 @@ const docTemplate = `{
                 }
             }
         },
+        "/parent/children/{studentId}/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Guardian lists the PUBLISHED exams scheduled for a linked child's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "parent-portal"
+                ],
+                "summary": "List a child's published exams",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Student ID",
+                        "name": "studentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/parent/children/{studentId}/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -8772,7 +8851,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views a linked child's recorded marks for a given exam",
+                "description": "Guardian views a linked child's recorded marks for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -8803,8 +8882,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9230,7 +9321,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian generates and downloads a linked child's term report card",
+                "description": "Guardian generates a linked child's report card for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -9261,8 +9352,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12401,6 +12504,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/student/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the PUBLISHED exams scheduled for the authenticated STUDENT's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "student-portal"
+                ],
+                "summary": "List my published exams",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/student/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -12408,7 +12581,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own recorded marks for a given exam",
+                "description": "Returns the authenticated STUDENT's own recorded marks for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -12432,8 +12605,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12874,7 +13059,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates the authenticated STUDENT's own term report card with subject breakdown, GPA, and class rank",
+                "description": "Generates the authenticated STUDENT's own report card (subject breakdown, GPA, class rank) for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -12898,8 +13083,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14895,6 +15092,21 @@ const docTemplate = `{
                 "EventTypeActivity"
             ]
         },
+        "domain.ExamStatus": {
+            "type": "string",
+            "enum": [
+                "SCHEDULED",
+                "ONGOING",
+                "COMPLETED",
+                "PUBLISHED"
+            ],
+            "x-enum-varnames": [
+                "ExamStatusScheduled",
+                "ExamStatusOngoing",
+                "ExamStatusCompleted",
+                "ExamStatusPublished"
+            ]
+        },
         "domain.ExamType": {
             "type": "string",
             "enum": [
@@ -15397,6 +15609,35 @@ const docTemplate = `{
                     "$ref": "#/definitions/domain.SubscriptionDefaultsConfig"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalExam": {
+            "type": "object",
+            "properties": {
+                "academic_year_id": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "exam_type": {
+                    "$ref": "#/definitions/domain.ExamType"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.ExamStatus"
+                },
+                "term_id": {
                     "type": "string"
                 }
             }
