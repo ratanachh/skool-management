@@ -506,6 +506,66 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 	return list, nil
 }
 
+// ListPublishedExamsForClass returns the school's PUBLISHED exams with at least one schedule for
+// classID. Both exams and exam_schedules are filtered on school_id, so a schedule row of another
+// school can never make an exam visible.
+func (r *PostgresAssessmentRepository) ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*domain.Exam, error) {
+	query := `
+		SELECT
+			e.id, e.school_id, e.academic_year_id, COALESCE(e.term_id, ''), e.name,
+			e.exam_type, TO_CHAR(e.start_date, 'YYYY-MM-DD'), TO_CHAR(e.end_date, 'YYYY-MM-DD'),
+			COALESCE(e.grading_scale_id, ''), e.status, e.created_at, e.updated_at
+		FROM exams e
+		WHERE e.school_id = $1
+		  AND e.status = $3
+		  AND EXISTS (
+			SELECT 1 FROM exam_schedules s
+			WHERE s.school_id = $1 AND s.exam_id = e.id AND s.class_id = $2
+		  )
+		ORDER BY e.start_date DESC, e.id
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, classID, string(domain.ExamStatusPublished))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list published exams for class: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]*domain.Exam, 0)
+	for rows.Next() {
+		var e domain.Exam
+		var typeStr, statusStr string
+		if err := rows.Scan(
+			&e.ID, &e.SchoolID, &e.AcademicYearID, &e.TermID, &e.Name,
+			&typeStr, &e.StartDate, &e.EndDate, &e.GradingScaleID,
+			&statusStr, &e.CreatedAt, &e.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan published exam: %w", err)
+		}
+		e.ExamType = domain.ExamType(typeStr)
+		e.Status = domain.ExamStatus(statusStr)
+		list = append(list, &e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate published exams: %w", err)
+	}
+	return list, nil
+}
+
+// IsExamScheduledForClass reports whether the school's exam has a schedule for classID.
+func (r *PostgresAssessmentRepository) IsExamScheduledForClass(ctx context.Context, schoolID string, examID string, classID string) (bool, error) {
+	query := `
+		SELECT EXISTS (
+			SELECT 1 FROM exam_schedules
+			WHERE school_id = $1 AND exam_id = $2 AND class_id = $3
+		)
+	`
+	var scheduled bool
+	if err := r.db.QueryRow(ctx, query, schoolID, examID, classID).Scan(&scheduled); err != nil {
+		return false, fmt.Errorf("failed to check exam schedule for class: %w", err)
+	}
+	return scheduled, nil
+}
+
 func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *domain.Exam) error {
 	query := `
 		UPDATE exams
