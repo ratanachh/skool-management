@@ -125,10 +125,10 @@ func (h *PageHandler) renderTenantSettingsResult(c *fiber.Ctx, lang string, tena
 // featureFlagOverridesFromForm reads the flag selects: "on", "off" or anything else to inherit.
 func featureFlagOverridesFromForm(c *fiber.Ctx) map[string]bool {
 	flags := map[string]bool{}
-	c.Request().PostArgs().VisitAll(func(key []byte, value []byte) {
+	for key, value := range c.Request().PostArgs().All() {
 		name, isFlag := strings.CutPrefix(string(key), superadmin.FlagFieldPrefix)
 		if !isFlag {
-			return
+			continue
 		}
 		switch string(value) {
 		case superadmin.FlagOn:
@@ -136,7 +136,7 @@ func featureFlagOverridesFromForm(c *fiber.Ctx) map[string]bool {
 		case superadmin.FlagOff:
 			flags[name] = false
 		}
-	})
+	}
 	return flags
 }
 

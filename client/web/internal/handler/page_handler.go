@@ -18,8 +18,21 @@ import (
 )
 
 type PageHandler struct {
-	cfg    *config.Config
-	client *client.GatewayClient
+	cfg       *config.Config
+	client    *client.GatewayClient
+	streamCtx context.Context
+}
+
+// SetStreamContext sets a lifetime/shutdown context for long-lived streams (SSE).
+func (h *PageHandler) SetStreamContext(ctx context.Context) {
+	h.streamCtx = ctx
+}
+
+func (h *PageHandler) streamShutdown() <-chan struct{} {
+	if h.streamCtx != nil {
+		return h.streamCtx.Done()
+	}
+	return nil
 }
 
 func NewDashboardHandler(cfg *config.Config, gatewayClient ...*client.GatewayClient) *PageHandler {

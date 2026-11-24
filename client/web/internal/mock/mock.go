@@ -10,6 +10,8 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 var defaultTenants = map[string]*domain.TenantData{
@@ -186,7 +188,7 @@ func GetTenant(subdomain string, defaultTenant, defaultLogo, defaultColor string
 	}
 
 	// Dynamically generate branding for arbitrary school subdomains in dev
-	titleName := strings.Title(strings.ReplaceAll(sub, "-", " ")) + " School"
+	titleName := cases.Title(language.English).String(strings.ReplaceAll(sub, "-", " ")) + " School"
 	return &domain.TenantData{
 		TenantID:      fmt.Sprintf("mock-tenant-%s-uuid", sub),
 		Subdomain:     sub,
@@ -269,7 +271,7 @@ func Authenticate(username, password, subdomain, tenantID string) (*domain.AuthR
 		return makeAuthResponse(username, username+"@skool.app", "Mock Student", "STUDENT", tid, sub, []string{"student"}), nil
 	default:
 		// Default to student for arbitrary accounts in mock dev mode
-		return makeAuthResponse(username, username+"@skool.app", strings.Title(username), "STUDENT", tid, sub, []string{"student"}), nil
+		return makeAuthResponse(username, username+"@skool.app", cases.Title(language.English).String(username), "STUDENT", tid, sub, []string{"student"}), nil
 	}
 }
 

@@ -1,12 +1,14 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
@@ -300,6 +302,41 @@ func TestSuperAdmin_ClusterStream(t *testing.T) {
 		}
 		if !strings.Contains(initialChunk, "overallHealth") {
 			t.Errorf("expected overallHealth field in JSON payload, got: %s", initialChunk)
+		}
+	})
+
+	t.Run("SSE stream exits cleanly when stream context is cancelled", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		}))
+		t.Cleanup(srv.Close)
+
+		cfg := newTestConfig(srv.URL)
+		testApp := fiber.New()
+		testApp.Use(middleware.I18n())
+		h := handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, srv.Client()))
+		streamCtx, cancel := context.WithCancel(context.Background())
+		h.SetStreamContext(streamCtx)
+		h.SetupRoutes(testApp)
+
+		time.AfterFunc(50*time.Millisecond, cancel)
+
+		req := httptest.NewRequest(http.MethodGet, "/superadmin/cluster/stream", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		start := time.Now()
+		resp, err := testApp.Test(req, 2_000)
+		if err != nil {
+			t.Fatalf("request error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("status = %d, want 200", resp.StatusCode)
+		}
+		if time.Since(start) > 1500*time.Millisecond {
+			t.Errorf("stream took too long to terminate on context cancellation: %v", time.Since(start))
 		}
 	})
 }
@@ -1028,11 +1065,11 @@ func TestSuperAdmin_ChangePlanAndCancel_Matrix(t *testing.T) {
 	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
 	operations := []struct {
-		opName    string
-		path      string
-		form      string
-		gwPath    string
-		toastKey  string
+		opName   string
+		path     string
+		form     string
+		gwPath   string
+		toastKey string
 	}{
 		{
 			opName:   "change-plan",
