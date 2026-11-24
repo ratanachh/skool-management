@@ -1,0 +1,142 @@
+package parent
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// TuitionInvoiceLine is one line item of a child's invoice.
+type TuitionInvoiceLine struct {
+	Description    string
+	FeeHeadType    string
+	Amount         float64
+	DiscountAmount float64
+	NetAmount      float64
+}
+
+// TuitionInvoiceDetail is the invoice view: C-14 fields only, and no payments list (DR-5).
+type TuitionInvoiceDetail struct {
+	Number        string
+	PeriodLabel   string
+	IssueDate     string
+	DueDate       string
+	Lines         []TuitionInvoiceLine
+	SubTotal      float64
+	DiscountTotal float64
+	LateFineTotal float64
+	Total         float64
+	AmountPaid    float64
+	AmountDue     float64
+	StatusKey     string
+	StatusVariant string
+}
+
+// TuitionInvoiceProps is the data for one invoice of a linked child.
+type TuitionInvoiceProps struct {
+	Lang       string
+	UserName   string
+	SchoolName string
+	Currency   string
+	BackHref   string
+	RetryHref  string
+	Failed     bool
+	Invoice    *TuitionInvoiceDetail
+}
+
+func lineDescription(line TuitionInvoiceLine) string {
+	if line.Description != "" {
+		return line.Description
+	}
+	return line.FeeHeadType
+}
+
+templ TuitionInvoice(props TuitionInvoiceProps) {
+	@layouts.ParentLayout(i18n.T(props.Lang, "nav.tuition"), "tuition", props.Lang, props.UserName, props.SchoolName) {
+		<a href={ templ.SafeURL(props.BackHref) } class="inline-flex items-center gap-1 text-sm text-blue-400 hover:text-blue-300 font-semibold" data-testid="tuition-back-link">
+			{ i18n.T(props.Lang, "parent.tuition.backLink") }
+		</a>
+		if props.Failed || props.Invoice == nil {
+			@ui.PageHeader(i18n.T(props.Lang, "parent.tuition.invoice.title"), "")
+			@ui.ListError(props.Lang, props.RetryHref)
+		} else {
+			@tuitionInvoiceView(props.Lang, props.Currency, props.Invoice)
+		}
+	}
+}
+
+templ tuitionInvoiceView(lang string, currency string, inv *TuitionInvoiceDetail) {
+	<header class="flex flex-wrap items-start justify-between gap-3">
+		<div class="min-w-0">
+			<h1 class="text-2xl font-bold text-white">{ i18n.T(lang, "parent.tuition.invoice.title") } <span class="font-mono text-blue-400">{ inv.Number }</span></h1>
+			if inv.PeriodLabel != "" {
+				<p class="text-sm text-zinc-400 mt-1">{ inv.PeriodLabel }</p>
+			}
+		</div>
+		@ui.Badge(i18n.T(lang, inv.StatusKey), inv.StatusVariant)
+	</header>
+	<dl class="grid grid-cols-1 sm:grid-cols-2 gap-4" data-testid="tuition-invoice-dates">
+		<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5">
+			<dt class="text-xs text-zinc-500">{ i18n.T(lang, "parent.tuition.invoice.issueDate") }</dt>
+			<dd class="mt-1 text-sm text-white font-semibold">{ inv.IssueDate }</dd>
+		</div>
+		<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5">
+			<dt class="text-xs text-zinc-500">{ i18n.T(lang, "parent.tuition.col.dueDate") }</dt>
+			<dd class="mt-1 text-sm text-white font-semibold">{ inv.DueDate }</dd>
+		</div>
+	</dl>
+	<section class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl" data-testid="tuition-invoice-lines">
+		<h2 class="px-4 sm:px-6 pt-4 text-xs font-semibold uppercase tracking-wider text-zinc-400">{ i18n.T(lang, "parent.tuition.invoice.lines") }</h2>
+		if len(inv.Lines) == 0 {
+			<p class="px-4 sm:px-6 py-4 text-sm text-zinc-300">{ i18n.T(lang, "parent.tuition.invoice.noLines") }</p>
+		} else {
+			<ul class="divide-y divide-white/5">
+				for _, line := range inv.Lines {
+					<li class="px-4 sm:px-6 py-3 flex items-start justify-between gap-3 text-sm" data-testid="tuition-invoice-line">
+						<div class="min-w-0">
+							<p class="text-white font-semibold">{ lineDescription(line) }</p>
+							if line.DiscountAmount > 0 {
+								<p class="text-xs text-zinc-400">
+									{ i18n.T(lang, "parent.tuition.invoice.lineAmount") }
+									@ui.Money(line.Amount, currency)
+									· { i18n.T(lang, "parent.tuition.invoice.lineDiscount") }
+									@ui.Money(line.DiscountAmount, currency)
+								</p>
+							}
+						</div>
+						<span class="text-white">
+							@ui.Money(line.NetAmount, currency)
+						</span>
+					</li>
+				}
+			</ul>
+		}
+		<dl class="px-4 sm:px-6 py-4 border-t border-white/5 grid grid-cols-2 gap-x-3 gap-y-2 text-sm" data-testid="tuition-invoice-totals">
+			<dt class="text-zinc-400">{ i18n.T(lang, "parent.tuition.invoice.subTotal") }</dt>
+			<dd class="text-right text-zinc-300">
+				@ui.Money(inv.SubTotal, currency)
+			</dd>
+			<dt class="text-zinc-400">{ i18n.T(lang, "parent.tuition.invoice.discountTotal") }</dt>
+			<dd class="text-right text-zinc-300">
+				@ui.Money(inv.DiscountTotal, currency)
+			</dd>
+			<dt class="text-zinc-400">{ i18n.T(lang, "parent.tuition.invoice.lateFineTotal") }</dt>
+			<dd class="text-right text-zinc-300">
+				@ui.Money(inv.LateFineTotal, currency)
+			</dd>
+			<dt class="text-white font-semibold">{ i18n.T(lang, "parent.tuition.col.total") }</dt>
+			<dd class="text-right text-white font-semibold">
+				@ui.Money(inv.Total, currency)
+			</dd>
+			<dt class="text-zinc-400">{ i18n.T(lang, "parent.tuition.invoice.amountPaid") }</dt>
+			<dd class="text-right text-emerald-400 font-semibold" data-testid="tuition-amount-paid">
+				@ui.Money(inv.AmountPaid, currency)
+			</dd>
+			<dt class="text-white font-bold">{ i18n.T(lang, "parent.tuition.invoice.amountDue") }</dt>
+			<dd class="text-right text-amber-400 font-bold text-lg" data-testid="tuition-amount-due">
+				@ui.Money(inv.AmountDue, currency)
+			</dd>
+		</dl>
+	</section>
+	@tuitionPayAtOffice(lang)
+}
