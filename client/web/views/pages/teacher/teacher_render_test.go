@@ -144,7 +144,7 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 				t.Fatalf("%s missing data-testid='not-available'", p.name)
 			}
 			cardContent := html[startIdx:]
-			endIdx := strings.Index(cardContent, `</div>` + "\n" + `</div>`)
+			endIdx := strings.Index(cardContent, `</div>`+"\n"+`</div>`)
 			if endIdx != -1 {
 				cardContent = cardContent[:endIdx]
 			}

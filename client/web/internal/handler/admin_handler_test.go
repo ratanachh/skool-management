@@ -17,7 +17,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 )
 
 // fakeSchoolGateway answers like the API gateway for a school named "Riverside Academy", recording
@@ -141,7 +140,7 @@ func adminApp(t *testing.T, gateway http.Handler) *fiber.App {
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
 	app.Use(middleware.I18n())
-	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg))).SetupRoutes(app)
+	handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, srv.Client())).SetupRoutes(app)
 	return app
 }
 
@@ -604,7 +603,11 @@ func TestAdminWrites_GatewayOutageIsNotFakedByMockFallback(t *testing.T) {
 	cfg.MockFallback = true
 	app := fiber.New()
 	app.Use(middleware.I18n())
-	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg))).SetupRoutes(app)
+	fallbackHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("HX-Redirect", "/admin/students/fake-success")
+		w.WriteHeader(http.StatusOK)
+	})
+	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, fallbackHandler)).SetupRoutes(app)
 
 	resp, body := adminRequest(t, app, http.MethodPost, "/admin/students", url.Values{"first_name": {"D"}, "last_name": {"C"}})
 	if resp.Header.Get("HX-Redirect") != "" {
