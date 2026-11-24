@@ -45,6 +45,11 @@ type AssessmentRepository interface {
 	CreateExamSchedule(ctx context.Context, sched *ExamSchedule) error
 	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
 	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
+	// ListPublishedExamsForClass returns the school's PUBLISHED exams that have at least one
+	// schedule for classID, newest start date first.
+	ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*Exam, error)
+	// IsExamScheduledForClass reports whether the school's exam has at least one schedule for classID.
+	IsExamScheduledForClass(ctx context.Context, schoolID string, examID string, classID string) (bool, error)
 
 	// 5. Results & Marksheets
 	UpsertBatchExamResults(ctx context.Context, results []*ExamResult) error

@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
@@ -45,6 +47,55 @@ func (s *PortalService) GetStudentAttendanceView(ctx context.Context, schoolID s
 		return nil, err
 	}
 	return &StudentAttendanceView{Stats: stats, Records: records}, nil
+}
+
+// ListPublishedExamsForStudent returns the PUBLISHED exams scheduled for the student's class as
+// portal views. It always returns a non-nil slice, so a student without a class or without
+// published exams gets [] rather than null.
+func (s *PortalService) ListPublishedExamsForStudent(ctx context.Context, schoolID string, classID string) ([]domain.PortalExam, error) {
+	views := make([]domain.PortalExam, 0)
+	if classID == "" {
+		return views, nil
+	}
+	exams, err := s.assessmentSvc.repo.ListPublishedExamsForClass(ctx, schoolID, classID)
+	if err != nil {
+		return nil, fmt.Errorf("list published exams for class: %w", err)
+	}
+	for _, exam := range exams {
+		// The repository filters on status already; checking again keeps the rule in the domain
+		// and stops a repository regression from leaking an unpublished exam.
+		if exam.IsPublished() {
+			views = append(views, domain.NewPortalExam(exam))
+		}
+	}
+	return views, nil
+}
+
+// EnsureExamVisible returns domain.ErrExamNotFound unless the exam belongs to the school, is
+// PUBLISHED and has a schedule for the student's class. The three cases share one error, so a
+// portal caller cannot tell an unpublished exam from a missing one.
+func (s *PortalService) EnsureExamVisible(ctx context.Context, schoolID string, examID string, classID string) error {
+	if examID == "" || classID == "" {
+		return domain.ErrExamNotFound
+	}
+	exam, err := s.assessmentSvc.repo.GetExam(ctx, schoolID, examID)
+	if err != nil {
+		if errors.Is(err, domain.ErrExamNotFound) {
+			return domain.ErrExamNotFound
+		}
+		return fmt.Errorf("get exam: %w", err)
+	}
+	if !exam.IsPublished() {
+		return domain.ErrExamNotFound
+	}
+	scheduled, err := s.assessmentSvc.repo.IsExamScheduledForClass(ctx, schoolID, examID, classID)
+	if err != nil {
+		return fmt.Errorf("check exam schedule for class: %w", err)
+	}
+	if !scheduled {
+		return domain.ErrExamNotFound
+	}
+	return nil
 }
 
 // StudentHomeworkItem merges a class assignment with the calling student's own submission (if any),

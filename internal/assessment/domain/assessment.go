@@ -195,6 +195,39 @@ func (e *Exam) Validate() error {
 	return nil
 }
 
+// IsPublished reports whether the school has released the exam to students and guardians. Only a
+// published exam, its results and its report cards may be shown on the portal.
+func (e *Exam) IsPublished() bool {
+	return e != nil && e.Status == ExamStatusPublished
+}
+
+// PortalExam is the allow-listed view of an exam returned on the Student & Parent Portal. It omits
+// school_id, grading_scale_id and the timestamps, so new Exam fields never reach a portal client.
+type PortalExam struct {
+	ID             string     `json:"id"`
+	AcademicYearID string     `json:"academic_year_id"`
+	TermID         string     `json:"term_id"`
+	Name           string     `json:"name"`
+	ExamType       ExamType   `json:"exam_type"`
+	StartDate      string     `json:"start_date"`
+	EndDate        string     `json:"end_date"`
+	Status         ExamStatus `json:"status"`
+}
+
+// NewPortalExam copies the portal-visible fields of an exam.
+func NewPortalExam(e *Exam) PortalExam {
+	return PortalExam{
+		ID:             e.ID,
+		AcademicYearID: e.AcademicYearID,
+		TermID:         e.TermID,
+		Name:           e.Name,
+		ExamType:       e.ExamType,
+		StartDate:      e.StartDate,
+		EndDate:        e.EndDate,
+		Status:         e.Status,
+	}
+}
+
 // ExamSchedule represents an individual scheduled examination paper for a class and subject
 type ExamSchedule struct {
 	ID                  string    `json:"id"`
