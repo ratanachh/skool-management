@@ -198,6 +198,7 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 	}
 	teacher := newStaff(schoolID, "Ann")
 	colleague := newStaff(schoolID, "Bob")
+	draftOnlyTeacher := newStaff(schoolID, "Dan")
 	outsider := newStaff(otherSchool, "Out")
 
 	statuses := []domain.PayrollRunStatus{
@@ -241,6 +242,16 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 		StaffID: outsider.ID, PeriodLabel: outsiderRun.PeriodLabel, Status: domain.PayrollRunStatusPaid, CreatedAt: now, UpdatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
+	draftRun := &domain.PayrollRun{ID: uuid.NewString(), SchoolID: schoolID, PeriodLabel: "2026-draft draft",
+		PeriodStart: now, PeriodEnd: now, Status: domain.PayrollRunStatusDraft, CreatedAt: now, UpdatedAt: now}
+	if err := repo.CreatePayrollRun(ctx, draftRun); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreatePayslip(ctx, &domain.Payslip{ID: uuid.NewString(), SchoolID: schoolID, PayrollRunID: draftRun.ID,
+		StaffID: draftOnlyTeacher.ID, PeriodLabel: draftRun.PeriodLabel, BaseSalary: 1000, NetAmount: 1000,
+		Status: domain.PayrollRunStatusDraft, CreatedAt: now, UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Criterion 1 + 3: the list holds only the APPROVED and PAID payslips, newest period first.
 	list, err := payrollSvc.GetMyPayslips(ctx, schoolID, teacher.UserID)
@@ -249,6 +260,15 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 	}
 	if len(list) != 2 || list[0].ID != mine[domain.PayrollRunStatusPaid] || list[1].ID != mine[domain.PayrollRunStatusApproved] {
 		t.Fatalf("self-service list = %+v, want [PAID, APPROVED] payslips of the teacher", list)
+	}
+
+	// Staff member with only a DRAFT run sees zero payslips.
+	draftList, err := payrollSvc.GetMyPayslips(ctx, schoolID, draftOnlyTeacher.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(draftList) != 0 {
+		t.Fatalf("draft-only staff got %d payslips, want 0", len(draftList))
 	}
 
 	// Criterion 2 + 3 + 4: detail answers per run status, and never a colleague's payslip.
@@ -264,6 +284,9 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 		if _, err := payrollSvc.GetMyPayslip(ctx, schoolID, teacher.UserID, theirs[st]); !errors.Is(err, domain.ErrPayslipNotFound) {
 			t.Errorf("%s: colleague's payslip must be not found, got %v", st, err)
 		}
+	}
+	if _, err := payrollSvc.GetMyPayslip(ctx, schoolID, teacher.UserID, "unknown-payslip-id"); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("unknown payslip must be not found, got %v", err)
 	}
 
 	// Criterion 5: the admin run route still returns payslips of every status.

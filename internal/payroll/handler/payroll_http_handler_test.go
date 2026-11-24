@@ -166,6 +166,7 @@ func newSelfServiceApp(t *testing.T) (*fiber.App, *selfServiceRepo) {
 		{ID: "st-1", SchoolID: "school-1", UserID: "u-1"},
 		{ID: "st-2", SchoolID: "school-1", UserID: "u-2"},
 		{ID: "st-b", SchoolID: "school-2", UserID: "u-b"},
+		{ID: "st-none", SchoolID: "school-1", UserID: "u-none"},
 	}}
 
 	app := fiber.New()
@@ -216,6 +217,7 @@ func TestGetMyPayslips_OnlyApprovedOrPaidRuns(t *testing.T) {
 		{"teacher sees only APPROVED and PAID", "u-1", "school-1", []string{"mine-APPROVED", "mine-PAID"}},
 		{"colleague sees only their own", "u-2", "school-1", []string{"theirs-APPROVED", "theirs-PAID"}},
 		{"school-2 teacher sees nothing of school-1", "u-b", "school-2", []string{"b-slip"}},
+		{"teacher with no payslips gets empty list", "u-none", "school-1", []string{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -236,6 +238,14 @@ func TestGetMyPayslips_OnlyApprovedOrPaidRuns(t *testing.T) {
 				t.Errorf("payslips = %v, want %v", got, tt.wantIDs)
 			}
 		})
+	}
+}
+
+func TestGetMyPayslips_UserWithoutStaffRecordIs404(t *testing.T) {
+	app, _ := newSelfServiceApp(t)
+	status, body := doGet(t, app, "/api/v1/staff/payslips", "u-9", "TEACHER", "school-1")
+	if status != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404 (body %s)", status, body)
 	}
 }
 
