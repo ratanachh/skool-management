@@ -460,3 +460,139 @@ func TestPortalHTTPHandler_Homework_Failures(t *testing.T) {
 		})
 	}
 }
+
+// -------------------------------------------------------------
+// Web client compatibility
+// -------------------------------------------------------------
+
+// portalHomeworkWebAssignment mirrors client/web/internal/domain.PortalAssignment
+// to verify wire compatibility between the assessment portal handler and what
+// client/web portal_client.go ListMyHomework parses.
+type portalHomeworkWebAssignment struct {
+	ID            string    `json:"id"`
+	ClassID       string    `json:"class_id,omitempty"`
+	ClassName     string    `json:"class_name,omitempty"`
+	SectionID     string    `json:"section_id,omitempty"`
+	SectionName   string    `json:"section_name,omitempty"`
+	SubjectID     string    `json:"subject_id,omitempty"`
+	SubjectName   string    `json:"subject_name,omitempty"`
+	TeacherID     string    `json:"teacher_id,omitempty"`
+	TeacherName   string    `json:"teacher_name,omitempty"`
+	Title         string    `json:"title"`
+	Description   string    `json:"description,omitempty"`
+	DueDate       time.Time `json:"due_date"`
+	MaxMarks      float64   `json:"max_marks"`
+	AttachmentURL string    `json:"attachment_url,omitempty"`
+	Status        string    `json:"status"`
+}
+
+// portalHomeworkWebSubmission mirrors client/web/internal/domain.PortalSubmission.
+type portalHomeworkWebSubmission struct {
+	ID                string     `json:"id"`
+	AssignmentID      string     `json:"assignment_id"`
+	AssignmentTitle   string     `json:"assignment_title,omitempty"`
+	StudentID         string     `json:"student_id"`
+	StudentName       string     `json:"student_name,omitempty"`
+	SubmittedAt       time.Time  `json:"submitted_at"`
+	SubmissionFileURL string     `json:"submission_file_url,omitempty"`
+	SubmissionText    string     `json:"submission_text,omitempty"`
+	Status            string     `json:"status"`
+	MarksObtained     *float64   `json:"marks_obtained,omitempty"`
+	MaxMarks          float64    `json:"max_marks,omitempty"`
+	Feedback          string     `json:"feedback,omitempty"`
+	GradedBy          string     `json:"graded_by,omitempty"`
+	GradedAt          *time.Time `json:"graded_at,omitempty"`
+}
+
+// portalHomeworkWebItem mirrors client/web/internal/domain.PortalHomeworkItem.
+type portalHomeworkWebItem struct {
+	Assignment *portalHomeworkWebAssignment `json:"assignment"`
+	Submission *portalHomeworkWebSubmission `json:"submission,omitempty"`
+}
+
+func TestPortalHTTPHandler_Homework_DecodesIntoWebDomainType(t *testing.T) {
+	t.Parallel()
+	app, _ := newHomeworkPortalApp(t, newHomeworkFixtureRepo(t))
+
+	tests := []struct {
+		name string
+		req  portalReq
+	}{
+		{name: "student route", req: portalReq{path: "/api/v1/student/homework", user: userStudent, role: "STUDENT"}},
+		{name: "parent child route", req: portalReq{path: "/api/v1/parent/children/" + studentMine + "/homework", user: userParent, role: "PARENT"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := doPortal(t, app, tt.req)
+			if got.status != 200 {
+				t.Fatalf("status = %d, want 200; body %s", got.status, got.body)
+			}
+
+			var webItems []portalHomeworkWebItem
+			if err := json.Unmarshal(got.env.Data, &webItems); err != nil {
+				t.Fatalf("failed to decode response data into web domain PortalHomeworkItem slice: %v; data: %s", err, string(got.env.Data))
+			}
+
+			if len(webItems) != 2 {
+				t.Fatalf("expected 2 items, got %d", len(webItems))
+			}
+
+			var gradedItem *portalHomeworkWebItem
+			var pendingItem *portalHomeworkWebItem
+			for i := range webItems {
+				if webItems[i].Assignment == nil {
+					t.Fatalf("item[%d].Assignment is nil", i)
+				}
+				switch webItems[i].Assignment.ID {
+				case hwClassWide:
+					gradedItem = &webItems[i]
+				case hwScience:
+					pendingItem = &webItems[i]
+				}
+			}
+
+			if gradedItem == nil {
+				t.Fatalf("expected item for %s", hwClassWide)
+			}
+			if gradedItem.Assignment.Title != "Title "+hwClassWide {
+				t.Errorf("assignment title = %q, want %q", gradedItem.Assignment.Title, "Title "+hwClassWide)
+			}
+			if gradedItem.Assignment.SubjectID != "sub-math" {
+				t.Errorf("assignment subject_id = %q, want %q", gradedItem.Assignment.SubjectID, "sub-math")
+			}
+			if gradedItem.Assignment.Status != "PUBLISHED" {
+				t.Errorf("assignment status = %q, want PUBLISHED", gradedItem.Assignment.Status)
+			}
+			if gradedItem.Assignment.DueDate.IsZero() {
+				t.Errorf("assignment due_date is zero")
+			}
+			if gradedItem.Submission == nil {
+				t.Fatalf("expected submission for %s", hwClassWide)
+			}
+			if gradedItem.Submission.Status != "GRADED" {
+				t.Errorf("submission status = %q, want GRADED", gradedItem.Submission.Status)
+			}
+			if gradedItem.Submission.MarksObtained == nil || *gradedItem.Submission.MarksObtained != 42.0 {
+				t.Errorf("submission marks = %v, want 42.0", gradedItem.Submission.MarksObtained)
+			}
+			if gradedItem.Submission.MaxMarks != 50.0 {
+				t.Errorf("submission max_marks = %v, want 50.0", gradedItem.Submission.MaxMarks)
+			}
+			if gradedItem.Submission.Feedback != "Well done" {
+				t.Errorf("submission feedback = %q, want 'Well done'", gradedItem.Submission.Feedback)
+			}
+			if gradedItem.Submission.SubmittedAt.IsZero() || gradedItem.Submission.GradedAt == nil || gradedItem.Submission.GradedAt.IsZero() {
+				t.Errorf("submission timestamps missing or zero: %+v", gradedItem.Submission)
+			}
+
+			if pendingItem == nil {
+				t.Fatalf("expected item for %s", hwScience)
+			}
+			if pendingItem.Submission != nil {
+				t.Errorf("expected nil submission for pending item, got %+v", pendingItem.Submission)
+			}
+		})
+	}
+}
