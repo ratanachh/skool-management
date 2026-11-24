@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ type fakeCollectionsGateway struct {
 	mu               sync.Mutex
 	calls            []string
 	queries          map[string]string
+	authHeaders      map[string]string
 	currency         string
 	summaryStatus    int
 	defaultersStatus int
@@ -27,8 +29,9 @@ type fakeCollectionsGateway struct {
 
 func newFakeCollectionsGateway() *fakeCollectionsGateway {
 	return &fakeCollectionsGateway{
-		queries:  make(map[string]string),
-		currency: "USD",
+		queries:     make(map[string]string),
+		authHeaders: make(map[string]string),
+		currency:    "USD",
 		summary: map[string]any{
 			"school_id":         "t-1",
 			"total_invoiced":    1500.0,
@@ -71,6 +74,7 @@ func (g *fakeCollectionsGateway) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	g.mu.Lock()
 	g.calls = append(g.calls, key)
 	g.queries[key] = r.URL.RawQuery
+	g.authHeaders[key] = r.Header.Get("Authorization")
 	g.mu.Unlock()
 
 	data := func(value any) {
@@ -116,6 +120,12 @@ func (g *fakeCollectionsGateway) recorded() ([]string, map[string]string) {
 	defer g.mu.Unlock()
 	calls := append([]string(nil), g.calls...)
 	return calls, maps.Clone(g.queries)
+}
+
+func (g *fakeCollectionsGateway) authHeadersMap() map[string]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return maps.Clone(g.authHeaders)
 }
 
 func TestFinanceDefaultersHandler_Page(t *testing.T) {
@@ -262,7 +272,7 @@ func TestFinanceDefaultersHandler_UnsafePhoneIsNotALink(t *testing.T) {
 }
 
 func TestFinanceDefaultersHandler_RoleForbidden(t *testing.T) {
-	for _, role := range []string{"teacher", "parent", "student"} {
+	for _, role := range []string{"teacher", "parent", "student", "superadmin"} {
 		t.Run(role, func(t *testing.T) {
 			gw := newFakeCollectionsGateway()
 			app := testFinanceApp(t, gw)
@@ -278,5 +288,48 @@ func TestFinanceDefaultersHandler_RoleForbidden(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFinanceDefaultersHandler_TenantTokenForwarded(t *testing.T) {
+	gw := newFakeCollectionsGateway()
+	app := testFinanceApp(t, gw)
+
+	resp, _ := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/collections", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("got status %d, want 200", resp.StatusCode)
+	}
+
+	headers := gw.authHeadersMap()
+	for _, endpoint := range []string{
+		"GET /api/v1/finance-reports/collection-summary",
+		"GET /api/v1/finance-reports/defaulters",
+	} {
+		auth := headers[endpoint]
+		if !strings.HasPrefix(auth, "Bearer ") {
+			t.Errorf("endpoint %s did not receive Bearer token, got %q", endpoint, auth)
+		}
+	}
+}
+
+func TestFinanceDefaultersHandler_Unauthenticated(t *testing.T) {
+	gw := newFakeCollectionsGateway()
+	app := testFinanceApp(t, gw)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/collections", nil)
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusSeeOther && resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden {
+		t.Errorf("unauthenticated request got status %d, want redirect or 401/403", resp.StatusCode)
+	}
+	calls, _ := gw.recorded()
+	for _, call := range calls {
+		if strings.Contains(call, "/finance-reports/") {
+			t.Errorf("unauthenticated caller reached finance report %q", call)
+		}
 	}
 }
