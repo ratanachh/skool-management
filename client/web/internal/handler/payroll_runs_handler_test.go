@@ -127,7 +127,7 @@ func (g *fakeRunsGateway) count(key string) int {
 	return n
 }
 
-func failWith(status int, message string) http.HandlerFunc {
+func runsFailWith(status int, message string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -294,7 +294,7 @@ func TestPayrollRunsPage_BackendErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			gateway := newFakeRunsGateway()
-			gateway.overrides[tc.key] = failWith(tc.code, runsGoErrorText)
+			gateway.overrides[tc.key] = runsFailWith(tc.code, runsGoErrorText)
 			app := payrollApp(t, gateway)
 			resp, body := runsRequest(t, app, http.MethodGet, "/admin/payroll", nil, false)
 			if resp.StatusCode != http.StatusOK {
@@ -323,13 +323,13 @@ func TestPayrollRunActions(t *testing.T) {
 		{name: "mark paid", runID: "run-approved", action: "mark-paid", wantToast: "Payroll run marked as paid", success: true, wantState: "PAID"},
 		{name: "cancel", runID: "run-draft", action: "cancel", wantToast: "Payroll run cancelled", success: true, wantState: "CANCELLED"},
 		{name: "invalid transition shows backend message and current state", runID: "run-pending", action: "approve",
-			fail: failWith(http.StatusBadRequest, "invalid payroll run status transition"), wantToast: "invalid payroll run status transition", wantState: "PENDING_APPROVAL"},
+			fail: runsFailWith(http.StatusBadRequest, "invalid payroll run status transition"), wantToast: "invalid payroll run status transition", wantState: "PENDING_APPROVAL"},
 		{name: "not found", runID: "run-pending", action: "cancel",
-			fail: failWith(http.StatusNotFound, "payroll run not found"), wantToast: "payroll run not found", wantState: "PENDING_APPROVAL"},
+			fail: runsFailWith(http.StatusNotFound, "payroll run not found"), wantToast: "payroll run not found", wantState: "PENDING_APPROVAL"},
 		{name: "500 no success toast", runID: "run-draft", action: "submit",
-			fail: failWith(http.StatusInternalServerError, runsGoErrorText), wantToast: "The payroll run couldn't be updated", wantState: "DRAFT"},
+			fail: runsFailWith(http.StatusInternalServerError, runsGoErrorText), wantToast: "The payroll run couldn't be updated", wantState: "DRAFT"},
 		{name: "503 no success toast", runID: "run-approved", action: "mark-paid",
-			fail: failWith(http.StatusServiceUnavailable, runsGoErrorText), wantToast: "The payroll run couldn't be updated", wantState: "APPROVED"},
+			fail: runsFailWith(http.StatusServiceUnavailable, runsGoErrorText), wantToast: "The payroll run couldn't be updated", wantState: "APPROVED"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -431,11 +431,11 @@ func TestPayrollCreateRun(t *testing.T) {
 		{name: "creates and shows the draft run", form: url.Values{"month": {"12"}, "year": {"2026"}},
 			wantRedirect: "/admin/payroll?tab=runs&created=run-new", wantCalls: 1},
 		{name: "duplicate period shows the API message", form: url.Values{"month": {"11"}, "year": {"2026"}},
-			fail: failWith(http.StatusBadRequest, "a payroll run already exists for this period"), wantBody: "a payroll run already exists for this period", wantCalls: 1},
+			fail: runsFailWith(http.StatusBadRequest, "a payroll run already exists for this period"), wantBody: "a payroll run already exists for this period", wantCalls: 1},
 		{name: "500 generic message", form: url.Values{"month": {"12"}, "year": {"2026"}},
-			fail: failWith(http.StatusInternalServerError, runsGoErrorText), wantBody: "be saved. Please try again", wantCalls: 1},
+			fail: runsFailWith(http.StatusInternalServerError, runsGoErrorText), wantBody: "be saved. Please try again", wantCalls: 1},
 		{name: "503 generic message", form: url.Values{"month": {"12"}, "year": {"2026"}},
-			fail: failWith(http.StatusServiceUnavailable, runsGoErrorText), wantBody: "be saved. Please try again", wantCalls: 1},
+			fail: runsFailWith(http.StatusServiceUnavailable, runsGoErrorText), wantBody: "be saved. Please try again", wantCalls: 1},
 		{name: "invalid month", form: url.Values{"month": {"13"}, "year": {"2026"}}, wantBody: "Choose a valid month and year"},
 	}
 	for _, tt := range tests {

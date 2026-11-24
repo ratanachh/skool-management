@@ -166,7 +166,7 @@ func manyInvoices(n int) []domain.Invoice {
 	return out
 }
 
-func failWith(status int) http.HandlerFunc {
+func invoicesFailWith(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		writeGatewayError(w, status, goErrorText)
 	}
@@ -377,7 +377,7 @@ func TestFinanceInvoices_Errors(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gw := newFakeInvoiceGateway()
-			gw.overrides[tt.key] = failWith(tt.code)
+			gw.overrides[tt.key] = invoicesFailWith(tt.code)
 			app := testFinanceApp(t, gw)
 			resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices", nil)
 			if resp.StatusCode != http.StatusOK {
@@ -634,7 +634,7 @@ func TestFinanceInvoices_GenerateFailures(t *testing.T) {
 	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		t.Run(fmt.Sprintf("batch %d is generic", code), func(t *testing.T) {
 			gw := newFakeInvoiceGateway()
-			gw.overrides["POST /api/v1/invoices/batch-generate"] = failWith(code)
+			gw.overrides["POST /api/v1/invoices/batch-generate"] = invoicesFailWith(code)
 			app := testFinanceApp(t, gw)
 			token := formtoken.Issue(testAdminUserID, "invoice.generate", "")
 			_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate", generateForm(token, "class", "c1", ""))
@@ -677,7 +677,7 @@ func TestFinanceInvoices_GenerateFailures(t *testing.T) {
 
 	t.Run("class list failure on whole school", func(t *testing.T) {
 		gw := newFakeInvoiceGateway()
-		gw.overrides["GET /api/v1/academic/classes"] = failWith(http.StatusInternalServerError)
+		gw.overrides["GET /api/v1/academic/classes"] = invoicesFailWith(http.StatusInternalServerError)
 		app := testFinanceApp(t, gw)
 		token := formtoken.Issue(testAdminUserID, "invoice.generate", "")
 		_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate", generateForm(token, "school", "", ""))

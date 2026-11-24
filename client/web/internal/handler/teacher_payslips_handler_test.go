@@ -119,7 +119,7 @@ func (g *fakePayslipGateway) countPrefix(prefix string) int {
 	return n
 }
 
-func failWith(status int) http.HandlerFunc {
+func payslipsFailWith(status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": payslipRawError})
@@ -245,7 +245,7 @@ func TestTeacherPayslips_BackendError(t *testing.T) {
 		for _, code := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable} {
 			t.Run(path+" "+http.StatusText(code), func(t *testing.T) {
 				gw := newFakePayslipGateway()
-				gw.overrides[path] = failWith(code)
+				gw.overrides[path] = payslipsFailWith(code)
 				app := payslipApp(t, gw)
 
 				status, body := getPayslipPage(t, app, "teacher", "/teacher/payslips", "")
@@ -329,7 +329,7 @@ func TestTeacherPayslipDetail_BackendError(t *testing.T) {
 		for _, code := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable} {
 			t.Run(path+" "+http.StatusText(code), func(t *testing.T) {
 				gw := newFakePayslipGateway()
-				gw.overrides[path] = failWith(code)
+				gw.overrides[path] = payslipsFailWith(code)
 				app := payslipApp(t, gw)
 
 				status, body := getPayslipPage(t, app, "teacher", "/teacher/payslips/ps-mar", "")
