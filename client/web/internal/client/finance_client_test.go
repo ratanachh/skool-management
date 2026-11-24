@@ -72,6 +72,30 @@ func TestGatewayClient_FeeStructures(t *testing.T) {
 		}
 	})
 
+	t.Run("ListFeeStructures 502 bad gateway", func(t *testing.T) {
+		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
+			jsonResponse(w, http.StatusBadGateway, nil, "bad gateway")
+		})
+		defer s.Close()
+
+		_, err := gc.ListFeeStructures(context.Background(), "tok", domain.FeeStructureFilter{})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("ListFeeStructures 503 service unavailable", func(t *testing.T) {
+		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
+			jsonResponse(w, http.StatusServiceUnavailable, nil, "service unavailable")
+		})
+		defer s.Close()
+
+		_, err := gc.ListFeeStructures(context.Background(), "tok", domain.FeeStructureFilter{})
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
 	t.Run("GetFeeStructure success", func(t *testing.T) {
 		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/api/v1/fee-structures/fs-1" || r.Method != http.MethodGet {
@@ -262,6 +286,30 @@ func TestGatewayClient_Discounts(t *testing.T) {
 	t.Run("ListDiscounts 500", func(t *testing.T) {
 		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
 			jsonResponse(w, http.StatusInternalServerError, nil, "db error")
+		})
+		defer s.Close()
+
+		_, err := gc.ListDiscounts(context.Background(), "tok", "", false)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("ListDiscounts 502 bad gateway", func(t *testing.T) {
+		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
+			jsonResponse(w, http.StatusBadGateway, nil, "bad gateway")
+		})
+		defer s.Close()
+
+		_, err := gc.ListDiscounts(context.Background(), "tok", "", false)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+
+	t.Run("ListDiscounts 503 service unavailable", func(t *testing.T) {
+		gc, s := newTestGatewayClient(func(w http.ResponseWriter, r *http.Request) {
+			jsonResponse(w, http.StatusServiceUnavailable, nil, "service unavailable")
 		})
 		defer s.Close()
 

@@ -336,6 +336,86 @@ func TestFinanceFeesHandler_View(t *testing.T) {
 		}
 	})
 
+	t.Run("Fee structures backend 502 error shows error state and no Go error", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		gw.overrides["GET /api/v1/fee-structures"] = func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "bad gateway upstream error"})
+		}
+		app := testFinanceApp(t, gw)
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/fees", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("got status %d, want 200", resp.StatusCode)
+		}
+		if strings.Contains(body, "bad gateway upstream error") {
+			t.Errorf("Go error leaked into response body: %s", body)
+		}
+		if !strings.Contains(body, "list-error") && !strings.Contains(body, "Something went wrong") {
+			t.Errorf("expected error state in body: %s", body)
+		}
+	})
+
+	t.Run("Fee structures backend 503 error shows error state and no Go error", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		gw.overrides["GET /api/v1/fee-structures"] = func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "service unavailable timeout"})
+		}
+		app := testFinanceApp(t, gw)
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/fees", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("got status %d, want 200", resp.StatusCode)
+		}
+		if strings.Contains(body, "service unavailable timeout") {
+			t.Errorf("Go error leaked into response body: %s", body)
+		}
+		if !strings.Contains(body, "list-error") && !strings.Contains(body, "Something went wrong") {
+			t.Errorf("expected error state in body: %s", body)
+		}
+	})
+
+	t.Run("Discounts backend 500 error shows error state and no Go error", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		gw.overrides["GET /api/v1/discounts"] = func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "internal discount database error"})
+		}
+		app := testFinanceApp(t, gw)
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/fees?tab=discounts", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("got status %d, want 200", resp.StatusCode)
+		}
+		if strings.Contains(body, "internal discount database error") {
+			t.Errorf("Go error leaked into response body: %s", body)
+		}
+		if !strings.Contains(body, "list-error") && !strings.Contains(body, "Something went wrong") {
+			t.Errorf("expected error state in body: %s", body)
+		}
+	})
+
+	t.Run("Discounts backend 502 error shows error state and no Go error", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		gw.overrides["GET /api/v1/discounts"] = func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "bad gateway upstream discount error"})
+		}
+		app := testFinanceApp(t, gw)
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/fees?tab=discounts", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("got status %d, want 200", resp.StatusCode)
+		}
+		if strings.Contains(body, "bad gateway upstream discount error") {
+			t.Errorf("Go error leaked into response body: %s", body)
+		}
+		if !strings.Contains(body, "list-error") && !strings.Contains(body, "Something went wrong") {
+			t.Errorf("expected error state in body: %s", body)
+		}
+	})
+
 	t.Run("Discounts backend 503 error shows error state and no Go error", func(t *testing.T) {
 		gw := newFakeFinanceGateway()
 		gw.overrides["GET /api/v1/discounts"] = func(w http.ResponseWriter, r *http.Request) {
