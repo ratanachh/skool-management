@@ -75,6 +75,7 @@ func main() {
 	app.Use(logger.New())
 	app.Use(middleware.I18n())
 	app.Use(middleware.ClientIP())
+	app.Use(middleware.ValidateOrigin())
 
 	// Static assets
 	app.Static("/static", "./static")

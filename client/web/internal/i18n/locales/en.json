@@ -600,5 +600,7 @@
 	"superadmin.subscriptions.empty": "No subscriptions yet",
 	"superadmin.plans.empty": "No plans yet",
 	"superadmin.subscriptions.planChanged": "Subscription plan updated",
-	"superadmin.subscriptions.cancelled": "Subscription cancelled"
+	"superadmin.subscriptions.cancelled": "Subscription cancelled",
+	"common.loading": "Loading...",
+	"common.retry": "Retry"
 }
