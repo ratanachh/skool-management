@@ -157,10 +157,22 @@ func TestInvoiceDetailQA_CurrencyFailure(t *testing.T) {
 		if !strings.Contains(body, "1,000") {
 			t.Errorf("expected riel amount 1,000 in body")
 		}
+		if !strings.Contains(body, `step="1"`) || !strings.Contains(body, `min="1"`) {
+			t.Error("expected whole-unit step and min for KHR payment input")
+		}
+	})
+
+	t.Run("USD school uses cent step on payment input", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		_, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+		if !strings.Contains(body, `step="0.01"`) || !strings.Contains(body, `min="0.01"`) {
+			t.Error("expected 0.01 step and min for USD payment input")
+		}
 	})
 }
 
-// TD-02: the balance check works on integer minor units at the cent boundary.
+// TD-02: the balance check and precision validation work on integer minor units.
 func TestInvoiceDetailQA_MinorUnitBoundary(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -169,6 +181,9 @@ func TestInvoiceDetailQA_MinorUnitBoundary(t *testing.T) {
 	}{
 		{"exact balance accepted", "30.10", 1},
 		{"one cent over rejected", "30.11", 0},
+		{"sub-cent over balance 30.104 rejected", "30.104", 0},
+		{"sub-cent over balance 30.1049 rejected", "30.1049", 0},
+		{"sub-cent 10.005 rejected", "10.005", 0},
 		{"one cent accepted", "0.01", 1},
 		{"sub-cent rounds to zero rejected", "0.004", 0},
 	}
@@ -183,6 +198,81 @@ func TestInvoiceDetailQA_MinorUnitBoundary(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("valid USD payment sends rounded minor-unit amount", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+		requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "30.10", "CASH", ""))
+		calls := gw.callsTo(invoiceDetailOfflineKey)
+		if len(calls) != 1 {
+			t.Fatalf("got %d offline payment calls, want 1", len(calls))
+		}
+		var req domain.OfflinePaymentRequest
+		if err := json.Unmarshal([]byte(calls[0].body), &req); err != nil {
+			t.Fatalf("decode backend payload: %v", err)
+		}
+		if req.Amount != 30.10 {
+			t.Errorf("sent amount = %v, want 30.1", req.Amount)
+		}
+	})
+
+	t.Run("KHR rejects fractional amount and accepts whole unit", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.currency = "KHR"
+		app := testFinanceApp(t, gw)
+
+		tok1 := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-2")
+		_, failBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-2/payments", invoiceDetailPaymentForm(tok1, "1000.4", "CASH", ""))
+		if n := len(gw.callsTo("POST /api/v1/invoices/inv-2/payments/offline")); n != 0 {
+			t.Fatalf("got %d calls on fractional KHR, want 0", n)
+		}
+		if !strings.Contains(failBody, "whole-number") {
+			t.Errorf("expected KHR whole-number error, got: %s", failBody)
+		}
+
+		freshTok := invoiceDetailExtractToken(t, failBody)
+		_, okBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-2/payments", invoiceDetailPaymentForm(freshTok, "1000", "CASH", ""))
+		if n := len(gw.callsTo("POST /api/v1/invoices/inv-2/payments/offline")); n != 1 {
+			t.Fatalf("got %d calls on whole KHR retry, want 1", n)
+		}
+		if !strings.Contains(okBody, "Payment recorded") {
+			t.Errorf("expected retry with fresh token to succeed, got: %s", okBody)
+		}
+	})
+
+	t.Run("failed validation consumes old token and issues fresh retry token", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok1 := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		_, failBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok1, "30.104", "CASH", ""))
+		if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 0 {
+			t.Fatalf("got %d calls on sub-cent rejection, want 0", n)
+		}
+		tok2 := invoiceDetailExtractToken(t, failBody)
+		if tok2 == "" || tok2 == tok1 {
+			t.Fatalf("expected fresh token different from consumed token")
+		}
+
+		// Replaying the consumed tok1 must be rejected without calling the backend.
+		_, replayBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok1, "10.00", "CASH", ""))
+		if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 0 {
+			t.Fatalf("replayed consumed token reached backend (%d calls)", n)
+		}
+		if !strings.Contains(replayBody, "This payment was already recorded") {
+			t.Errorf("expected already-recorded notice on replayed token, got: %s", replayBody)
+		}
+
+		// Retrying with the fresh tok2 succeeds once.
+		_, retryBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok2, "10.00", "CASH", ""))
+		if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 1 {
+			t.Fatalf("got %d calls on valid retry, want 1", n)
+		}
+		if !strings.Contains(retryBody, "Payment recorded") {
+			t.Errorf("expected Payment recorded on valid retry, got: %s", retryBody)
+		}
+	})
 
 	t.Run("unknown payment mode rejected before call", func(t *testing.T) {
 		gw := newInvoiceDetailGateway()
