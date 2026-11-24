@@ -134,4 +134,29 @@ func TestOnboardingOrder_WithTestcontainers(t *testing.T) {
 			t.Errorf("stored step = %d, want 3", got.OnboardingStep)
 		}
 	})
+
+	t.Run("advancing tenant A does not affect tenant B", func(t *testing.T) {
+		tenantA := register(t, "school-iso-a")
+		tenantB := register(t, "school-iso-b")
+
+		if _, err := svc.CompleteOnboardingStep(ctx, tenantA.ID, domain.StepAcademicCalendar); err != nil {
+			t.Fatalf("CompleteOnboardingStep tenantA: %v", err)
+		}
+
+		gotA, err := repo.FindByID(ctx, tenantA.ID)
+		if err != nil {
+			t.Fatalf("FindByID tenantA: %v", err)
+		}
+		gotB, err := repo.FindByID(ctx, tenantB.ID)
+		if err != nil {
+			t.Fatalf("FindByID tenantB: %v", err)
+		}
+
+		if gotA.OnboardingStep != domain.StepAcademicCalendar {
+			t.Errorf("tenantA step = %d, want 2", gotA.OnboardingStep)
+		}
+		if gotB.OnboardingStep != domain.StepBrandingAndInfo {
+			t.Errorf("tenantB step = %d, want 1 (unchanged)", gotB.OnboardingStep)
+		}
+	})
 }

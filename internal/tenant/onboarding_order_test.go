@@ -88,6 +88,63 @@ func TestCompleteOnboardingStep_UnknownTenant(t *testing.T) {
 	}
 }
 
+// TestCompleteOnboardingStep_StepOrderMatrix covers each (current 0-5, requested 1-5) pair at the
+// service layer: requested <= current is a re-save (no updates, no events), requested == current+1
+// advances (1 update, 1 event; step 5 moves TRIAL to ACTIVE), any other requested step fails with
+// ErrOnboardingStepOutOfOrder (no updates, no events).
+func TestCompleteOnboardingStep_StepOrderMatrix(t *testing.T) {
+	for current := domain.OnboardingStep(0); current <= domain.StepCompleted; current++ {
+		for requested := domain.StepBrandingAndInfo; requested <= domain.StepCompleted; requested++ {
+			var (
+				wantErr     error
+				wantStep    = current
+				wantStatus  = domain.StatusTrial
+				wantUpdates = 0
+				wantEvents  = 0
+			)
+			switch {
+			case requested <= current:
+				// re-save: stored step and status are kept
+			case requested == current+1:
+				wantStep = requested
+				wantUpdates = 1
+				wantEvents = 1
+				if requested == domain.StepCompleted {
+					wantStatus = domain.StatusActive
+				}
+			default:
+				wantErr = domain.ErrOnboardingStepOutOfOrder
+			}
+
+			t.Run(fmt.Sprintf("current_%d_requested_%d", current, requested), func(t *testing.T) {
+				svc, repo, outbox := newOnboardingFixture(current, domain.StatusTrial)
+				updated, err := svc.CompleteOnboardingStep(context.Background(), schoolA, requested)
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("err = %v, want %v", err, wantErr)
+				}
+				got := repo.tenants[schoolA]
+				if got.OnboardingStep != wantStep {
+					t.Errorf("stored step = %d, want %d", got.OnboardingStep, wantStep)
+				}
+				if got.Status != wantStatus {
+					t.Errorf("status = %s, want %s", got.Status, wantStatus)
+				}
+				if repo.updates != wantUpdates {
+					t.Errorf("updates = %d, want %d", repo.updates, wantUpdates)
+				}
+				if len(outbox.appended) != wantEvents {
+					t.Errorf("events = %d, want %d", len(outbox.appended), wantEvents)
+				}
+				if wantErr == nil && updated != nil {
+					if updated.OnboardingStep != wantStep || updated.Status != wantStatus {
+						t.Errorf("returned tenant step %d status %s, want %d %s", updated.OnboardingStep, updated.Status, wantStep, wantStatus)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestCompleteOnboardingRoute(t *testing.T) {
 	tests := []struct {
 		name     string
