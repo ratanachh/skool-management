@@ -8,7 +8,7 @@ func getPayrollSalaryNav(activeID string, lang string) []NavItem {
 		{
 			ID:       "payroll",
 			Label:    i18n.T(lang, "payroll.nav"),
-			Href:     "/admin/payroll?tab=salary",
+			Href:     "/admin/payroll",
 			Icon:     "credit-card",
 			IsActive: activeID == "payroll",
 		},
