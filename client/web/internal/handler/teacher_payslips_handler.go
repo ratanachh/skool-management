@@ -10,6 +10,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
@@ -145,52 +146,8 @@ func buildPayslipCards(payslips []domain.Payslip) []teacher.PayslipCard {
 	return cards
 }
 
-// buildPayslipDetail groups the payslip lines (Earnings, Bonuses, Deductions, Adjustments) and
-// computes each group's subtotal, so the template does no arithmetic.
-func buildPayslipDetail(p *domain.Payslip) *teacher.PayslipDetail {
-	earnings := teacher.PayslipGroup{
-		TitleKey: "teacher.payslips.group.earnings",
-		Lines:    []teacher.PayslipLine{{LabelKey: "teacher.payslips.baseSalary", Amount: p.BaseSalary}},
-		Subtotal: p.BaseSalary,
-	}
-	bonuses := teacher.PayslipGroup{TitleKey: "teacher.payslips.group.bonuses"}
-	deductions := teacher.PayslipGroup{TitleKey: "teacher.payslips.group.deductions"}
-	adjustments := teacher.PayslipGroup{TitleKey: "teacher.payslips.group.adjustments"}
-
-	for _, item := range p.LineItems {
-		line := teacher.PayslipLine{Label: item.Name, Amount: item.Amount}
-		var group *teacher.PayslipGroup
-		switch item.Category {
-		case domain.LineItemAllowance, domain.LineItemOvertime:
-			group = &earnings
-		case domain.LineItemBonus:
-			group = &bonuses
-		case domain.LineItemDeduction, domain.LineItemUnpaidLeave:
-			group = &deductions
-		default:
-			group = &adjustments
-		}
-		group.Lines = append(group.Lines, line)
-		group.Subtotal += item.Amount
-	}
-
-	groups := []teacher.PayslipGroup{earnings}
-	for _, g := range []teacher.PayslipGroup{bonuses, deductions, adjustments} {
-		if len(g.Lines) > 0 {
-			groups = append(groups, g)
-		}
-	}
-
+// buildPayslipDetail delegates to the shared ui.BuildPayslipDetail component (FU-W4-3, TD-02).
+func buildPayslipDetail(p *domain.Payslip) *ui.PayslipDetail {
 	key, tone := payslipStatus(p.Status)
-	return &teacher.PayslipDetail{
-		Period:       p.PeriodLabel,
-		StaffName:    p.StaffName,
-		EmployeeCode: p.EmployeeCode,
-		StatusKey:    key,
-		StatusTone:   tone,
-		Groups:       groups,
-		Gross:        p.GrossAmount,
-		Deductions:   p.TotalDeductions,
-		Net:          p.NetAmount,
-	}
+	return ui.BuildPayslipDetail(p, p.PeriodLabel, key, tone, "")
 }
