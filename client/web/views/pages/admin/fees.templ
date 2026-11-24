@@ -813,7 +813,8 @@ templ feeStructureModal(lang string, page layouts.AdminContext, data FeesData) {
 					:disabled="pending"
 					class={ primaryButtonClass }
 				>
-					<span x-text="pending ? 'Saving…' : 'Save'">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="!pending">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.saving") }</span>
 				</button>
 			</div>
 		</form>
@@ -823,7 +824,7 @@ templ feeStructureModal(lang string, page layouts.AdminContext, data FeesData) {
 templ feeStructureDeleteModal(lang string, data FeesData) {
 	@modal("openDeleteStructure", i18n.T(lang, "finance.actions.confirmDelete")) {
 		<form
-			:action="'/admin/fees/structures/' + deleteStructureID"
+			:action="'/admin/fees/structures/' + deleteStructureID + '/delete'"
 			method="POST"
 			@submit="pending = true"
 			class="space-y-4"
@@ -831,7 +832,7 @@ templ feeStructureDeleteModal(lang string, data FeesData) {
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
 			<input type="hidden" name="_method" value="DELETE"/>
 			<p class="text-sm text-zinc-300">
-				<span x-text="'Delete fee structure ' + deleteStructureName + '? Invoices already issued are not changed.'"></span>
+				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.structures.deleteConfirm")) + ".replace('%s', deleteStructureName)" }>{ i18n.T(lang, "finance.structures.deleteConfirm") }</span>
 			</p>
 			<div class="pt-2 flex justify-end gap-2">
 				<button
@@ -846,7 +847,8 @@ templ feeStructureDeleteModal(lang string, data FeesData) {
 					:disabled="pending"
 					class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer"
 				>
-					<span x-text="pending ? 'Deleting…' : 'Delete'">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="!pending">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.deleting") }</span>
 				</button>
 			</div>
 		</form>
@@ -983,7 +985,8 @@ templ discountModal(lang string, page layouts.AdminContext, data FeesData) {
 					:disabled="pending"
 					class={ primaryButtonClass }
 				>
-					<span x-text="pending ? 'Saving…' : 'Save'">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="!pending">{ i18n.T(lang, "common.save") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.saving") }</span>
 				</button>
 			</div>
 		</form>
@@ -993,7 +996,7 @@ templ discountModal(lang string, page layouts.AdminContext, data FeesData) {
 templ discountDeleteModal(lang string, data FeesData) {
 	@modal("openDeleteDiscount", i18n.T(lang, "finance.actions.confirmDelete")) {
 		<form
-			:action="'/admin/fees/discounts/' + deleteDiscountID"
+			:action="'/admin/fees/discounts/' + deleteDiscountID + '/delete'"
 			method="POST"
 			@submit="pending = true"
 			class="space-y-4"
@@ -1001,7 +1004,7 @@ templ discountDeleteModal(lang string, data FeesData) {
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
 			<input type="hidden" name="_method" value="DELETE"/>
 			<p class="text-sm text-zinc-300">
-				<span x-text="'Delete discount ' + deleteDiscountName + '?'"></span>
+				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.discounts.deleteConfirm")) + ".replace('%s', deleteDiscountName)" }>{ i18n.T(lang, "finance.discounts.deleteConfirm") }</span>
 			</p>
 			<div class="pt-2 flex justify-end gap-2">
 				<button
@@ -1016,7 +1019,8 @@ templ discountDeleteModal(lang string, data FeesData) {
 					:disabled="pending"
 					class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-all shadow-lg shadow-rose-500/20 active:scale-95 cursor-pointer"
 				>
-					<span x-text="pending ? 'Deleting…' : 'Delete'">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="!pending">{ i18n.T(lang, "finance.actions.delete") }</span>
+					<span x-show="pending" x-cloak>{ i18n.T(lang, "finance.actions.deleting") }</span>
 				</button>
 			</div>
 		</form>

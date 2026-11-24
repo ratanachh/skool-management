@@ -649,4 +649,117 @@ func TestFinanceFeesHandler_Actions(t *testing.T) {
 			t.Error("expected DELETE /api/v1/discounts/disc-1 call to gateway")
 		}
 	})
+
+	t.Run("Browser POST delete fee structure form", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		app := testFinanceApp(t, gw)
+
+		token := formtoken.Issue(testAdminUserID, "fees", "admin")
+		form := url.Values{
+			"form_token": {token},
+			"_method":    {"DELETE"},
+		}
+
+		resp, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/structures/fs-1/delete", form)
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("got status %d", resp.StatusCode)
+		}
+		if !gw.hasCall("DELETE /api/v1/fee-structures/fs-1") {
+			t.Error("expected DELETE /api/v1/fee-structures/fs-1 call to gateway")
+		}
+	})
+
+	t.Run("Browser POST delete discount form", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		app := testFinanceApp(t, gw)
+
+		token := formtoken.Issue(testAdminUserID, "fees", "admin")
+		form := url.Values{
+			"form_token": {token},
+			"_method":    {"DELETE"},
+		}
+
+		resp, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/discounts/disc-1/delete", form)
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("got status %d", resp.StatusCode)
+		}
+		if !gw.hasCall("DELETE /api/v1/discounts/disc-1") {
+			t.Error("expected DELETE /api/v1/discounts/disc-1 call to gateway")
+		}
+	})
+
+	t.Run("Create fee structure retry after validation error preserves token", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		app := testFinanceApp(t, gw)
+
+		token := formtoken.Issue(testAdminUserID, "fees", "admin")
+		invalidForm := url.Values{
+			"form_token": {token},
+			"name":       {""}, // empty name fails validation
+			"amount":     {"50.00"},
+		}
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/structures", invalidForm)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 for validation error swap, got %d", resp.StatusCode)
+		}
+		if gw.countCalls("POST /api/v1/fee-structures") != 0 {
+			t.Error("expected 0 gateway calls on validation failure")
+		}
+		if !strings.Contains(body, "Name is required") {
+			t.Errorf("expected name required error, got %s", body)
+		}
+
+		// Retry with same token and valid name
+		validForm := url.Values{
+			"form_token": {token},
+			"name":       {"Valid Fee"},
+			"amount":     {"50.00"},
+		}
+		resp2, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/structures", validForm)
+		if resp2.StatusCode != http.StatusOK && resp2.StatusCode != http.StatusSeeOther {
+			t.Fatalf("expected success on retry with same token, got %d", resp2.StatusCode)
+		}
+		if gw.countCalls("POST /api/v1/fee-structures") != 1 {
+			t.Errorf("expected 1 gateway call on successful retry, got %d", gw.countCalls("POST /api/v1/fee-structures"))
+		}
+	})
+
+	t.Run("Create discount retry after validation error preserves token", func(t *testing.T) {
+		gw := newFakeFinanceGateway()
+		app := testFinanceApp(t, gw)
+
+		token := formtoken.Issue(testAdminUserID, "fees", "admin")
+		invalidForm := url.Values{
+			"form_token": {token},
+			"student_id": {""}, // empty student ID fails validation
+			"name":       {"Special Discount"},
+			"type":       {"PERCENTAGE"},
+			"value":      {"15"},
+		}
+
+		resp, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/discounts", invalidForm)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 for validation error swap, got %d", resp.StatusCode)
+		}
+		if gw.countCalls("POST /api/v1/discounts") != 0 {
+			t.Error("expected 0 gateway calls on validation failure")
+		}
+
+		// Retry with same token and valid student ID
+		validForm := url.Values{
+			"form_token": {token},
+			"student_id": {"st1"},
+			"name":       {"Special Discount"},
+			"type":       {"PERCENTAGE"},
+			"value":      {"15"},
+		}
+		resp2, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/fees/discounts", validForm)
+		if resp2.StatusCode != http.StatusOK && resp2.StatusCode != http.StatusSeeOther {
+			t.Fatalf("expected success on retry with same token, got %d", resp2.StatusCode)
+		}
+		if gw.countCalls("POST /api/v1/discounts") != 1 {
+			t.Errorf("expected 1 gateway call on successful retry, got %d", gw.countCalls("POST /api/v1/discounts"))
+		}
+	})
 }

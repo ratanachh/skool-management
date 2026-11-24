@@ -107,11 +107,6 @@ func (h *PageHandler) AdminCreateFeeStructure(c *fiber.Ctx) error {
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
-		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
-	}
-
 	name := strings.TrimSpace(c.FormValue("name"))
 	if name == "" {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.nameRequired")))
@@ -120,6 +115,11 @@ func (h *PageHandler) AdminCreateFeeStructure(c *fiber.Ctx) error {
 	amount, err := strconv.ParseFloat(strings.TrimSpace(c.FormValue("amount")), 64)
 	if err != nil || amount <= 0 {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.amountPositive")))
+	}
+
+	formToken := c.FormValue("form_token")
+	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	dueDays, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("due_day_offset")))
@@ -175,11 +175,6 @@ func (h *PageHandler) AdminUpdateFeeStructure(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	id := c.Params("id")
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
-		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
-	}
-
 	name := strings.TrimSpace(c.FormValue("name"))
 	if name == "" {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.nameRequired")))
@@ -188,6 +183,11 @@ func (h *PageHandler) AdminUpdateFeeStructure(c *fiber.Ctx) error {
 	amount, err := strconv.ParseFloat(strings.TrimSpace(c.FormValue("amount")), 64)
 	if err != nil || amount <= 0 {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.amountPositive")))
+	}
+
+	formToken := c.FormValue("form_token")
+	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	dueDays, _ := strconv.Atoi(strings.TrimSpace(c.FormValue("due_day_offset")))
@@ -270,11 +270,6 @@ func (h *PageHandler) AdminCreateDiscount(c *fiber.Ctx) error {
 	lang, _, _ := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
-		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
-	}
-
 	studentID := strings.TrimSpace(c.FormValue("student_id"))
 	if studentID == "" {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.discounts.student")))
@@ -291,6 +286,11 @@ func (h *PageHandler) AdminCreateDiscount(c *fiber.Ctx) error {
 	}
 	if discountType == domain.DiscountTypePercentage && val > 100 {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.percentageLimit")))
+	}
+
+	formToken := c.FormValue("form_token")
+	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	reason := domain.DiscountReason(c.FormValue("reason"))
@@ -338,11 +338,6 @@ func (h *PageHandler) AdminUpdateDiscount(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	id := c.Params("id")
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
-		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
-	}
-
 	discountType := domain.DiscountType(c.FormValue("type"))
 	if discountType == "" {
 		discountType = domain.DiscountTypePercentage
@@ -354,6 +349,11 @@ func (h *PageHandler) AdminUpdateDiscount(c *fiber.Ctx) error {
 	}
 	if discountType == domain.DiscountTypePercentage && val > 100 {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.percentageLimit")))
+	}
+
+	formToken := c.FormValue("form_token")
+	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	reason := domain.DiscountReason(c.FormValue("reason"))

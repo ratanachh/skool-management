@@ -152,4 +152,53 @@ func TestFees_Render(t *testing.T) {
 			t.Errorf("expected list-error testid in html: %s", html)
 		}
 	})
+
+	t.Run("renders delete modals with /delete action routes and localized messages", func(t *testing.T) {
+		data := admin.FeesData{
+			ActiveTab: "structures",
+			FormToken: "tok-test-123",
+		}
+
+		// English render
+		var buf bytes.Buffer
+		err := admin.Fees(pageCtx, data).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render en: %v", err)
+		}
+		htmlEn := buf.String()
+
+		if !strings.Contains(htmlEn, ":action=\"'/admin/fees/structures/' + deleteStructureID + '/delete'\"") {
+			t.Errorf("expected fee structure delete action to end in /delete, got html: %s", htmlEn)
+		}
+		if !strings.Contains(htmlEn, ":action=\"'/admin/fees/discounts/' + deleteDiscountID + '/delete'\"") {
+			t.Errorf("expected discount delete action to end in /delete, got html: %s", htmlEn)
+		}
+		if !strings.Contains(htmlEn, "Delete fee structure") {
+			t.Errorf("expected English delete fee structure confirmation text in html: %s", htmlEn)
+		}
+		if !strings.Contains(htmlEn, "Delete discount") {
+			t.Errorf("expected English delete discount confirmation text in html: %s", htmlEn)
+		}
+
+		// Khmer render
+		kmPageCtx := layouts.AdminContext{
+			Lang:       "km",
+			UserName:   "Admin User",
+			SchoolName: "Riverside Academy",
+			Currency:   "KHR",
+		}
+		var bufKm bytes.Buffer
+		err = admin.Fees(kmPageCtx, data).Render(context.Background(), &bufKm)
+		if err != nil {
+			t.Fatalf("failed to render km: %v", err)
+		}
+		htmlKm := bufKm.String()
+
+		if !strings.Contains(htmlKm, "លុបរចនាសម្ព័ន្ធថ្លៃ") {
+			t.Errorf("expected Khmer delete structure confirmation in html: %s", htmlKm)
+		}
+		if !strings.Contains(htmlKm, "លុបការបញ្ចុះតម្លៃ") {
+			t.Errorf("expected Khmer delete discount confirmation in html: %s", htmlKm)
+		}
+	})
 }
