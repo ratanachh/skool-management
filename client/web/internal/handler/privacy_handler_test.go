@@ -19,6 +19,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 	"github.com/ratanachh/skool-management/client/web/views/pages/auth"
+	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
+	"github.com/ratanachh/skool-management/client/web/views/pages/student"
 )
 
 func newPrivacyTestApp() *fiber.App {
@@ -296,4 +298,48 @@ func TestParentRegistration_PrivacyLink(t *testing.T) {
 			t.Errorf("ParentRegistrationUnavailable missing link to /privacy: %s", rendered)
 		}
 	})
+}
+
+// TestEveryPortalPage_IncludesPrivacyFooterLink independently verifies acceptance criterion 4:
+// QA opens each parent and student page and finds the link to /privacy in both English and Khmer.
+func TestEveryPortalPage_IncludesPrivacyFooterLink(t *testing.T) {
+	for _, lang := range []string{"en", "km"} {
+		expectedLinkText := "Privacy Notice"
+		if lang == "km" {
+			expectedLinkText = "សេចក្តីជូនដំណឹងអំពីឯកជនភាព"
+		}
+
+		pages := []struct {
+			name string
+			comp templ.Component
+		}{
+			{"parent_dashboard", parent.Dashboard(lang, "Parent User")},
+			{"parent_children", parent.Children(lang, "Parent User")},
+			{"parent_attendance", parent.Attendance(lang, "Parent User")},
+			{"parent_progress", parent.Progress(lang, "Parent User")},
+			{"parent_tuition", parent.Tuition(lang, "Parent User")},
+			{"student_dashboard", student.Dashboard(lang, "Student User")},
+			{"student_courses", student.Courses(lang, "Student User")},
+			{"student_assignments", student.Assignments(lang, "Student User")},
+			{"student_grades", student.Grades(lang, "Student User")},
+			{"student_schedule", student.Schedule(lang, "Student User")},
+		}
+
+		for _, p := range pages {
+			p := p
+			t.Run(p.name+"_"+lang, func(t *testing.T) {
+				var buf bytes.Buffer
+				if err := p.comp.Render(context.Background(), &buf); err != nil {
+					t.Fatalf("failed to render %s in %s: %v", p.name, lang, err)
+				}
+				rendered := buf.String()
+				if !strings.Contains(rendered, `href="/privacy"`) {
+					t.Errorf("%s in %s is missing link href=\"/privacy\"", p.name, lang)
+				}
+				if !strings.Contains(rendered, expectedLinkText) {
+					t.Errorf("%s in %s is missing expected privacy text %q", p.name, lang, expectedLinkText)
+				}
+			})
+		}
+	}
 }
