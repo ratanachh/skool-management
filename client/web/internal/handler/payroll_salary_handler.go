@@ -40,9 +40,10 @@ func (h *PageHandler) AdminPayroll(c *fiber.Ctx) error {
 	defer cancel()
 
 	req := h.loadAdmin(ctx, c)
-	tab := c.Query("tab", "salary")
-	if tab == "" {
-		tab = "salary"
+	// Runs is the default tab (INC1-14); any value other than "salary" falls back to it.
+	tab := c.Query("tab")
+	if tab != "salary" {
+		return h.adminPayrollRunsTab(ctx, c, req)
 	}
 
 	var (
