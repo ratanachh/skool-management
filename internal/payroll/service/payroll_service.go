@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -477,7 +478,9 @@ func (s *PayrollService) GetMyPayslips(ctx context.Context, schoolID string, use
 	return s.repo.ListPayslipsByStaff(ctx, schoolID, staff.ID)
 }
 
-// GetMyPayslip returns a single payslip after verifying it actually belongs to the caller.
+// GetMyPayslip returns a single payslip after verifying it belongs to the caller and that its run
+// is final (APPROVED or PAID). A colleague's payslip and a payslip of a DRAFT, PENDING_APPROVAL or
+// CANCELLED run answer the same domain.ErrPayslipNotFound, so a caller cannot probe either.
 func (s *PayrollService) GetMyPayslip(ctx context.Context, schoolID string, userID string, payslipID string) (*domain.Payslip, error) {
 	staff, err := s.memberRepo.GetStaffByUserID(ctx, schoolID, userID)
 	if err != nil {
@@ -490,5 +493,21 @@ func (s *PayrollService) GetMyPayslip(ctx context.Context, schoolID string, user
 	if payslip.StaffID != staff.ID {
 		return nil, domain.ErrPayslipNotFound
 	}
+	run, err := s.repo.GetPayrollRun(ctx, schoolID, payslip.PayrollRunID)
+	if err != nil {
+		if errors.Is(err, domain.ErrPayrollRunNotFound) {
+			return nil, domain.ErrPayslipNotFound
+		}
+		return nil, fmt.Errorf("failed to load payroll run of payslip: %w", err)
+	}
+	if !isFinalRunStatus(run.Status) {
+		return nil, domain.ErrPayslipNotFound
+	}
 	return payslip, nil
+}
+
+// isFinalRunStatus reports whether staff may see payslips of a run in this status: only APPROVED
+// and PAID figures are final.
+func isFinalRunStatus(status domain.PayrollRunStatus) bool {
+	return status == domain.PayrollRunStatusApproved || status == domain.PayrollRunStatusPaid
 }

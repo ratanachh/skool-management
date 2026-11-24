@@ -1915,7 +1915,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the authenticated staff member's own payslip history",
+                "description": "Lists the authenticated staff member's own payslips from APPROVED or PAID payroll runs only",
                 "produces": [
                     "application/json"
                 ],
@@ -1952,7 +1952,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single payslip after verifying it belongs to the authenticated staff member",
+                "description": "Returns a single payslip of the authenticated staff member from an APPROVED or PAID payroll run; any other payslip answers 404",
                 "produces": [
                     "application/json"
                 ],
@@ -1978,6 +1978,12 @@ const docTemplatemember = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

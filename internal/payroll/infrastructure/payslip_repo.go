@@ -44,6 +44,16 @@ const payslipColumns = `
 	disbursed_at, created_at, updated_at
 `
 
+// qualifiedPayslipColumns is payslipColumns with every column prefixed by the alias p, for queries
+// that join payroll_runs (which shares id, school_id, status, period_label and timestamps).
+const qualifiedPayslipColumns = `
+	p.id, p.school_id, p.payroll_run_id, p.staff_id, COALESCE(p.staff_name, ''), COALESCE(p.employee_code, ''),
+	COALESCE(p.department, ''), COALESCE(p.designation, ''), p.period_label, p.base_salary, p.line_items,
+	p.unpaid_leave_days, p.gross_amount, p.total_deductions, p.total_additions, p.net_amount, p.status,
+	COALESCE(p.bank_account_holder_name, ''), COALESCE(p.bank_account_number, ''), COALESCE(p.bank_name, ''),
+	p.disbursed_at, p.created_at, p.updated_at
+`
+
 func (r *PostgresPayrollRepository) scanPayslip(row pgx.Row) (*domain.Payslip, error) {
 	var p domain.Payslip
 	var status string
@@ -97,9 +107,17 @@ func (r *PostgresPayrollRepository) ListPayslipsByRun(ctx context.Context, schoo
 	return scanPayslipRows(rows)
 }
 
+// ListPayslipsByStaff lists a staff member's payslips from final runs only (APPROVED or PAID). The
+// run's status is the source of truth, not the payslip's mirrored copy, so the query joins
+// payroll_runs on id and school_id. Callers that need every status use ListPayslipsByRun.
 func (r *PostgresPayrollRepository) ListPayslipsByStaff(ctx context.Context, schoolID string, staffID string) ([]*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE school_id = $1 AND staff_id = $2 ORDER BY period_label DESC`
-	rows, err := r.db.Query(ctx, query, schoolID, staffID)
+	query := `SELECT ` + qualifiedPayslipColumns + `
+		FROM payslips p
+		JOIN payroll_runs r ON r.id = p.payroll_run_id AND r.school_id = p.school_id
+		WHERE p.school_id = $1 AND r.school_id = $1 AND p.staff_id = $2 AND r.status IN ($3, $4)
+		ORDER BY p.period_label DESC`
+	rows, err := r.db.Query(ctx, query, schoolID, staffID,
+		string(domain.PayrollRunStatusApproved), string(domain.PayrollRunStatusPaid))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list payslips for staff: %w", err)
 	}
