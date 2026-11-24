@@ -1,1 +1,23 @@
-{}
+{
+  "teacher.payslips.nav": "ប័ណ្ណបើកប្រាក់របស់ខ្ញុំ",
+  "teacher.payslips.title": "ប័ណ្ណបើកប្រាក់របស់ខ្ញុំ",
+  "teacher.payslips.subtitle": "ប័ណ្ណបើកប្រាក់របស់អ្នក ពីការបើកប្រាក់បៀវត្សរ៍ដែលបានអនុម័ត។",
+  "teacher.payslips.empty": "មិនទាន់មានប័ណ្ណបើកប្រាក់នៅឡើយទេ។ ប័ណ្ណបើកប្រាក់នឹងបង្ហាញនៅទីនេះ បន្ទាប់ពីសាលាអនុម័តការបើកប្រាក់បៀវត្សរ៍។",
+  "teacher.payslips.listLabel": "ប័ណ្ណបើកប្រាក់",
+  "teacher.payslips.period": "រយៈពេល",
+  "teacher.payslips.gross": "ប្រាក់សរុប",
+  "teacher.payslips.deductions": "ការកាត់កង",
+  "teacher.payslips.net": "ប្រាក់ខែសុទ្ធ",
+  "teacher.payslips.view": "មើលប័ណ្ណបើកប្រាក់",
+  "teacher.payslips.back": "ត្រឡប់ទៅប័ណ្ណបើកប្រាក់របស់ខ្ញុំ",
+  "teacher.payslips.status.approved": "បានអនុម័ត",
+  "teacher.payslips.status.paid": "បានបើកប្រាក់",
+  "teacher.payslips.detail.title": "ប័ណ្ណបើកប្រាក់",
+  "teacher.payslips.employeeCode": "លេខកូដបុគ្គលិក",
+  "teacher.payslips.baseSalary": "ប្រាក់បៀវត្សរ៍គោល",
+  "teacher.payslips.group.earnings": "ប្រាក់ចំណូល",
+  "teacher.payslips.group.bonuses": "ប្រាក់រង្វាន់",
+  "teacher.payslips.group.deductions": "ការកាត់កង",
+  "teacher.payslips.group.adjustments": "ការកែតម្រូវ",
+  "teacher.payslips.subtotal": "សរុបរង"
+}
