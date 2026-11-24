@@ -1528,6 +1528,12 @@ definitions:
       transaction_ref:
         type: string
     type: object
+  handler.SchoolCurrency:
+    properties:
+      currency:
+        example: KHR
+        type: string
+    type: object
   handler.abortMultipartRequest:
     properties:
       bucket:
@@ -12245,6 +12251,49 @@ paths:
       security:
       - BearerAuth: []
       summary: Update the caller's school settings
+      tags:
+      - Tenants
+  /tenants/me/currency:
+    get:
+      description: 'Returns the ISO 4217 currency of the school the caller belongs
+        to, taken from their verified identity. USD when the school has not set one.
+        No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT;
+        SUPER_ADMIN gets 403.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SchoolCurrency'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the caller's school currency
       tags:
       - Tenants
   /tenants/public/{subdomain}:

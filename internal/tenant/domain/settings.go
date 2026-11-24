@@ -145,3 +145,15 @@ func isSafeLogoURL(raw string) bool {
 	parsed, err := url.Parse(raw)
 	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
 }
+
+// DefaultCurrency is the currency used for a school that has not set one ("USD", the default the
+// web money formatter also uses).
+const DefaultCurrency = defaultCurrency
+
+// CurrencyOrDefault returns the school's ISO 4217 currency, or DefaultCurrency when none is set.
+func (t *SchoolTenant) CurrencyOrDefault() string {
+	if currency := strings.TrimSpace(t.Regional.Currency); currency != "" {
+		return currency
+	}
+	return DefaultCurrency
+}
