@@ -1,0 +1,635 @@
+package handler_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
+)
+
+const invoiceDetailGoError = "pq: dial tcp 10.0.0.9:5432: connection refused"
+
+type invoiceDetailCall struct {
+	key  string
+	body string
+}
+
+type invoiceDetailGateway struct {
+	mu        sync.Mutex
+	calls     []invoiceDetailCall
+	overrides map[string]http.HandlerFunc
+	invoices  map[string]*domain.Invoice
+	payments  map[string][]domain.Payment
+	currency  string
+	nextPayID int
+}
+
+func newInvoiceDetailGateway() *invoiceDetailGateway {
+	inv1 := &domain.Invoice{
+		ID:            "inv-1",
+		StudentID:     "st1",
+		StudentName:   "Dara Chan",
+		ClassID:       "c1",
+		ClassName:     "Grade 9",
+		SectionName:   "A",
+		GuardianName:  "Sokha Chan",
+		GuardianPhone: "+855 12 345 678",
+		GuardianEmail: "sokha@example.com",
+		PeriodLabel:   "Term 1",
+		IssueDate:     time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		DueDate:       time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC),
+		LineItems: []domain.InvoiceLineItem{
+			{FeeStructureID: "fs-1", FeeHeadType: domain.FeeHeadTuition, Description: "Tuition", Amount: 10.10, DiscountAmount: 0.05, NetAmount: 10.05},
+			{FeeStructureID: "fs-2", FeeHeadType: domain.FeeHeadLab, Description: "Lab Fee", Amount: 20.20, DiscountAmount: 0.15, NetAmount: 20.05},
+		},
+		SubTotal:      30.30,
+		DiscountTotal: 0.20,
+		LateFineTotal: 0,
+		TotalAmount:   30.10,
+		AmountPaid:    0,
+		AmountDue:     30.10,
+		Status:        domain.InvoiceStatusPending,
+	}
+	inv2 := &domain.Invoice{
+		ID:            "inv-2",
+		StudentID:     "st2",
+		StudentName:   "Vanna Lim",
+		ClassName:     "Grade 10",
+		GuardianName:  "Malis Lim",
+		GuardianPhone: "012999888",
+		PeriodLabel:   "Term 1",
+		TotalAmount:   1000,
+		AmountPaid:    0,
+		AmountDue:     1000,
+		Status:        domain.InvoiceStatusOverdue,
+	}
+	return &invoiceDetailGateway{
+		overrides: make(map[string]http.HandlerFunc),
+		invoices: map[string]*domain.Invoice{
+			"inv-1": inv1,
+			"inv-2": inv2,
+		},
+		payments: map[string][]domain.Payment{
+			"inv-1": {},
+			"inv-2": {},
+		},
+		currency: "USD",
+	}
+}
+
+func (g *invoiceDetailGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	key := r.Method + " " + r.URL.Path
+	g.mu.Lock()
+	g.calls = append(g.calls, invoiceDetailCall{key: key, body: string(body)})
+	override := g.overrides[key]
+	g.mu.Unlock()
+	if override != nil {
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		override(w, r)
+		return
+	}
+
+	writeData := func(status int, val any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": val})
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	switch {
+	case key == "GET /api/v1/tenants/me":
+		writeData(http.StatusOK, map[string]any{
+			"id":       "t-1",
+			"name":     "Riverside Academy",
+			"regional": map[string]any{"currency": g.currency, "default_language": "en"},
+		})
+	case key == "GET /api/v1/tenants/me/currency":
+		writeData(http.StatusOK, map[string]string{"currency": g.currency})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/invoices/") && strings.HasSuffix(r.URL.Path, "/payments"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/invoices/"), "/payments")
+		if _, ok := g.invoices[id]; !ok {
+			writeGatewayError(w, http.StatusNotFound, "invoice not found")
+			return
+		}
+		writeData(http.StatusOK, g.payments[id])
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/invoices/") && strings.HasSuffix(r.URL.Path, "/payments/offline"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/invoices/"), "/payments/offline")
+		inv, ok := g.invoices[id]
+		if !ok {
+			writeGatewayError(w, http.StatusNotFound, "invoice not found")
+			return
+		}
+		var req domain.OfflinePaymentRequest
+		_ = json.Unmarshal(body, &req)
+		g.nextPayID++
+		p := domain.Payment{
+			ID:             fmt.Sprintf("pay-%d", g.nextPayID),
+			InvoiceID:      id,
+			StudentID:      inv.StudentID,
+			Amount:         req.Amount,
+			Mode:           req.Mode,
+			TransactionRef: req.TransactionRef,
+			Notes:          req.Notes,
+			Status:         domain.PaymentStatusConfirmed,
+			PaidAt:         time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC),
+		}
+		g.payments[id] = append(g.payments[id], p)
+		inv.AmountPaid += req.Amount
+		inv.AmountDue -= req.Amount
+		if inv.AmountDue <= 0.0001 {
+			inv.AmountDue = 0
+			inv.Status = domain.InvoiceStatusPaid
+		} else {
+			inv.Status = domain.InvoiceStatusPartiallyPaid
+		}
+		writeData(http.StatusCreated, p)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/invoices/") && strings.HasSuffix(r.URL.Path, "/cancel"):
+		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/invoices/"), "/cancel")
+		inv, ok := g.invoices[id]
+		if !ok {
+			writeGatewayError(w, http.StatusNotFound, "invoice not found")
+			return
+		}
+		var payload struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(body, &payload)
+		inv.Status = domain.InvoiceStatusCancelled
+		inv.CancelledReason = payload.Reason
+		writeData(http.StatusOK, inv)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/invoices/"):
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/invoices/")
+		inv, ok := g.invoices[id]
+		if !ok {
+			writeGatewayError(w, http.StatusNotFound, "invoice not found")
+			return
+		}
+		writeData(http.StatusOK, inv)
+	default:
+		writeGatewayError(w, http.StatusNotFound, "not found")
+	}
+}
+
+func (g *invoiceDetailGateway) callsTo(key string) []invoiceDetailCall {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var out []invoiceDetailCall
+	for _, c := range g.calls {
+		if c.key == key {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func invoiceDetailFailWith(status int) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		writeGatewayError(w, status, invoiceDetailGoError)
+	}
+}
+
+func invoiceDetailPaymentForm(token string, amount string, mode string, ref string) url.Values {
+	return url.Values{
+		"form_token":      {token},
+		"amount":          {amount},
+		"mode":            {mode},
+		"transaction_ref": {ref},
+	}
+}
+
+var invoiceDetailTokenRe = regexp.MustCompile(`id="invoice-(?:payment|cancel)-token"[^>]*value="([^"]+)"`)
+
+func invoiceDetailExtractToken(t *testing.T, body string) string {
+	t.Helper()
+	m := invoiceDetailTokenRe.FindStringSubmatch(body)
+	if len(m) < 2 {
+		t.Fatalf("could not extract form token from body: %s", body)
+	}
+	return m[1]
+}
+
+func TestFinanceInvoiceDetail_View(t *testing.T) {
+	gw := newInvoiceDetailGateway()
+	gw.payments["inv-1"] = []domain.Payment{
+		{
+			ID:             "pay-0",
+			Amount:         10.00,
+			Mode:           domain.PaymentModeBankTransfer,
+			TransactionRef: "TX-100",
+			Status:         domain.PaymentStatusConfirmed,
+			PaidAt:         time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+		},
+	}
+	app := testFinanceApp(t, gw)
+
+	req := httptest.NewRequest(http.MethodGet, "/admin/invoices/inv-1", nil)
+	req.Header.Set("Referer", "https://school.skool.app/admin/invoices?status=PENDING&class_id=c1")
+	req.AddCookie(&http.Cookie{
+		Name:  "access_token",
+		Value: makeHandlerTestJWT("school_admin", "user.school_admin", "Test school_admin", "Riverside Academy"),
+	})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	body := string(raw)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200", resp.StatusCode)
+	}
+	for _, want := range []string{
+		"Dara Chan",
+		"Grade 9 — A",
+		"Sokha Chan",
+		`href="tel:+85512345678"`,
+		"sokha@example.com",
+		"Tuition",
+		"Lab Fee",
+		"$30.30", // 10.10 + 20.20 summed in integer minor units
+		"$0.20",  // 0.05 + 0.15 summed in integer minor units
+		"$30.10", // 10.05 + 20.05 summed in integer minor units
+		"Bank transfer",
+		"TX-100",
+		"Confirmed",
+		`href="/admin/invoices?class_id=c1&amp;status=PENDING"`,
+		`data-testid="record-payment-open"`,
+		`data-testid="cancel-invoice-open"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body missing %q", want)
+		}
+	}
+}
+
+func TestFinanceInvoiceDetail_EmptyPaymentsAndErrors(t *testing.T) {
+	t.Run("empty payment history", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		if !strings.Contains(body, "No payments recorded yet") || !strings.Contains(body, `data-testid="list-empty"`) {
+			t.Error("expected empty payment history message")
+		}
+	})
+
+	t.Run("invoice 404", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/missing", nil)
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("status %d, want 404", resp.StatusCode)
+		}
+		if !strings.Contains(body, "exist") {
+			t.Errorf("expected not-found message, got: %s", body)
+		}
+	})
+
+	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("invoice %d", code), func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			gw.overrides["GET /api/v1/invoices/inv-1"] = invoiceDetailFailWith(code)
+			app := testFinanceApp(t, gw)
+			resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status %d", resp.StatusCode)
+			}
+			if !strings.Contains(body, `data-testid="list-error"`) {
+				t.Error("expected error state")
+			}
+			if strings.Contains(body, invoiceDetailGoError) {
+				t.Error("Go error text leaked into response")
+			}
+		})
+	}
+
+	t.Run("currency failure shows error state on money blocks and never defaults", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.overrides["GET /api/v1/tenants/me/currency"] = invoiceDetailFailWith(http.StatusInternalServerError)
+		app := testFinanceApp(t, gw)
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		for _, want := range []string{`data-testid="amounts-currency-error"`, `data-testid="lines-currency-error"`, `data-testid="payments-error"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("missing %q", want)
+			}
+		}
+		if strings.Contains(body, "$30.10") || strings.Contains(body, invoiceDetailGoError) {
+			t.Error("must not fall back to USD or leak Go error text")
+		}
+	})
+}
+
+func TestFinanceInvoiceDetail_ActionVisibility(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     domain.InvoiceStatus
+		amountPaid float64
+		amountDue  float64
+		wantPay    bool
+		wantCancel bool
+	}{
+		{"pending unpaid", domain.InvoiceStatusPending, 0, 100, true, true},
+		{"overdue unpaid", domain.InvoiceStatusOverdue, 0, 100, true, true},
+		{"partially paid", domain.InvoiceStatusPartiallyPaid, 40, 60, true, false},
+		{"paid", domain.InvoiceStatusPaid, 100, 0, false, false},
+		{"cancelled", domain.InvoiceStatusCancelled, 0, 100, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			gw.invoices["inv-1"].Status = tt.status
+			gw.invoices["inv-1"].AmountPaid = tt.amountPaid
+			gw.invoices["inv-1"].AmountDue = tt.amountDue
+			app := testFinanceApp(t, gw)
+			_, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+			if got := strings.Contains(body, `data-testid="record-payment-open"`); got != tt.wantPay {
+				t.Errorf("record payment visible = %v, want %v", got, tt.wantPay)
+			}
+			if got := strings.Contains(body, `data-testid="cancel-invoice-open"`); got != tt.wantCancel {
+				t.Errorf("cancel invoice visible = %v, want %v", got, tt.wantCancel)
+			}
+		})
+	}
+}
+
+func TestFinanceInvoiceDetail_RecordPaymentSuccessAndDoublePost(t *testing.T) {
+	t.Run("partial then full payment updates balance, status and history", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+
+		_, detailBody := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices/inv-1", nil)
+		tok := invoiceDetailExtractToken(t, detailBody)
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.10", "CASH", "RCPT-77"))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		for _, want := range []string{"Payment recorded", "Partially paid", "$10.10", "$20.00", "RCPT-77", "Cash"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("response missing %q", want)
+			}
+		}
+		if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 1 {
+			t.Fatalf("got %d offline payment calls, want 1", len(calls))
+		}
+	})
+
+	t.Run("double post records exactly one payment", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+		form := invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-1")
+
+		requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", form)
+		_, secondBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", form)
+
+		if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 1 {
+			t.Fatalf("got %d calls, want 1", len(calls))
+		}
+		if !strings.Contains(secondBody, "This payment was already recorded") {
+			t.Errorf("second post must show already-recorded notice, got: %s", secondBody)
+		}
+		if strings.Contains(secondBody, `"Payment recorded"`) {
+			t.Error("second post must not fire success toast")
+		}
+	})
+
+	t.Run("concurrent double click records one payment", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+		form := invoiceDetailPaymentForm(tok, "10.00", "BANK_TRANSFER", "BANK-9")
+
+		var wg sync.WaitGroup
+		for i := 0; i < 5; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", form)
+			}()
+		}
+		wg.Wait()
+		if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 1 {
+			t.Fatalf("got %d calls, want 1", len(calls))
+		}
+	})
+
+	t.Run("token for invoice A rejected on invoice B", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tokForA := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-2/payments", invoiceDetailPaymentForm(tokForA, "100.00", "CASH", ""))
+		if calls := gw.callsTo("POST /api/v1/invoices/inv-2/payments/offline"); len(calls) != 0 {
+			t.Fatalf("token for inv-1 must be rejected on inv-2, got %d calls", len(calls))
+		}
+		if strings.Contains(body, `"Payment recorded"`) {
+			t.Error("must not show success toast")
+		}
+	})
+}
+
+func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
+	t.Run("amount <= 0 or > balance rejected before backend call", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			amount string
+			want   string
+		}{
+			{"zero", "0", "Enter an amount greater than zero"},
+			{"negative", "-5", "Enter an amount greater than zero"},
+			{"non-numeric", "abc", "Enter an amount greater than zero"},
+			{"over balance", "30.11", "Amount can&#39;t be more than the balance of $30.10"},
+			{"sub-cent over balance", "30.104", "Enter an amount with at most 2 decimal places"},
+			{"sub-cent precision", "10.005", "Enter an amount with at most 2 decimal places"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				gw := newInvoiceDetailGateway()
+				app := testFinanceApp(t, gw)
+				tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+				_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, tt.amount, "CASH", ""))
+				if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 0 {
+					t.Errorf("got %d backend calls, want 0", len(calls))
+				}
+				if !strings.Contains(body, tt.want) {
+					t.Errorf("body missing %q: %s", tt.want, body)
+				}
+				if !strings.Contains(body, `hx-swap-oob="true"`) {
+					t.Error("expected fresh token for retry")
+				}
+			})
+		}
+
+		t.Run("KHR rejects fractional amount before call", func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			gw.currency = "KHR"
+			app := testFinanceApp(t, gw)
+			tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+			_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.5", "CASH", ""))
+			if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 0 {
+				t.Errorf("got %d backend calls, want 0", len(calls))
+			}
+			if !strings.Contains(body, "Enter a whole-number amount for this currency") {
+				t.Errorf("expected KHR whole-unit error, got: %s", body)
+			}
+		})
+	})
+
+	t.Run("backend apperr shown with fresh token", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.overrides["POST /api/v1/invoices/inv-1/payments/offline"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeGatewayError(w, http.StatusBadRequest, "payment amount exceeds the invoice's outstanding amount due")
+		}
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", ""))
+		if !strings.Contains(body, "payment amount exceeds") {
+			t.Errorf("expected apperr message, got: %s", body)
+		}
+		if !strings.Contains(body, `hx-swap-oob="true"`) {
+			t.Error("expected fresh token")
+		}
+		if strings.Contains(body, "Payment recorded") {
+			t.Error("must not show success on 400")
+		}
+	})
+
+	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("backend %d re-renders with fresh token and retry succeeds", code), func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			gw.overrides["POST /api/v1/invoices/inv-1/payments/offline"] = invoiceDetailFailWith(code)
+			app := testFinanceApp(t, gw)
+			tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+			_, failBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-RETRY"))
+			if strings.Contains(failBody, invoiceDetailGoError) {
+				t.Error("Go error text leaked on backend failure")
+			}
+			if strings.Contains(failBody, "Payment recorded") {
+				t.Error("must not show success on 500/503")
+			}
+			if !strings.Contains(failBody, "Payment could not be recorded") {
+				t.Errorf("expected generic failure message, got: %s", failBody)
+			}
+			freshTok := invoiceDetailExtractToken(t, failBody)
+
+			// Clear the outage and retry with the fresh token.
+			gw.mu.Lock()
+			delete(gw.overrides, "POST /api/v1/invoices/inv-1/payments/offline")
+			gw.mu.Unlock()
+
+			_, retryBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(freshTok, "10.00", "CASH", "RCPT-RETRY"))
+			if !strings.Contains(retryBody, "Payment recorded") || !strings.Contains(retryBody, "RCPT-RETRY") {
+				t.Errorf("retry with fresh token must succeed, got: %s", retryBody)
+			}
+		})
+	}
+}
+
+func TestFinanceInvoiceDetail_CancelInvoice(t *testing.T) {
+	t.Run("cancel succeeds and hides actions", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.cancel", "inv-1")
+
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/cancel", url.Values{
+			"form_token": {tok},
+			"reason":     {"duplicate billing"},
+		})
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+		if !strings.Contains(body, "Invoice cancelled") || !strings.Contains(body, "Cancelled") {
+			t.Errorf("expected cancelled status and toast, got: %s", body)
+		}
+		if strings.Contains(body, `data-testid="record-payment-open"`) || strings.Contains(body, `data-testid="cancel-invoice-open"`) {
+			t.Error("cancelled invoice must hide actions")
+		}
+		calls := gw.callsTo("POST /api/v1/invoices/inv-1/cancel")
+		if len(calls) != 1 || !strings.Contains(calls[0].body, "duplicate billing") {
+			t.Errorf("unexpected cancel calls: %+v", calls)
+		}
+	})
+
+	t.Run("cancel double post makes one backend call", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.cancel", "inv-1")
+		form := url.Values{"form_token": {tok}, "reason": {"mistake"}}
+
+		requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/cancel", form)
+		_, second := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/cancel", form)
+
+		if len(gw.callsTo("POST /api/v1/invoices/inv-1/cancel")) != 1 {
+			t.Fatal("expected exactly one cancel call")
+		}
+		if !strings.Contains(second, "This request was already sent") {
+			t.Errorf("expected already-sent notice, got: %s", second)
+		}
+	})
+
+	t.Run("cancel 500 leaks nothing and re-renders fresh token", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.overrides["POST /api/v1/invoices/inv-1/cancel"] = invoiceDetailFailWith(http.StatusInternalServerError)
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.cancel", "inv-1")
+
+		_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/cancel", url.Values{"form_token": {tok}})
+		if strings.Contains(body, invoiceDetailGoError) || strings.Contains(body, "Invoice cancelled") {
+			t.Error("cancel 500 must not leak error or claim success")
+		}
+		if !strings.Contains(body, `hx-swap-oob="true"`) {
+			t.Error("expected fresh cancel token")
+		}
+	})
+}
+
+func TestFinanceInvoiceDetail_RoleForbidden(t *testing.T) {
+	for _, role := range []string{"teacher", "parent", "student"} {
+		for _, tc := range []struct {
+			method string
+			path   string
+			form   url.Values
+		}{
+			{http.MethodGet, "/admin/invoices/inv-1", nil},
+			{http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(formtoken.Issue("usr-user."+role, "invoice.payment", "inv-1"), "10", "CASH", "")},
+			{http.MethodPost, "/admin/invoices/inv-1/cancel", url.Values{"form_token": {formtoken.Issue("usr-user."+role, "invoice.cancel", "inv-1")}}},
+		} {
+			t.Run(role+" "+tc.method+" "+tc.path, func(t *testing.T) {
+				gw := newInvoiceDetailGateway()
+				app := testFinanceApp(t, gw)
+				resp, _ := requestWithRole(t, app, role, tc.method, tc.path, tc.form)
+				if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+					t.Errorf("status %d, want 403/404", resp.StatusCode)
+				}
+				for _, call := range gw.calls {
+					if strings.Contains(call.key, "/api/v1/invoices") {
+						t.Errorf("expected 0 invoice backend calls for role %s, got %s", role, call.key)
+					}
+				}
+			})
+		}
+	}
+}
