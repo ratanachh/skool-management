@@ -1,0 +1,794 @@
+package admin
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Onboarding renders the 4-stage school setup wizard.
+templ Onboarding(page layouts.AdminContext, data domain.OnboardingWizardData) {
+	{{ lang := page.Lang }}
+	@layouts.SchoolAdminLayout(i18n.T(lang, "onboarding.pageTitle"), "overview", page) {
+		<div class="max-w-4xl mx-auto space-y-6">
+			@ui.PageHeader(i18n.T(lang, "onboarding.pageTitle"), i18n.T(lang, "onboarding.pageSubtitle"))
+
+			if data.IsActive || data.CurrentStep == domain.OnboardingStepFinished {
+				@onboardingDoneCard(lang, page)
+			} else {
+				@onboardingStepper(lang, data)
+
+				if !data.Loaded {
+					@ui.Card("", "") {
+						<div class="text-center py-10 space-y-3">
+							<p class="text-rose-400 text-sm">{ i18n.T(lang, "onboarding.stepDataFailed") }</p>
+							<a href="/admin/onboarding" class="inline-block px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-medium transition-colors">
+								{ i18n.T(lang, "common.retry") }
+							</a>
+						</div>
+					}
+				} else {
+					@ui.Card("", "") {
+						if data.Error != "" {
+							<div class="mb-6">
+								@FormError(data.Error)
+							</div>
+						}
+
+						<form
+							id="onboarding-form"
+							method="POST"
+							action="/admin/onboarding"
+							x-data="{ submitting: false }"
+							@submit="submitting = true"
+							class="space-y-6"
+						>
+							<input type="hidden" name="step" value={ strconv.Itoa(data.CurrentStep) }/>
+							<input type="hidden" name="form_token" value={ data.FormToken }/>
+
+							if data.CurrentStep == domain.OnboardingStepInfo {
+								@onboardingStep1(lang, data)
+							} else if data.CurrentStep == domain.OnboardingStepCalendar {
+								@onboardingStep2(lang, data)
+							} else if data.CurrentStep == domain.OnboardingStepClasses {
+								@onboardingStep3(lang, data)
+							} else if data.CurrentStep == domain.OnboardingStepUsers {
+								@onboardingStep4(lang, data)
+							}
+
+							@onboardingFooter(lang, data)
+						</form>
+					}
+				}
+			}
+		</div>
+	}
+}
+
+templ onboardingDoneCard(lang string, page layouts.AdminContext) {
+	@ui.Card("", "") {
+		<div class="text-center py-10 space-y-6">
+			<div class="mx-auto w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+				<svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+				</svg>
+			</div>
+
+			<div class="space-y-2">
+				<div class="flex items-center justify-center gap-2">
+					<h3 class="text-2xl font-bold text-white tracking-tight">{ i18n.T(lang, "onboarding.done.title") }</h3>
+					@ui.Badge(i18n.T(lang, "onboarding.done.status"), "emerald")
+				</div>
+				<p class="text-sm text-zinc-400 max-w-md mx-auto">{ i18n.T(lang, "onboarding.done.description") }</p>
+			</div>
+
+			<div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+				<a href="/admin" class={ primaryButtonClass }>
+					{ i18n.T(lang, "onboarding.done.linkDashboard") }
+				</a>
+				<a href="/admin/fees" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">
+					{ i18n.T(lang, "onboarding.done.linkFees") }
+				</a>
+				<a href="/admin/students" class="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">
+					{ i18n.T(lang, "onboarding.done.linkStudents") }
+				</a>
+			</div>
+		</div>
+	}
+}
+
+templ onboardingStepper(lang string, data domain.OnboardingWizardData) {
+	{{
+		steps := []struct {
+			num   int
+			title string
+		}{
+			{1, i18n.T(lang, "onboarding.step1.title")},
+			{2, i18n.T(lang, "onboarding.step2.title")},
+			{3, i18n.T(lang, "onboarding.step3.title")},
+			{4, i18n.T(lang, "onboarding.step4.title")},
+		}
+	}}
+	<!-- Desktop & Tablet Stepper (sm+) -->
+	<nav aria-label={ i18n.T(lang, "onboarding.stepper.progress") } class="hidden sm:block">
+		<ol class="grid grid-cols-4 gap-2 border border-white/5 bg-[#1c1c1e] p-3 rounded-2xl shadow-xl">
+			for _, s := range steps {
+				<li class="relative">
+					if s.num < data.CurrentStep || (s.num <= data.SchoolStep && data.SchoolStep > 0) {
+						<a href={ templ.SafeURL(fmt.Sprintf("/admin/onboarding?step=%d", s.num)) } class="group flex items-center gap-3 p-2 rounded-xl hover:bg-white/5 transition-colors">
+							<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white font-semibold text-xs shadow-md shadow-blue-500/20">
+								<svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path>
+								</svg>
+							</span>
+							<span class="text-xs font-semibold text-zinc-300 group-hover:text-white truncate">{ s.title }</span>
+						</a>
+					} else if s.num == data.CurrentStep {
+						<div class="flex items-center gap-3 p-2 rounded-xl bg-blue-500/10 border border-blue-500/20">
+							<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-600 text-white font-bold text-xs shadow-md shadow-blue-500/30">
+								{ strconv.Itoa(s.num) }
+							</span>
+							<span class="text-xs font-bold text-white truncate">{ s.title }</span>
+						</div>
+					} else {
+						<div class="flex items-center gap-3 p-2 rounded-xl opacity-50">
+							<span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-400 font-semibold text-xs border border-white/5">
+								{ strconv.Itoa(s.num) }
+							</span>
+							<span class="text-xs font-medium text-zinc-500 truncate">{ s.title }</span>
+						</div>
+					}
+				</li>
+			}
+		</ol>
+	</nav>
+
+	<!-- Mobile Stepper (< sm) -->
+	<div class="block sm:hidden bg-[#1c1c1e] p-4 rounded-2xl border border-white/5 space-y-2">
+		<div class="flex items-center justify-between text-xs">
+			<span class="font-semibold text-white">
+				{ fmt.Sprintf(i18n.T(lang, "onboarding.stepper.stepOf"), data.CurrentStep, 4) }
+			</span>
+			<span class="text-zinc-400 font-medium">
+				{ stepTitle(lang, data.CurrentStep) }
+			</span>
+		</div>
+		<div class="grid grid-cols-4 gap-1.5 h-1.5">
+			for i := 1; i <= 4; i++ {
+				if i <= data.CurrentStep {
+					<div class="h-full rounded-full bg-blue-500"></div>
+				} else {
+					<div class="h-full rounded-full bg-zinc-800"></div>
+				}
+			}
+		</div>
+	</div>
+}
+
+func stepTitle(lang string, step int) string {
+	switch step {
+	case 1:
+		return i18n.T(lang, "onboarding.step1.title")
+	case 2:
+		return i18n.T(lang, "onboarding.step2.title")
+	case 3:
+		return i18n.T(lang, "onboarding.step3.title")
+	case 4:
+		return i18n.T(lang, "onboarding.step4.title")
+	default:
+		return ""
+	}
+}
+
+templ onboardingStep1(lang string, data domain.OnboardingWizardData) {
+	{{
+		name := data.Values["name"]
+		if name == "" && data.School != nil {
+			name = data.School.Name
+		}
+		address := data.Values["address"]
+		if address == "" && data.School != nil {
+			address = data.School.Address
+		}
+		phone := data.Values["phone"]
+		if phone == "" && data.School != nil {
+			phone = data.School.Phone
+		}
+		email := data.Values["email"]
+		if email == "" && data.School != nil {
+			email = data.School.Email
+		}
+		primaryColor := data.Values["primary_color"]
+		if primaryColor == "" && data.School != nil {
+			primaryColor = data.School.Branding.PrimaryColor
+		}
+		if primaryColor == "" {
+			primaryColor = "#2563EB"
+		}
+		accentColor := data.Values["accent_color"]
+		if accentColor == "" && data.School != nil {
+			accentColor = data.School.Branding.AccentColor
+		}
+		if accentColor == "" {
+			accentColor = "#3B82F6"
+		}
+		currency := data.Values["currency"]
+		if currency == "" && data.School != nil {
+			currency = data.School.Regional.Currency
+		}
+		if currency == "" {
+			currency = "USD"
+		}
+		defaultLang := data.Values["default_language"]
+		if defaultLang == "" && data.School != nil {
+			defaultLang = data.School.Regional.DefaultLanguage
+		}
+		if defaultLang == "" {
+			defaultLang = lang
+		}
+		timezone := data.Values["timezone"]
+		if timezone == "" && data.School != nil {
+			timezone = data.School.Regional.Timezone
+		}
+		if timezone == "" {
+			timezone = "Asia/Phnom_Penh"
+		}
+		currentLogo := ""
+		if data.School != nil {
+			currentLogo = data.School.SafeLogoURL()
+		}
+	}}
+	<div class="space-y-6">
+		<div>
+			<h3 class="text-lg font-bold text-white tracking-tight">{ i18n.T(lang, "onboarding.step1.title") }</h3>
+			<p class="text-xs text-zinc-400 mt-1">{ i18n.T(lang, "onboarding.pageSubtitle") }</p>
+		</div>
+
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.schoolName"), "name", "text", name, true)
+				if errText, ok := data.FieldErrors["name"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.email"), "email", "email", email, true)
+				if errText, ok := data.FieldErrors["email"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.phone"), "phone", "tel", phone, true)
+				if errText, ok := data.FieldErrors["phone"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.address"), "address", "text", address, false)
+			</div>
+		</div>
+
+		<div class="border-t border-white/5 pt-5 space-y-4">
+			@SchoolLogoManager(lang, currentLogo)
+
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+				@colorField(i18n.T(lang, "admin.settings.primaryColor"), "primary_color", primaryColor)
+				@colorField(i18n.T(lang, "admin.settings.accentColor"), "accent_color", accentColor)
+			</div>
+		</div>
+
+		<div class="border-t border-white/5 pt-5">
+			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+				<div>
+					<label for="field-currency" class={ labelClass }>{ i18n.T(lang, "onboarding.fields.currency") }</label>
+					<select id="field-currency" name="currency" class={ inputClass }>
+						<option value="USD" selected?={ currency == "USD" }>{ i18n.T(lang, "onboarding.currency.usd") }</option>
+						<option value="KHR" selected?={ currency == "KHR" }>{ i18n.T(lang, "onboarding.currency.khr") }</option>
+					</select>
+					if errText, ok := data.FieldErrors["currency"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					<label for="field-language" class={ labelClass }>{ i18n.T(lang, "onboarding.fields.language") }</label>
+					<select id="field-language" name="default_language" class={ inputClass }>
+						<option value="en" selected?={ defaultLang == "en" }>{ i18n.T(lang, "onboarding.language.en") }</option>
+						<option value="km" selected?={ defaultLang == "km" }>{ i18n.T(lang, "onboarding.language.km") }</option>
+					</select>
+					if errText, ok := data.FieldErrors["default_language"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					<label for="field-timezone" class={ labelClass }>{ i18n.T(lang, "onboarding.fields.timezone") }</label>
+					<input id="field-timezone" type="text" name="timezone" value={ timezone } required class={ inputClass }/>
+					if errText, ok := data.FieldErrors["timezone"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+			</div>
+		</div>
+	</div>
+}
+
+templ onboardingStep2(lang string, data domain.OnboardingWizardData) {
+	{{
+		yearName := data.Values["year_name"]
+		startDate := data.Values["start_date"]
+		endDate := data.Values["end_date"]
+		if yearName == "" && data.AcademicYear != nil {
+			yearName = data.AcademicYear.Name
+			startDate = data.AcademicYear.StartDate.Format("2006-01-02")
+			endDate = data.AcademicYear.EndDate.Format("2006-01-02")
+		}
+	}}
+	<div class="space-y-6" x-data={ fmt.Sprintf("onboardingCalendarState(%s)", initialTermsJSON(data)) }>
+		<div>
+			<h3 class="text-lg font-bold text-white tracking-tight">{ i18n.T(lang, "onboarding.step2.title") }</h3>
+			<p class="text-xs text-zinc-400 mt-1">{ i18n.T(lang, "onboarding.pageSubtitle") }</p>
+		</div>
+
+		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.yearName"), "year_name", "text", yearName, true)
+				if errText, ok := data.FieldErrors["year_name"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.startDate"), "start_date", "date", startDate, true)
+				if errText, ok := data.FieldErrors["start_date"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+
+			<div>
+				@textField(i18n.T(lang, "onboarding.fields.endDate"), "end_date", "date", endDate, true)
+				if errText, ok := data.FieldErrors["end_date"]; ok {
+					<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+				}
+			</div>
+		</div>
+
+		if errText, ok := data.FieldErrors["dates"]; ok {
+			<p class="text-xs text-rose-400">{ errText }</p>
+		}
+
+		<div class="border-t border-white/5 pt-5 space-y-4">
+			<div class="flex items-center justify-between">
+				<h4 class="text-sm font-semibold text-white uppercase tracking-wider">{ i18n.T(lang, "onboarding.terms.title") }</h4>
+				<button
+					type="button"
+					@click="addTerm()"
+					class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-xl transition-colors border border-white/10"
+				>
+					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+					</svg>
+					<span>{ i18n.T(lang, "onboarding.terms.add") }</span>
+				</button>
+			</div>
+
+			if errText, ok := data.FieldErrors["terms"]; ok {
+				<p class="text-xs text-rose-400">{ errText }</p>
+			}
+
+			<div class="space-y-3">
+				<template x-for="(term, index) in terms" :key="index">
+					<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 p-3.5 rounded-xl bg-zinc-900/50 border border-white/5">
+						<div class="flex-1 min-w-0">
+							<label class="sr-only">{ i18n.T(lang, "onboarding.fields.termName") }</label>
+							<input
+								type="text"
+								name="term_name[]"
+								x-model="term.name"
+								placeholder={ i18n.T(lang, "onboarding.fields.termName") }
+								required
+								class={ inputClass }
+							/>
+						</div>
+						<div class="w-full sm:w-44">
+							<label class="sr-only">{ i18n.T(lang, "onboarding.fields.startDate") }</label>
+							<input
+								type="date"
+								name="term_start_date[]"
+								x-model="term.start"
+								required
+								class={ inputClass }
+							/>
+						</div>
+						<div class="w-full sm:w-44">
+							<label class="sr-only">{ i18n.T(lang, "onboarding.fields.endDate") }</label>
+							<input
+								type="date"
+								name="term_end_date[]"
+								x-model="term.end"
+								required
+								class={ inputClass }
+							/>
+						</div>
+						<div>
+							<button
+								type="button"
+								@click="removeTerm(index)"
+								:aria-label={ fmt.Sprintf("'%s'.replace('%%d', index + 1)", i18n.T(lang, "onboarding.terms.remove")) }
+								class="w-full sm:w-auto p-2.5 rounded-xl text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors flex items-center justify-center cursor-pointer"
+							>
+								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+								</svg>
+							</button>
+						</div>
+					</div>
+				</template>
+			</div>
+		</div>
+	</div>
+
+	@templ.Raw(`<script>
+	function onboardingCalendarState(initialTerms) {
+		return {
+			terms: (Array.isArray(initialTerms) && initialTerms.length > 0) ? initialTerms : [],
+			init() {
+				if (this.terms.length === 0) {
+					this.addTerm();
+				}
+			},
+			addTerm() {
+				this.terms.push({ name: '', start: '', end: '' });
+			},
+			removeTerm(index) {
+				if (this.terms.length > 1) {
+					this.terms.splice(index, 1);
+				}
+			}
+		}
+	}
+	</script>`)
+}
+
+templ onboardingStep3(lang string, data domain.OnboardingWizardData) {
+	{{
+		className := data.Values["class_name"]
+		gradeLevel := data.Values["grade_level"]
+	}}
+	<div class="space-y-6" x-data={ fmt.Sprintf("onboardingClassState(%s)", initialSectionsJSON(data)) }>
+		<div>
+			<h3 class="text-lg font-bold text-white tracking-tight">{ i18n.T(lang, "onboarding.step3.title") }</h3>
+			<p class="text-xs text-zinc-400 mt-1">{ i18n.T(lang, "onboarding.pageSubtitle") }</p>
+		</div>
+
+		<!-- Existing classes list -->
+		<div class="space-y-3">
+			<h4 class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">{ i18n.T(lang, "onboarding.classes.title") }</h4>
+			if len(data.Classes) == 0 {
+				<div class="p-6 rounded-2xl bg-zinc-900/40 border border-white/5 text-center text-sm text-zinc-500">
+					{ i18n.T(lang, "onboarding.classes.empty") }
+				</div>
+			} else {
+				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+					for _, c := range data.Classes {
+						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 space-y-2">
+							<div class="flex items-center justify-between">
+								<h5 class="text-sm font-bold text-white">{ c.Name }</h5>
+								<span class="text-xs px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
+									{ fmt.Sprintf(i18n.T(lang, "onboarding.fields.gradeLevel") + " %d", c.GradeLevel) }
+								</span>
+							</div>
+							{{
+								classSections := sectionsForClass(data.Sections, c.ID)
+							}}
+							if len(classSections) > 0 {
+								<div class="flex flex-wrap gap-1.5 pt-1">
+									for _, sec := range classSections {
+										<span class="text-[11px] px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 font-mono">
+											{ sec.Name }
+										</span>
+									}
+								</div>
+							}
+						</div>
+					}
+				</div>
+			}
+		</div>
+
+		<!-- Add class & sections form -->
+		<div class="border-t border-white/5 pt-5 space-y-4">
+			<h4 class="text-sm font-semibold text-white uppercase tracking-wider">{ i18n.T(lang, "onboarding.classes.add") }</h4>
+
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					@textField(i18n.T(lang, "onboarding.fields.className"), "class_name", "text", className, false)
+					if errText, ok := data.FieldErrors["class_name"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					@textField(i18n.T(lang, "onboarding.fields.gradeLevel"), "grade_level", "number", gradeLevel, false)
+					if errText, ok := data.FieldErrors["grade_level"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+			</div>
+
+			<div class="space-y-3 pt-2">
+				<div class="flex items-center justify-between">
+					<span class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">{ i18n.T(lang, "onboarding.classes.sections") }</span>
+					<button
+						type="button"
+						@click="addSection()"
+						class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-xl transition-colors border border-white/10"
+					>
+						<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+						</svg>
+						<span>{ i18n.T(lang, "onboarding.classes.addSection") }</span>
+					</button>
+				</div>
+
+				<div class="space-y-2">
+					<template x-for="(sec, index) in sections" :key="index">
+						<div class="flex items-center gap-3 p-3 rounded-xl bg-zinc-900/50 border border-white/5">
+							<div class="flex-1">
+								<input
+									type="text"
+									name="section_name[]"
+									x-model="sec.name"
+									placeholder={ i18n.T(lang, "onboarding.fields.sectionName") }
+									class={ inputClass }
+								/>
+							</div>
+							<div class="w-28">
+								<input
+									type="number"
+									name="section_capacity[]"
+									x-model="sec.capacity"
+									placeholder={ i18n.T(lang, "onboarding.fields.capacity") }
+									class={ inputClass }
+								/>
+							</div>
+							<button
+								type="button"
+								@click="removeSection(index)"
+								:aria-label={ fmt.Sprintf("'%s'.replace('%%d', index + 1)", i18n.T(lang, "onboarding.classes.removeSection")) }
+								class="p-2 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition-colors cursor-pointer"
+							>
+								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+								</svg>
+							</button>
+						</div>
+					</template>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	@templ.Raw(`<script>
+	function onboardingClassState(initialSections) {
+		return {
+			sections: (Array.isArray(initialSections) && initialSections.length > 0) ? initialSections : [],
+			addSection() {
+				this.sections.push({ name: '', capacity: '' });
+			},
+			removeSection(index) {
+				if (this.sections.length > 0) {
+					this.sections.splice(index, 1);
+				}
+			}
+		}
+	}
+	</script>`)
+}
+
+func sectionsForClass(sections []domain.Section, classID string) []domain.Section {
+	var result []domain.Section
+	for _, s := range sections {
+		if s.ClassID == classID {
+			result = append(result, s)
+		}
+	}
+	return result
+}
+
+templ onboardingStep4(lang string, data domain.OnboardingWizardData) {
+	{{
+		firstName := data.Values["first_name"]
+		lastName := data.Values["last_name"]
+		userEmail := data.Values["user_email"]
+		userRole := data.Values["user_role"]
+		if userRole == "" {
+			userRole = "TEACHER"
+		}
+	}}
+	<div class="space-y-6">
+		<div>
+			<h3 class="text-lg font-bold text-white tracking-tight">{ i18n.T(lang, "onboarding.step4.title") }</h3>
+			<p class="text-xs text-zinc-400 mt-1">{ i18n.T(lang, "onboarding.pageSubtitle") }</p>
+		</div>
+
+		<!-- Add user form block -->
+		<div class="p-4 sm:p-5 rounded-2xl bg-zinc-900/60 border border-white/5 space-y-4">
+			<h4 class="text-xs font-semibold text-zinc-300 uppercase tracking-wider">{ i18n.T(lang, "onboarding.users.title") }</h4>
+
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					@textField(i18n.T(lang, "onboarding.fields.firstName"), "first_name", "text", firstName, false)
+					if errText, ok := data.FieldErrors["first_name"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					@textField(i18n.T(lang, "onboarding.fields.lastName"), "last_name", "text", lastName, false)
+					if errText, ok := data.FieldErrors["last_name"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					@textField(i18n.T(lang, "onboarding.fields.email"), "user_email", "email", userEmail, false)
+					if errText, ok := data.FieldErrors["user_email"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+
+				<div>
+					<label for="field-user-role" class={ labelClass }>{ i18n.T(lang, "onboarding.fields.role") }</label>
+					<select id="field-user-role" name="user_role" class={ inputClass }>
+						<option value="TEACHER" selected?={ userRole == "TEACHER" }>{ i18n.T(lang, "onboarding.role.teacher") }</option>
+						<option value="SCHOOL_ADMIN" selected?={ userRole == "SCHOOL_ADMIN" }>{ i18n.T(lang, "onboarding.role.schoolAdmin") }</option>
+					</select>
+					if errText, ok := data.FieldErrors["user_role"]; ok {
+						<p class="text-xs text-rose-400 mt-1">{ errText }</p>
+					}
+				</div>
+			</div>
+
+			<div class="flex justify-end pt-2">
+				<button
+					type="submit"
+					name="action"
+					value="add_user"
+					:disabled="submitting"
+					class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-xl transition-all border border-white/10 active:scale-95 cursor-pointer"
+				>
+					{ i18n.T(lang, "onboarding.users.add") }
+				</button>
+			</div>
+		</div>
+
+		<!-- Session users list (UX B1) -->
+		<div class="space-y-3">
+			<h4 class="text-xs font-semibold text-zinc-400 uppercase tracking-wider">{ i18n.T(lang, "onboarding.users.addedInSession") }</h4>
+
+			<div class="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-xs text-blue-300 flex items-start gap-2.5">
+				<svg class="w-4 h-4 text-blue-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+				</svg>
+				<span>{ i18n.T(lang, "onboarding.users.notListed") }</span>
+			</div>
+
+			if len(data.SessionUsers) == 0 {
+				<p class="text-xs text-zinc-500 py-3 text-center">{ i18n.T(lang, "onboarding.users.emptySession") }</p>
+			} else {
+				<div class="divide-y divide-white/5 border border-white/5 rounded-xl bg-zinc-900/40 overflow-hidden">
+					for _, u := range data.SessionUsers {
+						<div class="p-3.5 flex items-center justify-between text-xs">
+							<div>
+								<span class="font-semibold text-white block">{ u.Name }</span>
+								<span class="text-zinc-400 block">{ u.Email }</span>
+							</div>
+							<span class="px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 font-mono text-[11px]">
+								{ u.Role }
+							</span>
+						</div>
+					}
+				</div>
+			}
+		</div>
+	</div>
+}
+
+templ onboardingFooter(lang string, data domain.OnboardingWizardData) {
+	<div class="sticky bottom-0 z-20 bg-[#1c1c1e]/95 backdrop-blur-md p-4 border-t border-white/5 flex items-center justify-between gap-4 mt-8 -mx-3.5 sm:-mx-5 lg:-mx-6 -mb-3.5 sm:-mb-5 lg:-mb-6 rounded-b-2xl">
+		<div>
+			if data.CurrentStep > 1 {
+				<a
+					href={ templ.SafeURL(fmt.Sprintf("/admin/onboarding?step=%d", data.CurrentStep-1)) }
+					class="inline-flex items-center gap-1.5 px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white rounded-xl text-sm font-semibold transition-colors"
+				>
+					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path>
+					</svg>
+					<span>{ i18n.T(lang, "onboarding.back") }</span>
+				</a>
+			}
+		</div>
+
+		<div>
+			if data.CurrentStep < domain.OnboardingStepUsers {
+				<button
+					type="submit"
+					name="action"
+					value="next"
+					:disabled="submitting"
+					class={ primaryButtonClass }
+				>
+					<span x-show="!submitting">{ i18n.T(lang, "onboarding.saveAndContinue") }</span>
+					<span x-show="submitting" style="display: none;">{ i18n.T(lang, "onboarding.saving") }</span>
+				</button>
+			} else {
+				<button
+					type="submit"
+					name="action"
+					value="finish"
+					:disabled="submitting"
+					class={ primaryButtonClass }
+				>
+					<span x-show="!submitting">{ i18n.T(lang, "onboarding.finishSetup") }</span>
+					<span x-show="submitting" style="display: none;">{ i18n.T(lang, "onboarding.finishing") }</span>
+				</button>
+			}
+		</div>
+	</div>
+}
+
+func initialTermsJSON(data domain.OnboardingWizardData) string {
+	if len(data.TermDrafts) > 0 {
+		var list []map[string]string
+		for _, td := range data.TermDrafts {
+			list = append(list, map[string]string{
+				"name":  td.Name,
+				"start": td.StartDate,
+				"end":   td.EndDate,
+			})
+		}
+		if b, err := json.Marshal(list); err == nil {
+			return string(b)
+		}
+	} else if len(data.Terms) > 0 {
+		var list []map[string]string
+		for _, t := range data.Terms {
+			list = append(list, map[string]string{
+				"name":  t.Name,
+				"start": t.StartDate.Format("2006-01-02"),
+				"end":   t.EndDate.Format("2006-01-02"),
+			})
+		}
+		if b, err := json.Marshal(list); err == nil {
+			return string(b)
+		}
+	}
+	return "[]"
+}
+
+func initialSectionsJSON(data domain.OnboardingWizardData) string {
+	if len(data.SectionDrafts) > 0 {
+		var list []map[string]any
+		for _, sd := range data.SectionDrafts {
+			list = append(list, map[string]any{
+				"name":     sd.Name,
+				"capacity": sd.Capacity,
+			})
+		}
+		if b, err := json.Marshal(list); err == nil {
+			return string(b)
+		}
+	}
+	return "[]"
+}
+
