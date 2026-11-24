@@ -86,6 +86,7 @@ func TestInvoiceDetail_Render(t *testing.T) {
 				"៛120,000",
 				"៛10,000",
 				"RCPT-001",
+				`step="1"`,
 				`href="/admin/invoices?status=OVERDUE"`,
 			) {
 				if !strings.Contains(body, want) {

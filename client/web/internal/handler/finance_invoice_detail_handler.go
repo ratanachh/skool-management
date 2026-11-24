@@ -98,6 +98,10 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 		return Render(c, admin.InvoicePaymentFormError(message, freshToken))
 	}
 
+	if !formtoken.Consume(userID, invoicePaymentForm, invoiceID, c.FormValue("form_token")) {
+		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadyRecorded")
+	}
+
 	amount, err := parsePositivePaymentAmount(c.FormValue("amount"))
 	if err != nil {
 		return fail(i18n.T(lang, "finance.invoiceDetail.payment.amount.positive"), formtoken.Issue(userID, invoicePaymentForm, invoiceID))
@@ -105,10 +109,6 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 	mode := domain.PaymentMode(strings.ToUpper(strings.TrimSpace(c.FormValue("mode"))))
 	if mode != domain.PaymentModeCash && mode != domain.PaymentModeBankTransfer {
 		return fail(i18n.T(lang, "finance.invoiceDetail.payment.invalidMode"), formtoken.Issue(userID, invoicePaymentForm, invoiceID))
-	}
-
-	if !formtoken.Consume(userID, invoicePaymentForm, invoiceID, c.FormValue("form_token")) {
-		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadyRecorded")
 	}
 
 	inv, err := h.client.GetInvoice(ctx, req.token, invoiceID)
@@ -133,6 +133,13 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 	}
 
 	scale := currencyMinorScale(currency)
+	if !hasCurrencyPrecision(amount, scale) {
+		msgKey := "finance.invoiceDetail.payment.amount.precision"
+		if scale == 1 {
+			msgKey = "finance.invoiceDetail.payment.amount.wholeUnit"
+		}
+		return fail(i18n.T(lang, msgKey), formtoken.Issue(userID, invoicePaymentForm, invoiceID))
+	}
 	amtMinor := toMinorUnits(amount, scale)
 	balMinor := toMinorUnits(inv.AmountDue, scale)
 	if amtMinor <= 0 {
@@ -148,7 +155,7 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 	}
 
 	paymentReq := domain.OfflinePaymentRequest{
-		Amount:         amount,
+		Amount:         fromMinorUnits(amtMinor, scale),
 		Mode:           mode,
 		TransactionRef: strings.TrimSpace(c.FormValue("transaction_ref")),
 		Notes:          strings.TrimSpace(c.FormValue("notes")),
@@ -348,6 +355,11 @@ func toMinorUnits(amount float64, scale int64) int64 {
 
 func fromMinorUnits(minor int64, scale int64) float64 {
 	return float64(minor) / float64(scale)
+}
+
+func hasCurrencyPrecision(amount float64, scale int64) bool {
+	scaled := amount * float64(scale)
+	return math.Abs(scaled-math.Round(scaled)) < 1e-6
 }
 
 // sumInvoiceLinesMinor sums invoice line items in integer minor units (TD-02).

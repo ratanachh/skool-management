@@ -55,6 +55,8 @@
 	"finance.invoiceDetail.payment.alreadyRecorded": "This payment was already recorded",
 	"finance.invoiceDetail.payment.failed": "Payment could not be recorded. Please try again.",
 	"finance.invoiceDetail.payment.amount.positive": "Enter an amount greater than zero",
+	"finance.invoiceDetail.payment.amount.precision": "Enter an amount with at most 2 decimal places",
+	"finance.invoiceDetail.payment.amount.wholeUnit": "Enter a whole-number amount for this currency",
 	"finance.invoiceDetail.payment.amount.overBalance": "Amount can't be more than the balance of {balance}",
 	"finance.invoiceDetail.payment.invalidMode": "Select Cash or Bank transfer.",
 	"finance.invoiceDetail.payment.notPayable": "This invoice cannot accept payments.",

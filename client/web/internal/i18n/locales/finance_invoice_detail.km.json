@@ -55,6 +55,8 @@
 	"finance.invoiceDetail.payment.alreadyRecorded": "ការបង់ប្រាក់នេះត្រូវបានកត់ត្រារួចហើយ",
 	"finance.invoiceDetail.payment.failed": "មិនអាចកត់ត្រាការបង់ប្រាក់បានទេ។ សូមព្យាយាមម្តងទៀត។",
 	"finance.invoiceDetail.payment.amount.positive": "សូមបញ្ចូលចំនួនទឹកប្រាក់ធំជាងសូន្យ",
+	"finance.invoiceDetail.payment.amount.precision": "សូមបញ្ចូលចំនួនទឹកប្រាក់ដែលមានទសភាគយ៉ាងច្រើន ២ ខ្ទង់",
+	"finance.invoiceDetail.payment.amount.wholeUnit": "សូមបញ្ចូលចំនួនទឹកប្រាក់ជាចំនួនគត់សម្រាប់រូបិយប័ណ្ណនេះ",
 	"finance.invoiceDetail.payment.amount.overBalance": "ចំនួនទឹកប្រាក់មិនអាចលើសពីសមតុល្យ {balance} បានទេ",
 	"finance.invoiceDetail.payment.invalidMode": "សូមជ្រើសរើស សាច់ប្រាក់ ឬ ផ្ទេរប្រាក់តាមធនាគារ។",
 	"finance.invoiceDetail.payment.notPayable": "វិក្កយបត្រនេះមិនអាចទទួលការបង់ប្រាក់បានទេ។",

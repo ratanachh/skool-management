@@ -460,6 +460,8 @@ func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
 			{"negative", "-5", "Enter an amount greater than zero"},
 			{"non-numeric", "abc", "Enter an amount greater than zero"},
 			{"over balance", "30.11", "Amount can&#39;t be more than the balance of $30.10"},
+			{"sub-cent over balance", "30.104", "Enter an amount with at most 2 decimal places"},
+			{"sub-cent precision", "10.005", "Enter an amount with at most 2 decimal places"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -478,6 +480,20 @@ func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
 				}
 			})
 		}
+
+		t.Run("KHR rejects fractional amount before call", func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			gw.currency = "KHR"
+			app := testFinanceApp(t, gw)
+			tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+			_, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.5", "CASH", ""))
+			if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 0 {
+				t.Errorf("got %d backend calls, want 0", len(calls))
+			}
+			if !strings.Contains(body, "Enter a whole-number amount for this currency") {
+				t.Errorf("expected KHR whole-unit error, got: %s", body)
+			}
+		})
 	})
 
 	t.Run("backend apperr shown with fresh token", func(t *testing.T) {
