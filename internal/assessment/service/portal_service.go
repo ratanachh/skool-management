@@ -98,32 +98,37 @@ func (s *PortalService) EnsureExamVisible(ctx context.Context, schoolID string, 
 	return nil
 }
 
-// StudentHomeworkItem merges a class assignment with the calling student's own submission (if any),
-// giving the Student Portal a single view of pending/completed homework with grading feedback.
-type StudentHomeworkItem struct {
-	Assignment *domain.Assignment           `json:"assignment"`
-	Submission *domain.AssignmentSubmission `json:"submission,omitempty"`
-}
-
-// ListStudentHomework returns the homework assigned to a class/section merged with a specific
-// student's own submission/grading status for each item.
-func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, subjectID string) ([]StudentHomeworkItem, error) {
-	assignments, err := s.assessmentSvc.ListAssignments(ctx, schoolID, classID, sectionID, subjectID, "")
-	if err != nil {
-		return nil, err
+// ListStudentHomework returns the PUBLISHED homework of the student's own class and section as
+// portal views, each paired with the student's own submission. classID and sectionID come from
+// the student's enrolment record, never from the caller. A student without a class gets an empty
+// list; the result is never nil.
+func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, subjectID string) ([]domain.PortalHomeworkItem, error) {
+	items := make([]domain.PortalHomeworkItem, 0)
+	if classID == "" {
+		return items, nil
 	}
-	submissions, err := s.assessmentSvc.ListSubmissionsByStudent(ctx, schoolID, studentID)
+	assignments, err := s.assessmentSvc.repo.ListPublishedAssignmentsForStudent(ctx, schoolID, classID, sectionID, subjectID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list published assignments for student: %w", err)
+	}
+	if len(assignments) == 0 {
+		return items, nil
+	}
+	submissions, err := s.assessmentSvc.repo.ListSubmissionsByStudent(ctx, schoolID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("list student submissions: %w", err)
 	}
 	byAssignment := make(map[string]*domain.AssignmentSubmission, len(submissions))
 	for _, sub := range submissions {
 		byAssignment[sub.AssignmentID] = sub
 	}
-
-	items := make([]StudentHomeworkItem, 0, len(assignments))
 	for _, asgn := range assignments {
-		items = append(items, StudentHomeworkItem{Assignment: asgn, Submission: byAssignment[asgn.ID]})
+		// The repository filters on status and class already; checking again keeps the rule in
+		// the domain and stops a repository regression from leaking a draft or another class.
+		if !asgn.IsPublished() || asgn.ClassID != classID {
+			continue
+		}
+		items = append(items, domain.NewPortalHomeworkItem(asgn, byAssignment[asgn.ID]))
 	}
 	return items, nil
 }

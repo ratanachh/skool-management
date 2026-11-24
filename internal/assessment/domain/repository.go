@@ -20,6 +20,10 @@ type AssessmentRepository interface {
 	CreateAssignment(ctx context.Context, asgn *Assignment) error
 	GetAssignment(ctx context.Context, schoolID string, id string) (*Assignment, error)
 	ListAssignments(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string, teacherID string) ([]*Assignment, error)
+	// ListPublishedAssignmentsForStudent returns the school's PUBLISHED assignments for classID
+	// that are class-wide (no section) or set for sectionID, optionally narrowed to subjectID,
+	// earliest due date first.
+	ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*Assignment, error)
 	UpdateAssignment(ctx context.Context, asgn *Assignment) error
 	DeleteAssignment(ctx context.Context, schoolID string, id string) error
 
