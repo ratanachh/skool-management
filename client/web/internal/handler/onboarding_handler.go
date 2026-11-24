@@ -16,7 +16,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
-	"github.com/ratanachh/skool-management/client/web/internal/session"
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
@@ -676,19 +675,6 @@ func formatFormError(lang string, err error) string {
 	}
 	log.Printf("[admin] onboarding action error: %v", err)
 	return i18n.T(lang, "admin.saveFailed")
-}
-
-func getUserID(c *fiber.Ctx) string {
-	if sess, ok := c.Locals("userSession").(*session.UserSession); ok && sess != nil && sess.UserID != "" {
-		return sess.UserID
-	}
-	if u, ok := c.Locals("username").(string); ok && u != "" {
-		return u
-	}
-	if uid, ok := c.Locals("userID").(string); ok && uid != "" {
-		return uid
-	}
-	return "anonymous"
 }
 
 func decodeSessionUsers(raw string) []domain.WizardSessionUser {
