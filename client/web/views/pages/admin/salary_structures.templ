@@ -1,0 +1,295 @@
+package admin
+
+import (
+	"fmt"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+type SalaryStructuresData struct {
+	Structures []domain.SalaryStructure
+	LoadError  bool
+}
+
+type SalaryStaffOption struct {
+	ID           string
+	Name         string
+	EmployeeCode string
+	HasStructure bool
+}
+
+templ SalaryStructuresView(page layouts.AdminContext, data SalaryStructuresData, formToken string, staff []SalaryStaffOption) {
+	{{
+		lang := page.Lang
+	}}
+	if data.LoadError {
+		@ui.ListError(lang, "/admin/payroll?tab=salary")
+	} else if len(data.Structures) == 0 {
+		@ui.ListEmpty(lang, "payroll.salary.empty", addSalaryActionButton(lang))
+	} else {
+		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+			<div class="overflow-x-auto">
+				<table class="w-full text-left text-sm text-zinc-300">
+					<thead class="bg-white/[0.02] border-b border-white/5 text-xs uppercase tracking-wider text-zinc-400">
+						<tr>
+							<th scope="col" class="px-6 py-4">{ i18n.T(lang, "payroll.salary.staff") }</th>
+							<th scope="col" class="px-6 py-4">{ i18n.T(lang, "payroll.salary.employeeCode") }</th>
+							<th scope="col" class="px-6 py-4 text-right">{ i18n.T(lang, "payroll.salary.baseSalary") }</th>
+							<th scope="col" class="px-6 py-4 text-right">{ i18n.T(lang, "payroll.salary.allowances") }</th>
+							<th scope="col" class="px-6 py-4 text-right">{ i18n.T(lang, "payroll.salary.deductions") }</th>
+							<th scope="col" class="px-6 py-4 text-right">{ i18n.T(lang, "payroll.salary.netSalary") }</th>
+							<th scope="col" class="px-6 py-4">{ i18n.T(lang, "payroll.salary.effectiveFrom") }</th>
+							<th scope="col" class="px-6 py-4">{ i18n.T(lang, "payroll.salary.status") }</th>
+							<th scope="col" class="px-6 py-4 text-right">{ i18n.T(lang, "payroll.salary.actions") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-white/5">
+						for _, s := range data.Structures {
+							<tr class="hover:bg-white/[0.02] transition-colors">
+								<td class="px-6 py-4 font-medium text-white">{ s.StaffName }</td>
+								<td class="px-6 py-4 text-zinc-400 font-mono text-xs">{ s.EmployeeCode }</td>
+								<td class="px-6 py-4 text-right font-medium">@ui.Money(s.BaseSalary, page.Currency)</td>
+								<td class="px-6 py-4 text-right text-emerald-400 font-medium">@ui.Money(s.TotalAllowances(), page.Currency)</td>
+								<td class="px-6 py-4 text-right text-rose-400 font-medium">@ui.Money(s.TotalDeductions(), page.Currency)</td>
+								<td class="px-6 py-4 text-right text-white font-semibold">@ui.Money(s.ComputeNet(), page.Currency)</td>
+								<td class="px-6 py-4 text-zinc-400 text-xs">{ s.EffectiveFrom.Format("2006-01-02") }</td>
+								<td class="px-6 py-4">
+									if s.IsActive {
+										@ui.Badge(i18n.T(lang, "payroll.salary.active"), "emerald")
+									} else {
+										@ui.Badge(i18n.T(lang, "payroll.salary.inactive"), "zinc")
+									}
+								</td>
+								<td class="px-6 py-4 text-right space-x-2 whitespace-nowrap">
+									<button
+										type="button"
+										@click={ fmt.Sprintf("editItem = { id: %q, staffName: %q, employeeCode: %q, baseSalary: %f, effectiveFrom: %q, isActive: %t }; showEdit = true", s.ID, s.StaffName, s.EmployeeCode, s.BaseSalary, s.EffectiveFrom.Format("2006-01-02"), s.IsActive) }
+										class="px-2.5 py-1 text-xs font-medium text-blue-400 hover:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 rounded-lg transition-colors"
+									>
+										{ i18n.T(lang, "payroll.salary.edit") }
+									</button>
+									<button
+										type="button"
+										@click={ fmt.Sprintf("deleteId = %q; showDelete = true", s.ID) }
+										class="px-2.5 py-1 text-xs font-medium text-rose-400 hover:text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-lg transition-colors"
+									>
+										{ i18n.T(lang, "payroll.salary.delete") }
+									</button>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+	@addSalaryModal(lang, formToken, staff)
+	@editSalaryModal(lang, formToken)
+	@deleteSalaryModal(lang, formToken)
+}
+
+templ addSalaryActionButton(lang string) {
+	<button type="button" @click="showAdd = true" class={ primaryButtonClass + " inline-flex items-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "payroll.salary.add") }
+	</button>
+}
+
+templ addSalaryModal(lang string, formToken string, staff []SalaryStaffOption) {
+	<div x-show="showAdd" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+		<div
+			class="bg-[#1c1c1e] text-white w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5"
+			@click.outside="showAdd = false"
+			x-data="{ base: 0, housing: 0, transport: 0, medical: 0, otherAllow: 0, taxRate: 0, ssnRate: 0, pension: 0, otherDeduct: 0 }"
+		>
+			<div class="flex items-center justify-between pb-4 border-b border-white/10 mb-5">
+				<h3 class="text-xl font-bold tracking-tight text-white">{ i18n.T(lang, "payroll.salary.add") }</h3>
+				<button type="button" @click="showAdd = false" class="text-zinc-400 hover:text-white p-1 rounded-lg">
+					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+				</button>
+			</div>
+			<div id="add-salary-error" class="mb-4 empty:hidden"></div>
+			<form action="/admin/payroll/salary" method="POST" hx-post="/admin/payroll/salary" hx-target="#add-salary-error" class="space-y-4">
+				<input type="hidden" name="form_token" value={ formToken }/>
+				<div>
+					<label for="add-staff-id" class={ labelClass }>{ i18n.T(lang, "payroll.salary.staff") }</label>
+					<select id="add-staff-id" name="staff_id" required class={ inputClass }>
+						<option value="">{ i18n.T(lang, "payroll.salary.selectStaff") }</option>
+						for _, st := range staff {
+							if !st.HasStructure {
+								<option value={ st.ID }>{ st.Name } ({ st.EmployeeCode })</option>
+							}
+						}
+					</select>
+				</div>
+				<div>
+					<label for="add-base-salary" class={ labelClass }>{ i18n.T(lang, "payroll.salary.baseSalary") }</label>
+					<input id="add-base-salary" type="number" step="any" min="0" name="base_salary" required class={ inputClass } x-model.number="base"/>
+				</div>
+				<div class="border-t border-white/10 pt-4">
+					<h4 class="text-sm font-semibold text-zinc-300 mb-3">{ i18n.T(lang, "payroll.salary.allowances") }</h4>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.housing") }</label>
+							<input type="number" step="any" min="0" name="allowance_housing" class={ inputClass } x-model.number="housing"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.transport") }</label>
+							<input type="number" step="any" min="0" name="allowance_transport" class={ inputClass } x-model.number="transport"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.medical") }</label>
+							<input type="number" step="any" min="0" name="allowance_medical" class={ inputClass } x-model.number="medical"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.other") }</label>
+							<input type="number" step="any" min="0" name="allowance_other" class={ inputClass } x-model.number="otherAllow"/>
+						</div>
+					</div>
+				</div>
+				<div class="border-t border-white/10 pt-4">
+					<h4 class="text-sm font-semibold text-zinc-300 mb-3">{ i18n.T(lang, "payroll.salary.deductions") }</h4>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.tax") } (%)</label>
+							<input type="number" step="any" min="0" max="100" name="deduction_tax" class={ inputClass } x-model.number="taxRate"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.socialSecurity") } (%)</label>
+							<input type="number" step="any" min="0" max="100" name="deduction_ssn" class={ inputClass } x-model.number="ssnRate"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.pension") }</label>
+							<input type="number" step="any" min="0" name="deduction_pension" class={ inputClass } x-model.number="pension"/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.other") }</label>
+							<input type="number" step="any" min="0" name="deduction_other" class={ inputClass } x-model.number="otherDeduct"/>
+						</div>
+					</div>
+				</div>
+				<div>
+					<label for="add-effective-from" class={ labelClass }>{ i18n.T(lang, "payroll.salary.effectiveFrom") }</label>
+					<input id="add-effective-from" type="date" name="effective_from" required class={ inputClass }/>
+				</div>
+				<div class="bg-zinc-800/50 border border-white/10 rounded-xl p-3 flex items-center justify-between" aria-live="polite">
+					<span class="text-xs text-zinc-400 font-medium">{ i18n.T(lang, "payroll.salary.estimatedNet") }</span>
+					<span
+						class="text-sm font-bold text-emerald-400 tabular-nums"
+						x-text="((base + housing + transport + medical + otherAllow) - (((base + housing + transport + medical + otherAllow) * (taxRate + ssnRate) / 100) + pension + otherDeduct)).toFixed(2)"
+					></span>
+				</div>
+				@formActions(lang, "showAdd")
+			</form>
+		</div>
+	</div>
+}
+
+templ editSalaryModal(lang string, formToken string) {
+	<div x-show="showEdit" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+		<div
+			class="bg-[#1c1c1e] text-white w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5"
+			@click.outside="showEdit = false"
+		>
+			<div class="flex items-center justify-between pb-4 border-b border-white/10 mb-5">
+				<h3 class="text-xl font-bold tracking-tight text-white">{ i18n.T(lang, "payroll.salary.edit") }</h3>
+				<button type="button" @click="showEdit = false" class="text-zinc-400 hover:text-white p-1 rounded-lg">
+					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+				</button>
+			</div>
+			<div id="edit-salary-error" class="mb-4 empty:hidden"></div>
+			<form
+				x-bind:action="'/admin/payroll/salary/' + editItem.id"
+				method="POST"
+				x-bind:hx-post="'/admin/payroll/salary/' + editItem.id"
+				hx-target="#edit-salary-error"
+				class="space-y-4"
+			>
+				<input type="hidden" name="form_token" value={ formToken }/>
+				<div>
+					<label class={ labelClass }>{ i18n.T(lang, "payroll.salary.staff") }</label>
+					<div class="px-3.5 py-2.5 bg-zinc-800/60 border border-white/5 rounded-xl text-sm text-zinc-300 font-medium">
+						<span x-text="editItem.staffName"></span>
+						<span class="text-zinc-500 text-xs font-mono ml-2" x-text="'(' + editItem.employeeCode + ')'"></span>
+					</div>
+				</div>
+				<div>
+					<label for="edit-base-salary" class={ labelClass }>{ i18n.T(lang, "payroll.salary.baseSalary") }</label>
+					<input id="edit-base-salary" type="number" step="any" min="0" name="base_salary" required class={ inputClass } x-model.number="editItem.baseSalary"/>
+				</div>
+				<div class="border-t border-white/10 pt-4">
+					<h4 class="text-sm font-semibold text-zinc-300 mb-3">{ i18n.T(lang, "payroll.salary.allowances") }</h4>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.housing") }</label>
+							<input type="number" step="any" min="0" name="allowance_housing" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.transport") }</label>
+							<input type="number" step="any" min="0" name="allowance_transport" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.medical") }</label>
+							<input type="number" step="any" min="0" name="allowance_medical" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.allowance.other") }</label>
+							<input type="number" step="any" min="0" name="allowance_other" class={ inputClass }/>
+						</div>
+					</div>
+				</div>
+				<div class="border-t border-white/10 pt-4">
+					<h4 class="text-sm font-semibold text-zinc-300 mb-3">{ i18n.T(lang, "payroll.salary.deductions") }</h4>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.tax") } (%)</label>
+							<input type="number" step="any" min="0" max="100" name="deduction_tax" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.socialSecurity") } (%)</label>
+							<input type="number" step="any" min="0" max="100" name="deduction_ssn" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.pension") }</label>
+							<input type="number" step="any" min="0" name="deduction_pension" class={ inputClass }/>
+						</div>
+						<div>
+							<label class="block text-xs text-zinc-400 mb-1">{ i18n.T(lang, "payroll.deduction.other") }</label>
+							<input type="number" step="any" min="0" name="deduction_other" class={ inputClass }/>
+						</div>
+					</div>
+				</div>
+				<div>
+					<label for="edit-effective-from" class={ labelClass }>{ i18n.T(lang, "payroll.salary.effectiveFrom") }</label>
+					<input id="edit-effective-from" type="date" name="effective_from" class={ inputClass } x-model="editItem.effectiveFrom"/>
+				</div>
+				<div class="flex items-center gap-2 pt-2">
+					<input id="edit-is-active" type="checkbox" name="is_active" value="true" class="rounded border-zinc-700 text-blue-600 focus:ring-blue-500 bg-zinc-900" x-model="editItem.isActive"/>
+					<label for="edit-is-active" class="text-sm text-zinc-300 font-medium">{ i18n.T(lang, "payroll.salary.active") }</label>
+				</div>
+				@formActions(lang, "showEdit")
+			</form>
+		</div>
+	</div>
+}
+
+templ deleteSalaryModal(lang string, formToken string) {
+	<div x-show="showDelete" style="display: none;" class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+		<div class="bg-[#1c1c1e] text-white w-full max-w-md rounded-3xl shadow-2xl p-6 sm:p-8 border border-white/5 space-y-4" @click.outside="showDelete = false">
+			<h3 class="text-lg font-bold tracking-tight text-white">{ i18n.T(lang, "payroll.salary.delete") }</h3>
+			<p class="text-sm text-zinc-400">{ i18n.T(lang, "payroll.salary.deleteConfirm") }</p>
+			<form x-bind:action="'/admin/payroll/salary/' + deleteId + '/delete'" method="POST" class="pt-2 flex justify-end gap-2">
+				<input type="hidden" name="form_token" value={ formToken }/>
+				<button type="button" @click="showDelete = false" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">
+					{ i18n.T(lang, "common.cancel") }
+				</button>
+				<button type="submit" class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-medium transition-colors">
+					{ i18n.T(lang, "common.delete") }
+				</button>
+			</form>
+		</div>
+	</div>
+}
