@@ -28,4 +28,14 @@ func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	adminGroup.Delete("/settings/logo", h.AdminDeleteLogo)
 	adminGroup.Put("/settings/smtp", h.AdminUpdateSMTP)
 	adminGroup.Delete("/settings/smtp", h.AdminResetSMTP)
+
+	// Scaffold route stubs for stories 08-15
+	h.setupOnboardingRoutes(adminGroup)
+	h.setupFinanceFeesRoutes(adminGroup)
+	h.setupFinanceInvoicesRoutes(adminGroup)
+	h.setupFinanceInvoiceDetailRoutes(adminGroup)
+	h.setupFinanceDefaultersRoutes(adminGroup)
+	h.setupPayrollSalaryRoutes(adminGroup)
+	h.setupPayrollRunsRoutes(adminGroup)
+	h.setupPayrollRunDetailRoutes(adminGroup)
 }

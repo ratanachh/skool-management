@@ -600,5 +600,7 @@
 	"superadmin.subscriptions.empty": "មិនទាន់មានការជាវនៅឡើយទេ",
 	"superadmin.plans.empty": "មិនទាន់មានគម្រោងនៅឡើយទេ",
 	"superadmin.subscriptions.planChanged": "បានធ្វើបច្ចុប្បន្នភាពគម្រោងជាវ",
-	"superadmin.subscriptions.cancelled": "បានបោះបង់ការជាវ"
+	"superadmin.subscriptions.cancelled": "បានបោះបង់ការជាវ",
+	"common.loading": "កំពុងដំណើរការ...",
+	"common.retry": "ព្យាយាមម្តងទៀត"
 }

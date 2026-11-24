@@ -52,6 +52,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	teacherGroup.Get("/grading", h.TeacherGrading)
 	teacherGroup.Get("/attendance", h.TeacherAttendance)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
+	h.setupTeacherPayslipsRoutes(teacherGroup)
 
 	// Student Subpages
 	studentGroup := router.Group("/student", authMw, middleware.RequireRole("student"))
@@ -91,6 +92,9 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	superGroup.Get("/settings", h.SuperAdminSettings)
 	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
 	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)
+
+	// Public privacy notice (INC1-29 stub)
+	h.SetupPrivacyRoutes(router)
 }
 
 func (h *PageHandler) getLangAndUser(c *fiber.Ctx) (string, string, string) {
