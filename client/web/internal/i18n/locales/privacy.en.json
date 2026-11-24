@@ -1,1 +1,17 @@
-{}
+{
+  "privacy.title": "Guardian Privacy Notice",
+  "privacy.subtitle": "How your child's data is processed and protected across our school management platform",
+  "privacy.link": "Privacy Notice",
+  "privacy.backToHome": "Back to Home",
+  "privacy.lastUpdated": "Last updated: November 2026",
+  "privacy.schoolController.title": "1. School as Data Controller",
+  "privacy.schoolController.body": "The school where your child is enrolled is the data controller responsible for your child's educational records and personal data. Skool Management operates as a data processor on behalf of the school, handling student data solely according to the school's authorized instructions and contractual agreements. The platform does not use, sell, or process student data for independent purposes.",
+  "privacy.portalData.title": "2. Data Displayed in the Portal",
+  "privacy.portalData.body": "The parent and student portals display strictly necessary academic and administrative information, including student names, admission numbers, class and section enrollments, attendance records, academic schedules, homework assignments, examination marks, progress reports, and tuition invoices. Sensitive personal information, such as medical notes or identification documents, is never exposed on portal screens.",
+  "privacy.purpose.title": "3. Purpose of Data Processing",
+  "privacy.purpose.body": "Student and guardian information is processed exclusively to deliver essential educational and administrative services: managing classroom learning, tracking attendance and academic progress, facilitating communication between teachers and families, and providing transparent tuition billing and payment tracking.",
+  "privacy.rights.title": "4. Your Rights: Access, Correction, and Deletion",
+  "privacy.rights.body": "As a parent or guardian, you have the right to request access to your child's records, ask for corrections to inaccurate information, or request deletion of personal data where permitted by applicable law and school policies. Because the school is the data controller, all requests for access, correction, or deletion must be submitted directly to your school's administration.",
+  "privacy.moreInfo.title": "5. Contact & Where to Read More",
+  "privacy.moreInfo.body": "If you have questions regarding data privacy practices or wish to review the school's full data protection policy, please contact your school administration office directly or consult your school's official website and student handbook."
+}
