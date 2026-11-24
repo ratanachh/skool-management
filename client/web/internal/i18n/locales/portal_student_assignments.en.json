@@ -1,1 +1,26 @@
-{}
+{
+  "student.assignments.filter.label": "Filter homework",
+  "student.assignments.filter.all": "All",
+  "student.assignments.filter.todo": "To do",
+  "student.assignments.filter.done": "Done",
+  "student.assignments.dueDate": "Due date",
+  "student.assignments.view": "View",
+  "student.assignments.back": "Back to assignments",
+  "student.assignments.readOnly": "Homework is handed in to your teacher. Online submission is not available yet.",
+  "student.assignments.status.notSubmitted": "Not submitted",
+  "student.assignments.status.submitted": "Submitted",
+  "student.assignments.status.late": "Late",
+  "student.assignments.status.graded": "Graded",
+  "student.assignments.status.overdue": "Overdue",
+  "student.assignments.empty": "No homework assigned yet",
+  "student.assignments.emptyFiltered": "No homework matches this filter",
+  "student.assignments.showAll": "Show all homework",
+  "student.assignments.detail.title": "Homework",
+  "student.assignments.instructions": "Instructions",
+  "student.assignments.submission.title": "Your submission",
+  "student.assignments.submission.none": "Not submitted yet",
+  "student.assignments.submission.submittedAt": "Submitted at",
+  "student.assignments.submission.marks": "Marks",
+  "student.assignments.submission.notGraded": "Not graded yet",
+  "student.assignments.submission.feedback": "Teacher feedback"
+}
