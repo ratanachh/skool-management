@@ -361,3 +361,24 @@ func TestTeacherPayslips_OtherRolesForbidden(t *testing.T) {
 		}
 	}
 }
+
+func TestTeacherPayslips_Unauthenticated(t *testing.T) {
+	for _, path := range []string{"/teacher/payslips", "/teacher/payslips/ps-mar"} {
+		t.Run(path, func(t *testing.T) {
+			gw := newFakePayslipGateway()
+			app := payslipApp(t, gw)
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatalf("GET %s: %v", path, err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusSeeOther && resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusUnauthorized {
+				t.Errorf("status = %d, want redirect or 401", resp.StatusCode)
+			}
+			if n := gw.countPrefix("GET /api/v1/staff/payslips"); n != 0 {
+				t.Errorf("payslip calls = %d, want 0 for unauthenticated", n)
+			}
+		})
+	}
+}
