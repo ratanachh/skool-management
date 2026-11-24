@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -46,6 +47,45 @@ func newEvent(t *testing.T, eventType string, tenantID string) eventbus.Event {
 		t.Fatalf("failed to build test event: %v", err)
 	}
 	return evt
+}
+
+// waitTimeout bounds how long a test waits for the relay. It is generous because a -race run of the
+// whole repository shares the CPU and Docker with every other package; a passing run returns as soon
+// as the condition holds.
+const waitTimeout = 30 * time.Second
+
+// waitUntil polls cond until it holds and fails the test after waitTimeout.
+func waitUntil(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(waitTimeout)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %s waiting until %s", waitTimeout, what)
+		}
+		<-tick.C
+	}
+}
+
+// countRows runs a COUNT(*) query, failing the test on error.
+func countRows(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	return n
+}
+
+// waitUntilAllPublished waits until the relay has committed published_at on every outbox row. The
+// publisher sees an event before the relay's transaction marks it, so stopping the relay as soon as
+// the publisher has the event can roll the mark back.
+func waitUntilAllPublished(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	waitUntil(t, "every outbox row is marked published", func() bool {
+		return countRows(t, pool, `SELECT COUNT(*) FROM outbox_events WHERE published_at IS NULL`) == 0
+	})
 }
 
 func TestStore_Append(t *testing.T) {
@@ -154,19 +194,7 @@ func TestRelay_PublishesUnpublishedRowsAndMarksSent(t *testing.T) {
 		close(done)
 	}()
 
-	deadline := time.After(3 * time.Second)
-	for {
-		if len(publisher.publishedEvents()) >= len(events) {
-			break
-		}
-		select {
-		case <-deadline:
-			cancel()
-			<-done
-			t.Fatalf("timed out waiting for relay to publish all events, got %d of %d", len(publisher.publishedEvents()), len(events))
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	waitUntilAllPublished(t, pool)
 	cancel()
 	<-done
 
@@ -222,19 +250,7 @@ func TestRelay_RetriesOnPublishFailure(t *testing.T) {
 		close(done)
 	}()
 
-	deadline := time.After(3 * time.Second)
-	for {
-		if len(publisher.publishedEvents()) == 1 {
-			break
-		}
-		select {
-		case <-deadline:
-			cancel()
-			<-done
-			t.Fatal("timed out waiting for relay to recover from a transient publish failure")
-		case <-time.After(20 * time.Millisecond):
-		}
-	}
+	waitUntilAllPublished(t, pool)
 	cancel()
 	<-done
 
@@ -270,7 +286,7 @@ func TestRelay_StopsOnContextCancel(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Relay.Run did not return promptly after context cancellation")
+	case <-time.After(waitTimeout):
+		t.Fatal("Relay.Run did not return after context cancellation")
 	}
 }

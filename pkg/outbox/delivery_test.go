@@ -75,17 +75,9 @@ func TestRelay_ConcurrentRelaysPublishEachEventOnce(t *testing.T) {
 		})
 	}
 
-	deadline := time.After(10 * time.Second)
-	for len(publisher.snapshot()) < total {
-		select {
-		case <-deadline:
-			cancel()
-			wg.Wait()
-			t.Fatalf("timed out: %d of %d events published", len(publisher.snapshot()), total)
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
-	// Give any relay that wrongly picked up an already-claimed row the chance to publish it.
+	waitUntilAllPublished(t, pool)
+	// Every row is committed as published, so a correct relay can't pick any of them up again. Keep
+	// the relays polling a little longer so one that wrongly did would publish a duplicate.
 	time.Sleep(100 * time.Millisecond)
 	cancel()
 	wg.Wait()
@@ -243,16 +235,9 @@ func TestRelay_StopsRetryingAndReportsStuckEvents(t *testing.T) {
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { relay.Run(runCtx); close(done) }()
-	deadline := time.After(5 * time.Second)
-	for publisher.attempts.Load() < 10 {
-		select {
-		case <-deadline:
-			cancel()
-			<-done
-			t.Fatalf("timed out after %d attempts", publisher.attempts.Load())
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
+	waitUntil(t, "the relay has recorded its last attempt", func() bool {
+		return countRows(t, pool, `SELECT COUNT(*) FROM outbox_events WHERE id = $1 AND attempts >= 10`, evt.ID) == 1
+	})
 	time.Sleep(100 * time.Millisecond) // many more polls: none may publish the exhausted row again
 	cancel()
 	<-done

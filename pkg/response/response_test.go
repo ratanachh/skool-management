@@ -21,12 +21,18 @@ import (
 
 const secret = `ERROR: relation "classes" violates something at 10.0.0.5:5432`
 
-// call runs handler and returns the status and decoded envelope.
+// noTimeout makes app.Test wait for the handler to return instead of giving up after Fiber's default
+// 1000 ms. A request that app.Test abandons keeps running, and could log after the test has moved on.
+// The go test -timeout still bounds a handler that hangs.
+const noTimeout = -1
+
+// call runs handler and returns the status and decoded envelope. The handler has returned by the time
+// call does.
 func call(t *testing.T, handler fiber.Handler) (int, response.APIResponse, string) {
 	t.Helper()
 	app := fiber.New()
 	app.Get("/things", handler)
-	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/things", nil))
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/things", nil), noTimeout)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +86,10 @@ func TestFromError(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			core, logs := observer.New(zap.ErrorLevel)
+			previous := logger.Log
 			logger.Log = zap.New(core)
-			t.Cleanup(func() { logger.Log = nil })
+			// call has waited for the handler, so nothing is still logging when this runs.
+			t.Cleanup(func() { logger.Log = previous })
 
 			status, body, raw := call(t, func(c *fiber.Ctx) error { return response.FromError(c, tt.status, tt.err) })
 
