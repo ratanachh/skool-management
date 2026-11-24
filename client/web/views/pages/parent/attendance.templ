@@ -6,61 +6,133 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Attendance(lang string, userName ...string) {
-	@layouts.ParentLayout(i18n.T(lang, "nav.attendance"), "attendance", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "parent.attendance.title"), i18n.T(lang, "parent.attendance.subtitle")) {
-			<button class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-sm font-semibold transition-colors shadow-lg shadow-blue-500/20">
-				Submit Absence Excuse
-			</button>
+// AttendanceChild is one entry of the child selector.
+type AttendanceChild struct {
+	ID       string
+	Name     string
+	Href     string
+	Selected bool
+}
+
+// AttendanceRow is one day of the selected child's attendance.
+type AttendanceRow struct {
+	Date      string
+	DayKey    string
+	StatusKey string
+	Variant   string
+	Remark    string
+}
+
+// AttendanceProps is everything the parent attendance page renders (INC1-19).
+type AttendanceProps struct {
+	Lang       string
+	UserName   string
+	SchoolName string
+	// Failed: the children list could not be loaded.
+	Failed bool
+	// NoChildren: the parent has no linked children.
+	NoChildren bool
+	Children   []AttendanceChild
+	ChildName  string
+	// AttendanceFailed: the selected child's attendance could not be loaded.
+	AttendanceFailed bool
+	RetryHref        string
+	HasRecords       bool
+	Present          string
+	Absent           string
+	Late             string
+	Excused          string
+	ShowExcused      bool
+	Rows             []AttendanceRow
+}
+
+templ Attendance(props AttendanceProps) {
+	@layouts.ParentLayout(i18n.T(props.Lang, "nav.attendance"), "attendance", props.Lang, props.UserName, props.SchoolName) {
+		@ui.PageHeader(i18n.T(props.Lang, "parent.attendance.title"), props.ChildName)
+		if props.Failed {
+			@ui.ListError(props.Lang, props.RetryHref)
+		} else if props.NoChildren {
+			@ui.ListEmpty(props.Lang, "parent.children.empty", nil)
+		} else {
+			if len(props.Children) > 1 {
+				@attendanceChildSelector(props.Lang, props.Children)
+			}
+			if props.AttendanceFailed {
+				@ui.ListError(props.Lang, props.RetryHref)
+			} else if !props.HasRecords {
+				@ui.ListEmpty(props.Lang, "parent.attendance.empty", nil)
+			} else {
+				<div class={ "grid grid-cols-1 gap-4", templ.KV("sm:grid-cols-3", !props.ShowExcused), templ.KV("sm:grid-cols-2 lg:grid-cols-4", props.ShowExcused) } data-testid="attendance-counts">
+					@ui.StatCard(i18n.T(props.Lang, "parent.attendance.count.present"), props.Present, "", true, "clipboard-check", "emerald")
+					@ui.StatCard(i18n.T(props.Lang, "parent.attendance.count.absent"), props.Absent, "", false, "calendar", "rose")
+					@ui.StatCard(i18n.T(props.Lang, "parent.attendance.count.late"), props.Late, "", false, "calendar", "amber")
+					if props.ShowExcused {
+						@ui.StatCard(i18n.T(props.Lang, "parent.attendance.count.excused"), props.Excused, "", true, "calendar", "blue")
+					}
+				</div>
+				if len(props.Rows) > 0 {
+					@attendanceTable(props.Lang, props.Rows)
+				}
+			}
 		}
-		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-			@ui.StatCard("Attendance Rate", "99.1%", "48 of 49 days attended", true, "clipboard-check", "emerald")
-			@ui.StatCard("Excused Leaves", "1 Day", "Medical leave approved", true, "document-text", "blue")
-			@ui.StatCard("Unexcused Absences", "0 Days", "Perfect record", true, "check-circle", "indigo")
-		</div>
-		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm text-zinc-300">
-					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
-						<tr>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.date") }</th>
-							<th class="px-6 py-4">Day</th>
-							<th class="px-6 py-4">Status Record</th>
-							<th class="px-6 py-4">Homeroom Check-In</th>
-							<th class="px-6 py-4 text-right">Remarks</th>
-						</tr>
-					</thead>
-					<tbody class="divide-y divide-white/5">
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-mono text-xs text-white">2026-10-10</td>
-							<td class="px-6 py-4">Friday</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.present"), "success")
-							</td>
-							<td class="px-6 py-4 text-emerald-400 font-mono text-xs">08:24 AM (On Time)</td>
-							<td class="px-6 py-4 text-right text-zinc-500 text-xs">—</td>
-						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-mono text-xs text-white">2026-10-09</td>
-							<td class="px-6 py-4">Thursday</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.present"), "success")
-							</td>
-							<td class="px-6 py-4 text-emerald-400 font-mono text-xs">08:19 AM (On Time)</td>
-							<td class="px-6 py-4 text-right text-zinc-500 text-xs">—</td>
-						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-mono text-xs text-white">2026-09-22</td>
-							<td class="px-6 py-4">Tuesday</td>
-							<td class="px-6 py-4">
-								@ui.Badge(i18n.T(lang, "common.excused"), "info")
-							</td>
-							<td class="px-6 py-4 text-zinc-400 font-mono text-xs">—</td>
-							<td class="px-6 py-4 text-right text-zinc-400 text-xs">Doctor Appointment</td>
-						</tr>
-					</tbody>
-				</table>
-			</div>
-		</div>
 	}
+}
+
+// attendanceChildSelector lists the parent's children as links; below sm it is a select.
+templ attendanceChildSelector(lang string, children []AttendanceChild) {
+	<nav aria-label={ i18n.T(lang, "parent.attendance.selector.label") } data-testid="child-selector">
+		<ul class="hidden sm:flex flex-wrap gap-2">
+			for _, child := range children {
+				<li>
+					if child.Selected {
+						<a href={ templ.SafeURL(child.Href) } aria-current="page" class="inline-flex px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white">{ child.Name }</a>
+					} else {
+						<a href={ templ.SafeURL(child.Href) } class="inline-flex px-4 py-2 rounded-xl text-sm font-medium bg-white/5 text-zinc-300 hover:bg-white/10 border border-white/10">{ child.Name }</a>
+					}
+				</li>
+			}
+		</ul>
+		<form method="get" action="/parent/attendance" class="flex gap-2 sm:hidden">
+			<label for="attendance-child" class="sr-only">{ i18n.T(lang, "parent.attendance.selector.label") }</label>
+			<select id="attendance-child" name="child" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-white/10 text-sm text-white">
+				for _, child := range children {
+					<option value={ child.ID } selected?={ child.Selected }>{ child.Name }</option>
+				}
+			</select>
+			<button type="submit" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold">{ i18n.T(lang, "parent.attendance.selector.show") }</button>
+		</form>
+	</nav>
+}
+
+templ attendanceTable(lang string, rows []AttendanceRow) {
+	<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
+		<div class="overflow-x-auto">
+			<table class="w-full text-left text-sm text-zinc-300" data-testid="attendance-records">
+				<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
+					<tr>
+						<th scope="col" class="px-4 sm:px-6 py-4">{ i18n.T(lang, "parent.attendance.col.date") }</th>
+						<th scope="col" class="px-4 sm:px-6 py-4">{ i18n.T(lang, "parent.attendance.col.day") }</th>
+						<th scope="col" class="px-4 sm:px-6 py-4">{ i18n.T(lang, "parent.attendance.col.status") }</th>
+						<th scope="col" class="px-4 sm:px-6 py-4">{ i18n.T(lang, "parent.attendance.col.remark") }</th>
+					</tr>
+				</thead>
+				<tbody class="divide-y divide-white/5">
+					for _, row := range rows {
+						<tr class="hover:bg-white/[0.02] transition-colors" data-testid="attendance-row">
+							<td class="px-4 sm:px-6 py-4 font-mono text-xs text-white whitespace-nowrap">{ row.Date }</td>
+							<td class="px-4 sm:px-6 py-4">
+								if row.DayKey != "" {
+									{ i18n.T(lang, row.DayKey) }
+								}
+							</td>
+							<td class="px-4 sm:px-6 py-4">
+								@ui.Badge(i18n.T(lang, row.StatusKey), row.Variant)
+							</td>
+							<td class="px-4 sm:px-6 py-4 text-zinc-400 text-xs">{ row.Remark }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</div>
 }
