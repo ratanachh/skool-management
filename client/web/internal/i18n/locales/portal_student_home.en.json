@@ -1,1 +1,18 @@
-{}
+{
+  "student.home.greeting": "Hello, {name}",
+  "student.home.greetingNoName": "Hello",
+  "student.home.profile.error": "Your class details could not be loaded. Please try again.",
+  "student.home.attendance.title": "Attendance",
+  "student.home.attendance.rate": "Attendance rate",
+  "student.home.attendance.present": "Present",
+  "student.home.attendance.absent": "Absent",
+  "student.home.attendance.late": "Late",
+  "student.home.attendance.empty": "No attendance recorded yet",
+  "student.home.homework.title": "Due soon",
+  "student.home.homework.due": "Due",
+  "student.home.homework.overdue": "Overdue",
+  "student.home.homework.dueEmpty": "No homework due",
+  "student.home.homework.all": "All assignments",
+  "student.home.notAvailable.courses": "Your courses will be shown here in a later update.",
+  "student.home.notAvailable.schedule": "Your timetable will be shown here in a later update."
+}

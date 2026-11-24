@@ -15,6 +15,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// Schedule shows that no portal endpoint serves the student's timetable yet; it has no
+// lessons, teachers or rooms (C3).
 func Schedule(lang string, userName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -44,11 +46,11 @@ func Schedule(lang string, userName ...string) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = ui.PageHeader(i18n.T(lang, "student.schedule.title"), i18n.T(lang, "student.schedule.subtitle")).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.PageHeader(i18n.T(lang, "student.schedule.title"), "").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl p-4 sm:p-6 space-y-4\"><div class=\"grid grid-cols-1 md:grid-cols-5 gap-4\"><div class=\"bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3\"><div class=\"font-bold text-white text-sm border-b border-white/5 pb-2 text-center\">Monday</div><div class=\"p-3 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs\"><span class=\"font-mono text-indigo-400 font-bold\">09:00 - 10:30</span><p class=\"font-semibold text-white mt-1\">Advanced Physics 101</p><p class=\"text-zinc-400 text-[11px]\">Room 402</p></div><div class=\"p-3 rounded-lg bg-blue-500/15 border border-blue-500/30 text-xs\"><span class=\"font-mono text-blue-400 font-bold\">02:00 - 03:30</span><p class=\"font-semibold text-white mt-1\">Calculus BC</p><p class=\"text-zinc-400 text-[11px]\">Room 205</p></div></div><div class=\"bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3\"><div class=\"font-bold text-white text-sm border-b border-white/5 pb-2 text-center\">Tuesday</div><div class=\"p-3 rounded-lg bg-purple-500/15 border border-purple-500/30 text-xs\"><span class=\"font-mono text-purple-400 font-bold\">11:30 - 01:00</span><p class=\"font-semibold text-white mt-1\">Intro to Mechanics</p><p class=\"text-zinc-400 text-[11px]\">Room 405</p></div></div><div class=\"bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3\"><div class=\"font-bold text-white text-sm border-b border-white/5 pb-2 text-center\">Wednesday</div><div class=\"p-3 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs\"><span class=\"font-mono text-indigo-400 font-bold\">09:00 - 10:30</span><p class=\"font-semibold text-white mt-1\">Advanced Physics 101</p><p class=\"text-zinc-400 text-[11px]\">Room 402</p></div></div><div class=\"bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3\"><div class=\"font-bold text-white text-sm border-b border-white/5 pb-2 text-center\">Thursday</div><div class=\"p-3 rounded-lg bg-purple-500/15 border border-purple-500/30 text-xs\"><span class=\"font-mono text-purple-400 font-bold\">11:30 - 01:00</span><p class=\"font-semibold text-white mt-1\">Intro to Mechanics</p><p class=\"text-zinc-400 text-[11px]\">Room 405</p></div></div><div class=\"bg-zinc-900/60 rounded-xl p-4 border border-white/5 space-y-3\"><div class=\"font-bold text-white text-sm border-b border-white/5 pb-2 text-center\">Friday</div><div class=\"p-3 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-xs\"><span class=\"font-mono text-indigo-400 font-bold\">09:00 - 10:30</span><p class=\"font-semibold text-white mt-1\">Advanced Physics 101</p><p class=\"text-zinc-400 text-[11px]\">Room 402</p></div></div></div></div>")
+			templ_7745c5c3_Err = ui.NotAvailable(lang, "student.home.notAvailable.schedule").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

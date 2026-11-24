@@ -15,6 +15,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// Courses shows that no portal endpoint serves the student's courses yet; it has no courses,
+// teachers, rooms or grades (C3).
 func Courses(lang string, userName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -44,27 +46,11 @@ func Courses(lang string, userName ...string) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = ui.PageHeader(i18n.T(lang, "student.courses.title"), i18n.T(lang, "student.courses.subtitle")).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ui.PageHeader(i18n.T(lang, "student.courses.title"), "").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6\"><!-- Course 1 --><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 relative overflow-hidden group hover:border-white/10 transition-colors shadow-lg\"><div class=\"flex items-start justify-between gap-4 mb-4\"><div><span class=\"text-xs font-bold text-indigo-400 tracking-wider uppercase\">PHY-301</span><h3 class=\"text-lg font-bold text-white mt-1\">Advanced Physics 101</h3><p class=\"text-xs text-zinc-400 mt-0.5\">Sarah Jenkins • Room 402</p></div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge("4 Credits", "purple").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"py-4 border-y border-white/5 space-y-2 text-xs text-zinc-300\"><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Current Grade:</span> <span class=\"font-bold text-emerald-400\">96.5% (A)</span></div><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Attendance:</span> <span class=\"text-white\">100% Present</span></div></div><div class=\"mt-4 flex items-center justify-between gap-3\"><button class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-lg\">Course Syllabus</button> <button class=\"px-3 py-1.5 bg-indigo-600/20 text-indigo-400 hover:bg-indigo-600/30 text-xs font-semibold rounded-lg\">Course Portal</button></div></div><!-- Course 2 --><div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl p-6 relative overflow-hidden group hover:border-white/10 transition-colors shadow-lg\"><div class=\"flex items-start justify-between gap-4 mb-4\"><div><span class=\"text-xs font-bold text-blue-400 tracking-wider uppercase\">MTH-401</span><h3 class=\"text-lg font-bold text-white mt-1\">Calculus BC</h3><p class=\"text-xs text-zinc-400 mt-0.5\">Michael Chen • Room 205</p></div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.Badge("4 Credits", "purple").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div><div class=\"py-4 border-y border-white/5 space-y-2 text-xs text-zinc-300\"><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Current Grade:</span> <span class=\"font-bold text-emerald-400\">98.0% (A+)</span></div><div class=\"flex justify-between\"><span class=\"text-zinc-500\">Attendance:</span> <span class=\"text-white\">98% Present</span></div></div><div class=\"mt-4 flex items-center justify-between gap-3\"><button class=\"px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white rounded-lg\">Course Syllabus</button> <button class=\"px-3 py-1.5 bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 text-xs font-semibold rounded-lg\">Course Portal</button></div></div></div>")
+			templ_7745c5c3_Err = ui.NotAvailable(lang, "student.home.notAvailable.courses").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
