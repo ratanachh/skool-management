@@ -16,7 +16,9 @@ var (
 	ErrQuotaExceeded         = apperr.New("tenant quota limit exceeded for current subscription plan")
 	ErrInvalidStatusChange   = apperr.New("invalid tenant status transition")
 	ErrInvalidOnboardingStep = apperr.New("invalid onboarding step")
-	ErrUnknownPlan           = apperr.New("subscription plan does not exist or is no longer offered")
+	// ErrOnboardingStepOutOfOrder rejects a request that skips an onboarding step.
+	ErrOnboardingStepOutOfOrder = apperr.New("complete the previous onboarding step first")
+	ErrUnknownPlan              = apperr.New("subscription plan does not exist or is no longer offered")
 )
 
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -45,6 +47,28 @@ const (
 // IsValid validates whether an onboarding step falls within standard wizard stages (1 to 5)
 func (s OnboardingStep) IsValid() bool {
 	return s >= StepBrandingAndInfo && s <= StepCompleted
+}
+
+// AdvanceOnboarding applies a completed onboarding step to the tenant. A step at or below the
+// stored one is a re-save and changes nothing (the stored step is never lowered); only the next
+// step (current+1) advances it, so the final step is reachable only from StepAdminCredentials.
+// Reaching StepCompleted moves a TRIAL school to ACTIVE; other statuses are left alone so a
+// suspended or deactivated school cannot reactivate itself through onboarding.
+func (t *SchoolTenant) AdvanceOnboarding(step OnboardingStep) error {
+	if !step.IsValid() {
+		return ErrInvalidOnboardingStep
+	}
+	if step <= t.OnboardingStep {
+		return nil
+	}
+	if step != t.OnboardingStep+1 {
+		return ErrOnboardingStepOutOfOrder
+	}
+	t.OnboardingStep = step
+	if step == StepCompleted && t.Status == StatusTrial {
+		t.Status = StatusActive
+	}
+	return nil
 }
 
 // TenantQuota defines resource limits enforced per subscription tier
