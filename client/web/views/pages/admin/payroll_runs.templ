@@ -155,7 +155,10 @@ templ payrollRunCard(lang string, data PayrollRunsData, run domain.PayrollRun) {
 				<h3 class="text-base font-semibold text-white truncate">{ run.PeriodLabel }</h3>
 				@ui.Badge(payrollRunStatusLabel(lang, run.Status), payrollRunStatusVariant(run.Status))
 			</div>
-			<div class="flex flex-wrap gap-2" data-testid="run-actions">
+			<div class="flex flex-wrap items-center gap-2" data-testid="run-actions">
+				<a href={ templ.SafeURL("/admin/payroll/runs/" + run.ID) } class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10 transition-colors">
+					{ i18n.T(lang, "common.viewDetails") }
+				</a>
 				if actions := PayrollRunActions(run.Status); len(actions) > 0 {
 					for _, action := range actions {
 						<button type="button" data-action={ action } @click={ fmt.Sprintf("confirm = %q", action) } class={ payrollRunActionClass(action) }>

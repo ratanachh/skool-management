@@ -32,36 +32,9 @@ type PayslipsListData struct {
 	LoadError bool
 }
 
-// PayslipLine is one itemised line inside a group of the payslip view.
-type PayslipLine struct {
-	Label    string
-	LabelKey string
-	Amount   float64
-}
-
-// PayslipGroup is a titled group of lines with a subtotal computed by the handler.
-type PayslipGroup struct {
-	TitleKey string
-	Lines    []PayslipLine
-	Subtotal float64
-}
-
-// PayslipDetail is the read-only payslip view.
-type PayslipDetail struct {
-	Period       string
-	StaffName    string
-	EmployeeCode string
-	StatusKey    string
-	StatusTone   string
-	Groups       []PayslipGroup
-	Gross        float64
-	Deductions   float64
-	Net          float64
-}
-
 // PayslipDetailData holds the payslip and its load state.
 type PayslipDetailData struct {
-	Payslip   *PayslipDetail
+	Payslip   *ui.PayslipDetail
 	LoadError bool
 	RetryHref string
 }
@@ -132,61 +105,7 @@ templ PayslipView(page PayslipsPage, data PayslipDetailData) {
 				@ui.PageHeader(data.Payslip.Period, data.Payslip.StaffName) {
 					@ui.Badge(i18n.T(page.Lang, data.Payslip.StatusKey), data.Payslip.StatusTone)
 				}
-				<div class="rounded-2xl border border-white/10 bg-zinc-900/50 p-5 space-y-6" data-testid="payslip-view">
-					if data.Payslip.EmployeeCode != "" {
-						<p class="text-xs text-zinc-400">
-							{ i18n.T(page.Lang, "teacher.payslips.employeeCode") }:
-							<span class="text-zinc-200">{ data.Payslip.EmployeeCode }</span>
-						</p>
-					}
-					for _, g := range data.Payslip.Groups {
-						<section class="space-y-2" data-testid="payslip-group">
-							<h3 class="text-sm font-semibold text-white">{ i18n.T(page.Lang, g.TitleKey) }</h3>
-							<ul class="divide-y divide-white/5">
-								for _, l := range g.Lines {
-									<li class="flex items-center justify-between gap-3 py-2 text-sm" data-testid="payslip-line">
-										<span class="text-zinc-300 min-w-0 break-words">
-											if l.LabelKey != "" {
-												{ i18n.T(page.Lang, l.LabelKey) }
-											} else {
-												{ l.Label }
-											}
-										</span>
-										<span class="text-zinc-100 text-right">
-											@ui.Money(l.Amount, page.Currency)
-										</span>
-									</li>
-								}
-							</ul>
-							<div class="flex items-center justify-between gap-3 pt-2 border-t border-white/10 text-sm">
-								<span class="text-zinc-400">{ i18n.T(page.Lang, "teacher.payslips.subtotal") }</span>
-								<span class="font-semibold text-white text-right">
-									@ui.Money(g.Subtotal, page.Currency)
-								</span>
-							</div>
-						</section>
-					}
-					<dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-white/10 text-sm">
-						<div class="flex items-center justify-between sm:block">
-							<dt class="text-zinc-400">{ i18n.T(page.Lang, "teacher.payslips.gross") }</dt>
-							<dd class="text-zinc-100">
-								@ui.Money(data.Payslip.Gross, page.Currency)
-							</dd>
-						</div>
-						<div class="flex items-center justify-between sm:block">
-							<dt class="text-zinc-400">{ i18n.T(page.Lang, "teacher.payslips.deductions") }</dt>
-							<dd class="text-zinc-100">
-								@ui.Money(data.Payslip.Deductions, page.Currency)
-							</dd>
-						</div>
-					</dl>
-					<div class="flex items-center justify-between gap-3 pt-4 border-t border-white/10" data-testid="payslip-net">
-						<span class="text-base font-semibold text-white">{ i18n.T(page.Lang, "teacher.payslips.net") }</span>
-						<span class="text-2xl font-bold text-emerald-400">
-							@ui.Money(data.Payslip.Net, page.Currency)
-						</span>
-					</div>
-				</div>
+				@ui.PayslipView(page.Lang, page.Currency, data.Payslip, nil)
 			}
 		</div>
 	}
