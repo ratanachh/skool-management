@@ -136,10 +136,8 @@ templ assignmentRow(lang string, item AssignmentCard) {
 		<div class="flex-1 min-w-0">
 			<p class="text-base font-semibold text-white">{ item.Title }</p>
 			<p class="text-sm text-zinc-400">
-				if item.Subject != "" {
-					<span>{ item.Subject }</span>
-					<span aria-hidden="true">·</span>
-				}
+				<span>{ ui.SubjectName(lang, item.Subject) }</span>
+				<span aria-hidden="true">·</span>
 				<span>{ i18n.T(lang, "student.assignments.dueDate") }: { item.DueDate }</span>
 			</p>
 		</div>
@@ -175,12 +173,10 @@ templ assignmentHeader(lang string, a AssignmentDetail) {
 		<p class="text-xs text-zinc-500">{ i18n.T(lang, "student.assignments.detail.title") }</p>
 		<h1 class="text-xl font-semibold text-white">{ a.Title }</h1>
 		<dl class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-			if a.Subject != "" {
-				<div>
-					<dt class="text-zinc-500">{ i18n.T(lang, "common.subject") }</dt>
-					<dd class="text-zinc-200">{ a.Subject }</dd>
-				</div>
-			}
+			<div>
+				<dt class="text-zinc-500">{ i18n.T(lang, "common.subject") }</dt>
+				<dd class="text-zinc-200">{ ui.SubjectName(lang, a.Subject) }</dd>
+			</div>
 			<div>
 				<dt class="text-zinc-500">{ i18n.T(lang, "student.assignments.dueDate") }</dt>
 				<dd class="text-zinc-200">{ a.DueDate }</dd>

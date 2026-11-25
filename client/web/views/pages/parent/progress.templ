@@ -223,7 +223,7 @@ templ progressHomework(props ProgressProps) {
 						<div class="min-w-0">
 							<p class="text-sm font-semibold text-white break-words">{ row.Title }</p>
 							<p class="text-xs text-zinc-400 mt-0.5">
-								{ progressDash(row.Subject) } · { i18n.T(props.Lang, "parent.progress.homework.due") }: { progressDash(row.DueDate) }
+								{ ui.SubjectName(props.Lang, row.Subject) } · { i18n.T(props.Lang, "parent.progress.homework.due") }: { progressDash(row.DueDate) }
 							</p>
 						</div>
 						<div class="flex flex-col items-end gap-1 shrink-0">
@@ -315,7 +315,7 @@ templ progressResults(props ProgressProps) {
 					<tbody class="divide-y divide-white/5">
 						for _, r := range props.Selected.Results {
 							<tr data-testid="result-row">
-								<td class="px-4 sm:px-6 py-3 font-semibold text-white">{ progressDash(r.Subject) }</td>
+								<td class="px-4 sm:px-6 py-3 font-semibold text-white">{ ui.SubjectName(props.Lang, r.Subject) }</td>
 								<td class="px-4 sm:px-6 py-3 whitespace-nowrap">
 									if r.Absent {
 										@ui.Badge(i18n.T(props.Lang, "parent.progress.results.absent"), "warning")
