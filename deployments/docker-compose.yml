@@ -273,6 +273,8 @@ services:
       AUTH_LOGIN_HINT_SECRET: ${AUTH_LOGIN_HINT_SECRET:-dev-only-login-hint-secret-change-me}
       AUTH_SEALING_KEY: ${AUTH_SEALING_KEY:-dev-only-auth-sealing-key-change-me-0123}
       NATS_URL: nats://nats:4222
+      TENANT_SERVICE_HOST: tenant-service
+      MEMBER_SERVICE_HOST: member-service
     volumes:
       - ./zitadel-shared:/shared:ro
     # Busybox wget (in the alpine runtime image) exits non-zero on the 503 /ready returns while
@@ -313,6 +315,7 @@ services:
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       NATS_URL: nats://nats:4222
+      MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/ready" ]
       interval: 10s
@@ -453,6 +456,7 @@ services:
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_notification?sslmode=disable
       WEB_BASE_URL: http://localhost:3000
       NATS_URL: nats://nats:4222
+      TENANT_SERVICE_HOST: tenant-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
       interval: 10s
