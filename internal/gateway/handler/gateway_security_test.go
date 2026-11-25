@@ -1,0 +1,145 @@
+package handler_test
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/gateway/handler"
+	"github.com/ratanachh/skool-management/internal/gateway/service"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
+)
+
+func sec30ForgeJWT(claims map[string]any) string {
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payBytes, _ := json.Marshal(claims)
+	pay := base64.RawURLEncoding.EncodeToString(payBytes)
+	sig := base64.RawURLEncoding.EncodeToString([]byte("forged-signature"))
+	return hdr + "." + pay + "." + sig
+}
+
+// TestGatewaySecurity_C11_C08_ForgedJWTAndAccessLog verifies C-11 (forged/unsigned JWTs and spoofed
+// X-* headers fail at the gateway with 401 before reaching any backend) and re-runs C-08 (access log
+// records required fields for minors' record paths without query strings or bodies).
+func TestGatewaySecurity_C11_C08_ForgedJWTAndAccessLog(t *testing.T) {
+	var upstreamHits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		upstreamHits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(upstream.Close)
+
+	cfg := &config.Config{}
+	cfg.Services.MemberService.URL = upstream.URL
+	cfg.Services.FinanceService.URL = upstream.URL
+	cfg.Services.AssessmentService.URL = upstream.URL
+	cfg.Services.TenantService.URL = upstream.URL
+	routing := service.NewRoutingService(cfg)
+
+	core, logs := observer.New(zap.InfoLevel)
+	obsLogger := zap.New(core)
+
+	// Rejecting validator models Zitadel signature verification failing on forged/unsigned tokens.
+	rejectAuth := service.NewAuthService(validator{err: errors.New("invalid jwt signature")})
+
+	app := fiber.New()
+	app.Use(handler.NewRequestIDMiddleware())
+	api := app.Group("/api/v1")
+	api.Use(handler.NewAccessLogMiddleware(obsLogger))
+	api.Use(handler.NewAuthMiddleware(rejectAuth))
+	handler.RegisterProxyRoutes(api, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+
+	forgedParentJWT := sec30ForgeJWT(map[string]any{
+		"sub":       "forged-parent",
+		"role":      "PARENT",
+		"tenant_id": "school-a-sec30",
+	})
+
+	protectedPaths := []string{
+		"/api/v1/parent/children?secret_query=leak",
+		"/api/v1/student/me?token=leak",
+		"/api/v1/students",
+		"/api/v1/invoices",
+		"/api/v1/tenants/me/currency",
+	}
+
+	for _, p := range protectedPaths {
+		req := httptest.NewRequest(http.MethodGet, p, strings.NewReader(`{"body_secret":"do-not-log"}`))
+		req.Header.Set("Authorization", "Bearer "+forgedParentJWT)
+		req.Header.Set("X-User-ID", "spoofed-admin")
+		req.Header.Set("X-User-Role", "SUPER_ADMIN")
+		req.Header.Set("X-Tenant-ID", "school-a-sec30")
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("GET %s: %v", p, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("forged JWT GET %s status = %d, want 401", p, resp.StatusCode)
+		}
+	}
+
+	if hits := upstreamHits.Load(); hits != 0 {
+		t.Fatalf("upstream received %d requests with forged JWTs, want 0", hits)
+	}
+
+	// Verify C-08 access log lines were emitted for the 4 minors' record paths (not /tenants/me/currency)
+	// and contain no query params or body secrets.
+	accessEntries := logs.FilterMessage(handler.AccessLogMessage).All()
+	if len(accessEntries) != 4 {
+		t.Fatalf("got %d C-08 access log entries, want 4", len(accessEntries))
+	}
+	for _, entry := range accessEntries {
+		m := entry.ContextMap()
+		for _, reqField := range []string{"time", "tenant_id", "user_id", "role", "method", "path", "status", "request_id"} {
+			if _, ok := m[reqField]; !ok {
+				t.Errorf("missing C-08 field %q in %v", reqField, m)
+			}
+		}
+		pathStr, _ := m["path"].(string)
+		if strings.Contains(pathStr, "?") || strings.Contains(pathStr, "leak") {
+			t.Errorf("C-08 path leaked query string: %q", pathStr)
+		}
+		for _, f := range entry.Context {
+			if strings.Contains(f.String, "do-not-log") || strings.Contains(f.String, "leak") {
+				t.Errorf("C-08 field %s leaked secret: %q", f.Key, f.String)
+			}
+		}
+	}
+
+	// Verify valid authenticated request logs identity fields accurately (C-08).
+	okAuth := service.NewAuthService(validator{claims: &iamclaims.TokenClaims{
+		UserID: "usr-p1", TenantID: "school-a-sec30", Roles: []string{"PARENT"},
+	}})
+	appOK := fiber.New()
+	appOK.Use(handler.NewRequestIDMiddleware())
+	apiOK := appOK.Group("/api/v1")
+	apiOK.Use(handler.NewAccessLogMiddleware(obsLogger))
+	apiOK.Use(handler.NewAuthMiddleware(okAuth))
+	handler.RegisterProxyRoutes(apiOK, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+
+	reqOK := httptest.NewRequest(http.MethodGet, "/api/v1/parent/children/std-1/invoices?foo=secret_q", nil)
+	reqOK.Header.Set("Authorization", "Bearer valid")
+	respOK, err := appOK.Test(reqOK, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respOK.Body.Close()
+	if respOK.StatusCode != http.StatusOK {
+		t.Fatalf("valid gateway request status = %d, want 200", respOK.StatusCode)
+	}
+	allEntries := logs.FilterMessage(handler.AccessLogMessage).All()
+	last := allEntries[len(allEntries)-1].ContextMap()
+	if last["tenant_id"] != "school-a-sec30" || last["user_id"] != "usr-p1" || last["role"] != "PARENT" || last["path"] != "/api/v1/parent/children/std-1/invoices" {
+		t.Errorf("unexpected C-08 identity log fields: %v", last)
+	}
+}
