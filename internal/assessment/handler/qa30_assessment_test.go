@@ -122,12 +122,6 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				st, raw := sec30AssessCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, "STUDENT", tc.body)
-				// QA-INC1-30-01 (docs/qa/bugs.md): SubmitMyHomework does not check the assignment's
-				// class, section or status (201 + row + title echoed), and maps not-found to 400.
-				// The guard lifts by itself once the handler answers 403/404.
-				if tc.method == http.MethodPost && (st == http.StatusCreated || st == http.StatusBadRequest) {
-					t.Skipf("INC1-30 blocker: QA-INC1-30-01 (status %d)", st)
-				}
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("status = %d, want 403/404 (%s)", st, raw)
 				}
@@ -140,7 +134,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		}
 		t.Run("rejected submissions write no rows", func(t *testing.T) {
 			if after := countSubmissions(t); after != before {
-				t.Skipf("INC1-30 blocker: QA-INC1-30-01 (rejected submissions wrote rows: %d -> %d)", before, after)
+				t.Errorf("rejected submissions wrote rows: %d -> %d", before, after)
 			}
 		})
 	})

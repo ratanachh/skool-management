@@ -41,7 +41,7 @@ func TestPortalSubmission_Integration(t *testing.T) {
 	}
 	outboxStore := outbox.NewStore()
 	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore))
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
 
 	const (
 		schoolA = "tenant-a"
