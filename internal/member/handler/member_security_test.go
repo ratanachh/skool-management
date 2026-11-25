@@ -247,30 +247,29 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 
 	t.Run("C-02 cross-family matrix for parent and student member routes", func(t *testing.T) {
 		matrix := []struct {
-			name      string
-			method    string
-			path      string
-			tenantID  string
-			userID    string
-			role      string
-			body      string
-			blockerID string
+			name     string
+			method   string
+			path     string
+			tenantID string
+			userID   string
+			role     string
+			body     string
 		}{
 			// (a) Another family in same school (parent A2 accessing child A1)
 			{name: "a/GET child profile", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID, tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT"},
 			{name: "a/GET child leave-requests", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT"},
-			{name: "a/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT", body: leaveBody, blockerID: "SEC-INC1-30-01"},
-			{name: "a/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT", body: ptmBodyA1, blockerID: "SEC-INC1-30-01"},
+			{name: "a/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT", body: leaveBody},
+			{name: "a/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolA, userID: f.guardianA2.UserID, role: "PARENT", body: ptmBodyA1},
 			// (b) Child in another school (parent B1 accessing child A1 with B's token)
 			{name: "b/GET child profile", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID, tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT"},
 			{name: "b/GET child leave-requests", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT"},
-			{name: "b/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT", body: leaveBody, blockerID: "SEC-INC1-30-01"},
-			{name: "b/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT", body: ptmBodyA1, blockerID: "SEC-INC1-30-01"},
+			{name: "b/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT", body: leaveBody},
+			{name: "b/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolB, userID: f.guardianB1.UserID, role: "PARENT", body: ptmBodyA1},
 			// (d) Parent with no guardian record
 			{name: "d/GET child profile", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID, tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT"},
 			{name: "d/GET child leave-requests", method: http.MethodGet, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT"},
-			{name: "d/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT", body: leaveBody, blockerID: "SEC-INC1-30-01"},
-			{name: "d/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT", body: ptmBodyA1, blockerID: "SEC-INC1-30-01"},
+			{name: "d/POST child leave-requests", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/leave-requests", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT", body: leaveBody},
+			{name: "d/POST child ptm-appointments", method: http.MethodPost, path: "/api/v1/parent/children/" + f.childA1.ID + "/ptm-appointments", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT", body: ptmBodyA1},
 			{name: "d/GET parent children (no guardian)", method: http.MethodGet, path: "/api/v1/parent/children", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT"},
 			{name: "d/GET parent ptm-appointments (no guardian)", method: http.MethodGet, path: "/api/v1/parent/ptm-appointments", tenantID: f.schoolA, userID: "usr-orphan-parent", role: "PARENT"},
 			// Student with no student record on /student/*
@@ -284,9 +283,6 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 					if strings.Contains(string(raw), secret) {
 						t.Errorf("%s leaked %q in body: %s", tc.name, secret, raw)
 					}
-				}
-				if st == http.StatusBadRequest && tc.blockerID != "" {
-					t.Skip("INC1-30 blocker: " + tc.blockerID)
 				}
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("%s: got status %d, want 403 or 404 (body=%s)", tc.name, st, raw)
