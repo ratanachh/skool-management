@@ -192,7 +192,7 @@ templ gradesResults(lang string, sel GradesSelection) {
 							<tbody class="divide-y divide-white/5">
 								for _, row := range sel.Results {
 									<tr data-testid="result-row">
-										<td class="px-3 py-3 font-semibold text-white">{ row.Subject }</td>
+										<td class="px-3 py-3 font-semibold text-white">{ ui.SubjectName(lang, row.Subject) }</td>
 										<td class="px-3 py-3">
 											@gradesMarks(lang, row)
 										</td>
@@ -207,7 +207,7 @@ templ gradesResults(lang string, sel GradesSelection) {
 						for _, row := range sel.Results {
 							<li class="p-3 rounded-xl border border-white/5 bg-zinc-900/40">
 								<div class="flex items-start justify-between gap-3">
-									<span class="text-sm font-semibold text-white">{ row.Subject }</span>
+									<span class="text-sm font-semibold text-white">{ ui.SubjectName(lang, row.Subject) }</span>
 									<span class="text-sm font-bold text-white">{ row.Grade }</span>
 								</div>
 								<div class="mt-1 text-xs text-zinc-400">

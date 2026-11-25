@@ -106,9 +106,7 @@ templ Dashboard(props DashboardProps) {
 							<li class="py-3 flex items-start justify-between gap-3">
 								<div class="min-w-0">
 									<p class="text-sm font-semibold text-white truncate">{ item.Title }</p>
-									if item.Subject != "" {
-										<p class="text-xs text-zinc-400 mt-0.5 truncate">{ item.Subject }</p>
-									}
+									<p class="text-xs text-zinc-400 mt-0.5 truncate">{ ui.SubjectName(props.Lang, item.Subject) }</p>
 								</div>
 								<div class="flex flex-col items-end gap-1 shrink-0">
 									<span class="text-xs text-zinc-300 whitespace-nowrap">

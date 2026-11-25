@@ -265,3 +265,28 @@ func TestUI_ListStatesRender(t *testing.T) {
 		}
 	})
 }
+
+func TestUI_SubjectName(t *testing.T) {
+	tests := []struct {
+		name  string
+		lang  string
+		input string
+		want  string
+	}{
+		{"en present", "en", "Mathematics", "Mathematics"},
+		{"en trimmed", "en", "  Physics  ", "Physics"},
+		{"en empty", "en", "", "Subject not available"},
+		{"en whitespace", "en", "   ", "Subject not available"},
+		{"km present", "km", "Mathematics", "Mathematics"},
+		{"km empty", "km", "", "មិនមានព័ត៌មានមុខវិជ្ជា"},
+		{"km whitespace", "km", "\t\n ", "មិនមានព័ត៌មានមុខវិជ្ជា"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ui.SubjectName(tc.lang, tc.input); got != tc.want {
+				t.Errorf("SubjectName(%q, %q) = %q, want %q", tc.lang, tc.input, got, tc.want)
+			}
+		})
+	}
+}

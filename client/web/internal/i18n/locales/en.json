@@ -79,6 +79,7 @@
 	"common.date": "Date",
 	"common.time": "Time",
 	"common.subject": "Subject",
+	"common.subjectUnknown": "Subject not available",
 	"common.score": "Score",
 	"common.grade": "Grade",
 	"common.amount": "Amount",
