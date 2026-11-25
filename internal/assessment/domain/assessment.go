@@ -149,11 +149,13 @@ func (a *Assignment) IsPublished() bool {
 // submission count, so new Assignment fields never reach a portal client. ID is kept because the
 // portal opens one assignment through /student/homework/:assignmentId/submission.
 type PortalAssignment struct {
-	ID        string           `json:"id"`
-	SubjectID string           `json:"subject_id"`
-	Title     string           `json:"title"`
-	DueDate   time.Time        `json:"due_date"`
-	Status    AssignmentStatus `json:"status"`
+	ID        string `json:"id"`
+	SubjectID string `json:"subject_id"`
+	// SubjectName is filled at read time from academic-service; empty when the lookup fails.
+	SubjectName string           `json:"subject_name,omitempty"`
+	Title       string           `json:"title"`
+	DueDate     time.Time        `json:"due_date"`
+	Status      AssignmentStatus `json:"status"`
 }
 
 // PortalHomeworkSubmission is the allow-listed view of the caller's own submission: its status,

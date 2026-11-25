@@ -171,7 +171,7 @@ func newExamFixtureRepo(t *testing.T) *mockAssessmentRepository {
 
 func newPortalServiceForExamTest(repo domain.AssessmentRepository) *service.PortalService {
 	attendanceRepo := newMockAttendanceRepository()
-	return service.NewPortalService(newAssessmentServiceForTest(repo, attendanceRepo), newAttendanceServiceForTest(attendanceRepo))
+	return service.NewPortalService(newAssessmentServiceForTest(repo, attendanceRepo), newAttendanceServiceForTest(attendanceRepo), nil)
 }
 
 func examIDs(views []domain.PortalExam) []string {

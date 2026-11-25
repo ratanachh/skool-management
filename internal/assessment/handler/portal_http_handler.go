@@ -256,7 +256,7 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 	if err != nil {
 		return response.FromError(c, status, err)
 	}
-	items, err := h.portalSvc.ListStudentHomework(ctx, schoolID, studentID, student.ClassID, student.SectionID, c.Query("subject_id"))
+	items, err := h.portalSvc.ListStudentHomework(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), schoolID, studentID, student.ClassID, student.SectionID, c.Query("subject_id"))
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -461,7 +461,7 @@ func (h *PortalHTTPHandler) respondExamResults(c *fiber.Ctx, ctx context.Context
 	if status, err := h.ensureExamVisible(ctx, schoolID, studentID, examID); err != nil {
 		return response.FromError(c, status, err)
 	}
-	results, err := h.assessmentSvc.ListExamResults(ctx, schoolID, examID, "", studentID)
+	results, err := h.portalSvc.ListStudentExamResults(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), schoolID, examID, studentID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -526,7 +526,7 @@ func (h *PortalHTTPHandler) respondReportCard(c *fiber.Ctx, ctx context.Context,
 	if status, err := h.ensureExamVisible(ctx, schoolID, studentID, examID); err != nil {
 		return response.FromError(c, status, err)
 	}
-	card, err := h.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	card, err := h.portalSvc.GetStudentReportCard(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), schoolID, examID, studentID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}

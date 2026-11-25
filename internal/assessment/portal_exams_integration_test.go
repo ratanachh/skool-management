@@ -37,6 +37,7 @@ func TestPortalExamQueries_Integration(t *testing.T) {
 	portalSvc := service.NewPortalService(
 		service.NewAssessmentService(repo, attRepo, repo, outboxStore),
 		service.NewAttendanceService(attRepo, attRepo, outboxStore),
+		nil,
 	)
 
 	const (
