@@ -69,5 +69,6 @@
 	"finance.invoiceDetail.cancel.saving": "កំពុងលុបចោល…",
 	"finance.invoiceDetail.cancel.done": "បានលុបចោលវិក្កយបត្រ",
 	"finance.invoiceDetail.cancel.alreadySubmitted": "សំណើនេះត្រូវបានផ្ញើរួចហើយ",
-	"finance.invoiceDetail.cancel.failed": "មិនអាចលុបចោលវិក្កយបត្របានទេ។ សូមព្យាយាមម្តងទៀត។"
+	"finance.invoiceDetail.cancel.failed": "មិនអាចលុបចោលវិក្កយបត្របានទេ។ សូមព្យាយាមម្តងទៀត។",
+	"finance.invoiceDetail.payment.unconfirmed": "យើងមិនអាចបញ្ជាក់ការបង់ប្រាក់នេះបានទេ។ សូមពិនិត្យប្រវត្តិការបង់ប្រាក់ខាងក្រោម មុនពេលព្យាយាមម្តងទៀត។"
 }

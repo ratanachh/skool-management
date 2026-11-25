@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v2"
+
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 )
@@ -517,7 +519,7 @@ func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
 	})
 
 	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
-		t.Run(fmt.Sprintf("backend %d re-renders with fresh token and retry succeeds", code), func(t *testing.T) {
+		t.Run(fmt.Sprintf("backend %d re-renders history with neutral text and fresh token", code), func(t *testing.T) {
 			gw := newInvoiceDetailGateway()
 			gw.overrides["POST /api/v1/invoices/inv-1/payments/offline"] = invoiceDetailFailWith(code)
 			app := testFinanceApp(t, gw)
@@ -530,10 +532,19 @@ func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
 			if strings.Contains(failBody, "Payment recorded") {
 				t.Error("must not show success on 500/503")
 			}
-			if !strings.Contains(failBody, "Payment could not be recorded") {
-				t.Errorf("expected generic failure message, got: %s", failBody)
+			if strings.Contains(failBody, "could not be recorded") {
+				t.Error("unknown result must not say the payment could not be recorded (W5CV-1)")
+			}
+			if !strings.Contains(failBody, "We could not confirm this payment") {
+				t.Errorf("expected neutral unconfirmed message, got: %s", failBody)
+			}
+			if strings.Contains(failBody, "RCPT-RETRY") {
+				t.Error("draft reference must be cleared after an unknown result")
 			}
 			freshTok := invoiceDetailExtractToken(t, failBody)
+			if freshTok == tok {
+				t.Error("expected a fresh form token")
+			}
 
 			// Clear the outage and retry with the fresh token.
 			gw.mu.Lock()
@@ -632,4 +643,252 @@ func TestFinanceInvoiceDetail_RoleForbidden(t *testing.T) {
 			})
 		}
 	}
+}
+
+// -------------------------------------------------------------
+// W5 cross-vendor fixes (W5CV-1, W5CV-3)
+// -------------------------------------------------------------
+
+const w5cvOfflinePaymentKey = "POST /api/v1/invoices/inv-1/payments/offline"
+
+// w5cvInvoiceRequest sends an INC1-11 request as the school admin, with or without htmx.
+func w5cvInvoiceRequest(t *testing.T, app *fiber.App, method string, path string, form url.Values, htmx bool) (*http.Response, string) {
+	t.Helper()
+	var reader io.Reader
+	if form != nil {
+		reader = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, path, reader)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	req.AddCookie(&http.Cookie{
+		Name:  "access_token",
+		Value: makeHandlerTestJWT("school_admin", "user.school_admin", "Test school_admin", "Riverside Academy"),
+	})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+// w5cvSaveThenFail makes the next call to key save normally and then answer status, like a
+// gateway timeout or 503 that arrives after the backend committed the payment.
+func w5cvSaveThenFail(g *invoiceDetailGateway, key string, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.overrides[key] = func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		delete(g.overrides, key)
+		g.mu.Unlock()
+		g.ServeHTTP(httptest.NewRecorder(), r)
+		writeGatewayError(w, status, invoiceDetailGoError)
+	}
+}
+
+// w5cvFailOnce makes the next call to key answer status, then lets later calls through.
+func w5cvFailOnce(g *invoiceDetailGateway, key string, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.overrides[key] = func(w http.ResponseWriter, _ *http.Request) {
+		g.mu.Lock()
+		delete(g.overrides, key)
+		g.mu.Unlock()
+		writeGatewayError(w, status, invoiceDetailGoError)
+	}
+}
+
+func w5cvPaymentCount(g *invoiceDetailGateway, invoiceID string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.payments[invoiceID])
+}
+
+func TestW5CV1_PaymentSavedThen503ShowsHistoryNotRetry(t *testing.T) {
+	for _, htmx := range []bool{true, false} {
+		t.Run(fmt.Sprintf("htmx=%t", htmx), func(t *testing.T) {
+			gw := newInvoiceDetailGateway()
+			w5cvSaveThenFail(gw, w5cvOfflinePaymentKey, http.StatusServiceUnavailable)
+			app := testFinanceApp(t, gw)
+			tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+			resp, body := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-W5CV-SAVED"), htmx)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if n := w5cvPaymentCount(gw, "inv-1"); n != 1 {
+				t.Fatalf("saved payments = %d, want 1", n)
+			}
+			for _, want := range []string{
+				"We could not confirm this payment. Check the payment history below before trying again.",
+				`data-testid="payment-unconfirmed"`,
+				"RCPT-W5CV-SAVED",    // the saved payment is in the history
+				"openPayment: false", // the modal is closed
+				`value="20.10"`,      // the amount input holds the new balance, not the draft
+				`id="invoice-detail-panel"`,
+			} {
+				if !strings.Contains(body, want) {
+					t.Errorf("body missing %q", want)
+				}
+			}
+			for _, banned := range []string{"could not be recorded", "Please try again", "Payment recorded", invoiceDetailGoError, `value="10.00"`} {
+				if strings.Contains(body, banned) {
+					t.Errorf("body must not contain %q", banned)
+				}
+			}
+			if htmx {
+				if got := resp.Header.Get("HX-Retarget"); got != "#invoice-detail-panel" {
+					t.Errorf("HX-Retarget = %q, want #invoice-detail-panel", got)
+				}
+			} else if !strings.Contains(body, "<html") {
+				t.Error("non-htmx response must be the full page")
+			}
+			if fresh := invoiceDetailExtractToken(t, body); fresh == tok {
+				t.Error("expected a fresh token, not the consumed one")
+			}
+
+			// The consumed token cannot record a second payment.
+			_, _ = w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-W5CV-SAVED"), htmx)
+			if n := w5cvPaymentCount(gw, "inv-1"); n != 1 {
+				t.Errorf("payments after resend = %d, want 1", n)
+			}
+		})
+	}
+}
+
+func TestW5CV3_NonHTMXPaymentAndCancel(t *testing.T) {
+	t.Run("payment success redirects 303 to invoice detail", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		resp, body := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-303"), false)
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("status = %d, want 303", resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); loc != "/admin/invoices/inv-1" {
+			t.Errorf("Location = %q, want /admin/invoices/inv-1", loc)
+		}
+		if strings.Contains(body, "Payment recorded") {
+			t.Error("redirect body must not render the page")
+		}
+		if n := len(gw.callsTo(w5cvOfflinePaymentKey)); n != 1 {
+			t.Errorf("backend calls = %d, want 1", n)
+		}
+	})
+
+	t.Run("payment replayed token redirects 303 without backend call", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+		form := invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-REPLAY")
+
+		if resp, _ := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", form, false); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("first send status = %d, want 303", resp.StatusCode)
+		}
+		resp, _ := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", form, false)
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("replay status = %d, want 303", resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); loc != "/admin/invoices/inv-1" {
+			t.Errorf("Location = %q, want /admin/invoices/inv-1", loc)
+		}
+		if n := len(gw.callsTo(w5cvOfflinePaymentKey)); n != 1 {
+			t.Errorf("backend calls = %d, want 1 (replay must not call the backend)", n)
+		}
+	})
+
+	t.Run("payment 500 before the write re-renders full page with open modal and fresh token", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		w5cvFailOnce(gw, "GET /api/v1/invoices/inv-1", http.StatusInternalServerError)
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		resp, body := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", ""), false)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		for _, want := range []string{"<html", "Payment could not be recorded", "openPayment: true", `id="invoice-detail-panel"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("body missing %q", want)
+			}
+		}
+		for _, banned := range []string{"Payment recorded", invoiceDetailGoError} {
+			if strings.Contains(body, banned) {
+				t.Errorf("body must not contain %q", banned)
+			}
+		}
+		if fresh := invoiceDetailExtractToken(t, body); fresh == tok {
+			t.Error("expected a fresh form token")
+		}
+		if n := len(gw.callsTo(w5cvOfflinePaymentKey)); n != 0 {
+			t.Errorf("backend payment calls = %d, want 0", n)
+		}
+	})
+
+	t.Run("payment 500 from the write re-renders full page with neutral text", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.overrides[w5cvOfflinePaymentKey] = invoiceDetailFailWith(http.StatusInternalServerError)
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+
+		resp, body := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "10.00", "CASH", ""), false)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		for _, want := range []string{"<html", "We could not confirm this payment", "openPayment: false"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("body missing %q", want)
+			}
+		}
+		for _, banned := range []string{"Payment recorded", "could not be recorded", invoiceDetailGoError} {
+			if strings.Contains(body, banned) {
+				t.Errorf("body must not contain %q", banned)
+			}
+		}
+		if fresh := invoiceDetailExtractToken(t, body); fresh == tok {
+			t.Error("expected a fresh form token")
+		}
+	})
+
+	t.Run("cancel success and replay redirect 303", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.cancel", "inv-1")
+		form := url.Values{"form_token": {tok}, "reason": {"duplicate billing"}}
+
+		for i := 0; i < 2; i++ {
+			resp, _ := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/cancel", form, false)
+			if resp.StatusCode != http.StatusSeeOther {
+				t.Fatalf("send %d status = %d, want 303", i+1, resp.StatusCode)
+			}
+			if loc := resp.Header.Get("Location"); loc != "/admin/invoices/inv-1" {
+				t.Errorf("send %d Location = %q, want /admin/invoices/inv-1", i+1, loc)
+			}
+		}
+		if n := len(gw.callsTo("POST /api/v1/invoices/inv-1/cancel")); n != 1 {
+			t.Errorf("backend cancel calls = %d, want 1", n)
+		}
+	})
+
+	t.Run("cancel 500 redirects 303 without leaking the error", func(t *testing.T) {
+		gw := newInvoiceDetailGateway()
+		gw.overrides["POST /api/v1/invoices/inv-1/cancel"] = invoiceDetailFailWith(http.StatusInternalServerError)
+		app := testFinanceApp(t, gw)
+		tok := formtoken.Issue(testAdminUserID, "invoice.cancel", "inv-1")
+
+		resp, body := w5cvInvoiceRequest(t, app, http.MethodPost, "/admin/invoices/inv-1/cancel", url.Values{"form_token": {tok}, "reason": {"x"}}, false)
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("status = %d, want 303", resp.StatusCode)
+		}
+		if strings.Contains(body, invoiceDetailGoError) {
+			t.Error("Go error text leaked")
+		}
+	})
 }

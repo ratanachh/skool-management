@@ -65,7 +65,7 @@ func (h *PageHandler) AdminInvoiceDetail(c *fiber.Ctx) error {
 // @Produce      html
 // @Security     BearerAuth
 // @Param        id path string true "Invoice ID"
-// @Success      200 {string} string "Updated invoice detail panel, or modal error with fresh token"
+// @Success      200 {string} string "Updated invoice detail panel, modal error with fresh token, or unconfirmed-payment notice with the re-fetched history"
 // @Success      303 {string} string "Redirect to invoice detail"
 // @Failure      403 {string} string "Forbidden"
 // @Router       /admin/invoices/{id}/payments [post]
@@ -164,8 +164,11 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 		if msg, ok := client.ValidationMessage(err); ok {
 			return fail(msg, formtoken.Issue(userID, invoicePaymentForm, invoiceID))
 		}
+		// W5CV-1: a timeout, 5xx or dropped connection can arrive after the backend saved
+		// the payment, so the result is unknown. Do not say it failed or keep the draft;
+		// re-fetch and show the real payment history instead.
 		log.Printf("[admin] record offline payment %s: %v", invoiceID, err)
-		return fail(i18n.T(lang, "finance.invoiceDetail.payment.failed"), formtoken.Issue(userID, invoicePaymentForm, invoiceID))
+		return h.renderInvoicePaymentUnconfirmed(c, req, userID, invoiceID)
 	}
 
 	if c.Get("HX-Request") != "true" {
@@ -230,6 +233,34 @@ func (h *PageHandler) AdminCancelInvoice(c *fiber.Ctx) error {
 	data, _ := h.loadInvoiceDetailData(ctx, c, req, invoiceID)
 	data.Toast = i18n.T(lang, "finance.invoiceDetail.cancel.done")
 	data.ToastSuccess = true
+	c.Set("HX-Retarget", "#invoice-detail-panel")
+	c.Set("HX-Reswap", "outerHTML")
+	return Render(c, admin.InvoiceDetailPanel(lang, data))
+}
+
+// renderInvoicePaymentUnconfirmed re-fetches the invoice and its payments after a payment call
+// whose result is unknown and renders them with a neutral notice, a closed payment modal and an
+// empty form (W5CV-1). It uses a fresh timeout because the request context may have expired.
+func (h *PageHandler) renderInvoicePaymentUnconfirmed(c *fiber.Ctx, req adminRequest, userID string, invoiceID string) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	lang := req.page.Lang
+	data, notFound := h.loadInvoiceDetailData(ctx, c, req, invoiceID)
+	if notFound {
+		c.Status(fiber.StatusNotFound)
+		return Render(c, admin.RecordUnavailable(req.page, "invoices", i18n.T(lang, "admin.record.notFound")))
+	}
+	if !data.LoadErr && !data.CurrencyErr && data.Invoice != nil {
+		issueInvoiceDetailTokens(userID, invoiceID, data.Invoice, &data)
+	}
+	data.PaymentNotice = i18n.T(lang, "finance.invoiceDetail.payment.unconfirmed")
+	if c.Get("HX-Request") != "true" {
+		if !data.CurrencyErr && data.Currency != "" {
+			req.page.Currency = data.Currency
+		}
+		return Render(c, admin.InvoiceDetail(req.page, data))
+	}
 	c.Set("HX-Retarget", "#invoice-detail-panel")
 	c.Set("HX-Reswap", "outerHTML")
 	return Render(c, admin.InvoiceDetailPanel(lang, data))
