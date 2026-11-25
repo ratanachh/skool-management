@@ -39,5 +39,7 @@
   "payroll.runDetail.noBankDetails": "ខ្វះព័ត៌មានធនាគារ",
   "payroll.runDetail.disbursementTotal": "ការបើកប្រាក់សរុប",
   "payroll.runDetail.disbursementEmpty": "គ្មានទិន្នន័យការបើកប្រាក់ក្នុងការបើកនេះទេ",
-  "payroll.runDetail.payslipNotFound": "រកមិនឃើញប័ណ្ណបើកប្រាក់ខែក្នុងការបើកនេះទេ"
+  "payroll.runDetail.payslipNotFound": "រកមិនឃើញប័ណ្ណបើកប្រាក់ខែក្នុងការបើកនេះទេ",
+  "payroll.runDetail.adjustmentAlreadySubmitted": "ការកែតម្រូវនេះត្រូវបានដាក់ស្នើរួចហើយ ឬទម្រង់បានផុតកំណត់។ សូមពិនិត្យការកែតម្រូវខាងក្រោម។",
+  "payroll.runDetail.adjustmentUnconfirmed": "យើងមិនអាចបញ្ជាក់ការកែតម្រូវនេះបានទេ។ សូមពិនិត្យការកែតម្រូវខាងក្រោម មុនពេលបន្ថែមវាម្តងទៀត។"
 }

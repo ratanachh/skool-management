@@ -69,5 +69,6 @@
 	"finance.invoiceDetail.cancel.saving": "Cancelling…",
 	"finance.invoiceDetail.cancel.done": "Invoice cancelled",
 	"finance.invoiceDetail.cancel.alreadySubmitted": "This request was already sent",
-	"finance.invoiceDetail.cancel.failed": "Invoice could not be cancelled. Please try again."
+	"finance.invoiceDetail.cancel.failed": "Invoice could not be cancelled. Please try again.",
+	"finance.invoiceDetail.payment.unconfirmed": "We could not confirm this payment. Check the payment history below before trying again."
 }

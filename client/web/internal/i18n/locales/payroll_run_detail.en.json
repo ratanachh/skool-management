@@ -39,5 +39,7 @@
   "payroll.runDetail.noBankDetails": "Missing bank details",
   "payroll.runDetail.disbursementTotal": "Total disbursement",
   "payroll.runDetail.disbursementEmpty": "No disbursement rows in this run",
-  "payroll.runDetail.payslipNotFound": "Payslip not found in this run"
+  "payroll.runDetail.payslipNotFound": "Payslip not found in this run",
+  "payroll.runDetail.adjustmentAlreadySubmitted": "This adjustment was already submitted or the form has expired. Check the adjustments below.",
+  "payroll.runDetail.adjustmentUnconfirmed": "We could not confirm this adjustment. Check the adjustments below before adding it again."
 }

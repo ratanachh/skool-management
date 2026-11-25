@@ -158,8 +158,8 @@ func TestRunDetailQA_TokenBindingAndHTMXPartials(t *testing.T) {
 			token  string
 		}{
 			{"other user", "admin.beta", alphaToken},
-			{"different run", "admin.beta", formtoken.Issue("admin.beta", "payroll.run.adjustment", "run-other:ps-1")},
-			{"wrong form name", "admin.beta", formtoken.Issue("admin.beta", "payroll.run.action", "run-draft")},
+			{"different run", "admin.beta", formtoken.Issue("usr-admin.beta", "payroll.run.adjustment", "run-other:ps-1")},
+			{"wrong form name", "admin.beta", formtoken.Issue("usr-admin.beta", "payroll.run.action", "run-draft")},
 			{"empty token", "admin.beta", ""},
 			{"forged token", "admin.beta", "forged-token-value"},
 		}
@@ -176,7 +176,7 @@ func TestRunDetailQA_TokenBindingAndHTMXPartials(t *testing.T) {
 				if resp.StatusCode != http.StatusOK {
 					t.Fatalf("status = %d, want 200", resp.StatusCode)
 				}
-				assertContains(t, body, "Form expired or already submitted")
+				assertContains(t, body, "This adjustment was already submitted")
 				if strings.Contains(body, `data-toast-success="true"`) {
 					t.Error("rejected token must not show success toast")
 				}
