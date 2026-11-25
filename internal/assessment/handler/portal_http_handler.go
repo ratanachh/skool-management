@@ -265,13 +265,15 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 
 // GetMySubmission godoc
 // @Summary      Get my submission for an assignment
-// @Description  Returns the authenticated STUDENT's own submission, grading, and feedback for one assignment
+// @Description  Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.
 // @Tags         student-portal
 // @Produce      json
 // @Param        assignmentId path string true "Assignment ID"
 // @Security     BearerAuth
-// @Success      200 {object} response.APIResponse
+// @Success      200 {object} response.APIResponse{data=domain.PortalSubmission}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/homework/{assignmentId}/submission [get]
@@ -285,27 +287,31 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 		return response.FromError(c, accessErrorStatus(err), err)
 	}
 
-	sub, err := h.assessmentSvc.GetSubmissionByStudent(ctx, schoolID, c.Params("assignmentId"), studentID)
+	sub, err := h.portalSvc.GetStudentSubmission(ctx, schoolID, studentID, c.Params("assignmentId"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		if errors.Is(err, domain.ErrSubmissionNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, domain.ErrSubmissionNotFound)
+		}
+		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, sub)
 }
 
 // SubmitMyHomework godoc
 // @Summary      Submit my homework
-// @Description  Authenticated STUDENT uploads/submits completed coursework for an assignment
+// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). Returns the allow-listed submission view.
 // @Tags         student-portal
 // @Accept       json
 // @Produce      json
 // @Param        assignmentId path string true "Assignment ID"
 // @Param        request body service.SubmitAssignmentDTO true "Submission payload (student_id is ignored; resolved from the caller's identity)"
 // @Security     BearerAuth
-// @Success      201 {object} response.APIResponse
+// @Success      201 {object} response.APIResponse{data=domain.PortalSubmission}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
-// @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/homework/{assignmentId}/submissions [post]
 func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
@@ -322,13 +328,24 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 	if err := c.BodyParser(&dto); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
-	// The submitting student's identity is always resolved server-side from the verified JWT,
-	// never trusted from the request body, to prevent a student from submitting on another's behalf.
-	dto.StudentID = studentID
 
-	sub, err := h.assessmentSvc.SubmitAssignment(ctx, schoolID, c.Params("assignmentId"), dto)
+	// Class and section come from the enrolment record, never from the request, exactly as the
+	// homework list resolves them.
+	student, status, err := h.studentEnrolment(ctx, schoolID, studentID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, status, err)
+	}
+
+	sub, err := h.portalSvc.SubmitStudentHomework(ctx, schoolID, studentID, student.ClassID, student.SectionID, c.Params("assignmentId"), dto)
+	if err != nil {
+		switch {
+		case errors.Is(err, domain.ErrEmptySubmission):
+			return response.FromError(c, fiber.StatusBadRequest, domain.ErrEmptySubmission)
+		case errors.Is(err, domain.ErrAssignmentNotFound):
+			return response.FromError(c, fiber.StatusNotFound, domain.ErrAssignmentNotFound)
+		default:
+			return response.FromError(c, fiber.StatusInternalServerError, err)
+		}
 	}
 	return response.Created(c, sub)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -230,4 +231,52 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 		items[i].Assignment.SubjectName = names[items[i].Assignment.SubjectID].Name
 	}
 	return items, nil
+}
+
+// SubmitStudentHomework records the student's own submission to an assignment on the Student
+// Portal and returns the portal view of it. classID and sectionID come from the student's
+// enrolment record, never from the caller. An assignment that is missing, of another school, not
+// PUBLISHED, or not set for the student's class and section answers domain.ErrAssignmentNotFound
+// and writes nothing, so a caller cannot tell those cases apart. A payload with neither text nor a
+// file answers domain.ErrEmptySubmission before the assignment is looked up.
+func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, assignmentID string, dto SubmitAssignmentDTO) (*domain.PortalSubmission, error) {
+	if strings.TrimSpace(dto.SubmissionText) == "" && strings.TrimSpace(dto.SubmissionFileURL) == "" {
+		return nil, domain.ErrEmptySubmission
+	}
+	if studentID == "" || assignmentID == "" || classID == "" {
+		return nil, domain.ErrAssignmentNotFound
+	}
+	asgn, err := s.assessmentSvc.repo.GetAssignment(ctx, schoolID, assignmentID)
+	if err != nil {
+		if errors.Is(err, domain.ErrAssignmentNotFound) {
+			return nil, domain.ErrAssignmentNotFound
+		}
+		return nil, fmt.Errorf("get assignment: %w", err)
+	}
+	if !asgn.IsVisibleToStudent(classID, sectionID) {
+		return nil, domain.ErrAssignmentNotFound
+	}
+	// The submitting student is always the resolved caller, never a student_id from the body.
+	dto.StudentID = studentID
+	if _, err := s.assessmentSvc.recordSubmission(ctx, schoolID, asgn, dto); err != nil {
+		return nil, fmt.Errorf("record submission: %w", err)
+	}
+	return s.GetStudentSubmission(ctx, schoolID, studentID, assignmentID)
+}
+
+// GetStudentSubmission returns the portal view of the student's own submission for one
+// assignment, or domain.ErrSubmissionNotFound when there is none in the caller's school.
+func (s *PortalService) GetStudentSubmission(ctx context.Context, schoolID string, studentID string, assignmentID string) (*domain.PortalSubmission, error) {
+	if studentID == "" || assignmentID == "" {
+		return nil, domain.ErrSubmissionNotFound
+	}
+	sub, err := s.assessmentSvc.repo.GetSubmissionByStudent(ctx, schoolID, assignmentID, studentID)
+	if err != nil {
+		if errors.Is(err, domain.ErrSubmissionNotFound) {
+			return nil, domain.ErrSubmissionNotFound
+		}
+		return nil, fmt.Errorf("get student submission: %w", err)
+	}
+	view := domain.NewPortalSubmission(sub)
+	return &view, nil
 }
