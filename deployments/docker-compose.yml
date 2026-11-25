@@ -415,6 +415,10 @@ services:
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_assessment?sslmode=disable
       NATS_URL: nats://nats:4222
+      # Internal calls: subject names (pkg/academicclient) and portal ownership checks
+      # (pkg/memberclient). Without these the hosts default to 127.0.0.1, this container's loopback.
+      ACADEMIC_SERVICE_HOST: academic-service
+      MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/ready" ]
       interval: 10s
