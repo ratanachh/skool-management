@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-func qa39PortalCounts(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (leaves, ptms, outbox int) {
+func portalWriteCounts(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (leaves, ptms, outbox int) {
 	t.Helper()
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM student_leave_requests`).Scan(&leaves); err != nil {
 		t.Fatalf("count student_leave_requests: %v", err)
@@ -26,7 +26,7 @@ func qa39PortalCounts(t *testing.T, ctx context.Context, pool *pgxpool.Pool) (le
 	return leaves, ptms, outbox
 }
 
-func qa39AssertEnvelope(t *testing.T, raw []byte, wantSuccess bool, wantData bool) map[string]json.RawMessage {
+func assertPortalWriteEnvelope(t *testing.T, raw []byte, wantSuccess bool, wantData bool) map[string]json.RawMessage {
 	t.Helper()
 	var env map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &env); err != nil {
@@ -47,11 +47,11 @@ func qa39AssertEnvelope(t *testing.T, raw []byte, wantSuccess bool, wantData boo
 	return env
 }
 
-// TestQA39_PortalWrites_Postgres verifies PR #39 (SEC-INC1-30-01) end-to-end against real PostgreSQL:
+// TestPortalWrites_WithTestcontainers verifies portal write status mapping (SEC-INC1-30-01) end-to-end against real PostgreSQL:
 // parent POST leave-requests / ptm-appointments (403/404 with no data and no row written on
 // unauthorized/cross-school/no-guardian, 400 on invalid body, 201 on own child) and staff PATCH
 // review/respond (404 cross-school/nonexistent, 400 invalid status, 200 own school).
-func TestQA39_PortalWrites_Postgres(t *testing.T) {
+func TestPortalWrites_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -60,17 +60,17 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 	f := sec30SeedMemberFixture(t, ctx, repo, svc)
 
 	const (
-		validLeaveBody    = `{"start_date":"2026-12-01T00:00:00Z","end_date":"2026-12-02T00:00:00Z","reason":"QA39 family event"}`
+		validLeaveBody    = `{"start_date":"2026-12-01T00:00:00Z","end_date":"2026-12-02T00:00:00Z","reason":"Portal family event"}`
 		invalidLeaveBody  = `{"start_date":"2026-12-01T00:00:00Z","end_date":"2026-12-02T00:00:00Z"}`
 		badRangeLeaveBody = `{"start_date":"2026-12-05T00:00:00Z","end_date":"2026-12-02T00:00:00Z","reason":"backwards"}`
 		malformedJSON     = `{"start_date":`
 	)
-	validPTMBody := `{"staff_id":"` + f.staffA.ID + `","requested_at":"2026-12-05T09:00:00Z","duration_minutes":15,"agenda":"QA39 math progress"}`
-	otherSchoolStaffPTM := `{"staff_id":"` + f.staffB.ID + `","requested_at":"2026-12-05T09:00:00Z","agenda":"QA39 cross school staff"}`
+	validPTMBody := `{"staff_id":"` + f.staffA.ID + `","requested_at":"2026-12-05T09:00:00Z","duration_minutes":15,"agenda":"Portal math progress"}`
+	otherSchoolStaffPTM := `{"staff_id":"` + f.staffB.ID + `","requested_at":"2026-12-05T09:00:00Z","agenda":"Portal cross school staff"}`
 	invalidPTMBody := `{"staff_id":"` + f.staffA.ID + `"}`
 
 	t.Run("parent POST leave-requests", func(t *testing.T) {
-		beforeL, beforeP, beforeO := qa39PortalCounts(t, ctx, pool)
+		beforeL, beforeP, beforeO := portalWriteCounts(t, ctx, pool)
 
 		negCases := []struct {
 			name       string
@@ -81,7 +81,7 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		}{
 			{"other family -> 403", f.schoolA, f.guardianA2.UserID, validLeaveBody, http.StatusForbidden},
 			{"other school -> 403", f.schoolB, f.guardianB1.UserID, validLeaveBody, http.StatusForbidden},
-			{"no guardian -> 403", f.schoolA, "usr-qa39-no-guardian", validLeaveBody, http.StatusForbidden},
+			{"no guardian -> 403", f.schoolA, "usr-no-guardian", validLeaveBody, http.StatusForbidden},
 			{"other family with invalid body -> 403 before validation", f.schoolA, f.guardianA2.UserID, invalidLeaveBody, http.StatusForbidden},
 			{"own child missing reason -> 400", f.schoolA, f.guardianA1.UserID, invalidLeaveBody, http.StatusBadRequest},
 			{"own child end before start -> 400", f.schoolA, f.guardianA1.UserID, badRangeLeaveBody, http.StatusBadRequest},
@@ -92,13 +92,13 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 			if st != tc.wantStatus {
 				t.Errorf("%s: status = %d, want %d (body=%s)", tc.name, st, tc.wantStatus, raw)
 			}
-			qa39AssertEnvelope(t, raw, false, false)
+			assertPortalWriteEnvelope(t, raw, false, false)
 			if strings.Contains(string(raw), "Dara") || strings.Contains(string(raw), f.childA1.ID) {
 				t.Errorf("%s: leaked child info: %s", tc.name, raw)
 			}
 		}
 
-		afterNegL, afterNegP, afterNegO := qa39PortalCounts(t, ctx, pool)
+		afterNegL, afterNegP, afterNegO := portalWriteCounts(t, ctx, pool)
 		if afterNegL != beforeL || afterNegP != beforeP || afterNegO != beforeO {
 			t.Fatalf("rejected leave POSTs mutated DB: leaves %d->%d ptms %d->%d outbox %d->%d", beforeL, afterNegL, beforeP, afterNegP, beforeO, afterNegO)
 		}
@@ -108,15 +108,15 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		if st != http.StatusCreated {
 			t.Fatalf("own child POST leave-requests: status = %d, want 201 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, true, true)
-		afterPosL, _, afterPosO := qa39PortalCounts(t, ctx, pool)
+		assertPortalWriteEnvelope(t, raw, true, true)
+		afterPosL, _, afterPosO := portalWriteCounts(t, ctx, pool)
 		if afterPosL != beforeL+1 || afterPosO != beforeO+1 {
 			t.Fatalf("own child POST leave-requests: leaves=%d want %d, outbox=%d want %d", afterPosL, beforeL+1, afterPosO, beforeO+1)
 		}
 	})
 
 	t.Run("parent POST ptm-appointments", func(t *testing.T) {
-		beforeL, beforeP, beforeO := qa39PortalCounts(t, ctx, pool)
+		beforeL, beforeP, beforeO := portalWriteCounts(t, ctx, pool)
 
 		negCases := []struct {
 			name       string
@@ -127,7 +127,7 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		}{
 			{"other family -> 403", f.schoolA, f.guardianA2.UserID, validPTMBody, http.StatusForbidden},
 			{"other school -> 403", f.schoolB, f.guardianB1.UserID, validPTMBody, http.StatusForbidden},
-			{"no guardian -> 403", f.schoolA, "usr-qa39-no-guardian", validPTMBody, http.StatusForbidden},
+			{"no guardian -> 403", f.schoolA, "usr-no-guardian", validPTMBody, http.StatusForbidden},
 			{"own child staff in another school -> 404", f.schoolA, f.guardianA1.UserID, otherSchoolStaffPTM, http.StatusNotFound},
 			{"own child missing requested_at -> 400", f.schoolA, f.guardianA1.UserID, invalidPTMBody, http.StatusBadRequest},
 			{"own child malformed JSON -> 400", f.schoolA, f.guardianA1.UserID, malformedJSON, http.StatusBadRequest},
@@ -137,13 +137,13 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 			if st != tc.wantStatus {
 				t.Errorf("%s: status = %d, want %d (body=%s)", tc.name, st, tc.wantStatus, raw)
 			}
-			qa39AssertEnvelope(t, raw, false, false)
+			assertPortalWriteEnvelope(t, raw, false, false)
 			if strings.Contains(string(raw), "Dara") || strings.Contains(string(raw), f.childA1.ID) {
 				t.Errorf("%s: leaked child info: %s", tc.name, raw)
 			}
 		}
 
-		afterNegL, afterNegP, afterNegO := qa39PortalCounts(t, ctx, pool)
+		afterNegL, afterNegP, afterNegO := portalWriteCounts(t, ctx, pool)
 		if afterNegL != beforeL || afterNegP != beforeP || afterNegO != beforeO {
 			t.Fatalf("rejected PTM POSTs mutated DB: leaves %d->%d ptms %d->%d outbox %d->%d", beforeL, afterNegL, beforeP, afterNegP, beforeO, afterNegO)
 		}
@@ -153,8 +153,8 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		if st != http.StatusCreated {
 			t.Fatalf("own child POST ptm-appointments: status = %d, want 201 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, true, true)
-		_, afterPosP, afterPosO := qa39PortalCounts(t, ctx, pool)
+		assertPortalWriteEnvelope(t, raw, true, true)
+		_, afterPosP, afterPosO := portalWriteCounts(t, ctx, pool)
 		if afterPosP != beforeP+1 || afterPosO != beforeO+1 {
 			t.Fatalf("own child POST ptm-appointments: ptms=%d want %d, outbox=%d want %d", afterPosP, beforeP+1, afterPosO, beforeO+1)
 		}
@@ -169,14 +169,14 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 			t.Fatalf("select ptm id: %v", err)
 		}
 
-		_, _, beforeO := qa39PortalCounts(t, ctx, pool)
+		_, _, beforeO := portalWriteCounts(t, ctx, pool)
 
 		// Cross-school teacher/admin PATCH must answer 404 with no data and leave status untouched.
 		st, raw := sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolB, "usr-teacher-b", "TEACHER", `{"status":"APPROVED"}`)
 		if st != http.StatusNotFound {
 			t.Errorf("cross-school PATCH leave-requests: status = %d, want 404 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, false, false)
+		assertPortalWriteEnvelope(t, raw, false, false)
 
 		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"APPROVED"}`)
 		if st != http.StatusNotFound {
@@ -192,7 +192,7 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		if st != http.StatusNotFound {
 			t.Errorf("cross-school PATCH ptm-appointments: status = %d, want 404 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, false, false)
+		assertPortalWriteEnvelope(t, raw, false, false)
 
 		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
 		if st != http.StatusNotFound {
@@ -214,7 +214,7 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		if leaveStatus != "PENDING" || ptmStatus != "REQUESTED" {
 			t.Fatalf("rejected PATCHes mutated DB: leaveStatus=%s ptmStatus=%s", leaveStatus, ptmStatus)
 		}
-		_, _, afterNegO := qa39PortalCounts(t, ctx, pool)
+		_, _, afterNegO := portalWriteCounts(t, ctx, pool)
 		if afterNegO != beforeO {
 			t.Fatalf("rejected PATCHes emitted outbox events: %d -> %d", beforeO, afterNegO)
 		}
@@ -224,12 +224,12 @@ func TestQA39_PortalWrites_Postgres(t *testing.T) {
 		if st != http.StatusOK {
 			t.Fatalf("own-school PATCH leave-requests: status = %d, want 200 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, true, true)
+		assertPortalWriteEnvelope(t, raw, true, true)
 
 		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
 		if st != http.StatusOK {
 			t.Fatalf("own-school PATCH ptm-appointments: status = %d, want 200 (body=%s)", st, raw)
 		}
-		qa39AssertEnvelope(t, raw, true, true)
+		assertPortalWriteEnvelope(t, raw, true, true)
 	})
 }
