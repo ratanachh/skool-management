@@ -1,7 +1,9 @@
 package handler_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -691,7 +693,7 @@ func TestRunDetail_AddAdjustment_ValidationDoublePostAndErrors(t *testing.T) {
 		if n := gw.count("POST /api/v1/payslips/ps-2/adjustments"); n != 0 {
 			t.Fatal("token for ps-1 must not post to ps-2")
 		}
-		assertContains(t, body, "Form expired or already submitted")
+		assertContains(t, body, "This adjustment was already submitted", `data-testid="adjustment-notice"`)
 	})
 
 	t.Run("backend 400 validation and 500/503 errors never leak Go errors and issue fresh token", func(t *testing.T) {
@@ -702,8 +704,8 @@ func TestRunDetail_AddAdjustment_ValidationDoublePostAndErrors(t *testing.T) {
 			wantText string
 		}{
 			{"400 apperr", http.StatusBadRequest, "payslips can only be adjusted while the payroll run is in DRAFT", "payslips can only be adjusted while the payroll run is in DRAFT"},
-			{"500 hidden", http.StatusInternalServerError, runDetailGoErrorText, "be saved. Please try again"},
-			{"503 hidden", http.StatusServiceUnavailable, runDetailGoErrorText, "be saved. Please try again"},
+			{"500 hidden", http.StatusInternalServerError, runDetailGoErrorText, "We could not confirm this adjustment"},
+			{"503 hidden", http.StatusServiceUnavailable, runDetailGoErrorText, "We could not confirm this adjustment"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				gw := newFakeRunDetailGateway()
@@ -875,4 +877,203 @@ func TestRunDetail_RBACAndRunsListLink(t *testing.T) {
 		}
 		assertContains(t, body, `href="/admin/payroll/runs/run-draft"`, "View Details")
 	})
+}
+
+// -------------------------------------------------------------
+// W5 cross-vendor fixes (W5CV-2, SEC-W5CV-01)
+// -------------------------------------------------------------
+
+const w5cvAdjustmentKey = "POST /api/v1/payslips/ps-1/adjustments"
+
+// w5cvRunSaveThenFail makes the next adjustment call save normally and then answer status,
+// like a 503 or timeout that arrives after the backend committed the adjustment.
+func w5cvRunSaveThenFail(g *fakeRunDetailGateway, key string, status int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.overrides[key] = func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		delete(g.overrides, key)
+		body := g.bodies[key]
+		g.mu.Unlock()
+		r.Body = io.NopCloser(strings.NewReader(body))
+		g.ServeHTTP(httptest.NewRecorder(), r)
+		runDetailFailWith(status, runDetailGoErrorText)(w, r)
+	}
+}
+
+func w5cvRunLineItemCount(g *fakeRunDetailGateway, payslipID string, name string) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, item := range g.payslipsByID[payslipID].LineItems {
+		if item.Name == name {
+			n++
+		}
+	}
+	return n
+}
+
+// w5cvJWT builds a test access token whose subject (user ID) and username vary independently.
+func w5cvJWT(t *testing.T, role string, sub string, username string) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	payload, err := json.Marshal(map[string]any{
+		"sub":                sub,
+		"preferred_username": username,
+		"name":               "Shared Name",
+		"role":               role,
+		"roles":              []string{role},
+		"tenant_subdomain":   "greenwood",
+		"school_name":        "Riverside Academy",
+	})
+	if err != nil {
+		t.Fatalf("marshal jwt payload: %v", err)
+	}
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString([]byte("test-sig"))
+}
+
+func w5cvRunRequestAs(t *testing.T, app *fiber.App, jwt string, method string, target string, form url.Values) (*http.Response, string) {
+	t.Helper()
+	var reader io.Reader
+	if form != nil {
+		reader = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, target, reader)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+	}
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: jwt})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+// w5cvAssertDraftCleared checks that the amount and note inputs come back empty.
+func w5cvAssertDraftCleared(t *testing.T, body string, note string) {
+	t.Helper()
+	if !regexp.MustCompile(`id="adjustment-amount"[^>]*value=""`).MatchString(body) {
+		t.Error("amount input must be empty")
+	}
+	if !regexp.MustCompile(`id="adjustment-note"[^>]*></textarea>`).MatchString(body) {
+		t.Error("note textarea must be empty")
+	}
+	if strings.Contains(body, ">"+note+"</textarea>") {
+		t.Errorf("draft note %q must not be restored", note)
+	}
+}
+
+func TestW5CV2_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
+	for _, htmx := range []bool{true, false} {
+		t.Run(fmt.Sprintf("htmx=%t", htmx), func(t *testing.T) {
+			gw := newFakeRunDetailGateway()
+			app := runDetailApp(t, gw)
+			_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+			tok := runDetailExtractFormToken(t, page)
+			const note = "W5CV replay bonus"
+			form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {note}, "form_token": {tok}}
+
+			_, _ = runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, htmx, "en")
+			resp, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, htmx, "en")
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("replay status = %d, want 200", resp.StatusCode)
+			}
+			if n := gw.count(w5cvAdjustmentKey); n != 1 {
+				t.Fatalf("backend calls = %d, want 1", n)
+			}
+			assertContains(t, body,
+				"This adjustment was already submitted or the form has expired. Check the adjustments below.",
+				`data-testid="adjustment-notice"`,
+				note, // the first adjustment is listed on the payslip
+			)
+			for _, banned := range []string{"Please try again", "Form expired or already submitted", `data-toast-success="true"`} {
+				if strings.Contains(body, banned) {
+					t.Errorf("body must not contain %q", banned)
+				}
+			}
+			w5cvAssertDraftCleared(t, body, note)
+			if fresh := runDetailExtractFormToken(t, body); fresh == tok {
+				t.Error("expected a fresh token")
+			}
+		})
+	}
+}
+
+func TestW5CV2_AdjustmentSavedThen503IsUnknownAndClearsDraft(t *testing.T) {
+	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
+		t.Run(fmt.Sprintf("status=%d", code), func(t *testing.T) {
+			gw := newFakeRunDetailGateway()
+			w5cvRunSaveThenFail(gw, w5cvAdjustmentKey, code)
+			app := runDetailApp(t, gw)
+			_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+			tok := runDetailExtractFormToken(t, page)
+			const note = "W5CV Q4 bonus"
+			form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {note}, "form_token": {tok}}
+
+			resp, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "en")
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if n := w5cvRunLineItemCount(gw, "ps-1", note); n != 1 {
+				t.Fatalf("saved adjustments = %d, want 1", n)
+			}
+			assertContains(t, body,
+				"We could not confirm this adjustment. Check the adjustments below before adding it again.",
+				`data-testid="adjustment-notice"`,
+				note, // the saved adjustment is listed on the re-fetched payslip
+			)
+			for _, banned := range []string{"Please try again", "couldn't be saved", runDetailGoErrorText, `data-toast-success="true"`} {
+				if strings.Contains(body, banned) {
+					t.Errorf("body must not contain %q", banned)
+				}
+			}
+			w5cvAssertDraftCleared(t, body, note)
+		})
+	}
+}
+
+func TestW5CV2_ValidationErrorKeepsDraft(t *testing.T) {
+	gw := newFakeRunDetailGateway()
+	gw.overrides[w5cvAdjustmentKey] = runDetailFailWith(http.StatusBadRequest, "payslips can only be adjusted while the payroll run is in DRAFT")
+	app := runDetailApp(t, gw)
+	_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+	tok := runDetailExtractFormToken(t, page)
+	const note = "W5CV keep me"
+	form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {note}, "form_token": {tok}}
+
+	_, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "en")
+	assertContains(t, body, "payslips can only be adjusted while the payroll run is in DRAFT", ">"+note+"</textarea>", `value="50"`)
+	if strings.Contains(body, `data-testid="adjustment-notice"`) {
+		t.Error("validation error must not show the unknown-result notice")
+	}
+}
+
+func TestSECW5CV01_AdjustmentTokenBoundToUserIDNotUsername(t *testing.T) {
+	gw := newFakeRunDetailGateway()
+	app := runDetailApp(t, gw)
+	alice := w5cvJWT(t, "school_admin", "usr-w5cv-alice", "shared.admin")
+	bob := w5cvJWT(t, "school_admin", "usr-w5cv-bob", "shared.admin")
+
+	_, page := w5cvRunRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
+	aliceTok := runDetailExtractFormToken(t, page)
+	form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {"W5CV shared username"}, "form_token": {aliceTok}}
+
+	_, body := w5cvRunRequestAs(t, app, bob, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
+	if n := gw.count(w5cvAdjustmentKey); n != 0 {
+		t.Fatalf("backend calls = %d, want 0: a token issued to another user ID with the same username was accepted", n)
+	}
+	assertContains(t, body, "This adjustment was already submitted")
+
+	// A rejected consume burns the token, so the issuing user posts with a new one.
+	_, page = w5cvRunRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
+	form.Set("form_token", runDetailExtractFormToken(t, page))
+	_, body = w5cvRunRequestAs(t, app, alice, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
+	if n := gw.count(w5cvAdjustmentKey); n != 1 {
+		t.Fatalf("backend calls = %d, want 1 for the issuing user", n)
+	}
+	assertContains(t, body, `data-toast-success="true"`)
 }

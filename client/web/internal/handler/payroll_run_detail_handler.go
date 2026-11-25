@@ -125,7 +125,10 @@ func (h *PageHandler) AdminAddPayslipAdjustment(c *fiber.Ctx) error {
 	amountStr := strings.TrimSpace(c.FormValue("amount"))
 	note := strings.TrimSpace(c.FormValue("note"))
 
-	renderOutcome := func(overridePayslip *domain.Payslip, formErr string, toast string, toastSuccess bool) error {
+	// renderOutcome re-renders the run detail. formErr keeps the draft so the user can fix a
+	// validation error; notice is neutral text shown with an empty form, used when the
+	// adjustment may already exist (consumed token or unknown backend result, W5CV-2).
+	renderOutcome := func(overridePayslip *domain.Payslip, formErr string, notice string, toast string, toastSuccess bool) error {
 		if overridePayslip != nil && c.Get("HX-Request") != "true" {
 			target := "/admin/payroll/runs/" + url.PathEscape(runID) + "?payslip=" + url.PathEscape(payslipID) + "&adjusted=1"
 			return c.Redirect(target, fiber.StatusSeeOther)
@@ -143,6 +146,7 @@ func (h *PageHandler) AdminAddPayslipAdjustment(c *fiber.Ctx) error {
 			data.DraftAmount = amountStr
 			data.DraftNote = note
 		}
+		data.AdjustmentNotice = notice
 		data.Toast = toast
 		data.ToastSuccess = toastSuccess
 
@@ -152,21 +156,22 @@ func (h *PageHandler) AdminAddPayslipAdjustment(c *fiber.Ctx) error {
 		return Render(c, admin.PayrollRunDetail(req.page, data))
 	}
 
-	if !formtoken.Consume(userTokenKey(c), payrollAdjustmentForm, runID+":"+payslipID, c.FormValue("form_token")) {
-		return renderOutcome(nil, i18n.T(lang, "payroll.form.tokenExpired"), "", false)
+	userKey := sessionUserID(c)
+	if userKey == "" || !formtoken.Consume(userKey, payrollAdjustmentForm, runID+":"+payslipID, c.FormValue("form_token")) {
+		return renderOutcome(nil, "", i18n.T(lang, "payroll.runDetail.adjustmentAlreadySubmitted"), "", false)
 	}
 
 	if category != domain.LineItemBonus && category != domain.LineItemOvertime && category != domain.LineItemAdjustment {
-		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.invalidType"), "", false)
+		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.invalidType"), "", "", false)
 	}
 
 	if note == "" || utf8.RuneCountInString(note) > maxAdjustmentNoteLen {
-		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.noteRequired"), "", false)
+		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.noteRequired"), "", "", false)
 	}
 
 	amount, err := strconv.ParseFloat(amountStr, 64)
 	if err != nil || math.IsNaN(amount) || math.IsInf(amount, 0) || amount <= 0 {
-		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.invalidAmount"), "", false)
+		return renderOutcome(nil, i18n.T(lang, "payroll.runDetail.invalidAmount"), "", "", false)
 	}
 
 	if category == domain.LineItemAdjustment && sign == "subtract" {
@@ -180,13 +185,15 @@ func (h *PageHandler) AdminAddPayslipAdjustment(c *fiber.Ctx) error {
 	})
 	if err != nil {
 		if message, ok := client.ValidationMessage(err); ok {
-			return renderOutcome(nil, message, "", false)
+			return renderOutcome(nil, message, "", "", false)
 		}
+		// A timeout, 5xx or dropped connection can arrive after the backend saved the
+		// adjustment, so the result is unknown: clear the draft and point at the list.
 		log.Printf("[admin] add payslip adjustment %s: %v", payslipID, err)
-		return renderOutcome(nil, i18n.T(lang, "admin.saveFailed"), "", false)
+		return renderOutcome(nil, "", i18n.T(lang, "payroll.runDetail.adjustmentUnconfirmed"), "", false)
 	}
 
-	return renderOutcome(updatedPayslip, "", i18n.T(lang, "payroll.runDetail.adjustmentSaved"), true)
+	return renderOutcome(updatedPayslip, "", "", i18n.T(lang, "payroll.runDetail.adjustmentSaved"), true)
 }
 
 func (h *PageHandler) loadPayrollRunDetailData(
@@ -315,8 +322,9 @@ func (h *PageHandler) loadPayrollRunDetailData(
 				statusTone,
 				"payroll.runDetail.adjustmentsEmpty",
 			)
-			if run.Status == domain.PayrollRunStatusDraft {
-				data.AdjustmentToken = formtoken.Issue(userTokenKey(c), payrollAdjustmentForm, runID+":"+selected.ID)
+			// SEC-W5CV-01: bind the token to the verified user ID; with none, issue no token.
+			if userKey := sessionUserID(c); run.Status == domain.PayrollRunStatusDraft && userKey != "" {
+				data.AdjustmentToken = formtoken.Issue(userKey, payrollAdjustmentForm, runID+":"+selected.ID)
 			}
 		}
 	}

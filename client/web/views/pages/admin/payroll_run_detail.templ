@@ -31,6 +31,7 @@ type PayrollRunDetailData struct {
 	DisbursementError        bool
 	AdjustmentToken          string
 	AdjustmentError          string
+	AdjustmentNotice         string
 	DraftCategory            string
 	DraftSign                string
 	DraftAmount              string
@@ -363,6 +364,11 @@ templ payslipAdjustmentFooter(lang string, data PayrollRunDetailData) {
 		>
 			<h3 class="text-sm font-semibold text-white">{ i18n.T(lang, "payroll.runDetail.addAdjustment") }</h3>
 			<input type="hidden" name="form_token" value={ data.AdjustmentToken }/>
+			if data.AdjustmentNotice != "" {
+				<div role="status" data-testid="adjustment-notice" class="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-sm text-amber-200">
+					{ data.AdjustmentNotice }
+				</div>
+			}
 			<fieldset class="space-y-2">
 				<legend class={ labelClass }>{ i18n.T(lang, "payroll.runDetail.adjustmentType") }</legend>
 				<div class="grid grid-cols-3 gap-2">
