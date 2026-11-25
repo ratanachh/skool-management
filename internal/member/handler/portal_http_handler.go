@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -60,6 +61,24 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 	schoolID = middleware.TenantID(c)
 	userID = middleware.UserID(c)
 	return schoolID, userID
+}
+
+// writeFailureStatus picks the status for a failed portal POST/PATCH (SEC-INC1-30-01). A caller
+// that is not a linked guardian of the student (another family's child, a child in another
+// school, or no guardian record at all) gets 403, as the matching GET handlers answer (C-02).
+// A record or staff member that does not exist in the caller's school gets 404. Anything else,
+// such as a validation error, keeps the 400 default.
+func writeFailureStatus(err error) int {
+	switch {
+	case errors.Is(err, domain.ErrNotAuthorizedForStudent), errors.Is(err, domain.ErrGuardianNotFound):
+		return fiber.StatusForbidden
+	case errors.Is(err, domain.ErrStaffNotFound),
+		errors.Is(err, domain.ErrLeaveRequestNotFound),
+		errors.Is(err, domain.ErrPTMAppointmentNotFound):
+		return fiber.StatusNotFound
+	default:
+		return fiber.StatusBadRequest
+	}
 }
 
 // -------------------------------------------------------------
@@ -181,8 +200,8 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 // @Param        request body service.ApplyStudentLeaveDTO true "Leave request payload"
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
-// @Failure      400 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse "Invalid payload or leave request"
+// @Failure      403 {object} response.APIResponse "Caller is not a linked guardian of the student"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/leave-requests [post]
@@ -198,7 +217,7 @@ func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 
 	leave, err := h.svc.ApplyStudentLeave(ctx, schoolID, userID, c.Params("studentId"), dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, writeFailureStatus(err), err)
 	}
 	return response.Created(c, leave)
 }
@@ -268,6 +287,7 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Leave request not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /leave-requests/{id}/status [patch]
@@ -283,7 +303,7 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 
 	leave, err := h.svc.ReviewStudentLeaveRequest(ctx, schoolID, c.Params("id"), userID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, writeFailureStatus(err), err)
 	}
 	return response.Success(c, leave)
 }
@@ -302,7 +322,9 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 // @Param        request body service.RequestPTMAppointmentDTO true "PTM appointment request payload"
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
-// @Failure      400 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse "Invalid payload or PTM request"
+// @Failure      403 {object} response.APIResponse "Caller is not a linked guardian of the student"
+// @Failure      404 {object} response.APIResponse "Staff member not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/ptm-appointments [post]
@@ -318,7 +340,7 @@ func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 
 	appointment, err := h.svc.RequestPTMAppointment(ctx, schoolID, userID, c.Params("studentId"), dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, writeFailureStatus(err), err)
 	}
 	return response.Created(c, appointment)
 }
@@ -382,6 +404,7 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "PTM appointment not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /ptm-appointments/{id}/status [patch]
@@ -397,7 +420,7 @@ func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 
 	appointment, err := h.svc.RespondPTMAppointment(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, writeFailureStatus(err), err)
 	}
 	return response.Success(c, appointment)
 }

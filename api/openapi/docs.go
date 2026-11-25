@@ -8398,6 +8398,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Leave request not found in this school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -9238,13 +9244,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "Invalid payload or leave request",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "Caller is not a linked guardian of the student",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9308,7 +9314,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "Invalid payload or PTM request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller is not a linked guardian of the student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Staff member not found in this school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -11371,6 +11389,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "PTM appointment not found in this school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
