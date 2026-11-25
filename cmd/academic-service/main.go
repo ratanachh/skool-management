@@ -55,12 +55,17 @@ func main() {
 	})
 
 	api := app.Group("/api/v1")
+	httpHandler := handler.NewAcademicHTTPHandler(acadSvc)
+
+	// Internal routes for other services (pkg/academicclient). They need a service token, not a
+	// user token, and are never routed by the API gateway.
+	internal := api.Group("/internal", middleware.RequireServiceToken(rt.ServiceTokenVerifier()))
+	httpHandler.RegisterInternalRoutes(internal)
 
 	// Everything below is tenant data: a request without a school stops here.
 	api.Use(middleware.RequireTenant())
 
 	// Register HTTP Route Handlers
-	httpHandler := handler.NewAcademicHTTPHandler(acadSvc)
 	httpHandler.RegisterRoutes(api)
 
 	if err := rt.Serve(app); err != nil {

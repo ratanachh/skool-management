@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -511,6 +513,36 @@ func (s *AcademicService) CreateSection(ctx context.Context, schoolID string, dt
 
 func (s *AcademicService) ListSubjects(ctx context.Context, schoolID string) ([]*domain.Subject, error) {
 	return s.repo.ListSubjects(ctx, schoolID)
+}
+
+// MaxSubjectLookupIDs caps the ids one ListSubjectsByIDs call may ask for.
+const MaxSubjectLookupIDs = 100
+
+// ErrTooManySubjectIDs is returned when a lookup asks for more than MaxSubjectLookupIDs ids.
+var ErrTooManySubjectIDs = apperr.New(fmt.Sprintf("at most %d subject ids can be looked up per call", MaxSubjectLookupIDs))
+
+// ListSubjectsByIDs returns the school's subjects among ids, for other services that store only a
+// subject ID (assessment-service, via pkg/academicclient). Blank and repeated ids are dropped; with
+// none left it returns an empty list without querying.
+func (s *AcademicService) ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.Subject, error) {
+	if len(ids) > MaxSubjectLookupIDs {
+		return nil, ErrTooManySubjectIDs
+	}
+	distinct := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(distinct, id) {
+			distinct = append(distinct, id)
+		}
+	}
+	if len(distinct) == 0 {
+		return []*domain.Subject{}, nil
+	}
+	subjects, err := s.repo.ListSubjectsByIDs(ctx, schoolID, distinct)
+	if err != nil {
+		return nil, fmt.Errorf("list subjects by ids: %w", err)
+	}
+	return subjects, nil
 }
 
 func (s *AcademicService) GetSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {

@@ -480,6 +480,38 @@ func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID 
 	return list, nil
 }
 
+func (r *PostgresAcademicRepository) ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.Subject, error) {
+	query := `
+		SELECT id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
+		FROM subjects
+		WHERE school_id = $1 AND id = ANY($2)
+		ORDER BY code ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list subjects by ids: %w", err)
+	}
+	defer rows.Close()
+
+	list := []*domain.Subject{}
+	for rows.Next() {
+		var s domain.Subject
+		var subType string
+		if err := rows.Scan(
+			&s.ID, &s.SchoolID, &s.Code, &s.Name, &subType, &s.CreditHours, &s.WeeklyPeriods,
+			&s.PassMarks, &s.MaxMarks, &s.Description, &s.CreatedAt, &s.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan subject: %w", err)
+		}
+		s.Type = domain.SubjectType(subType)
+		list = append(list, &s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list subjects by ids: %w", err)
+	}
+	return list, nil
+}
+
 func (r *PostgresAcademicRepository) UpdateSubject(ctx context.Context, subject *domain.Subject) error {
 	query := `
 		UPDATE subjects

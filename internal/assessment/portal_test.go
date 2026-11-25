@@ -80,6 +80,12 @@ func setupTestPortalApp(t *testing.T, assessRepo domain.AssessmentRepository, at
 
 func setupTestPortalAppWithMember(t *testing.T, assessRepo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository, memberURL string) *fiber.App {
 	t.Helper()
+	return setupTestPortalAppWithLookup(t, assessRepo, attendanceRepo, memberURL, nil)
+}
+
+// setupTestPortalAppWithLookup is setupTestPortalAppWithMember with subject names resolved by subjects.
+func setupTestPortalAppWithLookup(t *testing.T, assessRepo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository, memberURL string, subjects service.SubjectLookup) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 
 	app.Use(func(c *fiber.Ctx) error {
@@ -97,7 +103,7 @@ func setupTestPortalAppWithMember(t *testing.T, assessRepo domain.AssessmentRepo
 
 	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
 	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
-	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
+	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc, subjects)
 
 	memberClient := memberclienttest.NewClient(memberURL)
 

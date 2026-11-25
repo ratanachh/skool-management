@@ -235,7 +235,7 @@ func TestNewPortalHomeworkItem_AllowListedKeys(t *testing.T) {
 
 func newPortalServiceForHomeworkTest(repo domain.AssessmentRepository) *service.PortalService {
 	attendanceRepo := newMockAttendanceRepository()
-	return service.NewPortalService(newAssessmentServiceForTest(repo, attendanceRepo), newAttendanceServiceForTest(attendanceRepo))
+	return service.NewPortalService(newAssessmentServiceForTest(repo, attendanceRepo), newAttendanceServiceForTest(attendanceRepo), nil)
 }
 
 func TestPortalService_ListStudentHomework(t *testing.T) {

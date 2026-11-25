@@ -28,7 +28,7 @@ func TestPortalService_GetStudentAttendanceView_DefaultsDateRange(t *testing.T) 
 
 	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
 	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
-	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
+	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc, nil)
 
 	view, err := portalSvc.GetStudentAttendanceView(ctx, schoolID, "std-1", "", "")
 	if err != nil {

@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -434,6 +436,61 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 // -------------------------------------------------------------
 // Subjects Catalog
 // -------------------------------------------------------------
+
+// RegisterInternalRoutes mounts the reads other services make through pkg/academicclient.
+// router must already require a service token (middleware.RequireServiceToken), which also
+// supplies the tenant.
+func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/subjects", h.LookupSubjects)
+}
+
+// InternalSubject is the allow-listed view of a subject sent to other services.
+type InternalSubject struct {
+	ID   string `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// LookupSubjects answers assessment-service's subject-name lookup.
+// @Summary      [Internal] Look up subject codes and names by ID
+// @Description  Returns the id, code and name of the school's subjects among the given ids; unknown ids
+// @Description  are left out. At most 100 ids per call. Used by assessment-service to show subject names.
+// @Description  The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        ids query string false "Comma-separated subject IDs"
+// @Success      200 {object} response.APIResponse{data=[]InternalSubject}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/subjects [get]
+func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var ids []string
+	for _, id := range strings.Split(c.Query("ids"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subjects, err := h.svc.ListSubjectsByIDs(ctx, schoolID, ids)
+	if err != nil {
+		if errors.Is(err, service.ErrTooManySubjectIDs) {
+			return response.FromError(c, fiber.StatusBadRequest, err)
+		}
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	out := make([]InternalSubject, 0, len(subjects))
+	for _, s := range subjects {
+		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name})
+	}
+	return response.Success(c, out)
+}
 
 // ListSubjects godoc
 // @Summary      List subject catalog

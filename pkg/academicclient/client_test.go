@@ -1,0 +1,168 @@
+package academicclient_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
+)
+
+const (
+	caller = "test-service"
+	tenant = "tenant-1"
+)
+
+// fakeAcademic is academic-service's internal subjects route: it checks the service token like
+// the real one, records each request's ids and answers with status.
+type fakeAcademic struct {
+	mu       sync.Mutex
+	requests []string // the ids query of each request that reached the handler
+	tenants  []string
+	status   int
+}
+
+func (f *fakeAcademic) start(t *testing.T) string {
+	t.Helper()
+	verifier := servicetokentest.ServiceVerifier("academic-service", caller)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/internal/subjects" {
+			http.NotFound(w, r)
+			return
+		}
+		claims, err := verifier.Verify(r.Header.Get(servicetoken.Header))
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		f.mu.Lock()
+		f.requests = append(f.requests, r.URL.Query().Get("ids"))
+		f.tenants = append(f.tenants, claims.TenantID)
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(f.status)
+		if f.status != http.StatusOK {
+			return
+		}
+		var data []map[string]string
+		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
+			if id == "sub-math" {
+				data = append(data, map[string]string{"id": id, "code": "MATH-101", "name": "Mathematics"})
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func newClient(url string, signer *servicetoken.Signer) *academicclient.Client {
+	return academicclient.NewClient(url, signer, academicclient.WithRetryDelays(time.Millisecond, time.Millisecond))
+}
+
+func TestClient_SubjectNames(t *testing.T) {
+	tests := []struct {
+		name         string
+		ids          []string
+		status       int
+		signer       *servicetoken.Signer
+		want         map[string]academicclient.Subject
+		wantErr      bool
+		wantRequests []string // the ids query of each request the server saw
+	}{
+		{
+			name:         "decodes a 200 and leaves unknown ids out",
+			ids:          []string{"sub-math", "sub-unknown"},
+			status:       200,
+			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics"}},
+			wantRequests: []string{"sub-math,sub-unknown"},
+		},
+		{
+			name:         "deduplicates ids and drops blanks",
+			ids:          []string{"sub-math", "", "sub-math", " sub-x ", "sub-x"},
+			status:       200,
+			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics"}},
+			wantRequests: []string{"sub-math,sub-x"},
+		},
+		{name: "no ids makes no request", ids: nil, status: 200, want: map[string]academicclient.Subject{}},
+		{name: "only blank ids make no request", ids: []string{"", " "}, status: 200, want: map[string]academicclient.Subject{}},
+		{name: "a 404 is an error", ids: []string{"sub-math"}, status: 404, wantErr: true, wantRequests: []string{"sub-math"}},
+		{name: "a 500 is an error after retries", ids: []string{"sub-math"}, status: 500, wantErr: true, wantRequests: []string{"sub-math", "sub-math", "sub-math"}},
+		{name: "a 400 is an error", ids: []string{"sub-math"}, status: 400, wantErr: true, wantRequests: []string{"sub-math"}},
+		{name: "a caller the server does not trust is refused", ids: []string{"sub-math"}, status: 200, signer: servicetokentest.ServiceSigner("finance-service"), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &fakeAcademic{status: tt.status}
+			url := fake.start(t)
+			signer := tt.signer
+			if signer == nil {
+				signer = servicetokentest.ServiceSigner(caller)
+			}
+			got, err := newClient(url, signer).SubjectNames(context.Background(), tenant, tt.ids)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr {
+				if len(got) != len(tt.want) {
+					t.Fatalf("got %v, want %v", got, tt.want)
+				}
+				for id, want := range tt.want {
+					if got[id] != want {
+						t.Errorf("got[%s] = %+v, want %+v", id, got[id], want)
+					}
+				}
+			}
+			if strings.Join(fake.requests, "|") != strings.Join(tt.wantRequests, "|") {
+				t.Errorf("requests = %q, want %q", fake.requests, tt.wantRequests)
+			}
+			for _, got := range fake.tenants {
+				if got != tenant {
+					t.Errorf("token tenant = %q, want %q", got, tenant)
+				}
+			}
+		})
+	}
+}
+
+func TestClient_SubjectNames_Unreachable(t *testing.T) {
+	client := newClient("http://127.0.0.1:1", servicetokentest.ServiceSigner(caller))
+	if _, err := client.SubjectNames(context.Background(), tenant, []string{"sub-math"}); !errors.Is(err, academicclient.ErrUnavailable) {
+		t.Errorf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestClient_SubjectNames_TooManyIDs(t *testing.T) {
+	fake := &fakeAcademic{status: 200}
+	url := fake.start(t)
+	ids := make([]string, academicclient.MaxIDsPerCall+1)
+	for i := range ids {
+		ids[i] = "sub-" + strings.Repeat("x", i+1)
+	}
+	if _, err := newClient(url, servicetokentest.ServiceSigner(caller)).SubjectNames(context.Background(), tenant, ids); err == nil {
+		t.Error("err = nil, want an error above the per-call cap")
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("requests = %d, want none", len(fake.requests))
+	}
+}
+
+// Without a configured signer the client never sends an unauthenticated call.
+func TestClient_SubjectNames_NoSigner(t *testing.T) {
+	fake := &fakeAcademic{status: 200}
+	url := fake.start(t)
+	if _, err := newClient(url, nil).SubjectNames(context.Background(), tenant, []string{"sub-math"}); err == nil {
+		t.Error("err = nil, want an error without a signer")
+	}
+	if len(fake.requests) != 0 {
+		t.Errorf("requests = %d, want none", len(fake.requests))
+	}
+}

@@ -6,7 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
 )
 
 // PortalService composes existing attendance and assessment use-cases into the aggregated views
@@ -15,10 +19,97 @@ import (
 type PortalService struct {
 	assessmentSvc *AssessmentService
 	attendanceSvc *AttendanceService
+	subjects      SubjectLookup
 }
 
-func NewPortalService(assessmentSvc *AssessmentService, attendanceSvc *AttendanceService) *PortalService {
-	return &PortalService{assessmentSvc: assessmentSvc, attendanceSvc: attendanceSvc}
+// SubjectLookup resolves subject codes and names, which live only in academic-service
+// (pkg/academicclient.Client in production). It returns id -> subject; unknown ids are missing.
+type SubjectLookup interface {
+	SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error)
+}
+
+// NewPortalService builds the portal use-cases. subjects fills subject names on homework, exam
+// results and report cards; with nil they go out without names.
+func NewPortalService(assessmentSvc *AssessmentService, attendanceSvc *AttendanceService, subjects SubjectLookup) *PortalService {
+	return &PortalService{assessmentSvc: assessmentSvc, attendanceSvc: attendanceSvc, subjects: subjects}
+}
+
+type requestIDKey struct{}
+
+// WithRequestID returns ctx carrying the request's ID (the gateway's X-Request-ID), so a warning
+// logged while serving it can be matched to the access log. Anything but a UUID is dropped.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	if _, err := uuid.Parse(requestID); err != nil || len(requestID) != 36 {
+		return ctx
+	}
+	return context.WithValue(ctx, requestIDKey{}, requestID)
+}
+
+// subjectNames makes the one subject lookup of a response, for the distinct non-blank ids given.
+// A failed lookup never fails the response: it logs one warning (tenant, request ID and the error;
+// never names, marks or student data) and returns an empty map, so the data goes out without names.
+func (s *PortalService) subjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
+	distinct := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, dup := seen[id]; id == "" || dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		distinct = append(distinct, id)
+	}
+	if s.subjects == nil || len(distinct) == 0 {
+		return map[string]academicclient.Subject{}
+	}
+	names, err := s.subjects.SubjectNames(ctx, schoolID, distinct)
+	if err != nil {
+		requestID, _ := ctx.Value(requestIDKey{}).(string)
+		logger.Warn("subject name lookup failed; responding without subject names",
+			zap.String("tenant_id", schoolID), zap.String("request_id", requestID), zap.Error(err))
+		return map[string]academicclient.Subject{}
+	}
+	return names
+}
+
+// ListStudentExamResults returns the student's results for an exam (AssessmentService.
+// ListExamResults) with subject names filled from academic-service.
+func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*domain.ExamResult, error) {
+	results, err := s.assessmentSvc.ListExamResults(ctx, schoolID, examID, "", studentID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(results))
+	for _, r := range results {
+		ids = append(ids, r.SubjectID)
+	}
+	names := s.subjectNames(ctx, schoolID, ids)
+	for _, r := range results {
+		if subject, ok := names[r.SubjectID]; ok {
+			r.SubjectName = subject.Name
+		}
+	}
+	return results, nil
+}
+
+// GetStudentReportCard returns the student's report card for an exam (AssessmentService.
+// GenerateStudentReportCard) with subject codes and names filled from academic-service.
+func (s *PortalService) GetStudentReportCard(ctx context.Context, schoolID string, examID string, studentID string) (*domain.StudentReportCard, error) {
+	card, err := s.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(card.Subjects))
+	for _, sub := range card.Subjects {
+		ids = append(ids, sub.SubjectID)
+	}
+	names := s.subjectNames(ctx, schoolID, ids)
+	for i := range card.Subjects {
+		if subject, ok := names[card.Subjects[i].SubjectID]; ok {
+			card.Subjects[i].SubjectName = subject.Name
+			card.Subjects[i].SubjectCode = subject.Code
+		}
+	}
+	return card, nil
 }
 
 // StudentAttendanceView combines aggregate attendance stats with the day-by-day record log so
@@ -129,6 +220,14 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 			continue
 		}
 		items = append(items, domain.NewPortalHomeworkItem(asgn, byAssignment[asgn.ID]))
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.Assignment.SubjectID)
+	}
+	names := s.subjectNames(ctx, schoolID, ids)
+	for i := range items {
+		items[i].Assignment.SubjectName = names[items[i].Assignment.SubjectID].Name
 	}
 	return items, nil
 }
