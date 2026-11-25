@@ -2422,6 +2422,10 @@ const docTemplateassessment = `{
                 "subject_id": {
                     "type": "string"
                 },
+                "subject_name": {
+                    "description": "SubjectName is filled at read time from academic-service; empty when the lookup fails.",
+                    "type": "string"
+                },
                 "title": {
                     "type": "string"
                 }
