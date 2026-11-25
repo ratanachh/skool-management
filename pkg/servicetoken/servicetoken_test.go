@@ -174,8 +174,12 @@ func TestTrustedCallers(t *testing.T) {
 			}
 		}
 	}
-	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 0 {
-		t.Errorf("academic-service serves no internal routes but trusts %d callers", len(got))
+	if got := servicetoken.TrustedCallers("notification-service", keys); len(got) != 0 {
+		t.Errorf("notification-service serves no internal routes but trusts %d callers", len(got))
+	}
+	// academic-service answers assessment-service's subject lookups and nobody else's.
+	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 1 || got["assessment-service"] == nil {
+		t.Errorf("academic-service trusts %v, want only assessment-service", got)
 	}
 	// Least privilege: the gateway can reach tenant-service, never member-service.
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["api-gateway"]; ok {

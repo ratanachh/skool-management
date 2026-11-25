@@ -1,0 +1,201 @@
+package academic_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/internal/academic/handler"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
+)
+
+const (
+	internalSchoolA = "school-a"
+	internalSchoolB = "school-b"
+)
+
+// setupInternalAcademicApp mounts the internal routes the way cmd/academic-service does: behind
+// RequireServiceToken, trusting only assessment-service.
+func setupInternalAcademicApp(t *testing.T, repo domain.AcademicRepository) *fiber.App {
+	t.Helper()
+	app := fiber.New()
+	api := app.Group("/api/v1")
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("academic-service", "assessment-service")))
+	handler.NewAcademicHTTPHandler(newAcademicServiceForTest(repo)).RegisterInternalRoutes(internal)
+	return app
+}
+
+func seedInternalSubjects(repo *mockAcademicRepository) {
+	for _, s := range []*domain.Subject{
+		{ID: "sub-math", SchoolID: internalSchoolA, Code: "MATH-101", Name: "Mathematics", Description: "secret-ish", PassMarks: 40, MaxMarks: 100},
+		{ID: "sub-sci", SchoolID: internalSchoolA, Code: "SCI-101", Name: "Science"},
+		{ID: "sub-b", SchoolID: internalSchoolB, Code: "HIST-101", Name: "History"},
+	} {
+		repo.subjects[s.ID] = s
+	}
+}
+
+func signAs(t *testing.T, caller string, audience string, tenantID string) string {
+	t.Helper()
+	token, err := servicetokentest.ServiceSigner(caller).Sign(audience, tenantID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func TestInternalSubjectLookup(t *testing.T) {
+	manyIDs := make([]string, 101)
+	for i := range manyIDs {
+		manyIDs[i] = fmt.Sprintf("sub-%d", i)
+	}
+
+	tests := []struct {
+		name        string
+		query       string
+		token       func(t *testing.T) string
+		wantStatus  int
+		wantIDs     []string // ids in data on 200, sorted
+		wantLookups int
+	}{
+		{
+			name:       "no token",
+			query:      "?ids=sub-math",
+			token:      func(*testing.T) string { return "" },
+			wantStatus: 401,
+		},
+		{
+			name:       "token from a caller academic-service does not trust",
+			query:      "?ids=sub-math",
+			token:      func(t *testing.T) string { return signAs(t, "finance-service", "academic-service", internalSchoolA) },
+			wantStatus: 401,
+		},
+		{
+			name:       "token for another service",
+			query:      "?ids=sub-math",
+			token:      func(t *testing.T) string { return signAs(t, "assessment-service", "member-service", internalSchoolA) },
+			wantStatus: 401,
+		},
+		{
+			name:       "no ids gives an empty list without a query",
+			query:      "",
+			token:      func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus: 200,
+			wantIDs:    []string{},
+		},
+		{
+			name:       "blank ids give an empty list without a query",
+			query:      "?ids=,%20,",
+			token:      func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus: 200,
+			wantIDs:    []string{},
+		},
+		{
+			name:        "known ids of the token's school, unknown and other-school ids left out",
+			query:       "?ids=sub-math,sub-sci,sub-b,sub-missing,sub-math",
+			token:       func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus:  200,
+			wantIDs:     []string{"sub-math", "sub-sci"},
+			wantLookups: 1,
+		},
+		{
+			name:        "the school comes from the token",
+			query:       "?ids=sub-math,sub-b",
+			token:       func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolB) },
+			wantStatus:  200,
+			wantIDs:     []string{"sub-b"},
+			wantLookups: 1,
+		},
+		{
+			name:       "more than 100 ids",
+			query:      "?ids=" + strings.Join(manyIDs, ","),
+			token:      func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus: 400,
+		},
+		{
+			name:        "exactly 100 ids is allowed",
+			query:       "?ids=" + strings.Join(manyIDs[:100], ","),
+			token:       func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus:  200,
+			wantIDs:     []string{},
+			wantLookups: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockAcademicRepository()
+			seedInternalSubjects(repo)
+			app := setupInternalAcademicApp(t, repo)
+
+			req := httptest.NewRequest("GET", "/api/v1/internal/subjects"+tt.query, nil)
+			if token := tt.token(t); token != "" {
+				req.Header.Set(servicetoken.Header, token)
+			}
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
+			}
+			if repo.subjectLookups != tt.wantLookups {
+				t.Errorf("repository lookups = %d, want %d", repo.subjectLookups, tt.wantLookups)
+			}
+			if tt.wantStatus == 400 && !strings.Contains(string(body), "at most 100 subject ids") {
+				t.Errorf("400 body = %s, want the apperr message", body)
+			}
+			if tt.wantStatus != 200 {
+				return
+			}
+
+			var envelope struct {
+				Data []map[string]any `json:"data"`
+			}
+			if err := json.Unmarshal(body, &envelope); err != nil {
+				t.Fatalf("decode %s: %v", body, err)
+			}
+			if envelope.Data == nil {
+				t.Fatalf("data = null, want a list (body %s)", body)
+			}
+			var gotIDs []string
+			for _, item := range envelope.Data {
+				keys := make([]string, 0, len(item))
+				for k := range item {
+					keys = append(keys, k)
+				}
+				slices.Sort(keys)
+				if !slices.Equal(keys, []string{"code", "id", "name"}) {
+					t.Errorf("subject keys = %v, want exactly [code id name]", keys)
+				}
+				gotIDs = append(gotIDs, item["id"].(string))
+			}
+			slices.Sort(gotIDs)
+			if len(gotIDs) != len(tt.wantIDs) || (len(gotIDs) > 0 && !slices.Equal(gotIDs, tt.wantIDs)) {
+				t.Errorf("ids = %v, want %v", gotIDs, tt.wantIDs)
+			}
+		})
+	}
+}
+
+// The internal route is not on the user-token API: a school admin's request reaches no handler.
+func TestInternalSubjectLookup_NotOnUserRoutes(t *testing.T) {
+	repo := newMockAcademicRepository()
+	seedInternalSubjects(repo)
+	app := setupTestAcademicApp(repo)
+	resp, err := app.Test(httptest.NewRequest("GET", "/api/v1/internal/subjects?ids=sub-math", nil), -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 404 {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
+}

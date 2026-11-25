@@ -342,6 +342,8 @@ services:
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      # Verifies assessment-service's subject lookups on /api/v1/internal (pkg/servicetoken).
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080
       ZITADEL_HOST_HEADER: localhost

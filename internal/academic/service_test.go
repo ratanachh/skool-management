@@ -64,6 +64,8 @@ type mockAcademicRepository struct {
 	slots     map[string]*domain.TimetableSlot
 	plans     map[string]*domain.LessonPlan
 	materials map[string]*domain.StudyMaterial
+	// subjectLookups counts ListSubjectsByIDs calls.
+	subjectLookups int
 }
 
 func newMockAcademicRepository() *mockAcademicRepository {
@@ -291,6 +293,19 @@ func (m *mockAcademicRepository) ListSubjects(ctx context.Context, schoolID stri
 	var list []*domain.Subject
 	for _, s := range m.subjects {
 		if s.SchoolID == schoolID || schoolID == "" {
+			list = append(list, s)
+		}
+	}
+	return list, nil
+}
+
+func (m *mockAcademicRepository) ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.Subject, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.subjectLookups++
+	list := []*domain.Subject{}
+	for _, id := range ids {
+		if s, ok := m.subjects[id]; ok && s.SchoolID == schoolID {
 			list = append(list, s)
 		}
 	}
