@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strconv"
 	"strings"
@@ -163,6 +164,9 @@ func (h *PageHandler) AdminGenerateInvoices(c *fiber.Ctx) error {
 	}
 
 	classIDs, sectionID, err := h.generateTargets(ctx, token, input, structure)
+	if errors.Is(err, errFeeClassMismatch) {
+		return retry(i18n.T(lang, "finance.invoices.validation.feeClassMismatch"))
+	}
 	if err != nil {
 		return retry(generateFailureMessage(lang, "targets", err))
 	}
@@ -266,11 +270,25 @@ func parseInvoiceDate(raw string) (time.Time, bool) {
 	return parsed, true
 }
 
+// errFeeClassMismatch marks a class or section target outside a class-specific fee structure's
+// class (FU-W4-8, SEC-INC1-10-01). The finance service rejects it too, for every client.
+var errFeeClassMismatch = errors.New("fee structure applies to a different class")
+
+// feeStructureAppliesTo reports whether the fee structure may bill classID: a school-wide structure
+// bills any class, a class-specific one only its own.
+func feeStructureAppliesTo(structure *domain.FeeStructure, classID string) bool {
+	return structure.ClassID == "" || structure.ClassID == classID
+}
+
 // generateTargets resolves the classes to bill. The batch API needs a class_id, so "whole school" is
-// one call per class; a fee structure tied to one class bills only that class.
+// one call per class; a fee structure tied to one class bills only that class, and a class or
+// section target outside it is refused with errFeeClassMismatch.
 func (h *PageHandler) generateTargets(ctx context.Context, token string, input generateInput, structure *domain.FeeStructure) ([]string, string, error) {
 	switch input.target {
 	case "class":
+		if !feeStructureAppliesTo(structure, input.classID) {
+			return nil, "", errFeeClassMismatch
+		}
 		return []string{input.classID}, "", nil
 	case "section":
 		sections, err := h.client.ListSections(ctx, token)
@@ -279,6 +297,9 @@ func (h *PageHandler) generateTargets(ctx context.Context, token string, input g
 		}
 		for _, section := range sections {
 			if section.ID == input.sectionID {
+				if !feeStructureAppliesTo(structure, section.ClassID) {
+					return nil, "", errFeeClassMismatch
+				}
 				return []string{section.ClassID}, section.ID, nil
 			}
 		}

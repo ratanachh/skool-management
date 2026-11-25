@@ -62,6 +62,7 @@
 	"finance.invoices.validation.periodRequired": "Enter the billing period.",
 	"finance.invoices.validation.classRequired": "Select a class.",
 	"finance.invoices.validation.sectionRequired": "Select a section.",
+	"finance.invoices.validation.feeClassMismatch": "The selected fee structure is for another class. Choose its class or one of its sections.",
 	"finance.invoices.validation.invalidDate": "Enter dates as YYYY-MM-DD.",
 	"finance.invoices.validation.dueBeforeIssue": "The due date cannot be before the issue date."
 }
