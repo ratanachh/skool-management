@@ -51,6 +51,20 @@ func (q *qaSubjDynamicLookup) setName(id string, name string) {
 	q.catalog[id] = s
 }
 
+func requireSubjectName[T any](t *testing.T, label string, items []T, idAndName func(T) (string, string), subjectID string, wantName string) {
+	t.Helper()
+	for _, item := range items {
+		id, name := idAndName(item)
+		if id == subjectID {
+			if name != wantName {
+				t.Errorf("%s %s subject_name = %q, want %q", label, subjectID, name, wantName)
+			}
+			return
+		}
+	}
+	t.Fatalf("%s: %s item missing", label, subjectID)
+}
+
 // TestQA_Subj_PortalService_NoCacheOnRepeatedCalls checks C-03: homework, exam results and report
 // cards never cache subject names across requests.
 func TestQA_Subj_PortalService_NoCacheOnRepeatedCalls(t *testing.T) {
@@ -64,31 +78,29 @@ func TestQA_Subj_PortalService_NoCacheOnRepeatedCalls(t *testing.T) {
 	hwSvc := newPortalServiceWithLookup(newHomeworkFixtureRepo(t), lookup)
 	resSvc := newPortalServiceWithLookup(newSubjectResultsRepo(t), lookup)
 
+	homeworkIDAndName := func(it domain.PortalHomeworkItem) (string, string) {
+		return it.Assignment.SubjectID, it.Assignment.SubjectName
+	}
+	resultIDAndName := func(r *domain.ExamResult) (string, string) {
+		return r.SubjectID, r.SubjectName
+	}
+	cardSubjectIDAndName := func(s domain.SubjectScoreReport) (string, string) {
+		return s.SubjectID, s.SubjectName
+	}
+
 	// Homework: call 1 -> Mathematics, rename -> Applied Maths, call 2 -> Applied Maths.
 	items1, err := hwSvc.ListStudentHomework(context.Background(), examSchoolA, studentSectioned, classMine, hwSection, "")
 	if err != nil {
 		t.Fatalf("homework call 1: %v", err)
 	}
-	if items1[0].Assignment.SubjectName == "" {
-		t.Fatal("expected initial subject name on homework")
-	}
+	requireSubjectName(t, "homework call 1", items1, homeworkIDAndName, "sub-math", "Mathematics")
+
 	lookup.setName("sub-math", "Applied Maths")
 	items2, err := hwSvc.ListStudentHomework(context.Background(), examSchoolA, studentSectioned, classMine, hwSection, "")
 	if err != nil {
 		t.Fatalf("homework call 2: %v", err)
 	}
-	foundRenamed := false
-	for _, it := range items2 {
-		if it.Assignment.SubjectID == "sub-math" {
-			if it.Assignment.SubjectName != "Applied Maths" {
-				t.Errorf("homework subject_name = %q, want Applied Maths", it.Assignment.SubjectName)
-			}
-			foundRenamed = true
-		}
-	}
-	if !foundRenamed {
-		t.Fatal("sub-math homework item missing")
-	}
+	requireSubjectName(t, "homework call 2", items2, homeworkIDAndName, "sub-math", "Applied Maths")
 
 	// Exam results & report card: rename again and confirm immediate reflection.
 	lookup.setName("sub-math", "Calculus I")
@@ -96,18 +108,14 @@ func TestQA_Subj_PortalService_NoCacheOnRepeatedCalls(t *testing.T) {
 	if err != nil {
 		t.Fatalf("results: %v", err)
 	}
-	if results[0].SubjectName != "Calculus I" {
-		t.Errorf("result subject_name = %q, want Calculus I", results[0].SubjectName)
-	}
+	requireSubjectName(t, "results", results, resultIDAndName, "sub-math", "Calculus I")
 
 	lookup.setName("sub-math", "Calculus II")
 	card, err := resSvc.GetStudentReportCard(context.Background(), examSchoolA, examPublished, studentMine)
 	if err != nil {
 		t.Fatalf("report card: %v", err)
 	}
-	if card.Subjects[0].SubjectName != "Calculus II" {
-		t.Errorf("report card subject_name = %q, want Calculus II", card.Subjects[0].SubjectName)
-	}
+	requireSubjectName(t, "report card", card.Subjects, cardSubjectIDAndName, "sub-math", "Calculus II")
 	if lookup.calls != 4 {
 		t.Errorf("lookup calls = %d, want 4", lookup.calls)
 	}
