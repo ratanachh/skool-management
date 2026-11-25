@@ -82,7 +82,7 @@ func sec30AssessmentApp(t *testing.T, pool *pgxpool.Pool, dir *sec30MemberDir) (
 	outboxStore := outbox.NewStore()
 	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
 	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, attSvc)
+	portalSvc := service.NewPortalService(assessSvc, attSvc, nil)
 
 	srv := dir.server(t)
 	mc := memberclienttest.NewClient(srv.URL)
