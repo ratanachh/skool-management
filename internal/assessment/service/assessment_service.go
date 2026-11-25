@@ -219,7 +219,19 @@ func (s *AssessmentService) SubmitAssignment(ctx context.Context, schoolID strin
 	if err != nil {
 		return nil, err
 	}
+	sub, err := s.recordSubmission(ctx, schoolID, asgn, dto)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetSubmission(ctx, schoolID, sub.ID)
+}
 
+// recordSubmission writes dto as a submission to an assignment the caller has already loaded and
+// authorized, together with its outbox event, in one transaction. It returns the submission it
+// wrote; the repository upserts on (school_id, assignment_id, student_id), so on a resubmission
+// the stored row keeps its original ID.
+func (s *AssessmentService) recordSubmission(ctx context.Context, schoolID string, asgn *domain.Assignment, dto SubmitAssignmentDTO) (*domain.AssignmentSubmission, error) {
+	assignmentID := asgn.ID
 	now := time.Now()
 	status := domain.SubmissionStatusSubmitted
 	if now.After(asgn.DueDate) {
@@ -239,7 +251,7 @@ func (s *AssessmentService) SubmitAssignment(ctx context.Context, schoolID strin
 		UpdatedAt:         now,
 	}
 
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.SubmitAssignment(ctx, sub); err != nil {
 			return err
 		}
@@ -250,7 +262,7 @@ func (s *AssessmentService) SubmitAssignment(ctx context.Context, schoolID strin
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.GetSubmission(ctx, schoolID, sub.ID)
+	return sub, nil
 }
 
 func (s *AssessmentService) ListSubmissions(ctx context.Context, schoolID string, assignmentID string) ([]*domain.AssignmentSubmission, error) {

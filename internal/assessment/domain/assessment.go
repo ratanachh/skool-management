@@ -18,6 +18,7 @@ var (
 	ErrInvalidExamName        = apperr.New("exam name is required")
 	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
 	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
+	ErrEmptySubmission        = apperr.New("submission_text or submission_file_url is required")
 	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
 )
 
@@ -144,6 +145,16 @@ func (a *Assignment) IsPublished() bool {
 	return a != nil && a.Status == AssignmentStatusPublished
 }
 
+// IsVisibleToStudent reports whether a student enrolled in classID/sectionID sees the assignment
+// on the portal: it is PUBLISHED, set for that class, and either class-wide (no section) or set
+// for the student's own section. It is the same rule the homework list query applies.
+func (a *Assignment) IsVisibleToStudent(classID string, sectionID string) bool {
+	if !a.IsPublished() || classID == "" || a.ClassID != classID {
+		return false
+	}
+	return a.SectionID == "" || a.SectionID == sectionID
+}
+
 // PortalAssignment is the allow-listed view of an assignment on the Student & Parent Portal. It
 // omits school, class, section and teacher identifiers, the description, attachment and the
 // submission count, so new Assignment fields never reach a portal client. ID is kept because the
@@ -219,6 +230,37 @@ type AssignmentSubmission struct {
 	GradedAt          *time.Time       `json:"graded_at,omitempty"`
 	CreatedAt         time.Time        `json:"created_at"`
 	UpdatedAt         time.Time        `json:"updated_at"`
+}
+
+// PortalSubmission is the allow-listed view of the caller's own submission for one assignment on
+// the Student Portal. It omits the submission, school and student identifiers, the student name,
+// the grader and the assignment title, so new AssignmentSubmission fields never reach a portal
+// client. The submitted content is kept because it is the student's own work.
+type PortalSubmission struct {
+	AssignmentID      string           `json:"assignment_id"`
+	Status            SubmissionStatus `json:"status"`
+	SubmittedAt       time.Time        `json:"submitted_at"`
+	SubmissionText    string           `json:"submission_text,omitempty"`
+	SubmissionFileURL string           `json:"submission_file_url,omitempty"`
+	MarksObtained     *float64         `json:"marks_obtained,omitempty"`
+	MaxMarks          float64          `json:"max_marks,omitempty"`
+	Feedback          string           `json:"feedback,omitempty"`
+	GradedAt          *time.Time       `json:"graded_at,omitempty"`
+}
+
+// NewPortalSubmission copies the portal-visible fields of a submission.
+func NewPortalSubmission(sub *AssignmentSubmission) PortalSubmission {
+	return PortalSubmission{
+		AssignmentID:      sub.AssignmentID,
+		Status:            sub.Status,
+		SubmittedAt:       sub.SubmittedAt,
+		SubmissionText:    sub.SubmissionText,
+		SubmissionFileURL: sub.SubmissionFileURL,
+		MarksObtained:     sub.MarksObtained,
+		MaxMarks:          sub.MaxMarks,
+		Feedback:          sub.Feedback,
+		GradedAt:          sub.GradedAt,
+	}
 }
 
 // Exam represents a formal test evaluation term

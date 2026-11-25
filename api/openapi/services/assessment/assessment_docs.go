@@ -2080,7 +2080,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own submission, grading, and feedback for one assignment",
+                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.",
                 "produces": [
                     "application/json"
                 ],
@@ -2101,11 +2101,35 @@ const docTemplateassessment = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2132,7 +2156,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT uploads/submits completed coursework for an assignment",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). Returns the allow-listed submission view.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2165,11 +2189,29 @@ const docTemplateassessment = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2180,8 +2222,8 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
-                    "409": {
-                        "description": "Conflict",
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2488,6 +2530,38 @@ const docTemplateassessment = `{
                 },
                 "status": {
                     "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submitted_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalSubmission": {
+            "type": "object",
+            "properties": {
+                "assignment_id": {
+                    "type": "string"
+                },
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submission_file_url": {
+                    "type": "string"
+                },
+                "submission_text": {
+                    "type": "string"
                 },
                 "submitted_at": {
                     "type": "string"

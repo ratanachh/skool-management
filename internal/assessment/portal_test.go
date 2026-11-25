@@ -200,10 +200,11 @@ func TestPortalHTTPHandler_SubmitMyHomework_IgnoresSpoofedStudentID(t *testing.T
 		t.Fatalf("failed to seed assignment: %v", err)
 	}
 
-	byUser := map[string]memberclient.AuthorizedStudents{
-		"kc-user-student-1": {Role: "STUDENT", StudentIDs: []string{"std-1"}},
-	}
-	app := setupTestPortalApp(t, assessRepo, attendanceRepo, byUser)
+	members := newFakeMembers()
+	members.students[testAssessmentSchoolID+"/std-1"] = memberclient.Student{ID: "std-1", SchoolID: testAssessmentSchoolID, ClassID: "cls-g10"}
+	members.link(testAssessmentSchoolID, "kc-user-student-1", "STUDENT", "std-1")
+	srv := memberclienttest.NewServer(t, members.serve)
+	app := setupTestPortalAppWithMember(t, assessRepo, attendanceRepo, srv.URL)
 
 	// The caller (std-1) tries to submit homework claiming to be a DIFFERENT student in the payload;
 	// the handler must ignore the client-supplied student_id and force it to the resolved identity.

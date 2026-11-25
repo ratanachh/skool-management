@@ -19,7 +19,7 @@ func (r *PostgresAssessmentRepository) ListSubmissionsByStudent(ctx context.Cont
 			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
-		INNER JOIN assignments a ON sub.assignment_id = a.id
+		INNER JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
 		WHERE sub.school_id = $1 AND sub.student_id = $2
 		ORDER BY sub.submitted_at DESC
 	`
@@ -56,7 +56,7 @@ func (r *PostgresAssessmentRepository) GetSubmissionByStudent(ctx context.Contex
 			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
-		INNER JOIN assignments a ON sub.assignment_id = a.id
+		INNER JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
 		WHERE sub.school_id = $1 AND sub.assignment_id = $2 AND sub.student_id = $3
 	`
 	var s domain.AssignmentSubmission

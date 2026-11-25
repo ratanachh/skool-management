@@ -304,6 +304,16 @@ func (m *mockAssessmentRepository) DeleteAssignment(ctx context.Context, schoolI
 func (m *mockAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Like the Postgres upsert on (school_id, assignment_id, student_id): a resubmission
+	// replaces the stored row and keeps its original ID.
+	for id, existing := range m.submissions {
+		if existing.SchoolID == sub.SchoolID && existing.AssignmentID == sub.AssignmentID && existing.StudentID == sub.StudentID {
+			updated := *sub
+			updated.ID = id
+			m.submissions[id] = &updated
+			return nil
+		}
+	}
 	m.submissions[sub.ID] = sub
 	return nil
 }
