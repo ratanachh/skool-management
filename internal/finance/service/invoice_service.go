@@ -70,6 +70,9 @@ func (s *InvoiceService) GenerateBatchInvoices(ctx context.Context, schoolID str
 		if err != nil {
 			return nil, fmt.Errorf("fee structure %s: %w", id, err)
 		}
+		if !fs.AppliesToClass(dto.ClassID) {
+			return nil, fmt.Errorf("fee structure %s for class %s: %w", id, dto.ClassID, domain.ErrFeeStructureClassMismatch)
+		}
 		feeStructures = append(feeStructures, fs)
 	}
 

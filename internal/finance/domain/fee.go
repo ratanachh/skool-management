@@ -17,6 +17,8 @@ var (
 	ErrInvalidStudentDiscount  = apperr.New("student_id, type, and value are required")
 	ErrInvalidDiscountType     = apperr.New("invalid discount type: must be PERCENTAGE or FLAT")
 	ErrInvalidDiscountValue    = apperr.New("discount value must be greater than 0 (and <= 100 for PERCENTAGE)")
+	// ErrFeeStructureClassMismatch rejects billing a class with a fee structure tied to another class.
+	ErrFeeStructureClassMismatch = apperr.New("fee structure applies to a different class than the one being billed")
 )
 
 // FeeHeadType categorizes what a fee is charged for
@@ -103,6 +105,12 @@ type FeeStructure struct {
 	IsActive  bool      `json:"is_active"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// AppliesToClass reports whether the fee structure may bill the given class: a school-wide
+// structure (no class) applies to every class, a class-specific one only to its own class.
+func (f *FeeStructure) AppliesToClass(classID string) bool {
+	return f.ClassID == "" || f.ClassID == classID
 }
 
 func (f *FeeStructure) Validate() error {

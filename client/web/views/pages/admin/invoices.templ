@@ -204,6 +204,7 @@ templ Invoices(page layouts.AdminContext, data InvoicesData) {
 				openGenerate: false,
 				step: 'form',
 				target: 'school',
+				feeClass: '',
 				pending: false,
 				confirmText: '',
 				startGenerate() {
@@ -211,6 +212,17 @@ templ Invoices(page layouts.AdminContext, data InvoicesData) {
 					this.step = 'form';
 					this.pending = false;
 					this.openGenerate = true;
+				},
+				offersClass(option) {
+					return this.feeClass === '' || option.dataset.classId === this.feeClass;
+				},
+				pickFee(select) {
+					const picked = select.selectedOptions[0];
+					this.feeClass = (picked && picked.dataset.classId) || '';
+					[this.$refs.genClass, this.$refs.genSection].forEach((target) => {
+						const chosen = target.selectedOptions[0];
+						if (chosen && chosen.value && !this.offersClass(chosen)) { target.value = ''; }
+					});
 				},
 				targetText() {
 					if (this.target === 'class') { return this.$refs.genClass.selectedOptions[0].text; }
@@ -448,10 +460,10 @@ templ generateInvoicesModal(lang string, data InvoicesData) {
 				<div x-show="step === 'form'" class="space-y-4">
 					<div>
 						<label for="gen-fee" class={ labelClass }>{ i18n.T(lang, "finance.invoices.generate.feeStructure") }</label>
-						<select id="gen-fee" name="fee_structure_id" x-ref="genFee" required class={ inputClass }>
+						<select id="gen-fee" name="fee_structure_id" x-ref="genFee" required class={ inputClass } @change="pickFee($event.target)">
 							<option value="">{ i18n.T(lang, "finance.invoices.generate.selectFeeStructure") }</option>
 							for _, fs := range data.FeeStructures {
-								<option value={ fs.ID }>{ feeStructureOption(lang, fs, data.Currency) }</option>
+								<option value={ fs.ID } data-class-id={ fs.ClassID }>{ feeStructureOption(lang, fs, data.Currency) }</option>
 							}
 						</select>
 					</div>
@@ -477,7 +489,7 @@ templ generateInvoicesModal(lang string, data InvoicesData) {
 						<select id="gen-class" name="class_id" x-ref="genClass" :required="target === 'class'" :disabled="target !== 'class'" class={ inputClass }>
 							<option value="">{ i18n.T(lang, "finance.invoices.generate.selectClass") }</option>
 							for _, class := range data.Classes {
-								<option value={ class.ID }>{ class.Name }</option>
+								<option value={ class.ID } data-class-id={ class.ID } :hidden="!offersClass($el)" :disabled="!offersClass($el)">{ class.Name }</option>
 							}
 						</select>
 					</div>
@@ -486,7 +498,7 @@ templ generateInvoicesModal(lang string, data InvoicesData) {
 						<select id="gen-section" name="section_id" x-ref="genSection" :required="target === 'section'" :disabled="target !== 'section'" class={ inputClass }>
 							<option value="">{ i18n.T(lang, "finance.invoices.generate.selectSection") }</option>
 							for _, section := range data.Sections {
-								<option value={ section.ID }>{ sectionOptionName(section, data.Classes) }</option>
+								<option value={ section.ID } data-class-id={ section.ClassID } :hidden="!offersClass($el)" :disabled="!offersClass($el)">{ sectionOptionName(section, data.Classes) }</option>
 							}
 						</select>
 					</div>

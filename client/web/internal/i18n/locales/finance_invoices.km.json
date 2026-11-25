@@ -62,6 +62,7 @@
 	"finance.invoices.validation.periodRequired": "សូមបញ្ចូលរយៈពេលចេញវិក្កយបត្រ។",
 	"finance.invoices.validation.classRequired": "សូមជ្រើសរើសថ្នាក់។",
 	"finance.invoices.validation.sectionRequired": "សូមជ្រើសរើសផ្នែក។",
+	"finance.invoices.validation.feeClassMismatch": "រចនាសម្ព័ន្ធថ្លៃសិក្សាដែលបានជ្រើសរើសសម្រាប់ថ្នាក់ផ្សេង។ សូមជ្រើសរើសថ្នាក់ ឬផ្នែករបស់វា។",
 	"finance.invoices.validation.invalidDate": "សូមបញ្ចូលកាលបរិច្ឆេទជាទម្រង់ YYYY-MM-DD។",
 	"finance.invoices.validation.dueBeforeIssue": "ថ្ងៃផុតកំណត់មិនអាចមុនថ្ងៃចេញបានទេ។"
 }
