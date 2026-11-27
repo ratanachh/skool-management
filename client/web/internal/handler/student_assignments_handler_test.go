@@ -289,6 +289,54 @@ func TestStudentAssignmentDetail_SubmittedNotGraded(t *testing.T) {
 	assertNotContains(t, body, "Not submitted yet", "Teacher feedback")
 }
 
+// FU-W7-1: a row that is not GRADED may still carry an older grade from the backend. The page
+// must show neither that mark nor that feedback next to work the teacher has not graded.
+func TestStudentAssignmentDetail_StaleMarksHiddenUnlessGraded(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     string
+		wantStatus string
+		wantMark   bool
+	}{
+		{name: "submitted with stale grade", status: "SUBMITTED", wantStatus: "Submitted"},
+		{name: "late with stale grade", status: "LATE", wantStatus: "Late"},
+		{name: "graded shows the grade", status: "GRADED", wantStatus: "Graded", wantMark: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newStudentAssignmentsGateway()
+			studentAssignmentsSeed(gw)
+			gw.submissions["hw-graded"] = &domain.PortalSubmission{
+				ID: "sub-1", AssignmentID: "hw-graded", Status: tt.status,
+				SubmittedAt:   time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC),
+				MarksObtained: studentAssignmentsFloat(17.5), MaxMarks: 20,
+				Feedback: "Clear labels, check the nucleus.",
+			}
+			app := studentAssignmentsApp(t, gw)
+
+			status, body := getAs(t, app, "student", "/student/assignments/hw-graded")
+			if status != http.StatusOK {
+				t.Fatalf("expected 200, got %d", status)
+			}
+			if !strings.Contains(body, tt.wantStatus) {
+				t.Errorf("detail must contain status %q", tt.wantStatus)
+			}
+			if tt.wantMark {
+				for _, want := range []string{"17.5 / 20", "Clear labels, check the nucleus."} {
+					if !strings.Contains(body, want) {
+						t.Errorf("graded detail must contain %q", want)
+					}
+				}
+				return
+			}
+			if !strings.Contains(body, "Not graded yet") {
+				t.Errorf("ungraded detail must say %q", "Not graded yet")
+			}
+			assertNotContains(t, body, "17.5", "Clear labels, check the nucleus.", "Teacher feedback")
+		})
+	}
+}
+
 func TestStudentAssignmentDetail_NotSubmittedYet(t *testing.T) {
 	tests := []struct {
 		name        string

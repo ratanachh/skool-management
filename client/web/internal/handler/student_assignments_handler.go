@@ -237,11 +237,16 @@ func buildSubmissionView(sub *domain.PortalSubmission) *student.SubmissionView {
 	view := &student.SubmissionView{
 		StatusKey:  key,
 		StatusTone: tone,
-		Feedback:   sub.Feedback,
 	}
 	if !sub.SubmittedAt.IsZero() {
 		view.SubmittedAt = sub.SubmittedAt.Format(assignmentDateTimeLayout)
 	}
+	// A mark and feedback belong to the graded work only. A row that is not GRADED may still carry
+	// an older grade (FU-W7-1), so it is never shown next to work the teacher has not graded.
+	if sub.Status != submissionStatusGraded {
+		return view
+	}
+	view.Feedback = sub.Feedback
 	if sub.MarksObtained != nil {
 		view.Marks = formatMark(*sub.MarksObtained)
 		if sub.MaxMarks > 0 {
