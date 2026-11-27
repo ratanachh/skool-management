@@ -21,8 +21,8 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// qa40Env is one PostgreSQL-backed portal stack for the post-merge QA of PR #40.
-type qa40Env struct {
+// scopeEnv is one PostgreSQL-backed Student Portal stack for submission-scoping tests.
+type scopeEnv struct {
 	pool      *pgxpool.Pool
 	repo      *infrastructure.PostgresAssessmentRepository
 	assessSvc *service.AssessmentService
@@ -30,15 +30,15 @@ type qa40Env struct {
 }
 
 const (
-	qa40School  = "qa40-school-a"
-	qa40Class10 = "qa40-cls-10"
-	qa40Class11 = "qa40-cls-11"
-	qa40Sec     = "qa40-sec-a"
-	qa40Student = "qa40-std-1"
-	qa40User    = "qa40-kc-std-1"
+	scopeSchool  = "scope-school-a"
+	scopeClass10 = "scope-cls-10"
+	scopeClass11 = "scope-cls-11"
+	scopeSection = "scope-sec-a"
+	scopeStudent = "scope-std-1"
+	scopeUser    = "scope-kc-std-1"
 )
 
-func qa40NewEnv(t *testing.T, lookup service.SubjectLookup) *qa40Env {
+func newScopeEnv(t *testing.T, lookup service.SubjectLookup) *scopeEnv {
 	t.Helper()
 	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
 	t.Cleanup(cleanup)
@@ -55,8 +55,8 @@ func qa40NewEnv(t *testing.T, lookup service.SubjectLookup) *qa40Env {
 	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), lookup)
 
 	members := newFakeMembers()
-	members.students[qa40School+"/"+qa40Student] = memberclient.Student{ID: qa40Student, SchoolID: qa40School, ClassID: qa40Class10, SectionID: qa40Sec}
-	members.link(qa40School, qa40User, "STUDENT", qa40Student)
+	members.students[scopeSchool+"/"+scopeStudent] = memberclient.Student{ID: scopeStudent, SchoolID: scopeSchool, ClassID: scopeClass10, SectionID: scopeSection}
+	members.link(scopeSchool, scopeUser, "STUDENT", scopeStudent)
 	srv := memberclienttest.NewServer(t, members.serve)
 
 	app := fiber.New()
@@ -67,14 +67,14 @@ func qa40NewEnv(t *testing.T, lookup service.SubjectLookup) *qa40Env {
 		return c.Next()
 	})
 	handler.NewPortalHTTPHandler(assessSvc, portalSvc, memberclienttest.NewClient(srv.URL)).RegisterRoutes(app.Group("/api/v1"))
-	return &qa40Env{pool: pool, repo: repo, assessSvc: assessSvc, app: app}
+	return &scopeEnv{pool: pool, repo: repo, assessSvc: assessSvc, app: app}
 }
 
-func (e *qa40Env) seed(t *testing.T, id string, classID string, subjectID string, status domain.AssignmentStatus) {
+func (e *scopeEnv) seed(t *testing.T, id string, classID string, subjectID string, status domain.AssignmentStatus) {
 	t.Helper()
 	due := time.Now().UTC().Add(48 * time.Hour)
 	a := &domain.Assignment{
-		ID: id, SchoolID: qa40School, ClassID: classID, SubjectID: subjectID,
+		ID: id, SchoolID: scopeSchool, ClassID: classID, SubjectID: subjectID,
 		TeacherID: "stf-1", Title: "Title " + id, DueDate: due, MaxMarks: 20, Status: status,
 		CreatedAt: due, UpdatedAt: due,
 	}
@@ -83,19 +83,19 @@ func (e *qa40Env) seed(t *testing.T, id string, classID string, subjectID string
 	}
 }
 
-func (e *qa40Env) rows(t *testing.T) int {
+func (e *scopeEnv) rows(t *testing.T) int {
 	t.Helper()
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM assignment_submissions WHERE school_id = $1`, qa40School).Scan(&n); err != nil {
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM assignment_submissions WHERE school_id = $1`, scopeSchool).Scan(&n); err != nil {
 		t.Fatalf("count submissions: %v", err)
 	}
 	return n
 }
 
-// qa40Homework returns the student's homework list keyed by assignment ID.
-func (e *qa40Env) homework(t *testing.T) map[string]domain.PortalHomeworkItem {
+// homework returns the student's homework list keyed by assignment ID.
+func (e *scopeEnv) homework(t *testing.T) map[string]domain.PortalHomeworkItem {
 	t.Helper()
-	got := doSubmissionRequest(t, e.app, submissionReq{method: http.MethodGet, path: "/api/v1/student/homework", user: qa40User, tenant: qa40School})
+	got := doSubmissionRequest(t, e.app, submissionReq{method: http.MethodGet, path: "/api/v1/student/homework", user: scopeUser, tenant: scopeSchool})
 	if got.status != http.StatusOK {
 		t.Fatalf("GET /student/homework = %d, want 200; body %s", got.status, got.body)
 	}
@@ -110,10 +110,10 @@ func (e *qa40Env) homework(t *testing.T) map[string]domain.PortalHomeworkItem {
 	return out
 }
 
-// TestQA40_MergedPortal_SubjectNamesAndSubmissionScoping checks the #38/#40 conflict resolution on
+// TestPortalSubmission_MergedSubjectNamesAndScoping checks the #38/#40 conflict resolution on
 // develop: subject names (#38) and submission scoping (#40) both hold in one flow, with the subject
 // lookup working and failing.
-func TestQA40_MergedPortal_SubjectNamesAndSubmissionScoping(t *testing.T) {
+func TestPortalSubmission_MergedSubjectNamesAndScoping(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
@@ -127,14 +127,14 @@ func TestQA40_MergedPortal_SubjectNamesAndSubmissionScoping(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			e := qa40NewEnv(t, tt.lookup)
-			e.seed(t, "qa40-own", qa40Class10, "sub-math", domain.AssignmentStatusPublished)
-			e.seed(t, "qa40-other", qa40Class11, "sub-math", domain.AssignmentStatusPublished)
-			e.seed(t, "qa40-draft", qa40Class10, "sub-math", domain.AssignmentStatusDraft)
+			e := newScopeEnv(t, tt.lookup)
+			e.seed(t, "scope-own", scopeClass10, "sub-math", domain.AssignmentStatusPublished)
+			e.seed(t, "scope-other", scopeClass11, "sub-math", domain.AssignmentStatusPublished)
+			e.seed(t, "scope-draft", scopeClass10, "sub-math", domain.AssignmentStatusDraft)
 
-			body := `{"submission_text":"qa40 answer"}`
-			for id, want := range map[string]int{"qa40-own": 201, "qa40-other": 404, "qa40-draft": 404} {
-				got := doSubmissionRequest(t, e.app, submissionReq{method: http.MethodPost, path: submitPath(id), user: qa40User, tenant: qa40School, body: body})
+			body := `{"submission_text":"scope answer"}`
+			for id, want := range map[string]int{"scope-own": 201, "scope-other": 404, "scope-draft": 404} {
+				got := doSubmissionRequest(t, e.app, submissionReq{method: http.MethodPost, path: submitPath(id), user: scopeUser, tenant: scopeSchool, body: body})
 				if got.status != want {
 					t.Errorf("POST %s = %d, want %d; body %s", id, got.status, want, got.body)
 				}
@@ -147,7 +147,7 @@ func TestQA40_MergedPortal_SubjectNamesAndSubmissionScoping(t *testing.T) {
 			if len(items) != 1 {
 				t.Fatalf("homework items = %d, want 1 (own PUBLISHED only): %v", len(items), items)
 			}
-			own, ok := items["qa40-own"]
+			own, ok := items["scope-own"]
 			if !ok {
 				t.Fatalf("own assignment missing from homework list: %v", items)
 			}
@@ -161,29 +161,29 @@ func TestQA40_MergedPortal_SubjectNamesAndSubmissionScoping(t *testing.T) {
 	}
 }
 
-// TestQA40_StaffSubmitPathUnchanged checks that #40 did not narrow the staff SubmitAssignment path:
+// TestAssessmentService_StaffSubmitPathUnchanged checks that #40 did not narrow the staff SubmitAssignment path:
 // it still records a submission for any assignment of the school, whatever its class or status,
 // and still rejects an assignment of another school.
-func TestQA40_StaffSubmitPathUnchanged(t *testing.T) {
+func TestAssessmentService_StaffSubmitPathUnchanged(t *testing.T) {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
-	e := qa40NewEnv(t, nil)
-	e.seed(t, "qa40-staff-other-class", qa40Class11, "sub-math", domain.AssignmentStatusPublished)
-	e.seed(t, "qa40-staff-draft", qa40Class10, "sub-math", domain.AssignmentStatusDraft)
+	e := newScopeEnv(t, nil)
+	e.seed(t, "scope-staff-other-class", scopeClass11, "sub-math", domain.AssignmentStatusPublished)
+	e.seed(t, "scope-staff-draft", scopeClass10, "sub-math", domain.AssignmentStatusDraft)
 	ctx := context.Background()
 
-	for _, id := range []string{"qa40-staff-other-class", "qa40-staff-draft"} {
-		sub, err := e.assessSvc.SubmitAssignment(ctx, qa40School, id, service.SubmitAssignmentDTO{StudentID: "qa40-std-x", SubmissionText: "staff entered"})
+	for _, id := range []string{"scope-staff-other-class", "scope-staff-draft"} {
+		sub, err := e.assessSvc.SubmitAssignment(ctx, scopeSchool, id, service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "staff entered"})
 		if err != nil {
 			t.Errorf("staff SubmitAssignment(%s) error = %v, want nil", id, err)
 			continue
 		}
-		if sub.AssignmentID != id || sub.StudentID != "qa40-std-x" {
+		if sub.AssignmentID != id || sub.StudentID != "scope-std-x" {
 			t.Errorf("staff SubmitAssignment(%s) = %+v", id, sub)
 		}
 	}
-	if _, err := e.assessSvc.SubmitAssignment(ctx, "qa40-school-b", "qa40-staff-draft", service.SubmitAssignmentDTO{StudentID: "qa40-std-x", SubmissionText: "x"}); !errors.Is(err, domain.ErrAssignmentNotFound) {
+	if _, err := e.assessSvc.SubmitAssignment(ctx, "scope-school-b", "scope-staff-draft", service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "x"}); !errors.Is(err, domain.ErrAssignmentNotFound) {
 		t.Errorf("cross-school staff SubmitAssignment error = %v, want ErrAssignmentNotFound", err)
 	}
 }
