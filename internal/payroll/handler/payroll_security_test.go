@@ -27,7 +27,7 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-func sec30PayrollCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role string) (int, []byte) {
+func payrollCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role string) (int, []byte) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	if tenantID != "" {
@@ -48,10 +48,10 @@ func sec30PayrollCall(t *testing.T, app *fiber.App, method, path, tenantID, user
 	return resp.StatusCode, raw
 }
 
-// TestPayrollSecurity_C01_C05_WithTestcontainers verifies C-01 (tenant isolation on payroll admin
+// TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers verifies C-01 (tenant isolation on payroll admin
 // and self-service routes) and C-05 (staff payslips only list/return APPROVED or PAID runs; DRAFT,
 // PENDING_APPROVAL, and CANCELLED runs are excluded and return 404) against real PostgreSQL.
-func TestPayrollSecurity_C01_C05_WithTestcontainers(t *testing.T) {
+func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -170,7 +170,7 @@ func TestPayrollSecurity_C01_C05_WithTestcontainers(t *testing.T) {
 	_, slipsApprovedB := makeRunWithStatus(schoolB, "2026-04 Approved B", time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), domain.PayrollRunStatusApproved)
 
 	t.Run("C-05 GET /staff/payslips lists only APPROVED and PAID runs for caller", func(t *testing.T) {
-		st, raw := sec30PayrollCall(t, app, http.MethodGet, "/api/v1/staff/payslips", schoolA, staffA1.UserID, "TEACHER")
+		st, raw := payrollCall(t, app, http.MethodGet, "/api/v1/staff/payslips", schoolA, staffA1.UserID, "TEACHER")
 		if st != http.StatusOK {
 			t.Fatalf("status = %d (%s)", st, raw)
 		}
@@ -208,7 +208,7 @@ func TestPayrollSecurity_C01_C05_WithTestcontainers(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				st, raw := sec30PayrollCall(t, app, http.MethodGet, "/api/v1/staff/payslips/"+tc.slipID, tc.tenantID, tc.userID, "TEACHER")
+				st, raw := payrollCall(t, app, http.MethodGet, "/api/v1/staff/payslips/"+tc.slipID, tc.tenantID, tc.userID, "TEACHER")
 				if st != tc.want {
 					t.Errorf("%s: status = %d, want %d (body=%s)", tc.name, st, tc.want, raw)
 				}
@@ -223,15 +223,15 @@ func TestPayrollSecurity_C01_C05_WithTestcontainers(t *testing.T) {
 			"/api/v1/payslips/" + slipsApprovedA[staffA1.ID].ID,
 			"/api/v1/salary-structures/" + ssA1.ID,
 		} {
-			st, raw := sec30PayrollCall(t, app, http.MethodGet, p, schoolB, "usr-admin-b", "SCHOOL_ADMIN")
+			st, raw := payrollCall(t, app, http.MethodGet, p, schoolB, "usr-admin-b", "SCHOOL_ADMIN")
 			if st != http.StatusNotFound {
 				t.Errorf("admin B GET %s status = %d, want 404 (%s)", p, st, raw)
 			}
 		}
-		if st, raw := sec30PayrollCall(t, app, http.MethodGet, "/api/v1/payroll-runs", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), runApprovedA.ID) {
+		if st, raw := payrollCall(t, app, http.MethodGet, "/api/v1/payroll-runs", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), runApprovedA.ID) {
 			t.Errorf("admin B GET /payroll-runs leaked A: %d %s", st, raw)
 		}
-		if st, raw := sec30PayrollCall(t, app, http.MethodGet, "/api/v1/salary-structures", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), ssA1.ID) {
+		if st, raw := payrollCall(t, app, http.MethodGet, "/api/v1/salary-structures", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), ssA1.ID) {
 			t.Errorf("admin B GET /salary-structures leaked A: %d %s", st, raw)
 		}
 	})
@@ -239,7 +239,7 @@ func TestPayrollSecurity_C01_C05_WithTestcontainers(t *testing.T) {
 	t.Run("PARENT and STUDENT receive 403 on all payroll and payslip routes", func(t *testing.T) {
 		for _, role := range []string{"PARENT", "STUDENT"} {
 			for _, p := range []string{"/api/v1/staff/payslips", "/api/v1/payroll-runs", "/api/v1/salary-structures"} {
-				st, _ := sec30PayrollCall(t, app, http.MethodGet, p, schoolA, "usr-"+strings.ToLower(role), role)
+				st, _ := payrollCall(t, app, http.MethodGet, p, schoolA, "usr-"+strings.ToLower(role), role)
 				if st != http.StatusForbidden {
 					t.Errorf("%s GET %s status = %d, want 403", role, p, st)
 				}

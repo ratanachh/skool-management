@@ -30,81 +30,81 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-type sec30MockIDP struct {
+type mockIDP struct {
 	mu      sync.Mutex
 	created []string
 }
 
-func (m *sec30MockIDP) LoginDirectGrant(context.Context, string, string) (*iamclaims.TokenResponse, error) {
+func (m *mockIDP) LoginDirectGrant(context.Context, string, string) (*iamclaims.TokenResponse, error) {
 	return nil, errors.New("unused")
 }
-func (m *sec30MockIDP) RefreshToken(context.Context, string) (*iamclaims.TokenResponse, error) {
+func (m *mockIDP) RefreshToken(context.Context, string) (*iamclaims.TokenResponse, error) {
 	return nil, errors.New("unused")
 }
-func (m *sec30MockIDP) EnsureUser(_ context.Context, username, _, _, _, _, _ string, _ map[string]any) (string, error) {
+func (m *mockIDP) EnsureUser(_ context.Context, username, _, _, _, _, _ string, _ map[string]any) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.created = append(m.created, username)
 	return "ext-" + username, nil
 }
-func (m *sec30MockIDP) ListUsers(context.Context) ([]map[string]any, error) { return nil, nil }
-func (m *sec30MockIDP) GetUserMetadata(context.Context, string) (map[string]string, error) {
+func (m *mockIDP) ListUsers(context.Context) ([]map[string]any, error) { return nil, nil }
+func (m *mockIDP) GetUserMetadata(context.Context, string) (map[string]string, error) {
 	return map[string]string{}, nil
 }
-func (m *sec30MockIDP) SetCustomPermissions(context.Context, string, []string) error { return nil }
-func (m *sec30MockIDP) GetUser(context.Context, string) (map[string]any, error)      { return nil, nil }
-func (m *sec30MockIDP) RequestPasswordReset(context.Context, string, string) error {
+func (m *mockIDP) SetCustomPermissions(context.Context, string, []string) error { return nil }
+func (m *mockIDP) GetUser(context.Context, string) (map[string]any, error)      { return nil, nil }
+func (m *mockIDP) RequestPasswordReset(context.Context, string, string) error {
 	return nil
 }
-func (m *sec30MockIDP) SetPasswordWithCode(context.Context, string, string, string) error {
+func (m *mockIDP) SetPasswordWithCode(context.Context, string, string, string) error {
 	return nil
 }
-func (m *sec30MockIDP) ChangePassword(context.Context, string, string, string) error { return nil }
-func (m *sec30MockIDP) HasTOTP(context.Context, string) (bool, error)                { return false, nil }
-func (m *sec30MockIDP) RegisterTOTP(context.Context, string) (string, string, error) {
+func (m *mockIDP) ChangePassword(context.Context, string, string, string) error { return nil }
+func (m *mockIDP) HasTOTP(context.Context, string) (bool, error)                { return false, nil }
+func (m *mockIDP) RegisterTOTP(context.Context, string) (string, string, error) {
 	return "", "", nil
 }
-func (m *sec30MockIDP) VerifyTOTPRegistration(context.Context, string, string) error { return nil }
-func (m *sec30MockIDP) CheckTOTP(context.Context, string, string) error              { return nil }
-func (m *sec30MockIDP) RemoveTOTP(context.Context, string) error                     { return nil }
+func (m *mockIDP) VerifyTOTPRegistration(context.Context, string, string) error { return nil }
+func (m *mockIDP) CheckTOTP(context.Context, string, string) error              { return nil }
+func (m *mockIDP) RemoveTOTP(context.Context, string) error                     { return nil }
 
-type sec30TokenVerifier struct{}
+type stubTokenVerifier struct{}
 
-func (sec30TokenVerifier) Verify(context.Context, string) (*iamclaims.TokenClaims, error) {
+func (stubTokenVerifier) Verify(context.Context, string) (*iamclaims.TokenClaims, error) {
 	return nil, errors.New("unused")
 }
 
-type sec30Policies struct{}
+type stubPolicies struct{}
 
-func (sec30Policies) GetPolicies(context.Context, string) (*tenantclient.Policies, error) {
+func (stubPolicies) GetPolicies(context.Context, string) (*tenantclient.Policies, error) {
 	return &tenantclient.Policies{ParentSelfRegistration: true}, nil
 }
 
-type sec30Guardians struct{}
+type stubGuardians struct{}
 
-func (sec30Guardians) VerifyGuardianClaim(_ context.Context, schoolID, admission, birth, email string) (string, bool, error) {
+func (stubGuardians) VerifyGuardianClaim(_ context.Context, schoolID, admission, birth, email string) (string, bool, error) {
 	if schoolID == "school-a-sec30" && admission == "ADM-2026-01" && birth == "2014-03-09" && email == "guardian@alpha.edu" {
 		return "std-a1", true, nil
 	}
 	return "", false, nil
 }
-func (sec30Guardians) LinkGuardianUser(context.Context, string, string, string, string, string, string) error {
+func (stubGuardians) LinkGuardianUser(context.Context, string, string, string, string, string, string) error {
 	return nil
 }
 
-type sec30Mailer struct {
+type recordingMailer struct {
 	sent chan mailer.Message
 }
 
-func (m *sec30Mailer) SendForTenant(_ context.Context, _ string, msg mailer.Message) error {
+func (m *recordingMailer) SendForTenant(_ context.Context, _ string, msg mailer.Message) error {
 	m.sent <- msg
 	return nil
 }
 
-// TestAuthSecurity_C13_C01_WithTestcontainers verifies C-13 (parent self-registration rejects wrong
+// TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers verifies C-13 (parent self-registration rejects wrong
 // admission number, DOB, or email with a uniform response and sends no link) and C-01 (cross-tenant
 // audit log and custom-permission isolation) against real PostgreSQL.
-func TestAuthSecurity_C13_C01_WithTestcontainers(t *testing.T) {
+func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, authMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -119,10 +119,10 @@ func TestAuthSecurity_C13_C01_WithTestcontainers(t *testing.T) {
 	}
 
 	cfg := &config.Config{Auth: config.AuthConfig{SealingKey: "sec30-parent-reg-sealing-key-12345"}}
-	idp := &sec30MockIDP{}
-	svc := service.NewAuthServiceWithClient(cfg, idp, sec30TokenVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
-	mail := &sec30Mailer{sent: make(chan mailer.Message, 8)}
-	svc.UseAccessPolicies(sec30Policies{}, sec30Guardians{}, mail)
+	idp := &mockIDP{}
+	svc := service.NewAuthServiceWithClient(cfg, idp, stubTokenVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
+	mail := &recordingMailer{sent: make(chan mailer.Message, 8)}
+	svc.UseAccessPolicies(stubPolicies{}, stubGuardians{}, mail)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {

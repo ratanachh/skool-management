@@ -29,18 +29,18 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-var sec30PortalInvoiceKeys = []string{
+var portalInvoiceKeys = []string{
 	"amount_due", "amount_paid", "discount_total", "due_date", "id", "issue_date",
 	"late_fine_total", "line_items", "period_label", "status", "sub_total", "total_amount",
 }
 
-type sec30FinMemberDir struct {
+type fakeMemberDirectory struct {
 	mu       sync.RWMutex
 	auth     map[string]memberclient.AuthorizedStudents
 	students map[string][]memberclient.Student
 }
 
-func (d *sec30FinMemberDir) server(t *testing.T) *httptest.Server {
+func (d *fakeMemberDirectory) server(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
 		schoolID := memberclienttest.TenantID(r)
@@ -67,7 +67,7 @@ func (d *sec30FinMemberDir) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func sec30FinanceApp(t *testing.T, pool *pgxpool.Pool, dir *sec30FinMemberDir) (*fiber.App, *service.FeeService, *service.InvoiceService) {
+func newFinanceSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberDirectory) (*fiber.App, *service.FeeService, *service.InvoiceService) {
 	t.Helper()
 	repo, err := infrastructure.NewPostgresFinanceRepository(pool)
 	if err != nil {
@@ -100,7 +100,7 @@ func sec30FinanceApp(t *testing.T, pool *pgxpool.Pool, dir *sec30FinMemberDir) (
 	return app, feeSvc, invSvc
 }
 
-func sec30FinCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role string) (int, []byte) {
+func financeCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role string) (int, []byte) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
 	if tenantID != "" {
@@ -121,10 +121,10 @@ func sec30FinCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, 
 	return resp.StatusCode, raw
 }
 
-// TestFinanceSecurity_C01_C02_C14_WithTestcontainers verifies C-01 (tenant isolation),
+// TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers verifies C-01 (tenant isolation),
 // C-02 (cross-family matrix across student & parent invoice routes), and C-14 (portal invoice
 // allow-list strips guardian_name/phone/email from real PostgreSQL rows).
-func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
+func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, financeMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -136,7 +136,7 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 		stdA2   = "std-a2"
 		stdB1   = "std-b1"
 	)
-	dir := &sec30FinMemberDir{
+	dir := &fakeMemberDirectory{
 		auth: map[string]memberclient.AuthorizedStudents{
 			schoolA + "::usr-par-a1": {Role: "PARENT", StudentIDs: []string{stdA1}},
 			schoolA + "::usr-par-a2": {Role: "PARENT", StudentIDs: []string{stdA2}},
@@ -156,7 +156,7 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 		},
 	}
 
-	app, feeSvc, invSvc := sec30FinanceApp(t, pool, dir)
+	app, feeSvc, invSvc := newFinanceSecurityApp(t, pool, dir)
 
 	fsA, err := feeSvc.CreateFeeStructure(ctx, schoolA, service.CreateFeeStructureDTO{
 		AcademicYearID: "ay-2026", Name: "Tuition A", FeeHeadType: domain.FeeHeadTuition, Amount: 250, Cycle: domain.FeeCycleTermly,
@@ -195,19 +195,19 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 	invB1 := resB.Created[0]
 
 	t.Run("C-01 cross-tenant isolation on admin and portal finance routes", func(t *testing.T) {
-		if st, raw := sec30FinCall(t, app, http.MethodGet, "/api/v1/invoices/"+invA1.ID, schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusNotFound {
+		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/invoices/"+invA1.ID, schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusNotFound {
 			t.Errorf("admin B GET invoice A1 status = %d, want 404 (%s)", st, raw)
 		}
-		if st, raw := sec30FinCall(t, app, http.MethodGet, "/api/v1/fee-structures/"+fsA.ID, schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusNotFound {
+		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/fee-structures/"+fsA.ID, schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusNotFound {
 			t.Errorf("admin B GET fee structure A status = %d, want 404 (%s)", st, raw)
 		}
-		if st, raw := sec30FinCall(t, app, http.MethodGet, "/api/v1/invoices", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), invA1.ID) {
+		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/invoices", schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusOK || strings.Contains(string(raw), invA1.ID) {
 			t.Errorf("admin B list invoices leaked A1: %d %s", st, raw)
 		}
-		if st, raw := sec30FinCall(t, app, http.MethodGet, "/api/v1/student/invoices", schoolB, "usr-std-b1", "STUDENT"); st != http.StatusOK || strings.Contains(string(raw), invA1.ID) {
+		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/student/invoices", schoolB, "usr-std-b1", "STUDENT"); st != http.StatusOK || strings.Contains(string(raw), invA1.ID) {
 			t.Errorf("student B list invoices leaked A1: %d %s", st, raw)
 		}
-		if st, raw := sec30FinCall(t, app, http.MethodGet, "/api/v1/student/invoices/"+invA1.ID, schoolB, "usr-std-b1", "STUDENT"); st != http.StatusNotFound {
+		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/student/invoices/"+invA1.ID, schoolB, "usr-std-b1", "STUDENT"); st != http.StatusNotFound {
 			t.Errorf("student B GET invoice A1 status = %d, want 404 (%s)", st, raw)
 		}
 	})
@@ -238,7 +238,7 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 		}
 		for _, tc := range matrix {
 			t.Run(tc.name, func(t *testing.T) {
-				st, raw := sec30FinCall(t, app, http.MethodGet, tc.path, tc.tenantID, tc.userID, tc.role)
+				st, raw := financeCall(t, app, http.MethodGet, tc.path, tc.tenantID, tc.userID, tc.role)
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("%s: status = %d, want 403/404 (body=%s)", tc.name, st, raw)
 				}
@@ -262,7 +262,7 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 			{"/api/v1/parent/children/" + stdA1 + "/invoices/" + invA1.ID, "usr-par-a1", "PARENT", false},
 		}
 		for _, c := range calls {
-			st, raw := sec30FinCall(t, app, http.MethodGet, c.path, schoolA, c.userID, c.role)
+			st, raw := financeCall(t, app, http.MethodGet, c.path, schoolA, c.userID, c.role)
 			if st != http.StatusOK {
 				t.Fatalf("%s status = %d (%s)", c.path, st, raw)
 			}
@@ -294,8 +294,8 @@ func TestFinanceSecurity_C01_C02_C14_WithTestcontainers(t *testing.T) {
 				keys = append(keys, k)
 			}
 			sort.Strings(keys)
-			if !reflect.DeepEqual(keys, sec30PortalInvoiceKeys) {
-				t.Errorf("%s keys = %v, want %v", c.path, keys, sec30PortalInvoiceKeys)
+			if !reflect.DeepEqual(keys, portalInvoiceKeys) {
+				t.Errorf("%s keys = %v, want %v", c.path, keys, portalInvoiceKeys)
 			}
 		}
 	})

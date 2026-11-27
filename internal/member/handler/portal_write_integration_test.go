@@ -56,8 +56,8 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 	defer cleanup()
 
 	ctx := context.Background()
-	app, repo, svc := sec30MemberApp(t, pool)
-	f := sec30SeedMemberFixture(t, ctx, repo, svc)
+	app, repo, svc := newMemberSecurityApp(t, pool)
+	f := seedMemberFixture(t, ctx, repo, svc)
 
 	const (
 		validLeaveBody    = `{"start_date":"2026-12-01T00:00:00Z","end_date":"2026-12-02T00:00:00Z","reason":"Portal family event"}`
@@ -88,7 +88,7 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 			{"own child malformed JSON -> 400", f.schoolA, f.guardianA1.UserID, malformedJSON, http.StatusBadRequest},
 		}
 		for _, tc := range negCases {
-			st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", tc.tenantID, tc.userID, "PARENT", tc.body)
+			st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", tc.tenantID, tc.userID, "PARENT", tc.body)
 			if st != tc.wantStatus {
 				t.Errorf("%s: status = %d, want %d (body=%s)", tc.name, st, tc.wantStatus, raw)
 			}
@@ -104,7 +104,7 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 		}
 
 		// Positive control: own child -> 201 and 1 row written.
-		st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", f.schoolA, f.guardianA1.UserID, "PARENT", validLeaveBody)
+		st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", f.schoolA, f.guardianA1.UserID, "PARENT", validLeaveBody)
 		if st != http.StatusCreated {
 			t.Fatalf("own child POST leave-requests: status = %d, want 201 (body=%s)", st, raw)
 		}
@@ -133,7 +133,7 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 			{"own child malformed JSON -> 400", f.schoolA, f.guardianA1.UserID, malformedJSON, http.StatusBadRequest},
 		}
 		for _, tc := range negCases {
-			st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", tc.tenantID, tc.userID, "PARENT", tc.body)
+			st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", tc.tenantID, tc.userID, "PARENT", tc.body)
 			if st != tc.wantStatus {
 				t.Errorf("%s: status = %d, want %d (body=%s)", tc.name, st, tc.wantStatus, raw)
 			}
@@ -149,7 +149,7 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 		}
 
 		// Positive control: own child -> 201 and 1 row written.
-		st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", f.schoolA, f.guardianA1.UserID, "PARENT", validPTMBody)
+		st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", f.schoolA, f.guardianA1.UserID, "PARENT", validPTMBody)
 		if st != http.StatusCreated {
 			t.Fatalf("own child POST ptm-appointments: status = %d, want 201 (body=%s)", st, raw)
 		}
@@ -172,34 +172,34 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 		_, _, beforeO := portalWriteCounts(t, ctx, pool)
 
 		// Cross-school teacher/admin PATCH must answer 404 with no data and leave status untouched.
-		st, raw := sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolB, "usr-teacher-b", "TEACHER", `{"status":"APPROVED"}`)
+		st, raw := memberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolB, "usr-teacher-b", "TEACHER", `{"status":"APPROVED"}`)
 		if st != http.StatusNotFound {
 			t.Errorf("cross-school PATCH leave-requests: status = %d, want 404 (body=%s)", st, raw)
 		}
 		assertPortalWriteEnvelope(t, raw, false, false)
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"APPROVED"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"APPROVED"}`)
 		if st != http.StatusNotFound {
 			t.Errorf("nonexistent PATCH leave-requests: status = %d, want 404 (body=%s)", st, raw)
 		}
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"BOGUS"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"BOGUS"}`)
 		if st != http.StatusBadRequest {
 			t.Errorf("invalid status PATCH leave-requests: status = %d, want 400 (body=%s)", st, raw)
 		}
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolB, "usr-teacher-b", "TEACHER", `{"status":"CONFIRMED"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolB, "usr-teacher-b", "TEACHER", `{"status":"CONFIRMED"}`)
 		if st != http.StatusNotFound {
 			t.Errorf("cross-school PATCH ptm-appointments: status = %d, want 404 (body=%s)", st, raw)
 		}
 		assertPortalWriteEnvelope(t, raw, false, false)
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/nonexistent-id/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
 		if st != http.StatusNotFound {
 			t.Errorf("nonexistent PATCH ptm-appointments: status = %d, want 404 (body=%s)", st, raw)
 		}
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"BOGUS"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"BOGUS"}`)
 		if st != http.StatusBadRequest {
 			t.Errorf("invalid status PATCH ptm-appointments: status = %d, want 400 (body=%s)", st, raw)
 		}
@@ -220,13 +220,13 @@ func TestPortalWrites_WithTestcontainers(t *testing.T) {
 		}
 
 		// Positive controls: same-school teacher succeeds with 200.
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"APPROVED"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/leave-requests/"+leaveID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"APPROVED"}`)
 		if st != http.StatusOK {
 			t.Fatalf("own-school PATCH leave-requests: status = %d, want 200 (body=%s)", st, raw)
 		}
 		assertPortalWriteEnvelope(t, raw, true, true)
 
-		st, raw = sec30MemberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
+		st, raw = memberCall(t, app, http.MethodPatch, "/api/v1/ptm-appointments/"+ptmID+"/status", f.schoolA, "usr-teacher-a", "TEACHER", `{"status":"CONFIRMED"}`)
 		if st != http.StatusOK {
 			t.Fatalf("own-school PATCH ptm-appointments: status = %d, want 200 (body=%s)", st, raw)
 		}

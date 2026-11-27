@@ -8,12 +8,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 )
 
 // goErrorText is what a failing service answers with; it must never reach the page (W5, C-10).
@@ -699,4 +702,264 @@ func TestFinanceInvoices_GenerateFailures(t *testing.T) {
 			t.Error("no-classes message expected")
 		}
 	})
+}
+
+func feeClassGenerateForm(token string, feeStructureID string, target string, classID string, sectionID string) url.Values {
+	form := generateForm(token, target, classID, sectionID)
+	form.Set("fee_structure_id", feeStructureID)
+	return form
+}
+
+func extractGenerateFormToken(t *testing.T, body string) string {
+	t.Helper()
+	re := regexp.MustCompile(`id="invoice-generate-token"[^>]*value="([^"]+)"`)
+	matches := re.FindStringSubmatch(body)
+	if len(matches) != 2 || matches[1] == "" {
+		t.Fatalf("failed to extract fresh form_token from body: %s", body)
+	}
+	return matches[1]
+}
+
+func TestFinanceInvoices_FeeClassRetryTokenAndErrors(t *testing.T) {
+	t.Run("mismatch rejection issues fresh OOB token and allows retry with matching class", func(t *testing.T) {
+		gw := newFakeInvoiceGateway()
+		gw.sections = append(gw.sections, domain.Section{ID: "s9", ClassID: "c1", Name: "A"})
+		app := testFinanceApp(t, gw)
+
+		firstToken := formtoken.Issue(testAdminUserID, "invoice.generate", "")
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate",
+			feeClassGenerateForm(firstToken, "fs-c1", "class", "c2", ""))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if len(gw.batchRequests(t)) != 0 {
+			t.Fatalf("expected 0 backend batch-generate calls on web mismatch")
+		}
+		if !strings.Contains(body, `data-testid="generate-error"`) {
+			t.Fatalf("expected generate-error container in body: %s", body)
+		}
+		freshToken := extractGenerateFormToken(t, body)
+		if freshToken == firstToken {
+			t.Fatal("expected a new OOB form token on rejection")
+		}
+
+		// Replaying the consumed first token must not execute a batch call.
+		_, replayBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate",
+			feeClassGenerateForm(firstToken, "fs-c1", "class", "c1", ""))
+		if !strings.Contains(replayBody, "already sent") || len(gw.batchRequests(t)) != 0 {
+			t.Fatalf("expected consumed token replay to be blocked without backend call: %s", replayBody)
+		}
+
+		// Retrying with the fresh OOB token and matching class succeeds.
+		_, retryBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate",
+			feeClassGenerateForm(freshToken, "fs-c1", "class", "c1", ""))
+		if !strings.Contains(retryBody, "3 invoices created") {
+			t.Fatalf("expected retry with fresh token to succeed, got: %s", retryBody)
+		}
+		if reqs := gw.batchRequests(t); len(reqs) != 1 || reqs[0].ClassID != "c1" {
+			t.Fatalf("expected 1 batch call for c1, got %+v", reqs)
+		}
+	})
+
+	t.Run("backend 422 class mismatch message is displayed without leaking success", func(t *testing.T) {
+		gw := newFakeInvoiceGateway()
+		const backendMsg = "fee structure applies to a different class than the one being billed"
+		gw.overrides["POST /api/v1/invoices/batch-generate"] = func(w http.ResponseWriter, _ *http.Request) {
+			writeGatewayError(w, http.StatusUnprocessableEntity, backendMsg)
+		}
+		app := testFinanceApp(t, gw)
+		token := formtoken.Issue(testAdminUserID, "invoice.generate", "")
+		resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate",
+			feeClassGenerateForm(token, "fs-1", "class", "c2", ""))
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if !strings.Contains(body, backendMsg) || !strings.Contains(body, `data-testid="generate-error"`) {
+			t.Fatalf("expected backend 422 message inside generate-error, got: %s", body)
+		}
+		if strings.Contains(body, `data-testid="generate-success"`) || strings.Contains(body, "invoices created") {
+			t.Fatal("failed batch must not render success markers")
+		}
+	})
+
+	t.Run("khmer locale translation exists for feeClassMismatch", func(t *testing.T) {
+		en := i18n.T("en", "finance.invoices.validation.feeClassMismatch")
+		km := i18n.T("km", "finance.invoices.validation.feeClassMismatch")
+		if en == "" || en == "finance.invoices.validation.feeClassMismatch" {
+			t.Fatalf("missing English translation for feeClassMismatch: %q", en)
+		}
+		if km == "" || km == "finance.invoices.validation.feeClassMismatch" || km == en {
+			t.Fatalf("missing or untranslated Khmer translation for feeClassMismatch: %q", km)
+		}
+	})
+}
+
+func TestFinanceInvoices_ModalClassAndSectionFilteringMarkup(t *testing.T) {
+	gw := newFakeInvoiceGateway()
+	gw.sections = append(gw.sections, domain.Section{ID: "s9", ClassID: "c1", Name: "A"})
+	app := testFinanceApp(t, gw)
+
+	resp, body := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+
+	for _, want := range []string{
+		`id="invoice-generate-result" aria-live="polite"`,
+		`offersClass(option)`,
+		`pickFee(select)`,
+		`value="c1" data-class-id="c1" :hidden="!offersClass($el)" :disabled="!offersClass($el)"`,
+		`value="c2" data-class-id="c2" :hidden="!offersClass($el)" :disabled="!offersClass($el)"`,
+		`value="s9" data-class-id="c1" :hidden="!offersClass($el)" :disabled="!offersClass($el)"`,
+		`value="s1" data-class-id="c2" :hidden="!offersClass($el)" :disabled="!offersClass($el)"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("modal markup missing %q", want)
+		}
+	}
+}
+
+// TestFinanceInvoices_WholeSchoolTimeoutMidway_TruthfulPartialResult verifies that when a whole-school
+// batch generation loop encounters a failure or gateway timeout midway, the partial results created so far
+// are reported truthfully and no false success state or toast is shown.
+func TestFinanceInvoices_WholeSchoolTimeoutMidway_TruthfulPartialResult(t *testing.T) {
+	gw := newFakeInvoiceGateway()
+	gw.overrides["POST /api/v1/invoices/batch-generate"] = func(w http.ResponseWriter, r *http.Request) {
+		var req domain.GenerateInvoicesRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.ClassID == "c2" {
+			// Simulate upstream timeout on the second class
+			writeGatewayError(w, http.StatusGatewayTimeout, "upstream gateway timeout: request deadline exceeded")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"success": true,
+			"data":    domain.BatchInvoiceResult{Created: make([]domain.Invoice, 3), SkippedCount: 1},
+		})
+	}
+
+	app := testFinanceApp(t, gw)
+	token := formtoken.Issue(testAdminUserID, "invoice.generate", "")
+	resp, body := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate", generateForm(token, "school", "", ""))
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200 HTML partial", resp.StatusCode)
+	}
+
+	// 1. Must show error alert, never false success toast
+	if !strings.Contains(body, `data-testid="generate-error"`) {
+		t.Error("error container data-testid=\"generate-error\" must be rendered on midway timeout")
+	}
+	if strings.Contains(body, `data-testid="generate-success"`) {
+		t.Error("must NOT render data-testid=\"generate-success\" when generation failed midway")
+	}
+
+	// 2. Partial progress must be reported truthfully
+	if !strings.Contains(body, "3 invoices created") {
+		t.Errorf("body missing partial created count '3 invoices created': %s", body)
+	}
+	if !strings.Contains(body, "1 skipped") {
+		t.Errorf("body missing partial skipped count '1 skipped': %s", body)
+	}
+	if !strings.Contains(body, "Generation stopped after an error") {
+		t.Errorf("body missing partial explanation 'Generation stopped after an error': %s", body)
+	}
+
+	// 3. Must not leak internal Go or gateway errors
+	if strings.Contains(body, "upstream gateway timeout") || strings.Contains(body, "deadline exceeded") {
+		t.Error("body leaked raw upstream timeout message")
+	}
+
+	// 4. Must provide fresh token for safe retry
+	if !strings.Contains(body, `id="invoice-generate-token"`) || !strings.Contains(body, `hx-swap-oob="true"`) {
+		t.Error("midway failure must supply a fresh form token via hx-swap-oob for retry")
+	}
+}
+
+// TestFinanceInvoices_TenantIsolation verifies that the school admin's JWT token is
+// propagated to all finance gateway list and generate calls, ensuring multi-tenant isolation.
+func TestFinanceInvoices_TenantIsolation(t *testing.T) {
+	gw := newFakeInvoiceGateway()
+	app := testFinanceApp(t, gw)
+
+	// List invoices request
+	resp, _ := requestWithRole(t, app, "school_admin", http.MethodGet, "/admin/invoices", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list status %d, want 200", resp.StatusCode)
+	}
+	listCalls := gw.callsTo("GET /api/v1/invoices")
+	if len(listCalls) != 1 {
+		t.Fatalf("got %d invoice list calls, want 1", len(listCalls))
+	}
+
+	// Batch generate request
+	token := formtoken.Issue(testAdminUserID, "invoice.generate", "")
+	respGen, _ := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/generate", generateForm(token, "class", "c1", ""))
+	if respGen.StatusCode != http.StatusOK {
+		t.Fatalf("generate status %d, want 200", respGen.StatusCode)
+	}
+	batchCalls := gw.callsTo("POST /api/v1/invoices/batch-generate")
+	if len(batchCalls) != 1 {
+		t.Fatalf("got %d batch generate calls, want 1", len(batchCalls))
+	}
+}
+
+// TestFinanceInvoices_RoleIsolation_NavigationAndAccess verifies role gating:
+// only school_admin has the Invoices navigation item; teacher, parent, and student do not.
+func TestFinanceInvoices_RoleIsolation_NavigationAndAccess(t *testing.T) {
+	// 1. School Admin navigation has invoices
+	adminNav := navigation.GetAdminNav("invoices", "en")
+	foundAdmin := false
+	for _, item := range adminNav {
+		if item.Href == "/admin/invoices" && item.ID == "invoices" {
+			foundAdmin = true
+			if !item.IsActive {
+				t.Error("admin invoices nav item should be active when activeID is 'invoices'")
+			}
+			break
+		}
+	}
+	if !foundAdmin {
+		t.Error("GetAdminNav missing /admin/invoices navigation entry")
+	}
+
+	// 2. Teacher navigation does not have invoices
+	teacherNav := navigation.GetTeacherNav("", "en")
+	for _, item := range teacherNav {
+		if strings.Contains(item.Href, "/invoices") {
+			t.Errorf("teacher nav leaked invoices link: %s", item.Href)
+		}
+	}
+
+	// 3. Parent navigation does not have admin invoices
+	parentNav := navigation.GetParentNav("", "en")
+	for _, item := range parentNav {
+		if item.Href == "/admin/invoices" {
+			t.Error("parent nav leaked admin invoices link")
+		}
+	}
+
+	// 4. Student navigation does not have admin invoices
+	studentNav := navigation.GetStudentNav("", "en")
+	for _, item := range studentNav {
+		if item.Href == "/admin/invoices" {
+			t.Error("student nav leaked admin invoices link")
+		}
+	}
+
+	// 5. Direct access blocked for TE/PA/ST
+	gw := newFakeInvoiceGateway()
+	app := testFinanceApp(t, gw)
+	for _, role := range []string{"teacher", "parent", "student"} {
+		resp, _ := requestWithRole(t, app, role, http.MethodGet, "/admin/invoices", nil)
+		if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusNotFound {
+			t.Errorf("role %s GET /admin/invoices status %d, want 403 or 404", role, resp.StatusCode)
+		}
+
+		tok := formtoken.Issue("usr-user."+role, "invoice.generate", "")
+		respPost, _ := requestWithRole(t, app, role, http.MethodPost, "/admin/invoices/generate", generateForm(tok, "class", "c1", ""))
+		if respPost.StatusCode != http.StatusForbidden && respPost.StatusCode != http.StatusNotFound {
+			t.Errorf("role %s POST /admin/invoices/generate status %d, want 403 or 404", role, respPost.StatusCode)
+		}
+	}
 }

@@ -29,12 +29,12 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-var sec30PortalStudentKeys = []string{
+var portalStudentKeys = []string{
 	"admission_number", "class_name", "date_of_birth", "first_name", "gender", "id",
 	"last_name", "photo_url", "roll_number", "section_name", "status",
 }
 
-func sec30MemberApp(t *testing.T, pool *pgxpool.Pool) (*fiber.App, *infrastructure.PostgresMemberRepository, *service.MemberService) {
+func newMemberSecurityApp(t *testing.T, pool *pgxpool.Pool) (*fiber.App, *infrastructure.PostgresMemberRepository, *service.MemberService) {
 	t.Helper()
 	repo, err := infrastructure.NewPostgresMemberRepository(pool)
 	if err != nil {
@@ -65,7 +65,7 @@ func sec30MemberApp(t *testing.T, pool *pgxpool.Pool) (*fiber.App, *infrastructu
 	return app, repo, svc
 }
 
-func sec30MemberCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role, body string) (int, []byte) {
+func memberCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role, body string) (int, []byte) {
 	t.Helper()
 	var r io.Reader
 	if body != "" {
@@ -93,7 +93,7 @@ func sec30MemberCall(t *testing.T, app *fiber.App, method, path, tenantID, userI
 	return resp.StatusCode, raw
 }
 
-type sec30MemberFixture struct {
+type memberFixture struct {
 	schoolA, schoolB       string
 	childA1, childA2       *domain.Student
 	childB1                *domain.Student
@@ -103,9 +103,9 @@ type sec30MemberFixture struct {
 	staffB                 *domain.StaffMember
 }
 
-func sec30SeedMemberFixture(t *testing.T, ctx context.Context, repo *infrastructure.PostgresMemberRepository, svc *service.MemberService) sec30MemberFixture {
+func seedMemberFixture(t *testing.T, ctx context.Context, repo *infrastructure.PostgresMemberRepository, svc *service.MemberService) memberFixture {
 	t.Helper()
-	f := sec30MemberFixture{
+	f := memberFixture{
 		schoolA: "school-a-sec30",
 		schoolB: "school-b-sec30",
 	}
@@ -197,30 +197,30 @@ func sec30SeedMemberFixture(t *testing.T, ctx context.Context, repo *infrastruct
 	return f
 }
 
-// TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers verifies C-01 (tenant isolation),
+// TestMemberSecurity_PortalIsolation_WithTestcontainers verifies C-01 (tenant isolation),
 // C-02 (cross-family matrix + admin routes 403), C-03 (immediate unlink revocation, no cache),
 // and C-04 (portal DTO allow-list) in real PostgreSQL.
-func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
+func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
 	defer cleanup()
 
 	ctx := context.Background()
-	app, repo, svc := sec30MemberApp(t, pool)
-	f := sec30SeedMemberFixture(t, ctx, repo, svc)
+	app, repo, svc := newMemberSecurityApp(t, pool)
+	f := seedMemberFixture(t, ctx, repo, svc)
 
 	// Seed a leave request and PTM appointment for child A1 so cross-family/tenant reads have targets.
 	leaveBody := `{"start_date":"2026-12-01T00:00:00Z","end_date":"2026-12-02T00:00:00Z","reason":"A1 family trip"}`
-	if st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", f.schoolA, f.guardianA1.UserID, "PARENT", leaveBody); st != http.StatusCreated {
+	if st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/leave-requests", f.schoolA, f.guardianA1.UserID, "PARENT", leaveBody); st != http.StatusCreated {
 		t.Fatalf("seed leave A1: %d (%s)", st, raw)
 	}
 	ptmBodyA1 := `{"staff_id":"` + f.staffA.ID + `","requested_at":"2026-12-05T09:00:00Z","duration_minutes":15,"agenda":"A1 secret PTM agenda"}`
-	if st, raw := sec30MemberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", f.schoolA, f.guardianA1.UserID, "PARENT", ptmBodyA1); st != http.StatusCreated {
+	if st, raw := memberCall(t, app, http.MethodPost, "/api/v1/parent/children/"+f.childA1.ID+"/ptm-appointments", f.schoolA, f.guardianA1.UserID, "PARENT", ptmBodyA1); st != http.StatusCreated {
 		t.Fatalf("seed PTM A1: %d (%s)", st, raw)
 	}
 
 	t.Run("C-01 cross-tenant admin and portal isolation", func(t *testing.T) {
 		// School B admin cannot read School A student.
-		st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/students/"+f.childA1.ID, f.schoolB, "usr-admin-b", "SCHOOL_ADMIN", "")
+		st, raw := memberCall(t, app, http.MethodGet, "/api/v1/students/"+f.childA1.ID, f.schoolB, "usr-admin-b", "SCHOOL_ADMIN", "")
 		if st != http.StatusNotFound && st != http.StatusForbidden {
 			t.Errorf("cross-tenant GET /students/:id status = %d, want 404/403 (%s)", st, raw)
 		}
@@ -228,7 +228,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 			t.Errorf("cross-tenant student read leaked A1: %s", raw)
 		}
 		// School B parent listing children never sees A1.
-		st, raw = sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children", f.schoolB, f.guardianB1.UserID, "PARENT", "")
+		st, raw = memberCall(t, app, http.MethodGet, "/api/v1/parent/children", f.schoolB, f.guardianB1.UserID, "PARENT", "")
 		if st != http.StatusOK {
 			t.Fatalf("GET /parent/children B status = %d (%s)", st, raw)
 		}
@@ -236,7 +236,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 			t.Errorf("parent B /parent/children leaked A1: %s", raw)
 		}
 		// School B student /student/me never sees A1.
-		st, raw = sec30MemberCall(t, app, http.MethodGet, "/api/v1/student/me", f.schoolB, f.childB1.UserID, "STUDENT", "")
+		st, raw = memberCall(t, app, http.MethodGet, "/api/v1/student/me", f.schoolB, f.childB1.UserID, "STUDENT", "")
 		if st != http.StatusOK {
 			t.Fatalf("GET /student/me B status = %d (%s)", st, raw)
 		}
@@ -278,7 +278,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		}
 		for _, tc := range matrix {
 			t.Run(tc.name, func(t *testing.T) {
-				st, raw := sec30MemberCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, tc.role, tc.body)
+				st, raw := memberCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, tc.role, tc.body)
 				for _, secret := range []string{"Dara", "ADM-A1", "A1 family trip", "A1 secret PTM agenda", "Peanut allergy A1"} {
 					if strings.Contains(string(raw), secret) {
 						t.Errorf("%s leaked %q in body: %s", tc.name, secret, raw)
@@ -291,7 +291,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		}
 
 		// Also verify parent A2 GET /parent/ptm-appointments never sees A1's appointment.
-		st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/ptm-appointments", f.schoolA, f.guardianA2.UserID, "PARENT", "")
+		st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/ptm-appointments", f.schoolA, f.guardianA2.UserID, "PARENT", "")
 		if st != http.StatusOK {
 			t.Fatalf("GET /parent/ptm-appointments A2 status = %d (%s)", st, raw)
 		}
@@ -304,7 +304,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		// Documented in backlog FU-13: pkg/middleware.RequireRole always admits SUPER_ADMIN.
 		// Even so, without a linked guardian/student record for that SUPER_ADMIN user, the service
 		// rejects with 403/404 and leaks zero child data.
-		st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, "usr-superadmin", "SUPER_ADMIN", "")
+		st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, "usr-superadmin", "SUPER_ADMIN", "")
 		if st != http.StatusForbidden && st != http.StatusNotFound {
 			t.Errorf("SUPER_ADMIN /parent/children/:id status = %d, want 403/404 (%s)", st, raw)
 		}
@@ -330,7 +330,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 				userID = f.childA1.UserID
 			}
 			for _, p := range adminPaths {
-				st, raw := sec30MemberCall(t, app, p.method, p.path, f.schoolA, userID, role, `{}`)
+				st, raw := memberCall(t, app, p.method, p.path, f.schoolA, userID, role, `{}`)
 				if st != http.StatusForbidden {
 					t.Errorf("%s %s as %s: status = %d, want 403 (%s)", p.method, p.path, role, st, raw)
 				}
@@ -364,7 +364,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		}
 
 		// 2. Read child route -> 200 OK, and memberclient verifies access.
-		if st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusOK {
+		if st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusOK {
 			t.Fatalf("linked read status = %d, want 200 (%s)", st, raw)
 		}
 		if _, err := cli.VerifyStudentAccess(ctx, f.schoolA, tempGuardian.UserID, f.childA1.ID); err != nil {
@@ -378,7 +378,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		}
 
 		// 4. Immediately read again -> MUST be 403 (would fail with 200 if any cache existed).
-		if st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusForbidden {
+		if st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusForbidden {
 			t.Fatalf("unlinked read status = %d, want 403 (cache regression?) body=%s", st, raw)
 		}
 		if _, err := cli.VerifyStudentAccess(ctx, f.schoolA, tempGuardian.UserID, f.childA1.ID); err != memberclient.ErrAccessDenied {
@@ -391,13 +391,13 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("re-link: %v", err)
 		}
-		if st, _ := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusOK {
+		if st, _ := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusOK {
 			t.Fatalf("re-linked read status = %d, want 200", st)
 		}
 		if _, err := pool.Exec(ctx, `UPDATE guardians SET user_id = NULL WHERE school_id = $1 AND id = $2`, f.schoolA, tempGuardian.ID); err != nil {
 			t.Fatalf("clear guardian user_id: %v", err)
 		}
-		if st, raw := sec30MemberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusForbidden {
+		if st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, tempGuardian.UserID, "PARENT", ""); st != http.StatusForbidden {
 			t.Fatalf("post-user-unlink read status = %d, want 403 (body=%s)", st, raw)
 		}
 	})
@@ -412,7 +412,7 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 			{"/api/v1/student/me", f.childA1.UserID, "STUDENT", false},
 		}
 		for _, p := range paths {
-			st, raw := sec30MemberCall(t, app, http.MethodGet, p.path, f.schoolA, p.userID, p.role, "")
+			st, raw := memberCall(t, app, http.MethodGet, p.path, f.schoolA, p.userID, p.role, "")
 			if st != http.StatusOK {
 				t.Fatalf("%s status = %d (%s)", p.path, st, raw)
 			}
@@ -448,8 +448,8 @@ func TestMemberSecurity_C01_C02_C03_C04_WithTestcontainers(t *testing.T) {
 				keys = append(keys, k)
 			}
 			sort.Strings(keys)
-			if !reflect.DeepEqual(keys, sec30PortalStudentKeys) {
-				t.Errorf("%s keys = %v, want %v", p.path, keys, sec30PortalStudentKeys)
+			if !reflect.DeepEqual(keys, portalStudentKeys) {
+				t.Errorf("%s keys = %v, want %v", p.path, keys, portalStudentKeys)
 			}
 		}
 	})

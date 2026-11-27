@@ -27,15 +27,15 @@ import (
 
 func TestMain(m *testing.M) { testutil.Main(m) }
 
-type sec30MemberDir struct {
+type fakeMemberDirectory struct {
 	mu       sync.RWMutex
 	auth     map[string]memberclient.AuthorizedStudents
 	students map[string]memberclient.Student
 }
 
-func (d *sec30MemberDir) key(schoolID, id string) string { return schoolID + "::" + id }
+func (d *fakeMemberDirectory) key(schoolID, id string) string { return schoolID + "::" + id }
 
-func (d *sec30MemberDir) server(t *testing.T) *httptest.Server {
+func (d *fakeMemberDirectory) server(t *testing.T) *httptest.Server {
 	t.Helper()
 	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
 		schoolID := memberclienttest.TenantID(r)
@@ -69,7 +69,7 @@ func (d *sec30MemberDir) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func sec30AssessmentApp(t *testing.T, pool *pgxpool.Pool, dir *sec30MemberDir) (*fiber.App, *infrastructure.PostgresAssessmentRepository, *service.AssessmentService, *service.AttendanceService) {
+func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberDirectory) (*fiber.App, *infrastructure.PostgresAssessmentRepository, *service.AssessmentService, *service.AttendanceService) {
 	t.Helper()
 	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)
 	if err != nil {
@@ -107,7 +107,7 @@ func sec30AssessmentApp(t *testing.T, pool *pgxpool.Pool, dir *sec30MemberDir) (
 	return app, repo, assessSvc, attSvc
 }
 
-func sec30AssessCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role, body string) (int, []byte) {
+func assessmentCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role, body string) (int, []byte) {
 	t.Helper()
 	var r io.Reader
 	if body != "" {
@@ -135,10 +135,10 @@ func sec30AssessCall(t *testing.T, app *fiber.App, method, path, tenantID, userI
 	return resp.StatusCode, raw
 }
 
-// TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers verifies C-01 (tenant isolation),
+// TestAssessmentSecurity_PortalIsolation_WithTestcontainers verifies C-01 (tenant isolation),
 // C-02 (cross-family matrix across all portal assessment routes), C-03 (unlink revocation),
 // and C-05 (unpublished exams and other-class exams hidden / 404).
-func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
+func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -153,7 +153,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 		stdA2   = "std-a2"
 		stdB1   = "std-b1"
 	)
-	dir := &sec30MemberDir{
+	dir := &fakeMemberDirectory{
 		auth: map[string]memberclient.AuthorizedStudents{
 			schoolA + "::usr-par-a1": {Role: "PARENT", StudentIDs: []string{stdA1}},
 			schoolA + "::usr-par-a2": {Role: "PARENT", StudentIDs: []string{stdA2}},
@@ -169,7 +169,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 		},
 	}
 
-	app, repo, assessSvc, attSvc := sec30AssessmentApp(t, pool, dir)
+	app, repo, assessSvc, attSvc := newAssessmentSecurityApp(t, pool, dir)
 	now := time.Now().UTC()
 
 	// Seed attendance, homework + submissions, and published/unpublished/other-class exams in A and B.
@@ -237,19 +237,19 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 
 	t.Run("C-01 cross-tenant isolation on portal and staff routes", func(t *testing.T) {
 		// School B parent / student / teacher cannot read School A's exam or assignment.
-		if st, raw := sec30AssessCall(t, app, http.MethodGet, "/api/v1/student/exams", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusOK || strings.Contains(string(raw), "ex-a-pub-c10") {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/exams", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusOK || strings.Contains(string(raw), "ex-a-pub-c10") {
 			t.Errorf("student B /student/exams leaked A: %d %s", st, raw)
 		}
-		if st, raw := sec30AssessCall(t, app, http.MethodGet, "/api/v1/student/exams/ex-a-pub-c10/results", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusNotFound {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/exams/ex-a-pub-c10/results", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusNotFound {
 			t.Errorf("student B cross-tenant exam results = %d, want 404 (%s)", st, raw)
 		}
-		if st, raw := sec30AssessCall(t, app, http.MethodGet, "/api/v1/student/report-cards/ex-a-pub-c10", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusNotFound {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/report-cards/ex-a-pub-c10", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusNotFound {
 			t.Errorf("student B cross-tenant report card = %d, want 404 (%s)", st, raw)
 		}
-		if st, _ := sec30AssessCall(t, app, http.MethodGet, "/api/v1/exams/ex-a-pub-c10", schoolB, "usr-teacher-b", "TEACHER", ""); st != http.StatusNotFound {
+		if st, _ := assessmentCall(t, app, http.MethodGet, "/api/v1/exams/ex-a-pub-c10", schoolB, "usr-teacher-b", "TEACHER", ""); st != http.StatusNotFound {
 			t.Errorf("teacher B cross-tenant GET /exams/:id = %d, want 404", st)
 		}
-		if st, _ := sec30AssessCall(t, app, http.MethodGet, "/api/v1/assignments/"+asgnA1.ID, schoolB, "usr-teacher-b", "TEACHER", ""); st != http.StatusNotFound {
+		if st, _ := assessmentCall(t, app, http.MethodGet, "/api/v1/assignments/"+asgnA1.ID, schoolB, "usr-teacher-b", "TEACHER", ""); st != http.StatusNotFound {
 			t.Errorf("teacher B cross-tenant GET /assignments/:id = %d, want 404", st)
 		}
 	})
@@ -302,7 +302,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 		}
 		for _, tc := range matrix {
 			t.Run(tc.name, func(t *testing.T) {
-				st, raw := sec30AssessCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, tc.role, tc.body)
+				st, raw := assessmentCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, tc.role, tc.body)
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("%s: status = %d, want 403/404 (body=%s)", tc.name, st, raw)
 				}
@@ -322,7 +322,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 			{"/api/v1/student/exams", "usr-std-a1", "STUDENT"},
 			{"/api/v1/parent/children/" + stdA1 + "/exams", "usr-par-a1", "PARENT"},
 		} {
-			st, raw := sec30AssessCall(t, app, http.MethodGet, call.path, schoolA, call.userID, call.role, "")
+			st, raw := assessmentCall(t, app, http.MethodGet, call.path, schoolA, call.userID, call.role, "")
 			if st != http.StatusOK {
 				t.Fatalf("%s status = %d (%s)", call.path, st, raw)
 			}
@@ -339,7 +339,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 				"/api/v1/student/exams/" + hiddenExam + "/results",
 				"/api/v1/student/report-cards/" + hiddenExam,
 			} {
-				st, raw := sec30AssessCall(t, app, http.MethodGet, p, schoolA, "usr-std-a1", "STUDENT", "")
+				st, raw := assessmentCall(t, app, http.MethodGet, p, schoolA, "usr-std-a1", "STUDENT", "")
 				if st != http.StatusNotFound {
 					t.Errorf("student %s status = %d, want 404 (%s)", p, st, raw)
 				}
@@ -348,7 +348,7 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 				"/api/v1/parent/children/" + stdA1 + "/exams/" + hiddenExam + "/results",
 				"/api/v1/parent/children/" + stdA1 + "/report-cards/" + hiddenExam,
 			} {
-				st, raw := sec30AssessCall(t, app, http.MethodGet, p, schoolA, "usr-par-a1", "PARENT", "")
+				st, raw := assessmentCall(t, app, http.MethodGet, p, schoolA, "usr-par-a1", "PARENT", "")
 				if st != http.StatusNotFound {
 					t.Errorf("parent %s status = %d, want 404 (%s)", p, st, raw)
 				}
@@ -357,13 +357,13 @@ func TestAssessmentSecurity_C01_C02_C03_C05_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("C-03 unlinking guardian in directory revokes assessment portal access immediately", func(t *testing.T) {
-		if st, _ := sec30AssessCall(t, app, http.MethodGet, "/api/v1/parent/children/"+stdA1+"/exams", schoolA, "usr-par-a1", "PARENT", ""); st != http.StatusOK {
+		if st, _ := assessmentCall(t, app, http.MethodGet, "/api/v1/parent/children/"+stdA1+"/exams", schoolA, "usr-par-a1", "PARENT", ""); st != http.StatusOK {
 			t.Fatalf("pre-unlink status = %d, want 200", st)
 		}
 		dir.mu.Lock()
 		delete(dir.auth, schoolA+"::usr-par-a1")
 		dir.mu.Unlock()
-		if st, raw := sec30AssessCall(t, app, http.MethodGet, "/api/v1/parent/children/"+stdA1+"/exams", schoolA, "usr-par-a1", "PARENT", ""); st != http.StatusForbidden {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/parent/children/"+stdA1+"/exams", schoolA, "usr-par-a1", "PARENT", ""); st != http.StatusForbidden {
 			t.Fatalf("post-unlink status = %d, want 403 (%s)", st, raw)
 		}
 	})

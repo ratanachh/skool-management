@@ -883,11 +883,11 @@ func TestRunDetail_RBACAndRunsListLink(t *testing.T) {
 // W5 cross-vendor fixes (W5CV-2, SEC-W5CV-01)
 // -------------------------------------------------------------
 
-const w5cvAdjustmentKey = "POST /api/v1/payslips/ps-1/adjustments"
+const adjustmentKey = "POST /api/v1/payslips/ps-1/adjustments"
 
-// w5cvRunSaveThenFail makes the next adjustment call save normally and then answer status,
+// adjustmentSaveThenFail makes the next adjustment call save normally and then answer status,
 // like a 503 or timeout that arrives after the backend committed the adjustment.
-func w5cvRunSaveThenFail(g *fakeRunDetailGateway, key string, status int) {
+func adjustmentSaveThenFail(g *fakeRunDetailGateway, key string, status int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.overrides[key] = func(w http.ResponseWriter, r *http.Request) {
@@ -901,7 +901,7 @@ func w5cvRunSaveThenFail(g *fakeRunDetailGateway, key string, status int) {
 	}
 }
 
-func w5cvRunLineItemCount(g *fakeRunDetailGateway, payslipID string, name string) int {
+func runLineItemCount(g *fakeRunDetailGateway, payslipID string, name string) int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	n := 0
@@ -913,8 +913,8 @@ func w5cvRunLineItemCount(g *fakeRunDetailGateway, payslipID string, name string
 	return n
 }
 
-// w5cvJWT builds a test access token whose subject (user ID) and username vary independently.
-func w5cvJWT(t *testing.T, role string, sub string, username string) string {
+// runDetailJWT builds a test access token whose subject (user ID) and username vary independently.
+func runDetailJWT(t *testing.T, role string, sub string, username string) string {
 	t.Helper()
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	payload, err := json.Marshal(map[string]any{
@@ -932,7 +932,7 @@ func w5cvJWT(t *testing.T, role string, sub string, username string) string {
 	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString([]byte("test-sig"))
 }
 
-func w5cvRunRequestAs(t *testing.T, app *fiber.App, jwt string, method string, target string, form url.Values) (*http.Response, string) {
+func runDetailRequestAs(t *testing.T, app *fiber.App, jwt string, method string, target string, form url.Values) (*http.Response, string) {
 	t.Helper()
 	var reader io.Reader
 	if form != nil {
@@ -953,8 +953,8 @@ func w5cvRunRequestAs(t *testing.T, app *fiber.App, jwt string, method string, t
 	return resp, string(b)
 }
 
-// w5cvAssertDraftCleared checks that the amount and note inputs come back empty.
-func w5cvAssertDraftCleared(t *testing.T, body string, note string) {
+// assertAdjustmentDraftCleared checks that the amount and note inputs come back empty.
+func assertAdjustmentDraftCleared(t *testing.T, body string, note string) {
 	t.Helper()
 	if !regexp.MustCompile(`id="adjustment-amount"[^>]*value=""`).MatchString(body) {
 		t.Error("amount input must be empty")
@@ -967,7 +967,7 @@ func w5cvAssertDraftCleared(t *testing.T, body string, note string) {
 	}
 }
 
-func TestW5CV2_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
+func TestRunDetail_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
 	for _, htmx := range []bool{true, false} {
 		t.Run(fmt.Sprintf("htmx=%t", htmx), func(t *testing.T) {
 			gw := newFakeRunDetailGateway()
@@ -982,7 +982,7 @@ func TestW5CV2_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("replay status = %d, want 200", resp.StatusCode)
 			}
-			if n := gw.count(w5cvAdjustmentKey); n != 1 {
+			if n := gw.count(adjustmentKey); n != 1 {
 				t.Fatalf("backend calls = %d, want 1", n)
 			}
 			assertContains(t, body,
@@ -995,7 +995,7 @@ func TestW5CV2_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
 					t.Errorf("body must not contain %q", banned)
 				}
 			}
-			w5cvAssertDraftCleared(t, body, note)
+			assertAdjustmentDraftCleared(t, body, note)
 			if fresh := runDetailExtractFormToken(t, body); fresh == tok {
 				t.Error("expected a fresh token")
 			}
@@ -1003,11 +1003,11 @@ func TestW5CV2_AdjustmentReplayDoesNotRestoreDraft(t *testing.T) {
 	}
 }
 
-func TestW5CV2_AdjustmentSavedThen503IsUnknownAndClearsDraft(t *testing.T) {
+func TestRunDetail_AdjustmentSavedThen503IsUnknownAndClearsDraft(t *testing.T) {
 	for _, code := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
 		t.Run(fmt.Sprintf("status=%d", code), func(t *testing.T) {
 			gw := newFakeRunDetailGateway()
-			w5cvRunSaveThenFail(gw, w5cvAdjustmentKey, code)
+			adjustmentSaveThenFail(gw, adjustmentKey, code)
 			app := runDetailApp(t, gw)
 			_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
 			tok := runDetailExtractFormToken(t, page)
@@ -1018,7 +1018,7 @@ func TestW5CV2_AdjustmentSavedThen503IsUnknownAndClearsDraft(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d, want 200", resp.StatusCode)
 			}
-			if n := w5cvRunLineItemCount(gw, "ps-1", note); n != 1 {
+			if n := runLineItemCount(gw, "ps-1", note); n != 1 {
 				t.Fatalf("saved adjustments = %d, want 1", n)
 			}
 			assertContains(t, body,
@@ -1031,14 +1031,14 @@ func TestW5CV2_AdjustmentSavedThen503IsUnknownAndClearsDraft(t *testing.T) {
 					t.Errorf("body must not contain %q", banned)
 				}
 			}
-			w5cvAssertDraftCleared(t, body, note)
+			assertAdjustmentDraftCleared(t, body, note)
 		})
 	}
 }
 
-func TestW5CV2_ValidationErrorKeepsDraft(t *testing.T) {
+func TestRunDetail_AdjustmentValidationErrorKeepsDraft(t *testing.T) {
 	gw := newFakeRunDetailGateway()
-	gw.overrides[w5cvAdjustmentKey] = runDetailFailWith(http.StatusBadRequest, "payslips can only be adjusted while the payroll run is in DRAFT")
+	gw.overrides[adjustmentKey] = runDetailFailWith(http.StatusBadRequest, "payslips can only be adjusted while the payroll run is in DRAFT")
 	app := runDetailApp(t, gw)
 	_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
 	tok := runDetailExtractFormToken(t, page)
@@ -1052,28 +1052,492 @@ func TestW5CV2_ValidationErrorKeepsDraft(t *testing.T) {
 	}
 }
 
-func TestSECW5CV01_AdjustmentTokenBoundToUserIDNotUsername(t *testing.T) {
+func TestRunDetail_AdjustmentTokenBoundToUserIDNotUsername(t *testing.T) {
 	gw := newFakeRunDetailGateway()
 	app := runDetailApp(t, gw)
-	alice := w5cvJWT(t, "school_admin", "usr-w5cv-alice", "shared.admin")
-	bob := w5cvJWT(t, "school_admin", "usr-w5cv-bob", "shared.admin")
+	alice := runDetailJWT(t, "school_admin", "usr-w5cv-alice", "shared.admin")
+	bob := runDetailJWT(t, "school_admin", "usr-w5cv-bob", "shared.admin")
 
-	_, page := w5cvRunRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
+	_, page := runDetailRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
 	aliceTok := runDetailExtractFormToken(t, page)
 	form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {"W5CV shared username"}, "form_token": {aliceTok}}
 
-	_, body := w5cvRunRequestAs(t, app, bob, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
-	if n := gw.count(w5cvAdjustmentKey); n != 0 {
+	_, body := runDetailRequestAs(t, app, bob, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
+	if n := gw.count(adjustmentKey); n != 0 {
 		t.Fatalf("backend calls = %d, want 0: a token issued to another user ID with the same username was accepted", n)
 	}
 	assertContains(t, body, "This adjustment was already submitted")
 
 	// A rejected consume burns the token, so the issuing user posts with a new one.
-	_, page = w5cvRunRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
+	_, page = runDetailRequestAs(t, app, alice, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil)
 	form.Set("form_token", runDetailExtractFormToken(t, page))
-	_, body = w5cvRunRequestAs(t, app, alice, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
-	if n := gw.count(w5cvAdjustmentKey); n != 1 {
+	_, body = runDetailRequestAs(t, app, alice, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form)
+	if n := gw.count(adjustmentKey); n != 1 {
 		t.Fatalf("backend calls = %d, want 1 for the issuing user", n)
 	}
 	assertContains(t, body, `data-toast-success="true"`)
+}
+
+func runDetailUserRequest(t *testing.T, app *fiber.App, role string, userID string, method string, target string, form url.Values, htmx bool, lang string) (*http.Response, string) {
+	t.Helper()
+	var reader io.Reader
+	if form != nil {
+		reader = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, target, reader)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT(role, userID, "QA User", "Riverside Academy")})
+	if lang != "" {
+		req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})
+	}
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func TestRunDetail_RoleIsolationAndAuth(t *testing.T) {
+	for _, role := range []string{"admin", "school_admin"} {
+		t.Run("allowed_"+role, func(t *testing.T) {
+			gw := newFakeRunDetailGateway()
+			app := runDetailApp(t, gw)
+			for _, path := range []string{"/admin/payroll/runs/run-draft", "/admin/payroll/runs/run-draft/payslips/ps-1"} {
+				resp, body := runDetailRoleRequest(t, app, role, http.MethodGet, path, nil, false, "en")
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("%s %s status = %d, want 200", role, path, resp.StatusCode)
+				}
+				assertContains(t, body, "November 2026", "Amara Teacher")
+			}
+		})
+	}
+
+	routes := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/admin/payroll/runs/run-draft"},
+		{http.MethodGet, "/admin/payroll/runs/run-draft/payslips/ps-1"},
+		{http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments"},
+	}
+
+	for _, role := range []string{"teacher", "parent", "student", "superadmin", "super_admin"} {
+		for _, rt := range routes {
+			t.Run("forbidden_"+role+"_"+rt.method+"_"+rt.path, func(t *testing.T) {
+				gw := newFakeRunDetailGateway()
+				app := runDetailApp(t, gw)
+				resp, body := runDetailRoleRequest(t, app, role, rt.method, rt.path, nil, false, "en")
+				if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusForbidden {
+					t.Fatalf("role=%s %s %s status = %d, want 403 or 404", role, rt.method, rt.path, resp.StatusCode)
+				}
+				if strings.Contains(body, "Amara Teacher") || strings.Contains(body, "$3,600.00") {
+					t.Errorf("forbidden role %s saw run detail data", role)
+				}
+				if gw.count("GET /api/v1/payroll-runs/run-draft") != 0 ||
+					gw.count("GET /api/v1/payroll-runs/run-draft/payslips") != 0 ||
+					gw.count("GET /api/v1/payslips/ps-1") != 0 ||
+					gw.count("POST /api/v1/payslips/ps-1/adjustments") != 0 {
+					t.Errorf("forbidden role %s reached backend on %s", role, rt.path)
+				}
+			})
+		}
+	}
+}
+
+func TestRunDetail_CancelledStatusAndEmptyDisbursement(t *testing.T) {
+	t.Run("cancelled run hides adjustment form and disbursement report", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.runs["run-cancelled"] = domain.PayrollRun{
+			ID:          "run-cancelled",
+			PeriodLabel: "July 2026",
+			PeriodStart: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+			Status:      domain.PayrollRunStatusCancelled,
+			CreatedAt:   time.Date(2026, 7, 2, 9, 0, 0, 0, time.UTC),
+		}
+		gw.payslipsByID["ps-cancelled"] = domain.Payslip{
+			ID:           "ps-cancelled",
+			PayrollRunID: "run-cancelled",
+			StaffID:      "st-9",
+			StaffName:    "Vanna Cancelled",
+			EmployeeCode: "EMP-009",
+			BaseSalary:   1200,
+			GrossAmount:  1200,
+			NetAmount:    1200,
+			Status:       domain.PayrollRunStatusCancelled,
+		}
+		gw.runPayslips["run-cancelled"] = []string{"ps-cancelled"}
+
+		app := runDetailApp(t, gw)
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-cancelled?payslip=ps-cancelled", nil, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, `data-testid="adjustment-draft-only"`, "Vanna Cancelled")
+		if strings.Contains(body, `data-testid="adjustment-form"`) || strings.Contains(body, `name="form_token"`) {
+			t.Error("cancelled run must not render adjustment form or issue form_token")
+		}
+		if strings.Contains(body, `data-testid="disbursement-report"`) {
+			t.Error("cancelled run must hide disbursement report")
+		}
+		if n := gw.count("GET /api/v1/payroll-runs/run-cancelled/disbursement-report"); n != 0 {
+			t.Errorf("disbursement calls = %d, want 0", n)
+		}
+	})
+
+	t.Run("approved run with empty disbursement shows empty state and hides print button", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.disbursement["run-approved"] = []domain.DisbursementEntry{}
+		app := runDetailApp(t, gw)
+
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-approved", nil, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, `data-testid="disbursement-report"`, `data-testid="list-empty"`, "No disbursement rows in this run")
+		if strings.Contains(body, `data-testid="print-disbursement"`) {
+			t.Error("empty disbursement must not show print button")
+		}
+	})
+}
+
+func TestRunDetail_TokenBindingAndHTMXPartials(t *testing.T) {
+	t.Run("token rejected for different user, different run, wrong form, empty, or forged", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		app := runDetailApp(t, gw)
+
+		_, page := runDetailUserRequest(t, app, "school_admin", "admin.alpha", http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+		alphaToken := runDetailExtractFormToken(t, page)
+
+		cases := []struct {
+			name   string
+			userID string
+			token  string
+		}{
+			{"other user", "admin.beta", alphaToken},
+			{"different run", "admin.beta", formtoken.Issue("usr-admin.beta", "payroll.run.adjustment", "run-other:ps-1")},
+			{"wrong form name", "admin.beta", formtoken.Issue("usr-admin.beta", "payroll.run.action", "run-draft")},
+			{"empty token", "admin.beta", ""},
+			{"forged token", "admin.beta", "forged-token-value"},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				form := url.Values{
+					"category":   {"BONUS"},
+					"amount":     {"50"},
+					"note":       {"Should not post"},
+					"form_token": {tc.token},
+				}
+				resp, body := runDetailUserRequest(t, app, "school_admin", tc.userID, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "en")
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200", resp.StatusCode)
+				}
+				assertContains(t, body, "This adjustment was already submitted")
+				if strings.Contains(body, `data-toast-success="true"`) {
+					t.Error("rejected token must not show success toast")
+				}
+			})
+		}
+		if n := gw.count("POST /api/v1/payslips/ps-1/adjustments"); n != 0 {
+			t.Fatalf("backend adjustment calls = %d, want 0", n)
+		}
+	})
+
+	t.Run("no form tokens issued on read-only views, htmx GET, foreign payslip, or error states", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			path     string
+			htmx     bool
+			override string
+		}{
+			{"run detail without selected payslip", "/admin/payroll/runs/run-draft", false, ""},
+			{"htmx GET on run detail without payslip (FU-W4-9)", "/admin/payroll/runs/run-draft", true, ""},
+			{"non-draft run with payslip open", "/admin/payroll/runs/run-approved?payslip=ps-approved", false, ""},
+			{"foreign payslip via query param", "/admin/payroll/runs/run-draft?payslip=ps-approved", false, ""},
+			{"currency error with payslip query", "/admin/payroll/runs/run-draft?payslip=ps-1", false, "GET /api/v1/tenants/me/currency"},
+			{"run error with payslip query", "/admin/payroll/runs/run-draft?payslip=ps-1", false, "GET /api/v1/payroll-runs/run-draft"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				gw := newFakeRunDetailGateway()
+				if tc.override != "" {
+					gw.overrides[tc.override] = runDetailFailWith(http.StatusServiceUnavailable, runDetailGoErrorText)
+				}
+				app := runDetailApp(t, gw)
+				resp, body := runDetailRequest(t, app, http.MethodGet, tc.path, nil, tc.htmx, "en")
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200", resp.StatusCode)
+				}
+				if strings.Contains(body, `name="form_token"`) {
+					t.Errorf("%s must not issue a form_token", tc.name)
+				}
+				if tc.override != "" {
+					if m := regexp.MustCompile(`\$\d`).FindString(body); m != "" || strings.Contains(body, "USD") {
+						t.Errorf("%s must not render fallback currency (found %q)", tc.name, m)
+					}
+				}
+			})
+		}
+	})
+}
+
+func TestRunDetail_MinorUnitMathAndKHRDisbursement(t *testing.T) {
+	t.Run("disbursement total sums in integer minor units without float drift", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.disbursement["run-approved"] = []domain.DisbursementEntry{
+			{StaffID: "st-1", StaffName: "One", NetAmount: 100.10, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "111"},
+			{StaffID: "st-2", StaffName: "Two", NetAmount: 200.20, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "222"},
+		}
+		app := runDetailApp(t, gw)
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-approved", nil, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, "$100.10", "$200.20", "$300.30")
+	})
+
+	t.Run("KHR school renders disbursement in riel without decimals", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.currency = "KHR"
+		app := runDetailApp(t, gw)
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-approved", nil, false, "km")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, "កញ្ញា 2026", "៛1,600", "៛1,200", "៛2,800")
+		if m := regexp.MustCompile(`\$\d`).FindString(body); m != "" || strings.Contains(body, "USD") {
+			t.Errorf("KHR page must not contain USD amount (found %q)", m)
+		}
+	})
+}
+
+func TestRunDetail_PartialErrorsAndRunsLinkFlow(t *testing.T) {
+	t.Run("payslips list failure preserves run totals and shows section error", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.overrides["GET /api/v1/payroll-runs/run-draft/payslips"] = runDetailFailWith(http.StatusBadGateway, runDetailGoErrorText)
+		app := runDetailApp(t, gw)
+
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft", nil, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, "$4,000.00", "$3,600.00", `data-testid="run-payslips"`, `data-testid="list-error"`)
+		if strings.Contains(body, runDetailGoErrorText) {
+			t.Error("response leaks Go error text")
+		}
+	})
+
+	t.Run("payslip detail failure renders drawer error without Go error text or token", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		gw.overrides["GET /api/v1/payslips/ps-1"] = runDetailFailWith(http.StatusServiceUnavailable, runDetailGoErrorText)
+		app := runDetailApp(t, gw)
+
+		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		assertContains(t, body, `data-testid="payslip-drawer"`, `data-testid="list-error"`, `href="/admin/payroll/runs/run-draft?payslip=ps-1"`)
+		if strings.Contains(body, runDetailGoErrorText) || strings.Contains(body, `name="form_token"`) {
+			t.Error("payslip load error leaked Go error text or issued form token")
+		}
+	})
+
+	t.Run("following runs list link loads Khmer run detail from period_start", func(t *testing.T) {
+		runsGW := newFakeRunsGateway()
+		runsApp := payrollApp(t, runsGW)
+		listResp, listBody := runsRequest(t, runsApp, http.MethodGet, "/admin/payroll?tab=runs", nil, false)
+		if listResp.StatusCode != http.StatusOK {
+			t.Fatalf("runs list status = %d, want 200", listResp.StatusCode)
+		}
+		assertContains(t, listBody, `href="/admin/payroll/runs/run-draft"`)
+
+		detailGW := newFakeRunDetailGateway()
+		detailApp := runDetailApp(t, detailGW)
+		detailResp, detailBody := runDetailRequest(t, detailApp, http.MethodGet, "/admin/payroll/runs/run-draft", nil, false, "km")
+		if detailResp.StatusCode != http.StatusOK {
+			t.Fatalf("detail status = %d, want 200", detailResp.StatusCode)
+		}
+		assertContains(t, detailBody, "វិច្ឆិកា 2026")
+		if strings.Contains(detailBody, "Stored English November") {
+			t.Error("Khmer detail rendered stored English period_label instead of period_start")
+		}
+	})
+}
+
+func runDetailRequestAsLang(t *testing.T, app *fiber.App, jwt string, method string, target string, form url.Values, htmx bool, lang string) (*http.Response, string) {
+	t.Helper()
+	var reader io.Reader
+	if form != nil {
+		reader = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, target, reader)
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: jwt})
+	if lang != "" {
+		req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})
+	}
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, target, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, string(b)
+}
+
+func TestRunDetail_AddAdjustmentNonHTMXSavedThen503KeepsDraft(t *testing.T) {
+	t.Run("non-htmx saved then 503 renders full page with neutral notice and cleared draft", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		adjustmentSaveThenFail(gw, adjustmentKey, http.StatusServiceUnavailable)
+		app := runDetailApp(t, gw)
+
+		_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+		tok := runDetailExtractFormToken(t, page)
+		const note = "W5CV non-htmx 503 bonus"
+		form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {note}, "form_token": {tok}}
+
+		resp, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, false, "en")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		if n := runLineItemCount(gw, "ps-1", note); n != 1 {
+			t.Fatalf("saved adjustments = %d, want 1", n)
+		}
+		assertContains(t, body,
+			"<html",
+			`data-testid="adjustment-notice"`,
+			"We could not confirm this adjustment. Check the adjustments below before adding it again.",
+			note,
+		)
+		for _, banned := range []string{"Please try again", "couldn't be saved", runDetailGoErrorText, `data-toast-success="true"`} {
+			if strings.Contains(body, banned) {
+				t.Errorf("body must not contain %q", banned)
+			}
+		}
+		assertAdjustmentDraftCleared(t, body, note)
+
+		// Submitting the re-rendered empty form with its fresh token cannot re-add the old bonus.
+		freshTok := runDetailExtractFormToken(t, body)
+		emptyForm := url.Values{"category": {"BONUS"}, "amount": {""}, "note": {""}, "form_token": {freshTok}}
+		_, _ = runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", emptyForm, false, "en")
+		if n := runLineItemCount(gw, "ps-1", note); n != 1 {
+			t.Errorf("saved adjustments after submitting empty form = %d, want 1", n)
+		}
+	})
+
+	t.Run("validation errors preserve category sign amount and note across htmx and non-htmx", func(t *testing.T) {
+		for _, htmx := range []bool{true, false} {
+			t.Run(fmt.Sprintf("client validation htmx=%t", htmx), func(t *testing.T) {
+				gw := newFakeRunDetailGateway()
+				app := runDetailApp(t, gw)
+
+				_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+				tok := runDetailExtractFormToken(t, page)
+				const note = "Keep overtime draft"
+				form := url.Values{"category": {"OVERTIME"}, "amount": {"0"}, "note": {note}, "form_token": {tok}}
+
+				resp, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, htmx, "en")
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200", resp.StatusCode)
+				}
+				if n := gw.count(adjustmentKey); n != 0 {
+					t.Fatalf("backend calls = %d, want 0", n)
+				}
+				assertContains(t, body, "Enter a valid amount greater than zero", `value="0"`, ">"+note+"</textarea>")
+				if !regexp.MustCompile(`value="OVERTIME"[^>]*checked`).MatchString(body) {
+					t.Error("expected OVERTIME radio to remain checked")
+				}
+				if strings.Contains(body, `data-testid="adjustment-notice"`) {
+					t.Error("validation failure must not render adjustment-notice")
+				}
+				if !htmx && !strings.Contains(body, "<html") {
+					t.Error("non-htmx response must render full HTML page")
+				}
+				if fresh := runDetailExtractFormToken(t, body); fresh == tok {
+					t.Error("expected fresh token")
+				}
+			})
+
+			t.Run(fmt.Sprintf("backend 400 apperr htmx=%t", htmx), func(t *testing.T) {
+				gw := newFakeRunDetailGateway()
+				gw.overrides[adjustmentKey] = runDetailFailWith(http.StatusBadRequest, "payslips can only be adjusted while the payroll run is in DRAFT")
+				app := runDetailApp(t, gw)
+
+				_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+				tok := runDetailExtractFormToken(t, page)
+				const note = "Keep deduct draft"
+				form := url.Values{"category": {"ADJUSTMENT"}, "sign": {"subtract"}, "amount": {"75"}, "note": {note}, "form_token": {tok}}
+
+				resp, body := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, htmx, "en")
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200", resp.StatusCode)
+				}
+				assertContains(t, body, "payslips can only be adjusted while the payroll run is in DRAFT", `value="75"`, ">"+note+"</textarea>")
+				if !regexp.MustCompile(`value="ADJUSTMENT"[^>]*checked`).MatchString(body) {
+					t.Error("expected ADJUSTMENT radio to remain checked")
+				}
+				if !regexp.MustCompile(`value="subtract"[^>]*checked`).MatchString(body) {
+					t.Error("expected subtract radio to remain checked")
+				}
+				if strings.Contains(body, `data-testid="adjustment-notice"`) {
+					t.Error("validation failure must not render adjustment-notice")
+				}
+			})
+		}
+	})
+
+	t.Run("Khmer localized replay and 503 notices", func(t *testing.T) {
+		gw := newFakeRunDetailGateway()
+		adjustmentSaveThenFail(gw, adjustmentKey, http.StatusServiceUnavailable)
+		app := runDetailApp(t, gw)
+
+		_, page := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "km")
+		tok := runDetailExtractFormToken(t, page)
+		form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {"KM 503"}, "form_token": {tok}}
+
+		_, body503 := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "km")
+		assertContains(t, body503, "យើងមិនអាចបញ្ជាក់ការកែតម្រូវនេះបានទេ។ សូមពិនិត្យការកែតម្រូវខាងក្រោម មុនពេលបន្ថែមវាម្តងទៀត។")
+
+		_, bodyReplay := runDetailRequest(t, app, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "km")
+		assertContains(t, bodyReplay, "ការកែតម្រូវនេះត្រូវបានដាក់ស្នើរួចហើយ ឬទម្រង់បានផុតកំណត់។ សូមពិនិត្យការកែតម្រូវខាងក្រោម។")
+	})
+}
+
+func TestRunDetail_EmptyUserIDGetsNoFormTokenAndPostRejected(t *testing.T) {
+	gw := newFakeRunDetailGateway()
+	app := runDetailApp(t, gw)
+	emptySubJWT := runDetailJWT(t, "school_admin", "", "admin")
+
+	resp, page := runDetailRequestAsLang(t, app, emptySubJWT, http.MethodGet, "/admin/payroll/runs/run-draft?payslip=ps-1", nil, false, "en")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", resp.StatusCode)
+	}
+	if !regexp.MustCompile(`name="form_token" value=""`).MatchString(page) {
+		t.Error("expected empty form_token when verified user ID (sub) is empty")
+	}
+
+	// Even if a caller supplies a token issued for fallback "admin" or "", POST is rejected with 0 backend calls.
+	for _, tok := range []string{
+		"",
+		formtoken.Issue("admin", "payroll.run.adjustment", "run-draft:ps-1"),
+		formtoken.Issue("", "payroll.run.adjustment", "run-draft:ps-1"),
+	} {
+		form := url.Values{"category": {"BONUS"}, "amount": {"50"}, "note": {"Empty sub"}, "form_token": {tok}}
+		_, body := runDetailRequestAsLang(t, app, emptySubJWT, http.MethodPost, "/admin/payroll/runs/run-draft/payslips/ps-1/adjustments", form, true, "en")
+		assertContains(t, body, "This adjustment was already submitted")
+	}
+	if n := gw.count(adjustmentKey); n != 0 {
+		t.Fatalf("backend calls = %d, want 0 when sub is empty", n)
+	}
 }

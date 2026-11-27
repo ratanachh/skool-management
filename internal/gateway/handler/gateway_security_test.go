@@ -19,7 +19,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-func sec30ForgeJWT(claims map[string]any) string {
+func forgeJWT(claims map[string]any) string {
 	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	payBytes, _ := json.Marshal(claims)
 	pay := base64.RawURLEncoding.EncodeToString(payBytes)
@@ -27,10 +27,10 @@ func sec30ForgeJWT(claims map[string]any) string {
 	return hdr + "." + pay + "." + sig
 }
 
-// TestGatewaySecurity_C11_C08_ForgedJWTAndAccessLog verifies C-11 (forged/unsigned JWTs and spoofed
+// TestGatewaySecurity_ForgedJWTAndAccessLog verifies C-11 (forged/unsigned JWTs and spoofed
 // X-* headers fail at the gateway with 401 before reaching any backend) and re-runs C-08 (access log
 // records required fields for minors' record paths without query strings or bodies).
-func TestGatewaySecurity_C11_C08_ForgedJWTAndAccessLog(t *testing.T) {
+func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 	var upstreamHits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		upstreamHits.Add(1)
@@ -58,7 +58,7 @@ func TestGatewaySecurity_C11_C08_ForgedJWTAndAccessLog(t *testing.T) {
 	api.Use(handler.NewAuthMiddleware(rejectAuth))
 	handler.RegisterProxyRoutes(api, routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
 
-	forgedParentJWT := sec30ForgeJWT(map[string]any{
+	forgedParentJWT := forgeJWT(map[string]any{
 		"sub":       "forged-parent",
 		"role":      "PARENT",
 		"tenant_id": "school-a-sec30",

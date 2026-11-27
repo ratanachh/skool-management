@@ -18,7 +18,8 @@ const (
 )
 
 func gradesResultsPath(examID string) string { return gradesExamsPath + "/" + examID + "/results" }
-func gradesCardPath(examID string) string    { return "/api/v1/student/report-cards/" + examID }
+
+func gradesCardPath(examID string) string { return "/api/v1/student/report-cards/" + examID }
 
 // fakeGradesGateway serves the three student portal endpoints used by the grades page (INC1-24).
 type fakeGradesGateway struct {
@@ -460,4 +461,33 @@ func TestStudentGrades_ExamTypeBadge(t *testing.T) {
 	// Khmer
 	_, bodyKM := getAs(t, app, "student", "/student/grades", "km")
 	assertContains(t, bodyKM, "ប្រឡងបញ្ចប់", "តេស្តតាមមេរៀន", "CUSTOM_TYPE")
+}
+
+// TestStudentGrades_SubjectNamesShownWithFallback checks that the grades page shows the subject
+// names the backend sends and still answers 200 when subject_name is empty.
+func TestStudentGrades_SubjectNamesShownWithFallback(t *testing.T) {
+	gw := newFakeGradesGateway()
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "student", "/student/grades?exam="+gradesExamA)
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want 200", status)
+	}
+	if !strings.Contains(body, "Khmer Literature") || !strings.Contains(body, "Applied Geometry") {
+		t.Errorf("expected subject names on student grades page")
+	}
+
+	for i := range gw.results[gradesExamA] {
+		gw.results[gradesExamA][i].SubjectName = ""
+	}
+	gw.cards[gradesExamA].Subjects = []domain.PortalSubjectScoreReport{
+		{SubjectID: "sub-1", SubjectName: "", MarksObtained: 73.5, MaxMarks: 80, Grade: "B+"},
+	}
+	status, body = getAs(t, app, "student", "/student/grades?exam="+gradesExamA)
+	if status != http.StatusOK {
+		t.Fatalf("empty subject_name status = %d, want 200", status)
+	}
+	if !strings.Contains(body, "73.5 / 80") {
+		t.Errorf("expected marks to render even without subject names")
+	}
 }

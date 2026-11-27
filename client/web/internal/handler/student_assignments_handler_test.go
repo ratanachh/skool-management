@@ -479,3 +479,38 @@ func TestStudentAssignmentDetail_ZeroDueDateAndMarksWithoutMax(t *testing.T) {
 	}
 	assertNotContains(t, body, "Overdue")
 }
+
+// TestStudentAssignments_SubjectNamesShownWithFallback checks that the list and detail pages show
+// the subject names the backend sends and still answer 200 when subject_name is empty.
+func TestStudentAssignments_SubjectNamesShownWithFallback(t *testing.T) {
+	gw := newStudentAssignmentsGateway()
+	studentAssignmentsSeed(gw)
+	app := studentAssignmentsApp(t, gw)
+
+	status, body := getAs(t, app, "student", "/student/assignments")
+	if status != http.StatusOK {
+		t.Fatalf("list status = %d, want 200", status)
+	}
+	if !strings.Contains(body, "Mathematics") || !strings.Contains(body, "Biology") {
+		t.Errorf("expected subject names on student assignments list")
+	}
+	status, body = getAs(t, app, "student", "/student/assignments/hw-graded")
+	if status != http.StatusOK {
+		t.Fatalf("detail status = %d, want 200", status)
+	}
+	if !strings.Contains(body, "Biology") {
+		t.Errorf("expected subject name on student assignment detail")
+	}
+
+	for i := range gw.homework {
+		gw.homework[i].Assignment.SubjectName = ""
+	}
+	status, body = getAs(t, app, "student", "/student/assignments")
+	if status != http.StatusOK || !strings.Contains(body, "Fractions worksheet") {
+		t.Errorf("list empty subject_name failed: status=%d", status)
+	}
+	status, body = getAs(t, app, "student", "/student/assignments/hw-graded")
+	if status != http.StatusOK || !strings.Contains(body, "Plant cell diagram") {
+		t.Errorf("detail empty subject_name failed: status=%d", status)
+	}
+}

@@ -17,7 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
-func sec30AssetApp(cli storage.Client, tenantID, role string) *fiber.App {
+func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 	svc := service.NewAssetService(cli, service.AssetServiceConfig{
 		PublicBucket:       "skool-public",
 		PrivateBucket:      "skool-private",
@@ -40,15 +40,15 @@ func sec30AssetApp(cli storage.Client, tenantID, role string) *fiber.App {
 	return app
 }
 
-// TestAssetSecurity_C09_C15_C01 re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
+// TestAssetSecurity_PrivateFileAccessAndHeaders re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
 // SVG asset delivery), and C-01 (cross-tenant private asset key isolation) against develop.
-func TestAssetSecurity_C09_C15_C01(t *testing.T) {
+func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 	t.Run("C-09 PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
 		for _, role := range []string{"PARENT", "STUDENT"} {
 			for _, route := range protectedRoutes() {
 				t.Run(role+"/"+route.name, func(t *testing.T) {
 					var calls atomic.Int32
-					app := sec30AssetApp(countingStorage(&calls), accessTenant, role)
+					app := newAssetSecurityApp(countingStorage(&calls), accessTenant, role)
 					st, body := send(t, app, route)
 					if st != http.StatusForbidden {
 						t.Fatalf("status = %d, want 403 (%s)", st, body)
@@ -72,7 +72,7 @@ func TestAssetSecurity_C09_C15_C01(t *testing.T) {
 			"/api/v1/assets/public/" + accessTenant + "/branding/logo.svg",
 			"/api/v1/assets/private/" + accessTenant + "/docs/diagram.svg",
 		} {
-			app := sec30AssetApp(svgStorage, accessTenant, "SCHOOL_ADMIN")
+			app := newAssetSecurityApp(svgStorage, accessTenant, "SCHOOL_ADMIN")
 			resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil), 5000)
 			if err != nil {
 				t.Fatal(err)
@@ -92,7 +92,7 @@ func TestAssetSecurity_C09_C15_C01(t *testing.T) {
 
 	t.Run("C-01 cross-tenant private asset key is rejected", func(t *testing.T) {
 		var calls atomic.Int32
-		app := sec30AssetApp(countingStorage(&calls), "tenant_other", "SCHOOL_ADMIN")
+		app := newAssetSecurityApp(countingStorage(&calls), "tenant_other", "SCHOOL_ADMIN")
 		for _, r := range []assetRoute{
 			{name: "private GET other tenant", method: http.MethodGet, path: "/api/v1/assets/private/" + accessTenant + "/kyc/passport.pdf"},
 			{name: "presign download other tenant", method: http.MethodPost, path: "/api/v1/assets/private/presign-download", body: jsonBody(`{"object_key":"` + privateKey + `"}`)},
