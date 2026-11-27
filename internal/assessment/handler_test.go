@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,6 +190,51 @@ func TestGetSchoolAttendanceSummary(t *testing.T) {
 			// (8 present + 5 present + 2 late + 2 half days * 0.5) / 20 students
 			if total.TotalStudents != 20 || total.PresentCount != 13 || total.AbsentCount != 2 || total.AttendancePercentage != 80 || len(body.Data.Sections) != 2 {
 				t.Errorf("unexpected summary: %+v", body.Data)
+			}
+		})
+	}
+}
+
+// FU-W7-1: the staff submit-on-behalf route answers 409 for a GRADED submission.
+func TestAssessmentHTTPHandler_SubmitAssignment_GradedIs409(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		prior     domain.SubmissionStatus
+		want409   bool
+		wantGrade bool
+	}{
+		{name: "graded", prior: domain.SubmissionStatusGraded, want409: true, wantGrade: true},
+		{name: "submitted", prior: domain.SubmissionStatusSubmitted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo, _, _, asgnID, subID := staffSubmitFixture(t, tt.prior)
+			app := setupTestAssessmentApp(newMockAttendanceRepository(), repo)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/assignments/"+asgnID+"/submissions", strings.NewReader(`{"student_id":"std-01","submission_text":"second answer"}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if got := resp.StatusCode == http.StatusConflict; got != tt.want409 {
+				t.Fatalf("status = %d, want409 %v; body %s", resp.StatusCode, tt.want409, raw)
+			}
+			if tt.want409 && !strings.Contains(string(raw), "already been graded") {
+				t.Errorf("409 body must carry the domain message: %s", raw)
+			}
+			stored, err := repo.GetSubmission(t.Context(), "tenant-greenwood-uuid-001", subID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantGrade && (stored.SubmissionText != "first answer" || stored.Status != domain.SubmissionStatusGraded || stored.MarksObtained == nil) {
+				t.Errorf("graded row changed: %+v", stored)
+			}
+			if !tt.wantGrade && stored.SubmissionText != "second answer" {
+				t.Errorf("ungraded row not rewritten: %+v", stored)
 			}
 		})
 	}

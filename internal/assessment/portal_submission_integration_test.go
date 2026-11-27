@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -312,4 +313,186 @@ func TestPortalSubmission_MergedSubjectNamesAndScoping(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSubmission_GradedGuard_Integration proves FU-W7-1 against PostgreSQL with migrations
+// applied: once a submission is GRADED, a resubmission through the Student Portal or the staff
+// submit-on-behalf route answers 409 and leaves the row (content, status and grade) and the
+// outbox untouched. An ungraded submission is still replaced in place.
+func TestSubmission_GradedGuard_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	defer cleanup()
+
+	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attRepo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxStore := outbox.NewStore()
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+
+	const (
+		school  = "tenant-graded"
+		student = "std-g"
+		user    = "kc-std-g"
+	)
+	members := newFakeMembers()
+	members.students[school+"/"+student] = memberclient.Student{ID: student, SchoolID: school, ClassID: "cls-10"}
+	members.link(school, user, "STUDENT", student)
+	srv := memberclienttest.NewServer(t, members.serve)
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", c.Get("X-Tenant-ID"))
+		c.Locals("user_id", c.Get("X-User-ID"))
+		role := c.Get("X-Staff-Role")
+		if role == "" {
+			role = c.Get("X-User-Role")
+		}
+		c.Locals("user_role", role)
+		return c.Next()
+	})
+	api := app.Group("/api/v1")
+	handler.NewPortalHTTPHandler(assessSvc, portalSvc, memberclienttest.NewClient(srv.URL)).RegisterRoutes(api)
+	handler.NewAssessmentHTTPHandler(assessSvc).RegisterRoutes(api)
+
+	due := time.Now().UTC().Add(48 * time.Hour)
+	for _, id := range []string{"g-student", "g-staff", "u-student", "u-staff"} {
+		a := &domain.Assignment{
+			ID: id, SchoolID: school, ClassID: "cls-10", SubjectID: "sub-math", TeacherID: "stf-1",
+			Title: "Title " + id, DueDate: due, MaxMarks: 20, Status: domain.AssignmentStatusPublished,
+			CreatedAt: due, UpdatedAt: due,
+		}
+		if err := repo.CreateAssignment(ctx, a); err != nil {
+			t.Fatalf("CreateAssignment(%s): %v", id, err)
+		}
+	}
+
+	type row struct {
+		ID, Status, Text, Feedback, GradedBy string
+		Marks                                *float64
+		GradedAt                             *time.Time
+		SubmittedAt, UpdatedAt               time.Time
+	}
+	load := func(t *testing.T, assignmentID string) row {
+		t.Helper()
+		var r row
+		err := pool.QueryRow(ctx, `
+			SELECT id, status, COALESCE(submission_text, ''), COALESCE(feedback, ''), COALESCE(graded_by, ''),
+				marks_obtained, graded_at, submitted_at, updated_at
+			FROM assignment_submissions
+			WHERE school_id = $1 AND assignment_id = $2 AND student_id = $3`,
+			school, assignmentID, student).Scan(&r.ID, &r.Status, &r.Text, &r.Feedback, &r.GradedBy, &r.Marks, &r.GradedAt, &r.SubmittedAt, &r.UpdatedAt)
+		if err != nil {
+			t.Fatalf("load submission %s: %v", assignmentID, err)
+		}
+		return r
+	}
+	outboxRows := func(t *testing.T) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM outbox_events`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	submitStudent := func(t *testing.T, assignmentID string, text string) portalResp {
+		t.Helper()
+		return doSubmissionRequest(t, app, submissionReq{method: http.MethodPost, path: submitPath(assignmentID), user: user, tenant: school, body: `{"submission_text":"` + text + `"}`})
+	}
+	submitStaff := func(t *testing.T, assignmentID string, text string) int {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/assignments/"+assignmentID+"/submissions",
+			strings.NewReader(`{"student_id":"`+student+`","submission_text":"`+text+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", school)
+		req.Header.Set("X-User-ID", "kc-teacher")
+		req.Header.Set("X-Staff-Role", "TEACHER")
+		resp, err := app.Test(req, 10000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// Every assignment gets a first submission from the student; the g-* ones are then graded.
+	for _, id := range []string{"g-student", "g-staff", "u-student", "u-staff"} {
+		if got := submitStudent(t, id, "first answer"); got.status != http.StatusCreated {
+			t.Fatalf("first submit %s = %d %s", id, got.status, got.body)
+		}
+	}
+	for _, id := range []string{"g-student", "g-staff"} {
+		if err := repo.GradeSubmission(ctx, school, load(t, id).ID, 17, "well done", "stf-1"); err != nil {
+			t.Fatalf("GradeSubmission(%s): %v", id, err)
+		}
+	}
+
+	tests := []struct {
+		name       string
+		id         string
+		submit     func(t *testing.T) int
+		wantStatus int
+	}{
+		{name: "student resubmits graded", id: "g-student", wantStatus: http.StatusConflict, submit: func(t *testing.T) int {
+			got := submitStudent(t, "g-student", "second answer")
+			if got.status == http.StatusConflict && (got.env.Success || !strings.Contains(got.body, "already been graded")) {
+				t.Errorf("409 body must carry the domain message: %s", got.body)
+			}
+			return got.status
+		}},
+		{name: "staff resubmits graded", id: "g-staff", wantStatus: http.StatusConflict, submit: func(t *testing.T) int {
+			return submitStaff(t, "g-staff", "second answer")
+		}},
+		{name: "student resubmits ungraded", id: "u-student", wantStatus: http.StatusCreated, submit: func(t *testing.T) int {
+			return submitStudent(t, "u-student", "second answer").status
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := load(t, tt.id)
+			events := outboxRows(t)
+			if got := tt.submit(t); got != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", got, tt.wantStatus)
+			}
+			after := load(t, tt.id)
+			if tt.wantStatus == http.StatusConflict {
+				if !after.SubmittedAt.Equal(before.SubmittedAt) || !after.UpdatedAt.Equal(before.UpdatedAt) ||
+					after.Text != before.Text || after.Status != string(domain.SubmissionStatusGraded) ||
+					after.Marks == nil || *after.Marks != 17 || after.Feedback != "well done" || after.GradedBy != "stf-1" ||
+					after.GradedAt == nil || !after.GradedAt.Equal(*before.GradedAt) {
+					t.Errorf("graded row changed:\nbefore %+v\nafter  %+v", before, after)
+				}
+				if n := outboxRows(t); n != events {
+					t.Errorf("outbox events %d -> %d, want none written", events, n)
+				}
+				return
+			}
+			if after.Text != "second answer" || after.ID != before.ID || after.Status == string(domain.SubmissionStatusGraded) {
+				t.Errorf("ungraded row not replaced in place: %+v", after)
+			}
+			if n := outboxRows(t); n != events+1 {
+				t.Errorf("outbox events %d -> %d, want one more", events, n)
+			}
+		})
+	}
+
+	// The staff path on an ungraded row: the write goes through (the read-back after a resubmission
+	// is FU-W7-4 (1), out of scope here), so only the stored row is asserted.
+	t.Run("staff resubmits ungraded", func(t *testing.T) {
+		if got := submitStaff(t, "u-staff", "second answer"); got == http.StatusConflict {
+			t.Fatalf("ungraded staff resubmission answered 409")
+		}
+		if r := load(t, "u-staff"); r.Text != "second answer" {
+			t.Errorf("ungraded row not rewritten by staff: %+v", r)
+		}
+	})
 }

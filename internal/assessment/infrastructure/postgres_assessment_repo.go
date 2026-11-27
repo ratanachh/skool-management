@@ -194,14 +194,22 @@ func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub
 			submission_text = EXCLUDED.submission_text,
 			status = EXCLUDED.status,
 			updated_at = NOW()
+		WHERE assignment_submissions.school_id = $2
+			AND assignment_submissions.status <> 'GRADED'
 	`
-	_, err := r.db.Exec(ctx, query,
+	tag, err := r.db.Exec(ctx, query,
 		sub.ID, sub.SchoolID, sub.AssignmentID, sub.StudentID, sub.SubmittedAt,
 		sub.SubmissionFileURL, sub.SubmissionText, string(sub.Status),
 		sub.CreatedAt, sub.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to submit assignment: %w", err)
+	}
+	// The insert always affects one row; only the conflict branch can be skipped, and only by the
+	// GRADED guard. Checking in the same statement keeps the guard atomic: a grade committed
+	// between a read and this write can never be overwritten.
+	if tag.RowsAffected() == 0 {
+		return domain.ErrSubmissionAlreadyGraded
 	}
 	return nil
 }

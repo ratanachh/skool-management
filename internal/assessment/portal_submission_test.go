@@ -356,3 +356,107 @@ func TestPortalService_SubmitStudentHomework(t *testing.T) {
 		})
 	}
 }
+
+// seedPriorSubmission stores an earlier submission of studentMine to hwScience with the given
+// status. A GRADED row carries a grade, as after a teacher's GradeSubmission.
+func seedPriorSubmission(repo *mockAssessmentRepository, status domain.SubmissionStatus) {
+	sub := &domain.AssignmentSubmission{
+		ID: "sub-prior", SchoolID: examSchoolA, AssignmentID: hwScience, StudentID: studentMine,
+		SubmittedAt: time.Now().Add(-time.Hour), SubmissionText: "first answer", Status: status,
+	}
+	if status == domain.SubmissionStatusGraded {
+		marks := 17.5
+		gradedAt := time.Now().Add(-time.Minute)
+		sub.MarksObtained, sub.Feedback, sub.GradedBy, sub.GradedAt = &marks, "well done", "tch-1", &gradedAt
+	}
+	repo.mu.Lock()
+	repo.submissions[sub.ID] = sub
+	repo.mu.Unlock()
+}
+
+func storedPrior(t *testing.T, repo *mockAssessmentRepository) *domain.AssignmentSubmission {
+	t.Helper()
+	sub, err := repo.GetSubmissionByStudent(context.Background(), examSchoolA, hwScience, studentMine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sub
+}
+
+// FU-W7-1: a GRADED submission cannot be resubmitted. Anything earlier can.
+func TestPortalService_SubmitStudentHomework_GradedGuard(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		prior    domain.SubmissionStatus
+		wantErr  error
+		wantText string
+	}{
+		{name: "graded answers already graded", prior: domain.SubmissionStatusGraded, wantErr: domain.ErrSubmissionAlreadyGraded, wantText: "first answer"},
+		{name: "submitted resubmits", prior: domain.SubmissionStatusSubmitted, wantText: "second answer"},
+		{name: "late resubmits", prior: domain.SubmissionStatusLate, wantText: "second answer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newHomeworkFixtureRepo(t)
+			seedPriorSubmission(repo, tt.prior)
+			svc := newPortalServiceForHomeworkTest(repo)
+			_, err := svc.SubmitStudentHomework(context.Background(), examSchoolA, studentMine, classMine, "", hwScience, service.SubmitAssignmentDTO{SubmissionText: "second answer"})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			got := storedPrior(t, repo)
+			if got.SubmissionText != tt.wantText {
+				t.Errorf("stored text = %q, want %q", got.SubmissionText, tt.wantText)
+			}
+			if tt.wantErr == nil {
+				return
+			}
+			if got.Status != domain.SubmissionStatusGraded || got.MarksObtained == nil || *got.MarksObtained != 17.5 || got.Feedback != "well done" || got.GradedAt == nil {
+				t.Errorf("grade changed by a rejected resubmission: %+v", got)
+			}
+		})
+	}
+}
+
+func TestPortalHTTPHandler_SubmitMyHomework_GradedIs409(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		prior      domain.SubmissionStatus
+		wantStatus int
+	}{
+		{name: "graded", prior: domain.SubmissionStatusGraded, wantStatus: http.StatusConflict},
+		{name: "submitted", prior: domain.SubmissionStatusSubmitted, wantStatus: http.StatusCreated},
+		{name: "late", prior: domain.SubmissionStatusLate, wantStatus: http.StatusCreated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newHomeworkFixtureRepo(t)
+			seedPriorSubmission(repo, tt.prior)
+			app, _ := newHomeworkPortalApp(t, repo)
+			before := countStudentSubmissions(t, repo, examSchoolA, studentMine)
+			got := doSubmissionRequest(t, app, submissionReq{method: http.MethodPost, path: submitPath(hwScience), user: userStudent, body: `{"submission_text":"second answer"}`})
+			if got.status != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body %s", got.status, tt.wantStatus, got.body)
+			}
+			if tt.wantStatus != http.StatusConflict {
+				return
+			}
+			if got.env.Success || !strings.Contains(got.body, "already been graded") {
+				t.Errorf("409 body must carry the domain message: %s", got.body)
+			}
+			if len(got.env.Data) != 0 && string(got.env.Data) != "null" {
+				t.Errorf("409 response carried data: %s", got.body)
+			}
+			if after := countStudentSubmissions(t, repo, examSchoolA, studentMine); after != before {
+				t.Errorf("rejected resubmission wrote rows: %d -> %d", before, after)
+			}
+			if s := storedPrior(t, repo); s.SubmissionText != "first answer" || s.Status != domain.SubmissionStatusGraded {
+				t.Errorf("graded row changed: %+v", s)
+			}
+		})
+	}
+}
