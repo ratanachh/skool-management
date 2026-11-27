@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -661,5 +662,145 @@ func TestPostRefresh_GatewayFailure(t *testing.T) {
 
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected status 401 Unauthorized, got %d", resp.StatusCode)
+	}
+}
+
+// TestRequireAuth_ForgedCookieRendersNoBackendData checks that a forged unsigned JWT cookie lets
+// RequireAuth render the shell, but every backend call gets 401 and no backend data is rendered (C-11).
+func TestRequireAuth_ForgedCookieRendersNoBackendData(t *testing.T) {
+	var gwCalls atomic.Int32
+	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gwCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "Invalid or expired token"})
+	})
+	app := newGatewayBackedApp(t, gw)
+
+	routes := []struct {
+		role, path string
+	}{
+		{"PARENT", "/parent/"},
+		{"PARENT", "/parent/children"},
+		{"PARENT", "/parent/attendance"},
+		{"PARENT", "/parent/progress"},
+		{"PARENT", "/parent/tuition"},
+		{"STUDENT", "/student/"},
+		{"STUDENT", "/student/assignments"},
+		{"STUDENT", "/student/grades"},
+		{"SCHOOL_ADMIN", "/admin/fees"},
+		{"SCHOOL_ADMIN", "/admin/invoices"},
+		{"SCHOOL_ADMIN", "/admin/collections"},
+		{"SCHOOL_ADMIN", "/admin/payroll"},
+		{"TEACHER", "/teacher/payslips"},
+	}
+	for _, tc := range routes {
+		t.Run(tc.role+tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(tc.role, "forged-user")})
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatalf("GET %s: %v", tc.path, err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			body := string(raw)
+			if strings.Contains(body, "Dara Sok") || strings.Contains(body, "Invalid or expired token") {
+				t.Errorf("GET %s leaked data or raw auth error: %s", tc.path, body)
+			}
+		})
+	}
+	if gwCalls.Load() == 0 {
+		t.Error("expected gateway to be called and reject the forged token")
+	}
+}
+
+// TestPostLogin_SessionCookieFlagsAndLogoutClears checks that PostLogin sets HttpOnly, Secure and
+// SameSite=Lax on access_token and refresh_token, and that PostLogout clears them (C-11).
+func TestPostLogin_SessionCookieFlagsAndLogoutClears(t *testing.T) {
+	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/auth/login" {
+			_ = json.NewEncoder(w).Encode(domain.AuthResponse{
+				Success: true,
+				Data: &domain.AuthData{
+					AccessToken:  unsignedJWT("PARENT", "u-1"),
+					RefreshToken: "refresh-token-123",
+					ExpiresIn:    900,
+				},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{}})
+	})
+	app := newGatewayBackedApp(t, gw)
+
+	form := url.Values{"username": {"parent1"}, "password": {"Secret123!"}, "tenant_subdomain": {"alpha"}}
+	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+	req.Host = "alpha.skool.com"
+	req.Header.Set("Origin", "https://alpha.skool.com")
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PostLogin status = %d, want 200", resp.StatusCode)
+	}
+	seen := map[string]*http.Cookie{}
+	for _, c := range resp.Cookies() {
+		seen[c.Name] = c
+	}
+	for _, name := range []string{"access_token", "refresh_token"} {
+		c, ok := seen[name]
+		if !ok {
+			t.Fatalf("missing cookie %q", name)
+		}
+		if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+			t.Errorf("cookie %q flags = (HttpOnly=%v, Secure=%v, SameSite=%v), want (true, true, Lax)", name, c.HttpOnly, c.Secure, c.SameSite)
+		}
+	}
+
+	// Logout with valid same-origin POST clears cookies.
+	logoutReq := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	logoutReq.Host = "alpha.skool.com"
+	logoutReq.Header.Set("Origin", "https://alpha.skool.com")
+	logoutReq.AddCookie(&http.Cookie{Name: "access_token", Value: "tok"})
+	logoutReq.AddCookie(&http.Cookie{Name: "refresh_token", Value: "ref"})
+	logoutResp, err := app.Test(logoutReq, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logoutResp.Body.Close()
+	if logoutResp.StatusCode != http.StatusOK {
+		t.Fatalf("PostLogout status = %d, want 200", logoutResp.StatusCode)
+	}
+	cleared := map[string]*http.Cookie{}
+	for _, c := range logoutResp.Cookies() {
+		cleared[c.Name] = c
+	}
+	for _, name := range []string{"access_token", "refresh_token"} {
+		c, ok := cleared[name]
+		if !ok || c.Value != "" || !c.Expires.Before(time.Now()) {
+			t.Errorf("logout did not clear %q: %+v", name, c)
+		}
+	}
+}
+
+// TestPostLogout_CrossSubdomainOriginBlocked checks that ValidateOrigin rejects a POST whose
+// Origin is another school subdomain (C-15).
+func TestPostLogout_CrossSubdomainOriginBlocked(t *testing.T) {
+	app := newGatewayBackedApp(t, http.NotFoundHandler())
+	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	req.Host = "school-a.skool.com"
+	req.Header.Set("Origin", "https://school-b.skool.com")
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-subdomain POST status = %d, want 403", resp.StatusCode)
 	}
 }

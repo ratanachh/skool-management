@@ -12,14 +12,14 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 )
 
-func sec30UnsignedJWT(claims map[string]any) string {
+func unsignedJWT(claims map[string]any) string {
 	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	payBytes, _ := json.Marshal(claims)
 	pay := base64.RawURLEncoding.EncodeToString(payBytes)
 	return hdr + "." + pay + "."
 }
 
-func sec30TamperedJWT(claims map[string]any) string {
+func tamperedJWT(claims map[string]any) string {
 	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
 	payBytes, _ := json.Marshal(claims)
 	pay := base64.RawURLEncoding.EncodeToString(payBytes)
@@ -46,7 +46,7 @@ func TestForgedCookie_SessionBehavior(t *testing.T) {
 
 	t.Run("unsigned alg=none JWT decodes role for UI shell but carries raw token for gateway verification", func(t *testing.T) {
 		t.Parallel()
-		forged := sec30UnsignedJWT(map[string]any{
+		forged := unsignedJWT(map[string]any{
 			"sub":              "usr-attacker",
 			"role":             "SCHOOL_ADMIN",
 			"tenant_id":        "tenant-victim",
@@ -77,7 +77,7 @@ func TestForgedCookie_SessionBehavior(t *testing.T) {
 
 	t.Run("tampered signature JWT decodes claims without elevating unknown role", func(t *testing.T) {
 		t.Parallel()
-		forged := sec30TamperedJWT(map[string]any{
+		forged := tamperedJWT(map[string]any{
 			"sub":  "usr-attacker",
 			"role": "SUPER_HACKER",
 			"exp":  time.Now().Add(time.Hour).Unix(),

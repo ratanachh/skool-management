@@ -14,14 +14,14 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates is the second-vendor QA check for
+// TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates is the second-vendor QA check for
 // INC1-30. It adds what the PR's matrix leaves out:
 //   - cases (b) and (c) on GET /student/homework/:id/submission and POST .../submissions
 //     (another school's or another class's assignment), including proof that a rejected POST
 //     writes no row;
 //   - C-05 for the COMPLETED and ONGOING exam states (marks entered, not yet published) on both
 //     portals, with body checks, and positive controls so the checks cannot pass on empty data.
-func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
+func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
 	defer cleanup()
 
@@ -36,7 +36,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		stdA2   = "std-a2"
 		stdB1   = "std-b1"
 	)
-	dir := &sec30MemberDir{
+	dir := &fakeMemberDirectory{
 		auth: map[string]memberclient.AuthorizedStudents{
 			schoolA + "::usr-par-a1": {Role: "PARENT", StudentIDs: []string{stdA1}},
 			schoolA + "::usr-std-a1": {Role: "STUDENT", StudentIDs: []string{stdA1}},
@@ -49,7 +49,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			schoolB + "::" + stdB1: {ID: stdB1, SchoolID: schoolB, ClassID: class10, SectionID: secA},
 		},
 	}
-	app, repo, assessSvc, _ := sec30AssessmentApp(t, pool, dir)
+	app, repo, assessSvc, _ := newAssessmentSecurityApp(t, pool, dir)
 	now := time.Now().UTC()
 
 	for _, a := range []*domain.Assignment{
@@ -106,7 +106,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	}
 
 	t.Run("submission routes cases b and c", func(t *testing.T) {
-		if st, raw := sec30AssessCall(t, app, http.MethodGet, "/api/v1/student/homework/qa30-asgn-a1/submission", schoolA, "usr-std-a1", "STUDENT", ""); st != http.StatusOK || !strings.Contains(string(raw), "QA30SubmissionA1") {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/homework/qa30-asgn-a1/submission", schoolA, "usr-std-a1", "STUDENT", ""); st != http.StatusOK || !strings.Contains(string(raw), "QA30SubmissionA1") {
 			t.Fatalf("control: own submission = %d %s", st, raw)
 		}
 		before := countSubmissions(t)
@@ -121,7 +121,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				st, raw := sec30AssessCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, "STUDENT", tc.body)
+				st, raw := assessmentCall(t, app, tc.method, tc.path, tc.tenantID, tc.userID, "STUDENT", tc.body)
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("status = %d, want 403/404 (%s)", st, raw)
 				}
@@ -145,7 +145,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			{"/api/v1/parent/children/" + stdA1 + "/exams", "usr-par-a1", "PARENT"},
 		}
 		for _, l := range lists {
-			st, raw := sec30AssessCall(t, app, http.MethodGet, l.path, schoolA, l.userID, l.role, "")
+			st, raw := assessmentCall(t, app, http.MethodGet, l.path, schoolA, l.userID, l.role, "")
 			if st != http.StatusOK || !strings.Contains(string(raw), "qa30-ex-pub") {
 				t.Fatalf("control: %s = %d %s", l.path, st, raw)
 			}
@@ -162,7 +162,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			{"/api/v1/parent/children/" + stdA1 + "/exams/qa30-ex-pub/results", "usr-par-a1", "PARENT"},
 			{"/api/v1/parent/children/" + stdA1 + "/report-cards/qa30-ex-pub", "usr-par-a1", "PARENT"},
 		} {
-			if st, raw := sec30AssessCall(t, app, http.MethodGet, p.path, schoolA, p.userID, p.role, ""); st != http.StatusOK {
+			if st, raw := assessmentCall(t, app, http.MethodGet, p.path, schoolA, p.userID, p.role, ""); st != http.StatusOK {
 				t.Fatalf("control: %s = %d %s", p.path, st, raw)
 			}
 		}
@@ -173,7 +173,7 @@ func TestQA30_Assessment_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 				{"/api/v1/parent/children/" + stdA1 + "/exams/" + hidden + "/results", "usr-par-a1", "PARENT"},
 				{"/api/v1/parent/children/" + stdA1 + "/report-cards/" + hidden, "usr-par-a1", "PARENT"},
 			} {
-				st, raw := sec30AssessCall(t, app, http.MethodGet, p.path, schoolA, p.userID, p.role, "")
+				st, raw := assessmentCall(t, app, http.MethodGet, p.path, schoolA, p.userID, p.role, "")
 				if st != http.StatusNotFound {
 					t.Errorf("%s = %d, want 404 (%s)", p.path, st, raw)
 				}
