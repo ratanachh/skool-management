@@ -25,6 +25,9 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Coursework and exam administration is staff only. Students and parents read and submit through
 	// the portal routes, which verify the student is theirs (see PortalHTTPHandler).
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
+	// Exam setup writes are SCHOOL_ADMIN only (CTO F-5, C-20): a teacher adding a schedule for a
+	// foreign class or subject would change who may publish. Reads stay staff (TD-27).
+	adminOnly := middleware.RequireRole(rbac.RoleSchoolAdmin)
 
 	// 1. Homework Assignments
 	assignments := router.Group("/assignments", staff)
@@ -41,16 +44,16 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 
 	// 2. Exams & Grading Schemes
 	exams := router.Group("/exams", staff)
-	exams.Post("/grading-scales", h.CreateGradingScale)
+	exams.Post("/grading-scales", adminOnly, h.CreateGradingScale)
 	exams.Get("/grading-scales", h.ListGradingScales)
 	exams.Get("/grading-scales/:id", h.GetGradingScale)
 
-	exams.Post("", h.CreateExam)
+	exams.Post("", adminOnly, h.CreateExam)
 	exams.Get("", h.ListExams)
 	exams.Get("/:id", h.GetExam)
-	exams.Put("/:id", h.UpdateExam)
+	exams.Put("/:id", adminOnly, h.UpdateExam)
 
-	exams.Post("/:id/schedules", h.CreateExamSchedule)
+	exams.Post("/:id/schedules", adminOnly, h.CreateExamSchedule)
 	exams.Get("/:id/schedules", h.ListExamSchedules)
 
 	// 3. Marksheet & Report Cards
@@ -331,6 +334,7 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
 // @Router       /exams/grading-scales [post]
 func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -409,6 +413,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
 // @Router       /exams [post]
 func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -486,6 +491,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
 // @Router       /exams/{id} [put]
 func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -518,6 +524,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
 // @Router       /exams/{id}/schedules [post]
 func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
