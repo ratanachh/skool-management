@@ -152,6 +152,27 @@ test('measurePage in headless Chrome', async (t) => {
       want: [],
     },
     { name: 'an icon inside a 44 px button is counted once', body: '<button class="t"><span role="button">i</span></button>', want: [] },
+    {
+      // Khmer has no spaces between words: a label kept on one line overflows although its box does not.
+      name: 'a Khmer label that cannot wrap makes the page scroller fail',
+      body: '<p lang="km" style="white-space:nowrap">ការចូលរៀនរបស់កូនប្រុសស្រីរបស់អ្នកសម្រាប់ឆមាសទីមួយឆ្នាំសិក្សាពីរពាន់ម្ភៃប្រាំមួយ</p>',
+      want: [/page scroller main scrolls sideways/],
+    },
+    {
+      name: 'a long Khmer label that wraps passes',
+      body: '<p lang="km" style="overflow-wrap:anywhere">ការចូលរៀនរបស់កូនប្រុសស្រីរបស់អ្នកសម្រាប់ឆមាសទីមួយឆ្នាំសិក្សាពីរពាន់ម្ភៃប្រាំមួយ</p>',
+      want: [],
+    },
+    {
+      name: 'a marked page scroller other than <main> that scrolls sideways fails',
+      body: '<div data-page-scroller style="overflow:auto"><div id="inner-wide" style="width:500px">wide</div></div>',
+      want: [/page scroller div scrolls sideways.*div#inner-wide/],
+    },
+    {
+      name: 'a 44 px tall but 30 px narrow button fails',
+      body: '<button id="narrow" style="height:44px;width:30px;padding:0">x</button>',
+      want: [/tap target 30x44px is under 44x44px: button#narrow/],
+    },
   ];
   for (const c of cases) {
     await t.test(c.name, async () => {
