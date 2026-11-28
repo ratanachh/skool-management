@@ -68,14 +68,14 @@ func ParentLayout(title string, activeID string, lang string, userName ...string
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, " <footer class=\"mt-8 pt-4 border-t border-white/5 flex justify-center text-xs text-zinc-500\"><a href=\"/privacy\" class=\"hover:text-zinc-300 underline transition-colors\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, " <footer class=\"mt-8 pt-4 border-t border-white/5 flex justify-center text-xs text-zinc-500\"><a href=\"/privacy\" class=\"inline-flex items-center min-h-11 hover:text-zinc-300 underline transition-colors\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "privacy.link"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layouts/parent_layout.templ`, Line: 34, Col: 108}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layouts/parent_layout.templ`, Line: 34, Col: 142}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {

@@ -61,6 +61,32 @@ jobs:
       - name: Tests with race detection
         run: go test -race -count=1 -timeout 10m ./...
 
+  web-390:
+    # Every parent, student and teacher page at 390 px in en and km on demo data (MOCK_API=true):
+    # fails on sideways page scroll or a tap target under 44 px (client/web/test/responsive).
+    # Uses the Google Chrome already installed on the runner, driven by puppeteer-core (Apache-2.0,
+    # already a client/web dev dependency); nothing is downloaded at install time.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: client/web/go.sum
+      - name: Install the web dev tools
+        run: yarn install --frozen-lockfile --ignore-scripts
+      - name: Tests of the checker (a page wider than 390 px must fail)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: make check-390-checker
+      - name: 390 px check of every listed page
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+        run: make check-390
+
   secrets:
     runs-on: ubuntu-latest
     steps:

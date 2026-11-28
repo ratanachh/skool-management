@@ -1,0 +1,124 @@
+{
+  "_comment": "Every parent, student and teacher page the 390 px check visits, in en and km. Add new pages here in the same PR (ui-spec I2-1.1). A page may be skipped only by name with a follow-up id: \"skip\": \"FU-...: reason\".",
+  "users": {
+    "parent": {
+      "username": "parent.mary",
+      "fullName": "Mary Morgan"
+    },
+    "student": {
+      "username": "alex.student",
+      "fullName": "Alex Morgan"
+    },
+    "teacher": {
+      "username": "sarah.teacher",
+      "fullName": "Sarah Jenkins"
+    }
+  },
+  "pages": [
+    {
+      "name": "parent overview",
+      "role": "parent",
+      "path": "/parent/"
+    },
+    {
+      "name": "parent children",
+      "role": "parent",
+      "path": "/parent/children"
+    },
+    {
+      "name": "parent progress",
+      "role": "parent",
+      "path": "/parent/progress"
+    },
+    {
+      "name": "parent progress exam results",
+      "role": "parent",
+      "path": "/parent/progress?child=stu-1&exam=exm-mid-1"
+    },
+    {
+      "name": "parent tuition",
+      "role": "parent",
+      "path": "/parent/tuition"
+    },
+    {
+      "name": "parent tuition invoice",
+      "role": "parent",
+      "path": "/parent/tuition/stu-1/invoices/inv-2026-11"
+    },
+    {
+      "name": "parent attendance",
+      "role": "parent",
+      "path": "/parent/attendance"
+    },
+    {
+      "name": "student overview",
+      "role": "student",
+      "path": "/student/"
+    },
+    {
+      "name": "student assignments",
+      "role": "student",
+      "path": "/student/assignments"
+    },
+    {
+      "name": "student assignment detail",
+      "role": "student",
+      "path": "/student/assignments/asg-2"
+    },
+    {
+      "name": "student courses",
+      "role": "student",
+      "path": "/student/courses"
+    },
+    {
+      "name": "student grades",
+      "role": "student",
+      "path": "/student/grades"
+    },
+    {
+      "name": "student grades exam results",
+      "role": "student",
+      "path": "/student/grades?exam=exm-mid-1"
+    },
+    {
+      "name": "student schedule",
+      "role": "student",
+      "path": "/student/schedule"
+    },
+    {
+      "name": "teacher overview",
+      "role": "teacher",
+      "path": "/teacher/"
+    },
+    {
+      "name": "teacher classes",
+      "role": "teacher",
+      "path": "/teacher/classes"
+    },
+    {
+      "name": "teacher grading",
+      "role": "teacher",
+      "path": "/teacher/grading"
+    },
+    {
+      "name": "teacher attendance",
+      "role": "teacher",
+      "path": "/teacher/attendance"
+    },
+    {
+      "name": "teacher schedule",
+      "role": "teacher",
+      "path": "/teacher/schedule"
+    },
+    {
+      "name": "teacher payslips",
+      "role": "teacher",
+      "path": "/teacher/payslips"
+    },
+    {
+      "name": "teacher payslip detail",
+      "role": "teacher",
+      "path": "/teacher/payslips/ps-2026-10"
+    }
+  ]
+}

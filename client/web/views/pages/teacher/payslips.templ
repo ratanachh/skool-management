@@ -94,7 +94,7 @@ templ Payslips(page PayslipsPage, data PayslipsListData) {
 templ PayslipView(page PayslipsPage, data PayslipDetailData) {
 	@layouts.TeacherLayout(i18n.T(page.Lang, "teacher.payslips.detail.title"), "payslips", page.Lang, page.UserName, page.SchoolName) {
 		<div class="space-y-6">
-			<a href="/teacher/payslips" class="inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white" data-testid="back-link">
+			<a href="/teacher/payslips" class="inline-flex items-center min-h-11 gap-1.5 text-sm text-zinc-400 hover:text-white" data-testid="back-link">
 				<span aria-hidden="true">&larr;</span>
 				<span>{ i18n.T(page.Lang, "teacher.payslips.back") }</span>
 			</a>

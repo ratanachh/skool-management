@@ -42,6 +42,12 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "The service is temporarily unavailable"})
 		return
 	}
+	// Portal demo data only in explicit mock mode: during an outage (MOCK_FALLBACK) a parent must not
+	// see demo grades as their child's. Before the school admin routes, which would read
+	// /staff/payslips as a staff member ID.
+	if h.cfg.MockMode && servePortal(w, r) {
+		return
+	}
 	if serveSchoolAdmin(w, r) {
 		return
 	}

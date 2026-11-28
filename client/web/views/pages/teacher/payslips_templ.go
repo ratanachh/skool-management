@@ -292,7 +292,7 @@ func PayslipView(page PayslipsPage, data PayslipDetailData) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<div class=\"space-y-6\"><a href=\"/teacher/payslips\" class=\"inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white\" data-testid=\"back-link\"><span aria-hidden=\"true\">&larr;</span> <span>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<div class=\"space-y-6\"><a href=\"/teacher/payslips\" class=\"inline-flex items-center min-h-11 gap-1.5 text-sm text-zinc-400 hover:text-white\" data-testid=\"back-link\"><span aria-hidden=\"true\">&larr;</span> <span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
