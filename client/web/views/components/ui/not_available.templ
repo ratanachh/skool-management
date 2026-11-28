@@ -1,0 +1,18 @@
+package ui
+
+import "github.com/ratanachh/skool-management/client/web/internal/i18n"
+
+// NotAvailable tells the user a feature is coming in a later update. It is neutral information,
+// not an error: pages use it instead of showing invented figures (C3). featureKey names the
+// i18n key of the feature's own sentence.
+templ NotAvailable(lang string, featureKey string) {
+	<div class="bg-[#1c1c1e] border border-white/5 border-l-4 border-l-amber-500/40 rounded-2xl shadow-xl p-4 sm:p-6 flex items-start gap-3 sm:gap-4" data-testid="not-available">
+		<div class="p-2 rounded-lg shrink-0 border border-white/5 bg-amber-500/10 text-amber-300" aria-hidden="true">
+			@statCardIcon("calendar", "w-5 h-5")
+		</div>
+		<div class="min-w-0">
+			<h3 class="text-base sm:text-lg font-bold text-white">{ i18n.T(lang, "common.notAvailable.title") }</h3>
+			<p class="text-sm text-zinc-300 mt-1">{ i18n.T(lang, featureKey) }</p>
+		</div>
+	</div>
+}

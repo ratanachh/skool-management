@@ -1,0 +1,22 @@
+{
+  "parent.home.greeting": "Hello, {name}",
+  "parent.home.greetingNoName": "Hello",
+  "parent.home.subtitle": "Your children at a glance",
+  "parent.home.attendance.title": "Attendance",
+  "parent.home.attendance.present": "Present",
+  "parent.home.attendance.absent": "Absent",
+  "parent.home.attendance.late": "Late",
+  "parent.home.attendance.excused": "Excused",
+  "parent.home.attendance.empty": "No attendance recorded yet",
+  "parent.home.fees.title": "Fees",
+  "parent.home.fees.outstanding": "Outstanding",
+  "parent.home.fees.nothingDue": "Nothing due",
+  "parent.home.invoices.empty": "No invoices yet",
+  "parent.home.link.attendance": "Attendance",
+  "parent.home.link.progress": "Progress",
+  "parent.home.link.tuition": "Tuition",
+  "parent.children.empty": "No children linked to your account. Contact your school.",
+  "parent.children.studentCode": "Student ID",
+  "parent.children.class": "Class",
+  "parent.children.section": "Section"
+}

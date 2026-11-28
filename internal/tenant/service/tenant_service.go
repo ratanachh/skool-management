@@ -169,30 +169,33 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 	return tenant, nil
 }
 
-// CompleteOnboardingStep advances the school onboarding wizard
+// CompleteOnboardingStep records a completed onboarding wizard step. The tenant row is read and
+// locked inside the transaction, so two concurrent requests cannot both pass the step-order check
+// against a stale step or lower it. The event is published only when the step or status changes.
 func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID string, step domain.OnboardingStep) (*domain.SchoolTenant, error) {
 	if !step.IsValid() {
 		return nil, domain.ErrInvalidOnboardingStep
 	}
 
-	tenant, err := s.repo.FindByID(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
-	}
-
-	tenant.OnboardingStep = step
-	// Only a trial school graduates here. A suspended or deactivated school must not be able to
-	// reactivate itself by replaying the final onboarding step.
-	if step >= domain.StepCompleted && tenant.Status == domain.StatusTrial {
-		tenant.Status = domain.StatusActive
-	}
-
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
-		if err := txRepo.Update(ctx, tenant); err != nil {
+	var tenant *domain.SchoolTenant
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		current, err := txRepo.FindByIDForUpdate(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+		}
+		prevStep, prevStatus := current.OnboardingStep, current.Status
+		if err := current.AdvanceOnboarding(step); err != nil {
+			return err
+		}
+		tenant = current
+		if current.OnboardingStep == prevStep && current.Status == prevStatus {
+			return nil
+		}
+		if err := txRepo.Update(ctx, current); err != nil {
 			return fmt.Errorf("failed to update onboarding step: %w", err)
 		}
-		return s.publish(ctx, tx, domain.EventTenantOnboardingSteps, tenant.ID, domain.TenantOnboardingStepPayload{
-			TenantID: tenant.ID, Step: int(step), Status: string(tenant.Status),
+		return s.publish(ctx, tx, domain.EventTenantOnboardingSteps, current.ID, domain.TenantOnboardingStepPayload{
+			TenantID: current.ID, Step: int(current.OnboardingStep), Status: string(current.Status),
 		})
 	})
 	if err != nil {

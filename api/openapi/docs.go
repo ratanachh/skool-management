@@ -2933,6 +2933,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -3140,6 +3146,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -3283,6 +3295,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3715,7 +3733,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Upload coursework solution or answer text for grading",
+                "description": "Upload coursework solution or answer text for grading. Resubmitting replaces the earlier work until it is GRADED; a GRADED submission answers 409 and is left unchanged.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8380,6 +8398,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Leave request not found in this school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -8580,7 +8604,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Multi-child switcher: lists every student linked to the authenticated PARENT/guardian",
+                "description": "Multi-child switcher: lists every student linked to the authenticated PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked",
                 "produces": [
                     "application/json"
                 ],
@@ -8592,7 +8616,22 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalStudent"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "404": {
@@ -8617,7 +8656,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single child's profile after verifying the caller is a linked guardian",
+                "description": "Returns a single child's allow-listed profile (C-04) after verifying the caller is a linked guardian",
                 "produces": [
                     "application/json"
                 ],
@@ -8638,7 +8677,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalStudent"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
@@ -8720,6 +8771,85 @@ const docTemplate = `{
                 }
             }
         },
+        "/parent/children/{studentId}/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Guardian lists the PUBLISHED exams scheduled for a linked child's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "parent-portal"
+                ],
+                "summary": "List a child's published exams",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Student ID",
+                        "name": "studentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/parent/children/{studentId}/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -8727,7 +8857,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views a linked child's recorded marks for a given exam",
+                "description": "Guardian views a linked child's recorded marks for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -8758,8 +8888,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8786,7 +8928,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views homework assigned to a linked child's class/section, merged with submission status",
+                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -8804,19 +8946,6 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
                         "description": "Subject ID",
                         "name": "subject_id",
                         "in": "query"
@@ -8826,11 +8955,38 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8857,6 +9013,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (C-14: money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -8883,7 +9040,22 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalInvoice"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
@@ -8914,6 +9086,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (C-14: money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -8941,11 +9114,29 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalInvoice"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9053,13 +9244,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "Invalid payload or leave request",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "Caller is not a linked guardian of the student",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9123,7 +9314,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "Invalid payload or PTM request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller is not a linked guardian of the student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Staff member not found in this school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9150,7 +9353,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian generates and downloads a linked child's term report card",
+                "description": "Guardian generates a linked child's report card for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -9181,8 +9384,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9575,6 +9790,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -9623,6 +9844,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9725,6 +9952,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -9812,6 +10045,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -11154,6 +11393,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "PTM appointment not found in this school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -11680,7 +11925,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the authenticated staff member's own payslip history",
+                "description": "Lists the authenticated staff member's own payslips from APPROVED or PAID payroll runs only",
                 "produces": [
                     "application/json"
                 ],
@@ -11717,7 +11962,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single payslip after verifying it belongs to the authenticated staff member",
+                "description": "Returns a single payslip of the authenticated staff member from an APPROVED or PAID payroll run; any other payslip answers 404",
                 "produces": [
                     "application/json"
                 ],
@@ -11743,6 +11988,12 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12321,6 +12572,76 @@ const docTemplate = `{
                 }
             }
         },
+        "/student/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the PUBLISHED exams scheduled for the authenticated STUDENT's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "student-portal"
+                ],
+                "summary": "List my published exams",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/student/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -12328,7 +12649,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own recorded marks for a given exam",
+                "description": "Returns the authenticated STUDENT's own recorded marks for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -12352,8 +12673,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12380,7 +12713,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists homework assigned to the authenticated STUDENT's class/section, merged with their own submission status",
+                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -12389,19 +12722,6 @@ const docTemplate = `{
                 ],
                 "summary": "List my assigned homework",
                 "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
                     {
                         "type": "string",
                         "description": "Subject ID",
@@ -12413,11 +12733,38 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12444,7 +12791,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own submission, grading, and feedback for one assignment",
+                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.",
                 "produces": [
                     "application/json"
                 ],
@@ -12465,11 +12812,35 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12496,7 +12867,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT uploads/submits completed coursework for an assignment",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12529,7 +12900,19 @@ const docTemplate = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -12538,8 +12921,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12572,7 +12967,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the authenticated STUDENT's own fee invoices",
+                "description": "Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (C-14: money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -12592,7 +12987,22 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalInvoice"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
@@ -12623,6 +13033,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (C-14: money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -12643,11 +13054,29 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalInvoice"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12711,7 +13140,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Resolves and returns the authenticated STUDENT's own admissions profile",
+                "description": "Returns the authenticated STUDENT's own profile as an allow-listed portal DTO (C-04)",
                 "produces": [
                     "application/json"
                 ],
@@ -12723,7 +13152,19 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalStudent"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "404": {
@@ -12748,7 +13189,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates the authenticated STUDENT's own term report card with subject breakdown, GPA, and class rank",
+                "description": "Generates the authenticated STUDENT's own report card (subject breakdown, GPA, class rank) for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -12772,8 +13213,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14000,6 +14453,73 @@ const docTemplate = `{
                 }
             }
         },
+        "/tenants/me/currency": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the ISO 4217 currency of the school the caller belongs to, taken from their verified identity. USD when the school has not set one. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Tenants"
+                ],
+                "summary": "Get the caller's school currency",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.SchoolCurrency"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/tenants/public/lookup": {
             "get": {
                 "description": "Resolves school name, status, and branding from the tenant database (cached in gateway memory and reloaded after its TTL)",
@@ -14769,6 +15289,21 @@ const docTemplate = `{
                 "EventTypeActivity"
             ]
         },
+        "domain.ExamStatus": {
+            "type": "string",
+            "enum": [
+                "SCHEDULED",
+                "ONGOING",
+                "COMPLETED",
+                "PUBLISHED"
+            ],
+            "x-enum-varnames": [
+                "ExamStatusScheduled",
+                "ExamStatusOngoing",
+                "ExamStatusCompleted",
+                "ExamStatusPublished"
+            ]
+        },
         "domain.ExamType": {
             "type": "string",
             "enum": [
@@ -14904,6 +15439,23 @@ const docTemplate = `{
                     "type": "number"
                 }
             }
+        },
+        "domain.InvoiceStatus": {
+            "type": "string",
+            "enum": [
+                "PENDING",
+                "PARTIALLY_PAID",
+                "PAID",
+                "OVERDUE",
+                "CANCELLED"
+            ],
+            "x-enum-varnames": [
+                "InvoiceStatusPending",
+                "InvoiceStatusPartiallyPaid",
+                "InvoiceStatusPaid",
+                "InvoiceStatusOverdue",
+                "InvoiceStatusCancelled"
+            ]
         },
         "domain.KYCDocument": {
             "type": "object",
@@ -15254,6 +15806,229 @@ const docTemplate = `{
                     "$ref": "#/definitions/domain.SubscriptionDefaultsConfig"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalAssignment": {
+            "type": "object",
+            "properties": {
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AssignmentStatus"
+                },
+                "subject_id": {
+                    "type": "string"
+                },
+                "subject_name": {
+                    "description": "SubjectName is filled at read time from academic-service; empty when the lookup fails.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalExam": {
+            "type": "object",
+            "properties": {
+                "academic_year_id": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "exam_type": {
+                    "$ref": "#/definitions/domain.ExamType"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.ExamStatus"
+                },
+                "term_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalHomeworkItem": {
+            "type": "object",
+            "properties": {
+                "assignment": {
+                    "$ref": "#/definitions/domain.PortalAssignment"
+                },
+                "submission": {
+                    "$ref": "#/definitions/domain.PortalHomeworkSubmission"
+                }
+            }
+        },
+        "domain.PortalHomeworkSubmission": {
+            "type": "object",
+            "properties": {
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submitted_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalInvoice": {
+            "type": "object",
+            "properties": {
+                "amount_due": {
+                    "type": "number"
+                },
+                "amount_paid": {
+                    "type": "number"
+                },
+                "discount_total": {
+                    "type": "number"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "issue_date": {
+                    "type": "string"
+                },
+                "late_fine_total": {
+                    "type": "number"
+                },
+                "line_items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.PortalInvoiceLine"
+                    }
+                },
+                "period_label": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.InvoiceStatus"
+                },
+                "sub_total": {
+                    "type": "number"
+                },
+                "total_amount": {
+                    "type": "number"
+                }
+            }
+        },
+        "domain.PortalInvoiceLine": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "discount_amount": {
+                    "type": "number"
+                },
+                "fee_head_type": {
+                    "$ref": "#/definitions/domain.FeeHeadType"
+                },
+                "net_amount": {
+                    "type": "number"
+                }
+            }
+        },
+        "domain.PortalStudent": {
+            "type": "object",
+            "properties": {
+                "admission_number": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "date_of_birth": {
+                    "description": "YYYY-MM-DD, \"\" when unknown",
+                    "type": "string"
+                },
+                "first_name": {
+                    "type": "string"
+                },
+                "gender": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_name": {
+                    "type": "string"
+                },
+                "photo_url": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "description": "\"\" when not assigned",
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalSubmission": {
+            "type": "object",
+            "properties": {
+                "assignment_id": {
+                    "type": "string"
+                },
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submission_file_url": {
+                    "type": "string"
+                },
+                "submission_text": {
+                    "type": "string"
+                },
+                "submitted_at": {
                     "type": "string"
                 }
             }
@@ -15760,6 +16535,19 @@ const docTemplate = `{
                 "SubjectTypeElective",
                 "SubjectTypeExtraCurricular",
                 "SubjectTypeLanguage"
+            ]
+        },
+        "domain.SubmissionStatus": {
+            "type": "string",
+            "enum": [
+                "SUBMITTED",
+                "GRADED",
+                "LATE"
+            ],
+            "x-enum-varnames": [
+                "SubmissionStatusSubmitted",
+                "SubmissionStatusGraded",
+                "SubmissionStatusLate"
             ]
         },
         "domain.SubscriptionDefaultsConfig": {
@@ -16384,6 +17172,15 @@ const docTemplate = `{
                 },
                 "transaction_ref": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.SchoolCurrency": {
+            "type": "object",
+            "properties": {
+                "currency": {
+                    "type": "string",
+                    "example": "KHR"
                 }
             }
         },

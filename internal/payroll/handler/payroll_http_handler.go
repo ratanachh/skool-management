@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -133,6 +135,7 @@ func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/submit [post]
@@ -143,7 +146,7 @@ func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 
 	run, err := h.svc.SubmitForApproval(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return runTransitionError(c, err)
 	}
 	return response.Success(c, run)
 }
@@ -157,6 +160,7 @@ func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/approve [post]
@@ -168,7 +172,7 @@ func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 
 	run, err := h.svc.ApprovePayrollRun(ctx, schoolID, c.Params("id"), userID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return runTransitionError(c, err)
 	}
 	return response.Success(c, run)
 }
@@ -182,6 +186,7 @@ func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/mark-paid [post]
@@ -192,7 +197,7 @@ func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 
 	run, err := h.svc.MarkPayrollRunPaid(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return runTransitionError(c, err)
 	}
 	return response.Success(c, run)
 }
@@ -206,6 +211,7 @@ func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/cancel [post]
@@ -216,7 +222,7 @@ func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
 
 	run, err := h.svc.CancelPayrollRun(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return runTransitionError(c, err)
 	}
 	return response.Success(c, run)
 }
@@ -327,7 +333,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 
 // GetMyPayslips godoc
 // @Summary      List my payslips
-// @Description  Lists the authenticated staff member's own payslip history
+// @Description  Lists the authenticated staff member's own payslips from APPROVED or PAID payroll runs only
 // @Tags         payroll-self-service
 // @Produce      json
 // @Security     BearerAuth
@@ -350,13 +356,14 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 
 // GetMyPayslip godoc
 // @Summary      Get one of my payslips
-// @Description  Returns a single payslip after verifying it belongs to the authenticated staff member
+// @Description  Returns a single payslip of the authenticated staff member from an APPROVED or PAID payroll run; any other payslip answers 404
 // @Tags         payroll-self-service
 // @Produce      json
 // @Param        id path string true "Payslip ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/payslips/{id} [get]
 func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
@@ -367,7 +374,20 @@ func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
 
 	payslip, err := h.svc.GetMyPayslip(ctx, schoolID, userID, c.Params("id"))
 	if err != nil {
+		if errors.Is(err, domain.ErrPayslipNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, err)
+		}
 		return response.FromError(c, fiber.StatusForbidden, err)
 	}
 	return response.Success(c, payslip)
+}
+
+// runTransitionError answers a failed run status change. A missing run, or one that belongs to
+// another school, is 404 so existence is not leaked (api-contract section 0); an invalid
+// transition or other apperr stays 400; anything else takes FromError's generic 500 path.
+func runTransitionError(c *fiber.Ctx, err error) error {
+	if errors.Is(err, domain.ErrPayrollRunNotFound) {
+		return response.FromError(c, fiber.StatusNotFound, err)
+	}
+	return response.FromError(c, fiber.StatusBadRequest, err)
 }

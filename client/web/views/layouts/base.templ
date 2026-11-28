@@ -1,10 +1,13 @@
 package layouts
 
-import "github.com/ratanachh/skool-management/client/web/internal/platforminfo"
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
+)
 
 templ Base(title string, tenantName string) {
 	<!DOCTYPE html>
-	<html lang="en">
+	<html lang={ i18n.LangFromContext(ctx) }>
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>

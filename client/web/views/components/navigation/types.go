@@ -62,7 +62,7 @@ func NewSuperAdminUser(name string, lang string) UserInfo {
 
 // GetAdminNav constructs the navigation items for the School Admin role.
 func GetAdminNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "overview",
 			Label:    i18n.T(lang, "nav.overview"),
@@ -106,11 +106,18 @@ func GetAdminNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "settings",
 		},
 	}
+	items = append(items, getOnboardingNav(activeID, lang)...)
+	items = append(items, getFinanceFeesNav(activeID, lang)...)
+	items = append(items, getFinanceInvoicesNav(activeID, lang)...)
+	items = append(items, getFinanceDefaultersNav(activeID, lang)...)
+	items = append(items, getPayrollSalaryNav(activeID, lang)...)
+	items = append(items, getPayrollRunsNav(activeID, lang)...)
+	return items
 }
 
 // GetTeacherNav constructs the navigation items for the Teacher role.
 func GetTeacherNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "overview",
 			Label:    i18n.T(lang, "nav.overview"),
@@ -147,6 +154,8 @@ func GetTeacherNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "schedule",
 		},
 	}
+	items = append(items, getTeacherPayslipsNav(activeID, lang)...)
+	return items
 }
 
 // GetStudentNav constructs the navigation items for the Student role.

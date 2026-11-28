@@ -388,7 +388,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Upload coursework solution or answer text for grading",
+                "description": "Upload coursework solution or answer text for grading. Resubmitting replaces the earlier work until it is GRADED; a GRADED submission answers 409 and is left unchanged.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1498,6 +1498,85 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "/parent/children/{studentId}/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Guardian lists the PUBLISHED exams scheduled for a linked child's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "parent-portal"
+                ],
+                "summary": "List a child's published exams",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Student ID",
+                        "name": "studentId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/parent/children/{studentId}/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -1505,7 +1584,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views a linked child's recorded marks for a given exam",
+                "description": "Guardian views a linked child's recorded marks for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -1536,8 +1615,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1564,7 +1655,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian views homework assigned to a linked child's class/section, merged with submission status",
+                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -1582,19 +1673,6 @@ const docTemplateassessment = `{
                     },
                     {
                         "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
-                    {
-                        "type": "string",
                         "description": "Subject ID",
                         "name": "subject_id",
                         "in": "query"
@@ -1604,11 +1682,38 @@ const docTemplateassessment = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1635,7 +1740,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian generates and downloads a linked child's term report card",
+                "description": "Guardian generates a linked child's report card for a PUBLISHED exam of the child's class",
                 "produces": [
                     "application/json"
                 ],
@@ -1666,8 +1771,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1744,6 +1861,76 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "/student/exams": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the PUBLISHED exams scheduled for the authenticated STUDENT's current class, newest first. Always an array.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "student-portal"
+                ],
+                "summary": "List my published exams",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalExam"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/student/exams/{examId}/results": {
             "get": {
                 "security": [
@@ -1751,7 +1938,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own recorded marks for a given exam",
+                "description": "Returns the authenticated STUDENT's own recorded marks for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -1775,8 +1962,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1803,7 +2002,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists homework assigned to the authenticated STUDENT's class/section, merged with their own submission status",
+                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.",
                 "produces": [
                     "application/json"
                 ],
@@ -1812,19 +2011,6 @@ const docTemplateassessment = `{
                 ],
                 "summary": "List my assigned homework",
                 "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Class ID",
-                        "name": "class_id",
-                        "in": "query",
-                        "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Section ID",
-                        "name": "section_id",
-                        "in": "query"
-                    },
                     {
                         "type": "string",
                         "description": "Subject ID",
@@ -1836,11 +2022,38 @@ const docTemplateassessment = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/domain.PortalHomeworkItem"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1867,7 +2080,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own submission, grading, and feedback for one assignment",
+                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.",
                 "produces": [
                     "application/json"
                 ],
@@ -1888,11 +2101,35 @@ const docTemplateassessment = `{
                     "200": {
                         "description": "OK",
                         "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1919,7 +2156,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT uploads/submits completed coursework for an assignment",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1952,7 +2189,19 @@ const docTemplateassessment = `{
                     "201": {
                         "description": "Created",
                         "schema": {
-                            "$ref": "#/definitions/response.APIResponse"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PortalSubmission"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "400": {
@@ -1961,8 +2210,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1995,7 +2256,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates the authenticated STUDENT's own term report card with subject breakdown, GPA, and class rank",
+                "description": "Generates the authenticated STUDENT's own report card (subject breakdown, GPA, class rank) for a PUBLISHED exam of their class",
                 "produces": [
                     "application/json"
                 ],
@@ -2019,8 +2280,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2130,6 +2403,21 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "domain.ExamStatus": {
+            "type": "string",
+            "enum": [
+                "SCHEDULED",
+                "ONGOING",
+                "COMPLETED",
+                "PUBLISHED"
+            ],
+            "x-enum-varnames": [
+                "ExamStatusScheduled",
+                "ExamStatusOngoing",
+                "ExamStatusCompleted",
+                "ExamStatusPublished"
+            ]
+        },
         "domain.ExamType": {
             "type": "string",
             "enum": [
@@ -2164,6 +2452,125 @@ const docTemplateassessment = `{
                 },
                 "min_score": {
                     "type": "number"
+                }
+            }
+        },
+        "domain.PortalAssignment": {
+            "type": "object",
+            "properties": {
+                "due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AssignmentStatus"
+                },
+                "subject_id": {
+                    "type": "string"
+                },
+                "subject_name": {
+                    "description": "SubjectName is filled at read time from academic-service; empty when the lookup fails.",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalExam": {
+            "type": "object",
+            "properties": {
+                "academic_year_id": {
+                    "type": "string"
+                },
+                "end_date": {
+                    "type": "string"
+                },
+                "exam_type": {
+                    "$ref": "#/definitions/domain.ExamType"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.ExamStatus"
+                },
+                "term_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalHomeworkItem": {
+            "type": "object",
+            "properties": {
+                "assignment": {
+                    "$ref": "#/definitions/domain.PortalAssignment"
+                },
+                "submission": {
+                    "$ref": "#/definitions/domain.PortalHomeworkSubmission"
+                }
+            }
+        },
+        "domain.PortalHomeworkSubmission": {
+            "type": "object",
+            "properties": {
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submitted_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PortalSubmission": {
+            "type": "object",
+            "properties": {
+                "assignment_id": {
+                    "type": "string"
+                },
+                "feedback": {
+                    "type": "string"
+                },
+                "graded_at": {
+                    "type": "string"
+                },
+                "marks_obtained": {
+                    "type": "number"
+                },
+                "max_marks": {
+                    "type": "number"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.SubmissionStatus"
+                },
+                "submission_file_url": {
+                    "type": "string"
+                },
+                "submission_text": {
+                    "type": "string"
+                },
+                "submitted_at": {
+                    "type": "string"
                 }
             }
         },
@@ -2206,6 +2613,19 @@ const docTemplateassessment = `{
                     "$ref": "#/definitions/domain.AttendanceSummary"
                 }
             }
+        },
+        "domain.SubmissionStatus": {
+            "type": "string",
+            "enum": [
+                "SUBMITTED",
+                "GRADED",
+                "LATE"
+            ],
+            "x-enum-varnames": [
+                "SubmissionStatusSubmitted",
+                "SubmissionStatusGraded",
+                "SubmissionStatusLate"
+            ]
         },
         "response.APIResponse": {
             "type": "object",

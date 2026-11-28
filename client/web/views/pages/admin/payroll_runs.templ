@@ -1,0 +1,305 @@
+package admin
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/money"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+)
+
+// PayrollRunsData is the runs tab of the payroll page (INC1-14).
+type PayrollRunsData struct {
+	Runs          []domain.PayrollRun
+	LoadError     bool
+	CurrentUserID string
+	Currency      string
+	// ActionTokens holds one form token per run, bound to that run's ID.
+	ActionTokens map[string]string
+	NewRunToken  string
+	// Toast is shown once after the panel renders; empty means no toast.
+	Toast        string
+	ToastSuccess bool
+	HighlightID  string
+	Months       []int
+	Years        []int
+	DefaultMonth int
+	DefaultYear  int
+}
+
+// PayrollRunActions lists the workflow actions valid for a run status (INC1-14 AC3).
+func PayrollRunActions(status domain.PayrollRunStatus) []string {
+	switch status {
+	case domain.PayrollRunStatusDraft:
+		return []string{"submit", "cancel"}
+	case domain.PayrollRunStatusPendingApproval:
+		return []string{"approve", "cancel"}
+	case domain.PayrollRunStatusApproved:
+		return []string{"mark-paid"}
+	default:
+		return nil
+	}
+}
+
+// PayrollActorLabel shows who did a step: "You" for the signed-in user, otherwise "Another admin"
+// with the last six characters of the stored ID, and "—" when nobody did (UX B2).
+func PayrollActorLabel(lang string, currentUserID string, storedUserID string) string {
+	stored := strings.TrimSpace(storedUserID)
+	switch {
+	case stored == "":
+		return "—"
+	case currentUserID != "" && stored == currentUserID:
+		return i18n.T(lang, "payroll.you")
+	default:
+		short := stored
+		if r := []rune(stored); len(r) > 6 {
+			short = string(r[len(r)-6:])
+		}
+		return strings.ReplaceAll(i18n.T(lang, "payroll.runs.anotherAdmin"), "{id}", short)
+	}
+}
+
+func payrollRunStatusLabel(lang string, status domain.PayrollRunStatus) string {
+	key := "payroll.runs.status." + string(status)
+	if label := i18n.T(lang, key); label != key {
+		return label
+	}
+	return string(status)
+}
+
+func payrollRunStatusVariant(status domain.PayrollRunStatus) string {
+	switch status {
+	case domain.PayrollRunStatusDraft:
+		return "neutral"
+	case domain.PayrollRunStatusPendingApproval:
+		return "warning"
+	case domain.PayrollRunStatusApproved:
+		return "info"
+	case domain.PayrollRunStatusPaid:
+		return "success"
+	case domain.PayrollRunStatusCancelled:
+		return "danger"
+	default:
+		return "neutral"
+	}
+}
+
+func payrollRunConfirmText(lang string, action string, run domain.PayrollRun, currency string) string {
+	return strings.NewReplacer(
+		"{period}", run.PeriodLabel,
+		"{n}", strconv.Itoa(run.StaffCount),
+		"{net}", money.Format(run.TotalNetAmount, currency),
+	).Replace(i18n.T(lang, "payroll.runs.confirm."+action))
+}
+
+func payrollRunActionClass(action string) string {
+	if action == "cancel" {
+		return "px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/10 text-rose-300 border border-rose-500/20 hover:bg-rose-500/20 transition-colors"
+	}
+	return "px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-colors"
+}
+
+func monthName(lang string, m int) string {
+	return i18n.T(lang, "payroll.runs.monthName."+strconv.Itoa(m))
+}
+
+// PayrollRunsHeaderAction is the header button of the runs tab.
+templ PayrollRunsHeaderAction(lang string) {
+	<button type="button" @click="showNewRun = true" class={ primaryButtonClass + " flex items-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "payroll.runs.new") }
+	</button>
+}
+
+// PayrollRunsView is the runs tab content inside the payroll shell.
+templ PayrollRunsView(lang string, data PayrollRunsData) {
+	@PayrollRunsPanel(lang, data)
+	@newPayrollRunModal(lang, data)
+}
+
+// PayrollRunsPanel is the runs list. Workflow actions swap it whole, so status, actions and the
+// who-did-what block always re-render from the backend.
+templ PayrollRunsPanel(lang string, data PayrollRunsData) {
+	<section id="payroll-runs-panel" aria-label={ i18n.T(lang, "payroll.runs.listLabel") } class="space-y-4">
+		if data.Toast != "" {
+			@SettingsToast(data.ToastSuccess, data.Toast)
+		}
+		if data.LoadError {
+			@ui.ListError(lang, "/admin/payroll?tab=runs")
+		} else if len(data.Runs) == 0 {
+			@ui.ListEmpty(lang, "payroll.runs.empty", PayrollRunsHeaderAction(lang))
+		} else {
+			<ul class="space-y-4" role="list">
+				for _, run := range data.Runs {
+					@payrollRunCard(lang, data, run)
+				}
+			</ul>
+		}
+	</section>
+}
+
+templ payrollRunCard(lang string, data PayrollRunsData, run domain.PayrollRun) {
+	<li
+		id={ "payroll-run-" + run.ID }
+		data-run-id={ run.ID }
+		data-status={ string(run.Status) }
+		x-data="{ confirm: '', busy: false }"
+		@keydown.escape.window="confirm = ''"
+		class={ "bg-[#1c1c1e] border rounded-2xl p-4 sm:p-6 space-y-4", templ.KV("border-blue-500/50", run.ID == data.HighlightID), templ.KV("border-white/5", run.ID != data.HighlightID) }
+	>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<div class="flex items-center gap-3 min-w-0">
+				<h3 class="text-base font-semibold text-white truncate">{ run.PeriodLabel }</h3>
+				@ui.Badge(payrollRunStatusLabel(lang, run.Status), payrollRunStatusVariant(run.Status))
+			</div>
+			<div class="flex flex-wrap items-center gap-2" data-testid="run-actions">
+				<a href={ templ.SafeURL("/admin/payroll/runs/" + run.ID) } class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white/5 hover:bg-white/10 text-zinc-200 border border-white/10 transition-colors">
+					{ i18n.T(lang, "common.viewDetails") }
+				</a>
+				if actions := PayrollRunActions(run.Status); len(actions) > 0 {
+					for _, action := range actions {
+						<button type="button" data-action={ action } @click={ fmt.Sprintf("confirm = %q", action) } class={ payrollRunActionClass(action) }>
+							{ i18n.T(lang, "payroll.runs.action."+action) }
+						</button>
+					}
+				} else {
+					<span class="text-xs text-zinc-500">{ i18n.T(lang, "payroll.runs.noActions") }</span>
+				}
+			</div>
+		</div>
+		<dl class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+			@runFigure(i18n.T(lang, "payroll.runs.staff")) {
+				<span class="tabular-nums">{ strconv.Itoa(run.StaffCount) }</span>
+			}
+			@runFigure(i18n.T(lang, "payroll.runs.gross")) {
+				@ui.Money(run.TotalGrossAmount, data.Currency)
+			}
+			@runFigure(i18n.T(lang, "payroll.runs.deductions")) {
+				@ui.Money(run.TotalDeductions, data.Currency)
+			}
+			@runFigure(i18n.T(lang, "payroll.runs.net")) {
+				<span class="text-base font-bold">
+					@ui.Money(run.TotalNetAmount, data.Currency)
+				</span>
+			}
+		</dl>
+		<dl class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 border-t border-white/5 pt-2" data-testid="run-audit">
+			@actorRow(lang, i18n.T(lang, "payroll.runs.createdBy"), data.CurrentUserID, run.GeneratedByUserID)
+			@detailRow(i18n.T(lang, "payroll.runs.createdOn"), formatDate(&run.CreatedAt))
+			@actorRow(lang, i18n.T(lang, "payroll.runs.approvedBy"), data.CurrentUserID, run.ApprovedByUserID)
+			@detailRow(i18n.T(lang, "payroll.runs.approvedOn"), formatDate(run.ApprovedAt))
+			@detailRow(i18n.T(lang, "payroll.runs.paidOn"), formatDate(run.PaidAt))
+		</dl>
+		for _, action := range PayrollRunActions(run.Status) {
+			@payrollRunConfirm(lang, data, run, action)
+		}
+	</li>
+}
+
+templ runFigure(label string) {
+	<div class="rounded-xl bg-white/5 px-3 py-2">
+		<dt class="text-xs uppercase tracking-wider text-zinc-500">{ label }</dt>
+		<dd class="text-sm font-medium text-white mt-0.5">
+			{ children... }
+		</dd>
+	</div>
+}
+
+// actorRow shows who did a step, with the full user ID in a tooltip and a copy button.
+templ actorRow(lang string, label string, currentUserID string, storedUserID string) {
+	<div class="flex justify-between gap-4 py-2.5 border-b border-white/5 last:border-0">
+		<dt class="text-sm text-zinc-400">{ label }</dt>
+		<dd class="text-sm font-medium text-white text-right flex items-center gap-2">
+			if strings.TrimSpace(storedUserID) == "" {
+				<span>—</span>
+			} else {
+				<span title={ storedUserID } data-user-id={ storedUserID }>{ PayrollActorLabel(lang, currentUserID, storedUserID) }</span>
+				<button
+					type="button"
+					data-copy={ storedUserID }
+					@click="navigator.clipboard && navigator.clipboard.writeText($el.dataset.copy)"
+					class="text-zinc-500 hover:text-white"
+					title={ i18n.T(lang, "payroll.runs.copyId") }
+					aria-label={ i18n.T(lang, "payroll.runs.copyId") }
+				>
+					<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+				</button>
+			}
+		</dd>
+	</div>
+}
+
+// payrollRunConfirm asks before a workflow step. Esc or "Keep" closes it with no call; the submit
+// button is disabled while the one request is in flight.
+templ payrollRunConfirm(lang string, data PayrollRunsData, run domain.PayrollRun, action string) {
+	<div
+		x-show={ fmt.Sprintf("confirm === %q", action) }
+		style="display: none;"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+		role="dialog"
+		aria-modal="true"
+		data-confirm={ action }
+	>
+		<div class="bg-[#1c1c1e] text-white w-full max-w-md rounded-3xl shadow-2xl p-6 border border-white/5" @click.outside="if (!busy) confirm = ''">
+			<h3 class="text-lg font-bold tracking-tight mb-3">{ i18n.T(lang, "payroll.runs.action."+action) }</h3>
+			<p class="text-sm text-zinc-300 mb-5">{ payrollRunConfirmText(lang, action, run, data.Currency) }</p>
+			<form
+				action={ templ.SafeURL("/admin/payroll/runs/" + run.ID + "/" + action) }
+				method="POST"
+				hx-post={ "/admin/payroll/runs/" + run.ID + "/" + action }
+				hx-target="#payroll-runs-panel"
+				hx-swap="outerHTML"
+				hx-disabled-elt="find button[type=submit]"
+				@submit="busy = true"
+				class="flex justify-end gap-2"
+			>
+				<input type="hidden" name="form_token" value={ data.ActionTokens[run.ID] }/>
+				<button type="button" @click="confirm = ''" x-bind:disabled="busy" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "payroll.runs.confirmKeep") }</button>
+				<button type="submit" x-bind:disabled="busy" class={ primaryButtonClass }>
+					<span x-show="!busy">{ i18n.T(lang, "payroll.runs.action."+action) }</span>
+					<span x-show="busy" style="display: none;">{ i18n.T(lang, "payroll.runs.saving") }</span>
+				</button>
+			</form>
+		</div>
+	</div>
+}
+
+templ newPayrollRunModal(lang string, data PayrollRunsData) {
+	@modal("showNewRun", i18n.T(lang, "payroll.runs.newTitle")) {
+		<form action="/admin/payroll/runs" method="POST" hx-post="/admin/payroll/runs" hx-target="#new-run-error" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+			<input id="new-run-form-token" type="hidden" name="form_token" value={ data.NewRunToken }/>
+			<div class="grid grid-cols-2 gap-3">
+				<div>
+					<label for="new-run-month" class={ labelClass }>{ i18n.T(lang, "payroll.runs.month") }</label>
+					<select id="new-run-month" name="month" class={ inputClass }>
+						for _, m := range data.Months {
+							<option value={ strconv.Itoa(m) } selected?={ m == data.DefaultMonth }>{ monthName(lang, m) }</option>
+						}
+					</select>
+				</div>
+				<div>
+					<label for="new-run-year" class={ labelClass }>{ i18n.T(lang, "payroll.runs.year") }</label>
+					<select id="new-run-year" name="year" class={ inputClass }>
+						for _, y := range data.Years {
+							<option value={ strconv.Itoa(y) } selected?={ y == data.DefaultYear }>{ strconv.Itoa(y) }</option>
+						}
+					</select>
+				</div>
+			</div>
+			<div id="new-run-error"></div>
+			<div class="pt-2 flex justify-end gap-2">
+				<button type="button" @click="showNewRun = false" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</button>
+				<button type="submit" class={ primaryButtonClass }>{ i18n.T(lang, "payroll.runs.create") }</button>
+			</div>
+		</form>
+	}
+}
+
+// PayrollRunFormError fills the new-run modal's error slot and replaces its spent form token.
+templ PayrollRunFormError(message string, freshToken string) {
+	@FormError(message)
+	<input id="new-run-form-token" type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+}

@@ -137,6 +137,7 @@ func TestGetPublicTenant_ExposesOnlyPublicFields(t *testing.T) {
 
 func TestOnboardingCompletion_DoesNotReactivateSuspendedSchool(t *testing.T) {
 	app, repo := setupTenantApp(t)
+	repo.tenants[schoolA].OnboardingStep = domain.StepAdminCredentials
 	req := httptest.NewRequest("POST", "/api/v1/tenants/"+schoolA+"/onboarding", strings.NewReader(`{"step":5}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-Tenant", schoolA)

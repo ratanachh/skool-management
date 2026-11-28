@@ -1,0 +1,185 @@
+package ui
+
+import (
+	"math"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+)
+
+const minorUnitScale = 100
+
+// ToMinorUnits converts a decimal currency amount into integer minor units (1/100ths),
+// rounding half away from zero to avoid floating-point accumulation drift.
+func ToMinorUnits(amount float64) int64 {
+	if amount < 0 {
+		return -int64(math.Round(-amount*minorUnitScale + 1e-9))
+	}
+	return int64(math.Round(amount*minorUnitScale + 1e-9))
+}
+
+// FromMinorUnits converts integer minor units back to a float64 for Money formatting.
+func FromMinorUnits(minor int64) float64 {
+	return float64(minor) / minorUnitScale
+}
+
+// PayslipLine is one itemised line inside a group of the payslip view.
+type PayslipLine struct {
+	Label    string
+	LabelKey string
+	Amount   float64
+}
+
+// PayslipGroup is a titled group of lines with a subtotal computed in integer minor units.
+type PayslipGroup struct {
+	TitleKey string
+	Lines    []PayslipLine
+	Subtotal float64
+	EmptyKey string
+}
+
+// PayslipDetail is the read-only payslip breakdown shared between teacher self-service and admin run detail.
+type PayslipDetail struct {
+	ID           string
+	Period       string
+	StaffName    string
+	EmployeeCode string
+	StatusKey    string
+	StatusTone   string
+	Groups       []PayslipGroup
+	Gross        float64
+	Deductions   float64
+	Net          float64
+}
+
+// BuildPayslipDetail groups the payslip lines (Earnings, Bonuses, Deductions, Adjustments) and
+// computes each group's subtotal in integer minor units (TD-02). When emptyAdjustmentsKey is
+// non-empty, an empty Adjustments group is retained so the caller's empty-state text is displayed.
+func BuildPayslipDetail(p *domain.Payslip, period string, statusKey string, statusTone string, emptyAdjustmentsKey string) *PayslipDetail {
+	earningsMinor := ToMinorUnits(p.BaseSalary)
+	earnings := PayslipGroup{
+		TitleKey: "teacher.payslips.group.earnings",
+		Lines:    []PayslipLine{{LabelKey: "teacher.payslips.baseSalary", Amount: p.BaseSalary}},
+	}
+	bonuses := PayslipGroup{TitleKey: "teacher.payslips.group.bonuses"}
+	deductions := PayslipGroup{TitleKey: "teacher.payslips.group.deductions"}
+	adjustments := PayslipGroup{TitleKey: "teacher.payslips.group.adjustments", EmptyKey: emptyAdjustmentsKey}
+
+	var bonusesMinor, deductionsMinor, adjustmentsMinor int64
+
+	for _, item := range p.LineItems {
+		line := PayslipLine{Label: item.Name, Amount: item.Amount}
+		itemMinor := ToMinorUnits(item.Amount)
+		switch item.Category {
+		case domain.LineItemAllowance, domain.LineItemOvertime:
+			earnings.Lines = append(earnings.Lines, line)
+			earningsMinor += itemMinor
+		case domain.LineItemBonus:
+			bonuses.Lines = append(bonuses.Lines, line)
+			bonusesMinor += itemMinor
+		case domain.LineItemDeduction, domain.LineItemUnpaidLeave:
+			deductions.Lines = append(deductions.Lines, line)
+			deductionsMinor += itemMinor
+		default:
+			adjustments.Lines = append(adjustments.Lines, line)
+			adjustmentsMinor += itemMinor
+		}
+	}
+
+	earnings.Subtotal = FromMinorUnits(earningsMinor)
+	bonuses.Subtotal = FromMinorUnits(bonusesMinor)
+	deductions.Subtotal = FromMinorUnits(deductionsMinor)
+	adjustments.Subtotal = FromMinorUnits(adjustmentsMinor)
+
+	groups := []PayslipGroup{earnings}
+	for _, g := range []PayslipGroup{bonuses, deductions} {
+		if len(g.Lines) > 0 {
+			groups = append(groups, g)
+		}
+	}
+	if len(adjustments.Lines) > 0 || emptyAdjustmentsKey != "" {
+		groups = append(groups, adjustments)
+	}
+
+	return &PayslipDetail{
+		ID:           p.ID,
+		Period:       period,
+		StaffName:    p.StaffName,
+		EmployeeCode: p.EmployeeCode,
+		StatusKey:    statusKey,
+		StatusTone:   statusTone,
+		Groups:       groups,
+		Gross:        p.GrossAmount,
+		Deductions:   p.TotalDeductions,
+		Net:          p.NetAmount,
+	}
+}
+
+// PayslipView renders the shared itemized payslip breakdown (FU-W4-3) with an optional footer slot
+// (e.g. the admin adjustment form rendered after the read-only totals).
+templ PayslipView(lang string, currency string, detail *PayslipDetail, footer templ.Component) {
+	<div class="rounded-2xl border border-white/10 bg-zinc-900/50 p-5 space-y-6" data-testid="payslip-view">
+		if detail.EmployeeCode != "" {
+			<p class="text-xs text-zinc-400">
+				{ i18n.T(lang, "teacher.payslips.employeeCode") }:
+				<span class="text-zinc-200">{ detail.EmployeeCode }</span>
+			</p>
+		}
+		for _, g := range detail.Groups {
+			<section class="space-y-2" data-testid="payslip-group">
+				<h3 class="text-sm font-semibold text-white">{ i18n.T(lang, g.TitleKey) }</h3>
+				if len(g.Lines) == 0 && g.EmptyKey != "" {
+					<p class="text-sm text-zinc-400 py-1" data-testid="adjustments-empty">{ i18n.T(lang, g.EmptyKey) }</p>
+				} else {
+					<ul class="divide-y divide-white/5">
+						for _, l := range g.Lines {
+							<li class="flex items-center justify-between gap-3 py-2 text-sm" data-testid="payslip-line">
+								<span class="text-zinc-300 min-w-0 break-words">
+									if l.LabelKey != "" {
+										{ i18n.T(lang, l.LabelKey) }
+									} else {
+										{ l.Label }
+									}
+								</span>
+								<span class="text-zinc-100 text-right shrink-0">
+									@Money(l.Amount, currency)
+								</span>
+							</li>
+						}
+					</ul>
+					<div class="flex items-center justify-between gap-3 pt-2 border-t border-white/10 text-sm">
+						<span class="text-zinc-400">{ i18n.T(lang, "teacher.payslips.subtotal") }</span>
+						<span class="font-semibold text-white text-right">
+							@Money(g.Subtotal, currency)
+						</span>
+					</div>
+				}
+			</section>
+		}
+		<dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-white/10 text-sm">
+			<div class="flex items-center justify-between sm:block">
+				<dt class="text-zinc-400">{ i18n.T(lang, "teacher.payslips.gross") }</dt>
+				<dd class="text-zinc-100">
+					@Money(detail.Gross, currency)
+				</dd>
+			</div>
+			<div class="flex items-center justify-between sm:block">
+				<dt class="text-zinc-400">{ i18n.T(lang, "teacher.payslips.deductions") }</dt>
+				<dd class="text-zinc-100">
+					@Money(detail.Deductions, currency)
+				</dd>
+			</div>
+		</dl>
+		<div class="flex items-center justify-between gap-3 pt-4 border-t border-white/10" data-testid="payslip-net">
+			<span class="text-base font-semibold text-white">{ i18n.T(lang, "teacher.payslips.net") }</span>
+			<span class="text-2xl font-bold text-emerald-400">
+				@Money(detail.Net, currency)
+			</span>
+		</div>
+		if footer != nil {
+			<div class="pt-4 border-t border-white/10">
+				@footer
+			</div>
+		}
+	</div>
+}

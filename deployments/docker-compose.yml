@@ -273,6 +273,8 @@ services:
       AUTH_LOGIN_HINT_SECRET: ${AUTH_LOGIN_HINT_SECRET:-dev-only-login-hint-secret-change-me}
       AUTH_SEALING_KEY: ${AUTH_SEALING_KEY:-dev-only-auth-sealing-key-change-me-0123}
       NATS_URL: nats://nats:4222
+      TENANT_SERVICE_HOST: tenant-service
+      MEMBER_SERVICE_HOST: member-service
     volumes:
       - ./zitadel-shared:/shared:ro
     # Busybox wget (in the alpine runtime image) exits non-zero on the 503 /ready returns while
@@ -313,6 +315,7 @@ services:
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       NATS_URL: nats://nats:4222
+      MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/ready" ]
       interval: 10s
@@ -342,6 +345,8 @@ services:
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      # Verifies assessment-service's subject lookups on /api/v1/internal (pkg/servicetoken).
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080
       ZITADEL_HOST_HEADER: localhost
@@ -413,6 +418,10 @@ services:
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_assessment?sslmode=disable
       NATS_URL: nats://nats:4222
+      # Internal calls: subject names (pkg/academicclient) and portal ownership checks
+      # (pkg/memberclient). Without these the hosts default to 127.0.0.1, this container's loopback.
+      ACADEMIC_SERVICE_HOST: academic-service
+      MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/ready" ]
       interval: 10s
@@ -447,6 +456,7 @@ services:
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_notification?sslmode=disable
       WEB_BASE_URL: http://localhost:3000
       NATS_URL: nats://nats:4222
+      TENANT_SERVICE_HOST: tenant-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
       interval: 10s

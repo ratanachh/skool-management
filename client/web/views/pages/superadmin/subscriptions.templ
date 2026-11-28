@@ -17,6 +17,7 @@ templ Subscriptions(
 	stats domain.SubscriptionStats,
 	plans []domain.SubscriptionPlan,
 	data domain.SubscriptionPage,
+	loadErrs LoadErrors,
 	user navigation.UserInfo,
 	schoolName ...string,
 ) {
@@ -62,10 +63,17 @@ templ Subscriptions(
 
 			<!-- Dynamic Live Stat Cards -->
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.mrr"), stats.MRR, stats.MRRGrowth, true, "credit-card", "emerald")
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.acv"), stats.ARR, stats.ARRSubtext, true, "credit-card", "blue")
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.activeSubs"), fmt.Sprintf("%d %s", stats.ActiveCount, i18n.T(lang, "superadmin.subscriptions.schoolsCount")), fmt.Sprintf("%d %s", stats.TrialingCount, i18n.T(lang, "superadmin.subscriptions.trialingCount")), true, "building", "purple")
-				@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.atRisk"), fmt.Sprintf("%d %s", stats.PastDueCount, i18n.T(lang, "superadmin.subscriptions.pastDueCount")), fmt.Sprintf("%d %s", stats.SuspendedCount, i18n.T(lang, "superadmin.subscriptions.suspendedCount")), true, "alert-triangle", "rose")
+				if loadErrs.Stats {
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.mrr"), statUnavailable, i18n.T(lang, "common.error.generic"), false, "credit-card", "emerald")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.acv"), statUnavailable, i18n.T(lang, "common.error.generic"), false, "credit-card", "blue")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.activeSubs"), statUnavailable, i18n.T(lang, "common.error.generic"), false, "building", "purple")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.atRisk"), statUnavailable, i18n.T(lang, "common.error.generic"), false, "alert-triangle", "rose")
+				} else {
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.mrr"), stats.MRR, stats.MRRGrowth, true, "credit-card", "emerald")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.acv"), stats.ARR, stats.ARRSubtext, true, "credit-card", "blue")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.activeSubs"), fmt.Sprintf("%d %s", stats.ActiveCount, i18n.T(lang, "superadmin.subscriptions.schoolsCount")), fmt.Sprintf("%d %s", stats.TrialingCount, i18n.T(lang, "superadmin.subscriptions.trialingCount")), true, "building", "purple")
+					@ui.StatCard(i18n.T(lang, "superadmin.subscriptions.atRisk"), fmt.Sprintf("%d %s", stats.PastDueCount, i18n.T(lang, "superadmin.subscriptions.pastDueCount")), fmt.Sprintf("%d %s", stats.SuspendedCount, i18n.T(lang, "superadmin.subscriptions.suspendedCount")), true, "alert-triangle", "rose")
+				}
 			</div>
 
 			<!-- Plan Tiers Breakdown Cards -->
@@ -73,7 +81,9 @@ templ Subscriptions(
 				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
 					<div class="flex items-center gap-3">
 						<h3 class="text-sm font-bold text-white uppercase tracking-wider">{ i18n.T(lang, "superadmin.subscriptions.planCatalog") }</h3>
-						<span class="text-xs text-zinc-500 font-mono">{ fmt.Sprintf("%d %s", len(plans), i18n.T(lang, "superadmin.subscriptions.activeTiers")) }</span>
+						if !loadErrs.Plans {
+							<span class="text-xs text-zinc-500 font-mono">{ fmt.Sprintf("%d %s", len(plans), i18n.T(lang, "superadmin.subscriptions.activeTiers")) }</span>
+						}
 					</div>
 					<!-- Category Filter Tabs (All / Commercial / Public School) -->
 					<div class="flex items-center p-1 bg-zinc-900 border border-white/10 rounded-xl text-xs font-medium">
@@ -104,6 +114,11 @@ templ Subscriptions(
 						</button>
 					</div>
 				</div>
+				if loadErrs.Plans {
+					@loadErrorState(lang)
+				} else if len(plans) == 0 {
+					@emptyState(lang, "superadmin.plans.empty")
+				}
 				<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 lg:gap-6">
 					for _, plan := range plans {
 						<div
@@ -326,7 +341,7 @@ templ Subscriptions(
 
 				<!-- Dynamic Table Container swapped via HTMX -->
 				<div id="subscriptions-table-container">
-					@SubscriptionsTablePartial(lang, data, plans)
+					@SubscriptionsTablePartial(lang, data, plans, loadErrs.List)
 				</div>
 			</div>
 
@@ -429,7 +444,7 @@ templ Subscriptions(
 }
 
 // SubscriptionsTablePartial renders the responsive table of tenant subscriptions.
-templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans []domain.SubscriptionPlan) {
+templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans []domain.SubscriptionPlan, loadFailed bool) {
 	<div class="overflow-x-auto w-full overscroll-x-contain">
 		<table class="w-full text-left text-xs font-sans min-w-[760px] whitespace-nowrap">
 			<thead class="bg-black/40 text-[11px] font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
@@ -443,14 +458,20 @@ templ SubscriptionsTablePartial(lang string, data domain.SubscriptionPage, plans
 				</tr>
 			</thead>
 			<tbody class="divide-y divide-white/5 bg-black/20 text-zinc-300">
-				if len(data.Subscriptions) == 0 {
+				if loadFailed {
 					<tr>
-						<td colspan="6" class="px-4 py-12 text-center text-zinc-400 font-sans">
+						<td colspan="6" class="px-4 font-sans">
+							@loadErrorState(lang)
+						</td>
+					</tr>
+				} else if len(data.Subscriptions) == 0 {
+					<tr>
+						<td colspan="6" class="px-4 py-12 text-center text-zinc-400 font-sans" data-state="empty">
 							<div class="flex flex-col items-center justify-center gap-2">
 								<svg class="w-8 h-8 text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
 								</svg>
-								<p class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "superadmin.subscriptions.noSubsFound") }</p>
+								<p class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "superadmin.subscriptions.empty") }</p>
 								<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.subscriptions.noSubsDesc") }</p>
 							</div>
 						</td>

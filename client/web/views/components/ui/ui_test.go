@@ -151,3 +151,142 @@ func TestUI_ActivityDot(t *testing.T) {
 		}
 	}
 }
+
+func TestUI_NotAvailable(t *testing.T) {
+	var buf bytes.Buffer
+	err := ui.NotAvailable("en", "teacher.notAvailable.dashboard").Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatalf("failed to render NotAvailable: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Coming in a later update") {
+		t.Errorf("NotAvailable missing localized title, got: %s", out)
+	}
+	if !strings.Contains(out, "Your teaching overview will be available here in a later update.") {
+		t.Errorf("NotAvailable missing localized body, got: %s", out)
+	}
+	if !strings.Contains(out, `data-testid="not-available"`) {
+		t.Errorf("NotAvailable missing data-testid, got: %s", out)
+	}
+}
+
+func TestUI_MoneyRender(t *testing.T) {
+	tests := []struct {
+		amount   float64
+		currency string
+		want     string
+	}{
+		{1234.5, "USD", "$1,234.50"},
+		{1234.5, "KHR", "៛1,235"},
+		{1234.5, "EUR", "EUR 1,234.50"},
+	}
+
+	for _, tt := range tests {
+		var buf bytes.Buffer
+		err := ui.Money(tt.amount, tt.currency).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render Money(%v, %s): %v", tt.amount, tt.currency, err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, tt.want) {
+			t.Errorf("Money(%v, %s) expected %q in output, got: %s", tt.amount, tt.currency, tt.want, out)
+		}
+		if !strings.Contains(out, "whitespace-nowrap") {
+			t.Errorf("Money(%v, %s) expected whitespace-nowrap in output, got: %s", tt.amount, tt.currency, out)
+		}
+	}
+}
+
+func TestUI_ListStatesRender(t *testing.T) {
+	t.Run("ListLoading renders localized loading state", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := ui.ListLoading("en").Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render ListLoading: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, `data-testid="list-loading"`) {
+			t.Errorf("ListLoading missing data-testid, got: %s", out)
+		}
+		if !strings.Contains(out, "Loading...") {
+			t.Errorf("ListLoading missing localized text, got: %s", out)
+		}
+	})
+
+	t.Run("ListEmpty renders custom message key and optional action", func(t *testing.T) {
+		var buf bytes.Buffer
+		action := ui.Badge("Create New", "info")
+		err := ui.ListEmpty("en", "superadmin.logs.empty", action).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render ListEmpty: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, `data-testid="list-empty"`) {
+			t.Errorf("ListEmpty missing data-testid, got: %s", out)
+		}
+		if !strings.Contains(out, "No audit log entries match these filters") {
+			t.Errorf("ListEmpty missing localized message, got: %s", out)
+		}
+		if !strings.Contains(out, "Create New") {
+			t.Errorf("ListEmpty missing action component content, got: %s", out)
+		}
+	})
+
+	t.Run("ListEmpty without action", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := ui.ListEmpty("en", "superadmin.plans.empty", nil).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render ListEmpty: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, "No plans yet") {
+			t.Errorf("ListEmpty missing message, got: %s", out)
+		}
+	})
+
+	t.Run("ListError renders localized error message and optional retry link", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := ui.ListError("en", "/admin/retry").Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render ListError: %v", err)
+		}
+		out := buf.String()
+		if !strings.Contains(out, `data-testid="list-error"`) {
+			t.Errorf("ListError missing data-testid, got: %s", out)
+		}
+		if !strings.Contains(out, "Something went wrong. Please try again.") {
+			t.Errorf("ListError missing localized error message, got: %s", out)
+		}
+		if !strings.Contains(out, `href="/admin/retry"`) {
+			t.Errorf("ListError missing retry link href, got: %s", out)
+		}
+		if !strings.Contains(out, "Retry") {
+			t.Errorf("ListError missing retry button text, got: %s", out)
+		}
+	})
+}
+
+func TestUI_SubjectName(t *testing.T) {
+	tests := []struct {
+		name  string
+		lang  string
+		input string
+		want  string
+	}{
+		{"en present", "en", "Mathematics", "Mathematics"},
+		{"en trimmed", "en", "  Physics  ", "Physics"},
+		{"en empty", "en", "", "Subject not available"},
+		{"en whitespace", "en", "   ", "Subject not available"},
+		{"km present", "km", "Mathematics", "Mathematics"},
+		{"km empty", "km", "", "មិនមានព័ត៌មានមុខវិជ្ជា"},
+		{"km whitespace", "km", "\t\n ", "មិនមានព័ត៌មានមុខវិជ្ជា"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ui.SubjectName(tc.lang, tc.input); got != tc.want {
+				t.Errorf("SubjectName(%q, %q) = %q, want %q", tc.lang, tc.input, got, tc.want)
+			}
+		})
+	}
+}

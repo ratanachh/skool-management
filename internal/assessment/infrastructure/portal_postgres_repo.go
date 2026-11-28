@@ -19,7 +19,7 @@ func (r *PostgresAssessmentRepository) ListSubmissionsByStudent(ctx context.Cont
 			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
-		INNER JOIN assignments a ON sub.assignment_id = a.id
+		INNER JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
 		WHERE sub.school_id = $1 AND sub.student_id = $2
 		ORDER BY sub.submitted_at DESC
 	`
@@ -56,7 +56,7 @@ func (r *PostgresAssessmentRepository) GetSubmissionByStudent(ctx context.Contex
 			sub.status, sub.marks_obtained, a.max_marks, COALESCE(sub.feedback, ''),
 			COALESCE(sub.graded_by, ''), sub.graded_at, sub.created_at, sub.updated_at
 		FROM assignment_submissions sub
-		INNER JOIN assignments a ON sub.assignment_id = a.id
+		INNER JOIN assignments a ON a.id = sub.assignment_id AND a.school_id = sub.school_id
 		WHERE sub.school_id = $1 AND sub.assignment_id = $2 AND sub.student_id = $3
 	`
 	var s domain.AssignmentSubmission
@@ -75,4 +75,49 @@ func (r *PostgresAssessmentRepository) GetSubmissionByStudent(ctx context.Contex
 	}
 	s.Status = domain.SubmissionStatus(statusStr)
 	return &s, nil
+}
+
+// ListPublishedAssignmentsForStudent returns the PUBLISHED assignments a student enrolled in
+// classID/sectionID can see: class-wide ones (no section) and ones set for the student's own
+// section. An empty sectionID matches class-wide assignments only.
+func (r *PostgresAssessmentRepository) ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*domain.Assignment, error) {
+	query := `
+		SELECT
+			a.id, a.school_id, a.class_id, COALESCE(a.section_id, ''),
+			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
+			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
+			a.created_at, a.updated_at
+		FROM assignments a
+		WHERE a.school_id = $1
+		  AND a.class_id = $2
+		  AND a.status = $3
+		  AND (a.section_id IS NULL OR a.section_id = '' OR a.section_id = $4)
+		  AND ($5 = '' OR a.subject_id = $5)
+		ORDER BY a.due_date ASC, a.id ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, classID, string(domain.AssignmentStatusPublished), sectionID, subjectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list published assignments for student: %w", err)
+	}
+	defer rows.Close()
+
+	list := make([]*domain.Assignment, 0)
+	for rows.Next() {
+		var a domain.Assignment
+		var statusStr string
+		if err := rows.Scan(
+			&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
+			&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
+			&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
+			&a.CreatedAt, &a.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan published assignment: %w", err)
+		}
+		a.Status = domain.AssignmentStatus(statusStr)
+		list = append(list, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to iterate published assignments: %w", err)
+	}
+	return list, nil
 }

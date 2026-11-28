@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -13,15 +14,13 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
-	"github.com/ratanachh/skool-management/client/web/internal/mock"
 )
 
 // mockSchoolNames are the schools only the mock API knows about; a real-gateway page must never
 // show them.
 var mockSchoolNames = []string{"Greenwood International School", "Oakridge STEM Academy"}
 
-// superAdminApp wires the dashboard to a fake gateway, the same way cmd/web does: the mock API
-// sits behind the gateway client and is used only when fallback kicks in.
+// superAdminApp wires the dashboard to a fake gateway with no mock fallback.
 func superAdminApp(t *testing.T, gateway http.HandlerFunc, fallback bool) *fiber.App {
 	t.Helper()
 	srv := httptest.NewServer(gateway)
@@ -31,7 +30,7 @@ func superAdminApp(t *testing.T, gateway http.HandlerFunc, fallback bool) *fiber
 	cfg.MockFallback = fallback
 	app := fiber.New()
 	app.Use(middleware.I18n())
-	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg))).SetupRoutes(app)
+	handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, srv.Client())).SetupRoutes(app)
 	return app
 }
 
@@ -62,7 +61,6 @@ func TestSuperAdmin_GatewayFailures(t *testing.T) {
 			form: "school_name=Riverdale&subdomain=riverdale&admin_email=a@riverdale.edu", wantStatus: http.StatusInternalServerError},
 		{name: "toggling maintenance with a failing gateway is an error", gateway: 500, method: http.MethodPatch, path: "/superadmin/maintenance",
 			form: "is_active=true", wantStatus: http.StatusInternalServerError},
-		{name: "an unavailable gateway falls back to the mock API when enabled", fallback: true, gateway: 503, method: http.MethodGet, path: "/superadmin/tenants", wantStatus: 200, wantMock: true},
 		{name: "an unavailable gateway does not fall back when disabled", gateway: 503, method: http.MethodGet, path: "/superadmin/tenants", wantStatus: 200},
 	}
 	for _, tt := range tests {
@@ -501,7 +499,7 @@ func TestSuperAdmin_Logs(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		html := string(body)
 
-		if !strings.Contains(html, "No audit log events found") {
+		if !strings.Contains(html, "No audit log entries match these filters") {
 			t.Errorf("expected empty state message, got: %s", html)
 		}
 		if !strings.Contains(html, "Clear All Filters") {
@@ -540,7 +538,7 @@ func TestSuperAdmin_Logs(t *testing.T) {
 	})
 
 	t.Run("Unauthorized Non-SuperAdmin returns 404 Page Not Found", func(t *testing.T) {
-		testApp := setupTestApp()
+		testApp := superAdminApp(t, failingGateway(500), false)
 		teacherToken := makeHandlerTestJWT("teacher", "teacher-uuid-1", "Teacher User")
 		req := httptest.NewRequest(http.MethodGet, "/superadmin/logs", nil)
 		req.AddCookie(&http.Cookie{Name: "access_token", Value: teacherToken})
@@ -560,9 +558,42 @@ func TestSuperAdmin_Logs(t *testing.T) {
 func TestSuperAdmin_Subscriptions(t *testing.T) {
 	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
 
+	plans := []domain.SubscriptionPlan{
+		{ID: "plan-growth", Name: "Growth Plan", Tier: "GROWTH", FlatPrice: 1199, BillingCycle: "MONTHLY"},
+		{ID: "plan-enterprise", Name: "Enterprise Plan", Tier: "ENTERPRISE", FlatPrice: 2499, BillingCycle: "MONTHLY"},
+	}
+	subs := []domain.TenantSubscription{
+		{ID: "sub-102", SchoolName: "Greenwood High School", PlanID: "plan-growth", PlanName: "Growth Plan", PlanTier: "GROWTH", Status: "ACTIVE", BillingCycle: "MONTHLY"},
+		{ID: "sub-107", SchoolName: "Westlake STEM Academy", PlanID: "plan-enterprise", PlanName: "Enterprise Plan", PlanTier: "ENTERPRISE", Status: "TRIALING", BillingCycle: "MONTHLY"},
+	}
+
 	app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		path := r.URL.Path
+		switch {
+		case path == "/api/v1/plans" || path == "/api/v1/subscription-plans":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    plans,
+			})
+		case path == "/api/v1/subscriptions" || path == "/api/v1/tenant-subscriptions":
+			st := r.URL.Query().Get("status")
+			resSubs := subs
+			if strings.EqualFold(st, "trialing") {
+				resSubs = []domain.TenantSubscription{subs[1]}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    resSubs,
+				"meta":    map[string]any{"total": len(resSubs), "page": 1, "page_size": 10, "total_pages": 1},
+			})
+		case r.Method == http.MethodPost && strings.Contains(path, "/change-plan"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		case r.Method == http.MethodPost && strings.Contains(path, "/cancel"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		}
 	}, false)
 
 	t.Run("GET /superadmin/subscriptions renders full page with live stats and plans", func(t *testing.T) {
@@ -663,7 +694,7 @@ func TestSuperAdmin_Subscriptions(t *testing.T) {
 		}
 
 		hxTrigger := resp.Header.Get("HX-Trigger")
-		if !strings.Contains(hxTrigger, "Subscription plan updated successfully") {
+		if !strings.Contains(hxTrigger, "Subscription plan updated") {
 			t.Errorf("expected success toast trigger, got %q", hxTrigger)
 		}
 	})
@@ -683,13 +714,13 @@ func TestSuperAdmin_Subscriptions(t *testing.T) {
 		}
 
 		hxTrigger := resp.Header.Get("HX-Trigger")
-		if !strings.Contains(hxTrigger, "Subscription cancelled successfully") {
+		if !strings.Contains(hxTrigger, "Subscription cancelled") {
 			t.Errorf("expected success toast trigger, got %q", hxTrigger)
 		}
 	})
 
 	t.Run("Unauthorized Non-SuperAdmin returns 404 Page Not Found", func(t *testing.T) {
-		testApp := setupTestApp()
+		testApp := superAdminApp(t, failingGateway(500), false)
 		teacherToken := makeHandlerTestJWT("teacher", "teacher-uuid-1", "Teacher User")
 		req := httptest.NewRequest(http.MethodGet, "/superadmin/subscriptions", nil)
 		req.AddCookie(&http.Cookie{Name: "access_token", Value: teacherToken})
@@ -731,7 +762,7 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 		}
 	})
 
-	t.Run("gateway domain error is propagated to client", func(t *testing.T) {
+	t.Run("gateway domain error is not leaked to client (AC8)", func(t *testing.T) {
 		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -756,8 +787,12 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 			t.Errorf("status = %d, want 500", resp.StatusCode)
 		}
 		body, _ := io.ReadAll(resp.Body)
-		if !strings.Contains(string(body), "subdomain is already registered") {
-			t.Errorf("expected 'subdomain is already registered', got %s", string(body))
+		bodyStr := string(body)
+		if !strings.Contains(bodyStr, "Something went wrong. Please try again.") {
+			t.Errorf("expected generic error message, got %s", bodyStr)
+		}
+		if strings.Contains(bodyStr, "subdomain is already registered") {
+			t.Errorf("leaked raw error to client: %s", bodyStr)
 		}
 	})
 
@@ -856,4 +891,420 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 			t.Errorf("location = %q, want /superadmin/tenants", loc)
 		}
 	})
+}
+
+func TestSuperAdmin_TruthfulLists(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	cases := []struct {
+		name       string
+		path       string
+		targetURL  string
+		method     string
+		emptyBody  any
+		wantEmpty  string
+		failStatus int
+	}{
+		{
+			name:       "activities fragment",
+			path:       "/superadmin/activities",
+			targetURL:  "/api/v1/platform/activities",
+			method:     http.MethodGet,
+			emptyBody:  domain.PlatformActivitiesAPIResponse{Success: true, Data: []*domain.SystemActivityEvent{}, Meta: &domain.PaginationMeta{Total: 0, Page: 1, PageSize: 5, TotalPages: 1}},
+			wantEmpty:  "No activity yet",
+			failStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "activities in overview",
+			path:       "/superadmin",
+			targetURL:  "/api/v1/platform/activities",
+			method:     http.MethodGet,
+			emptyBody:  domain.PlatformActivitiesAPIResponse{Success: true, Data: []*domain.SystemActivityEvent{}, Meta: &domain.PaginationMeta{Total: 0, Page: 1, PageSize: 5, TotalPages: 1}},
+			wantEmpty:  "No activity yet",
+			failStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "subscriptions table",
+			path:       "/superadmin/subscriptions/table",
+			targetURL:  "/api/v1/subscriptions",
+			method:     http.MethodGet,
+			emptyBody:  map[string]any{"data": []domain.TenantSubscription{}},
+			wantEmpty:  "No subscriptions yet",
+			failStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "plans section in subscriptions",
+			path:       "/superadmin/subscriptions",
+			targetURL:  "/api/v1/plans",
+			method:     http.MethodGet,
+			emptyBody:  map[string]any{"data": []domain.SubscriptionPlan{}},
+			wantEmpty:  "No plans yet",
+			failStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "audit logs table",
+			path:       "/superadmin/logs/table",
+			targetURL:  "/api/v1/auth/audit-logs",
+			method:     http.MethodGet,
+			emptyBody:  map[string]any{"success": true, "data": []domain.AuditLog{}, "meta": map[string]any{"total": 0, "page": 1, "page_size": 20, "total_pages": 1}},
+			wantEmpty:  "No audit log entries match these filters",
+			failStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name+" - error state", func(t *testing.T) {
+			app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.targetURL {
+					w.WriteHeader(tc.failStatus)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+			}, false)
+
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+			resp, err := app.Test(req, 10_000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			body := string(bodyBytes)
+
+			if !strings.Contains(body, `data-state="error"`) {
+				t.Errorf("missing data-state=\"error\" in response: %s", body)
+			}
+			if !strings.Contains(body, "Something went wrong. Please try again.") {
+				t.Errorf("missing generic error message: %s", body)
+			}
+			for _, mockName := range mockSchoolNames {
+				if strings.Contains(body, mockName) {
+					t.Errorf("leaked mock name %q in error state", mockName)
+				}
+			}
+		})
+
+		t.Run(tc.name+" - empty state", func(t *testing.T) {
+			app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == tc.targetURL {
+					_ = json.NewEncoder(w).Encode(tc.emptyBody)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+			}, false)
+
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+			resp, err := app.Test(req, 10_000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			bodyBytes, _ := io.ReadAll(resp.Body)
+			body := string(bodyBytes)
+
+			if !strings.Contains(body, `data-state="empty"`) {
+				t.Errorf("missing data-state=\"empty\" in response: %s", body)
+			}
+			if !strings.Contains(body, tc.wantEmpty) {
+				t.Errorf("missing domain empty copy %q: %s", tc.wantEmpty, body)
+			}
+			for _, mockName := range mockSchoolNames {
+				if strings.Contains(body, mockName) {
+					t.Errorf("leaked mock name %q in empty state", mockName)
+				}
+			}
+		})
+	}
+}
+
+func TestSuperAdmin_ChangePlanAndCancel_Matrix(t *testing.T) {
+	jwtToken := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+
+	operations := []struct {
+		opName   string
+		path     string
+		form     string
+		gwPath   string
+		toastKey string
+	}{
+		{
+			opName:   "change-plan",
+			path:     "/superadmin/subscriptions/sub-123/change-plan",
+			form:     "new_plan_id=plan-growth",
+			gwPath:   "/api/v1/subscriptions/sub-123/change-plan",
+			toastKey: "superadmin.subscriptions.planChanged",
+		},
+		{
+			opName:   "cancel",
+			path:     "/superadmin/subscriptions/sub-123/cancel",
+			form:     "",
+			gwPath:   "/api/v1/subscriptions/sub-123/cancel",
+			toastKey: "superadmin.subscriptions.cancelled",
+		},
+	}
+
+	statuses := []struct {
+		name       string
+		gwStatus   int
+		wantStatus int
+		wantToast  bool
+	}{
+		{name: "2xx success", gwStatus: http.StatusOK, wantStatus: http.StatusOK, wantToast: true},
+		{name: "500 gateway error", gwStatus: http.StatusInternalServerError, wantStatus: http.StatusBadGateway, wantToast: false},
+		{name: "503 gateway unavailable", gwStatus: http.StatusServiceUnavailable, wantStatus: http.StatusBadGateway, wantToast: false},
+	}
+
+	for _, op := range operations {
+		for _, st := range statuses {
+			testName := op.opName + " " + st.name
+			t.Run(testName, func(t *testing.T) {
+				app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					if r.URL.Path == op.gwPath {
+						w.WriteHeader(st.gwStatus)
+						_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+						return
+					}
+					// Subscriptions table reload on success
+					if r.URL.Path == "/api/v1/subscriptions" || r.URL.Path == "/api/v1/billing/subscriptions" {
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"data": []domain.TenantSubscription{},
+						})
+						return
+					}
+					if r.URL.Path == "/api/v1/plans" || r.URL.Path == "/api/v1/billing/plans" {
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"data": []domain.SubscriptionPlan{},
+						})
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+				}, false)
+
+				req := httptest.NewRequest(http.MethodPost, op.path, strings.NewReader(op.form))
+				if op.form != "" {
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				}
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+				resp, err := app.Test(req, 10_000)
+				if err != nil {
+					t.Fatalf("request failed: %v", err)
+				}
+				defer resp.Body.Close()
+
+				if resp.StatusCode != st.wantStatus {
+					t.Errorf("status = %d, want %d", resp.StatusCode, st.wantStatus)
+				}
+
+				toast := resp.Header.Get("HX-Trigger")
+				if st.wantToast {
+					if !strings.Contains(toast, "showToast") {
+						t.Errorf("expected showToast in HX-Trigger header, got %q", toast)
+					}
+				} else {
+					if toast != "" {
+						t.Errorf("expected no HX-Trigger on failure, got %q", toast)
+					}
+				}
+
+				bodyBytes, _ := io.ReadAll(resp.Body)
+				body := string(bodyBytes)
+
+				// Ensure no Go error text is leaked to client
+				if strings.Contains(body, "gateway returned status") || strings.Contains(body, "error:") {
+					t.Errorf("leaked Go error text to client: %s", body)
+				}
+				if !st.wantToast {
+					if !strings.Contains(body, "Something went wrong. Please try again.") {
+						t.Errorf("expected generic error message in body, got: %s", body)
+					}
+				}
+			})
+		}
+	}
+}
+
+// QA (INC1-01 AC6): the stats on the overview, subscriptions and logs pages show a localized
+// error when their backend call fails, and real (zero) figures when the backend has no data.
+func TestSuperAdmin_StatsErrorAndEmpty(t *testing.T) {
+	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+	const generic = "Something went wrong. Please try again."
+
+	emptyGateway := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/platform/analytics":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": domain.PlatformDashboardData{}})
+		case "/api/v1/subscriptions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []domain.TenantSubscription{}})
+		case "/api/v1/plans":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []domain.SubscriptionPlan{}})
+		case "/api/v1/auth/audit-logs":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []domain.AuditLog{},
+				"meta": map[string]any{"total": 0, "page": 1, "page_size": 20, "total_pages": 1}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
+		}
+	}
+	failOnly := func(path string, status int) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == path {
+				w.WriteHeader(status)
+				return
+			}
+			emptyGateway(w, r)
+		}
+	}
+
+	tests := []struct {
+		name        string
+		path        string
+		gateway     http.HandlerFunc
+		wantError   bool
+		wantInBody  []string
+		wantOutBody []string
+	}{
+		{name: "overview stats, analytics 500", path: "/superadmin", gateway: failOnly("/api/v1/platform/analytics", 500),
+			wantError: true, wantInBody: []string{"—"}},
+		{name: "overview stats, analytics 503", path: "/superadmin", gateway: failOnly("/api/v1/platform/analytics", 503),
+			wantError: true, wantInBody: []string{"—"}},
+		{name: "subscriptions stats, subscriptions 500", path: "/superadmin/subscriptions", gateway: failOnly("/api/v1/subscriptions", 500),
+			wantError: true, wantInBody: []string{"—"}},
+		{name: "subscriptions stats, subscriptions 503", path: "/superadmin/subscriptions", gateway: failOnly("/api/v1/subscriptions", 503),
+			wantError: true, wantInBody: []string{"—"}},
+		{name: "subscriptions stats, empty backend", path: "/superadmin/subscriptions", gateway: emptyGateway,
+			wantError: false, wantInBody: []string{"0 "}, wantOutBody: []string{generic}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := superAdminApp(t, tt.gateway, false)
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: token})
+			resp, err := app.Test(req, 10_000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			body := string(b)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if tt.wantError && !strings.Contains(body, generic) {
+				t.Errorf("stats error state missing localized generic message")
+			}
+			for _, s := range tt.wantInBody {
+				if !strings.Contains(body, s) {
+					t.Errorf("body missing %q", s)
+				}
+			}
+			for _, s := range tt.wantOutBody {
+				if strings.Contains(body, s) {
+					t.Errorf("body unexpectedly contains %q", s)
+				}
+			}
+			for _, leak := range []string{"gateway returned status", "dial tcp", "connection refused"} {
+				if strings.Contains(body, leak) {
+					t.Errorf("Go error text %q leaked to the browser", leak)
+				}
+			}
+			for _, name := range mockSchoolNames {
+				if strings.Contains(body, name) {
+					t.Errorf("mock school %q shown", name)
+				}
+			}
+		})
+	}
+}
+
+// QA (INC1-01, tenant isolation): a school-scoped user (admin or teacher of school A) cannot read
+// platform subscriptions or audit logs, nor change or cancel any tenant's subscription; the
+// gateway is never called with a write.
+func TestSuperAdmin_RoutesRejectSchoolUsers(t *testing.T) {
+	routes := []struct {
+		method string
+		path   string
+		form   string
+	}{
+		{http.MethodGet, "/superadmin/subscriptions", ""},
+		{http.MethodGet, "/superadmin/subscriptions/table", ""},
+		{http.MethodGet, "/superadmin/logs", ""},
+		{http.MethodGet, "/superadmin/activities", ""},
+		{http.MethodPost, "/superadmin/subscriptions/sub-of-school-b/change-plan", "new_plan_id=plan-growth"},
+		{http.MethodPost, "/superadmin/subscriptions/sub-of-school-b/cancel", ""},
+	}
+	for _, role := range []string{"admin", "school_admin", "teacher", "parent", "student"} {
+		for _, rt := range routes {
+			t.Run(role+" "+rt.method+" "+rt.path, func(t *testing.T) {
+				var calls atomic.Int32
+				app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						calls.Add(1)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+				}, false)
+				req := httptest.NewRequest(rt.method, rt.path, strings.NewReader(rt.form))
+				if rt.form != "" {
+					req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				}
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT(role, "user.a", "User A", "School A")})
+				resp, err := app.Test(req, 10_000)
+				if err != nil {
+					t.Fatalf("request failed: %v", err)
+				}
+				defer resp.Body.Close()
+				if resp.StatusCode != http.StatusNotFound {
+					t.Errorf("status = %d, want 404", resp.StatusCode)
+				}
+				if n := calls.Load(); n != 0 {
+					t.Errorf("gateway received %d write call(s) from a %s", n, role)
+				}
+			})
+		}
+	}
+}
+
+// QA (INC1-01 AC7): change-plan and cancel forward the caller's own bearer token, so the backend
+// can scope the write; they never act without it.
+func TestSuperAdmin_ChangePlanAndCancelForwardCallerToken(t *testing.T) {
+	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
+	for _, op := range []struct{ path, form, gwPath string }{
+		{"/superadmin/subscriptions/sub-1/change-plan", "new_plan_id=plan-growth", "/api/v1/subscriptions/sub-1/change-plan"},
+		{"/superadmin/subscriptions/sub-1/cancel", "", "/api/v1/subscriptions/sub-1/cancel"},
+	} {
+		t.Run(op.gwPath, func(t *testing.T) {
+			var gotAuth atomic.Value
+			gotAuth.Store("")
+			app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == op.gwPath {
+					gotAuth.Store(r.Header.Get("Authorization"))
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+			}, false)
+			req := httptest.NewRequest(http.MethodPost, op.path, strings.NewReader(op.form))
+			if op.form != "" {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: token})
+			resp, err := app.Test(req, 10_000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			_ = resp.Body.Close()
+			if got := gotAuth.Load().(string); got != "Bearer "+token {
+				t.Errorf("Authorization = %q, want the caller's bearer token", got)
+			}
+		})
+	}
 }

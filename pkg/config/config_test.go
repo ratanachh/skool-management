@@ -170,13 +170,24 @@ func TestConfigValidation(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name:        "academic-service calls no one and serves no internal routes, so needs no service-token key",
+			name:        "academic-service without assessment-service's public key is invalid",
 			serviceName: "academic-service",
 			cfg: config.Config{
 				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "finance-service")},
+			},
+			expectError: true,
+		},
+		{
+			name:        "academic-service serves assessment-service and calls no one, so needs only that public key",
+			serviceName: "academic-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("assessment-service")},
 			},
 			expectError: false,
 		},

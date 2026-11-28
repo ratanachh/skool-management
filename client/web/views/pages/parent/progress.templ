@@ -1,60 +1,372 @@
 package parent
 
 import (
+	"net/url"
+	"strings"
+
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Progress(lang string, userName ...string) {
-	@layouts.ParentLayout(i18n.T(lang, "nav.progress"), "progress", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "parent.progress.title"), i18n.T(lang, "parent.progress.subtitle"))
-		<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-			@ui.StatCard("Overall Average", "97.2%", "Letter Grade: A+", true, "academic-cap", "emerald")
-			@ui.StatCard("Cohort Ranking", "#4 of 325", "Top 1.5%", true, "chart-bar", "indigo")
-			@ui.StatCard("Credits In Progress", "18.0", "Fall Semester", true, "book-open", "blue")
-		</div>
-		<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden shadow-xl">
-			<div class="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between">
-				<h3 class="text-base font-bold text-white">Subject Grades for Alex Morgan</h3>
-				<span class="text-xs text-zinc-400 font-mono">STU-2026-0891</span>
+// Homework submission states shown on the progress page (flows.md INC1-20 step 2).
+const (
+	HomeworkNotSubmitted = "not_submitted"
+	HomeworkSubmitted    = "submitted"
+	HomeworkLate         = "late"
+	HomeworkGraded       = "graded"
+)
+
+// ChildOption is one entry of the child selector.
+type ChildOption struct {
+	ID   string
+	Name string
+}
+
+// HomeworkRow is one homework assignment of the selected child.
+type HomeworkRow struct {
+	ID      string
+	Title   string
+	Subject string
+	DueDate string
+	Status  string
+	Overdue bool
+}
+
+// ExamRow is one published exam of the selected child.
+type ExamRow struct {
+	ID        string
+	Name      string
+	Type      string
+	StartDate string
+	EndDate   string
+}
+
+// ResultRow is the child's result in one subject of the selected exam.
+type ResultRow struct {
+	Subject  string
+	Marks    string
+	MaxMarks string
+	Grade    string
+	Remark   string
+	Absent   bool
+}
+
+// ReportCardView is the overall report card of the selected exam.
+type ReportCardView struct {
+	Total      string
+	MaxTotal   string
+	Percentage string
+	Grade      string
+	Rank       string
+	ClassSize  string
+	Remarks    string
+}
+
+// SelectedExam is the results and report card panel for the exam chosen with ?exam=.
+type SelectedExam struct {
+	ID            string
+	Name          string
+	NotPublished  bool
+	ResultsFailed bool
+	Results       []ResultRow
+	ReportFailed  bool
+	Report        *ReportCardView
+}
+
+// ProgressProps is the data for the parent progress page (S-PA-PROGRESS).
+type ProgressProps struct {
+	Lang           string
+	UserName       string
+	SchoolName     string
+	Failed         bool
+	Children       []ChildOption
+	ChildID        string
+	ExamID         string
+	HomeworkFailed bool
+	Homework       []HomeworkRow
+	ExamsFailed    bool
+	Exams          []ExamRow
+	Selected       *SelectedExam
+}
+
+func progressLink(childID string, examID string) templ.SafeURL {
+	q := url.Values{}
+	if childID != "" {
+		q.Set("child", childID)
+	}
+	if examID != "" {
+		q.Set("exam", examID)
+	}
+	if len(q) == 0 {
+		return templ.SafeURL("/parent/progress")
+	}
+	return templ.SafeURL("/parent/progress?" + q.Encode())
+}
+
+func progressExamTypeLabel(lang string, examType string) string {
+	switch strings.ToUpper(examType) {
+	case "MID_TERM", "MIDTERM":
+		return i18n.T(lang, "parent.progress.examType.midTerm")
+	case "FINAL":
+		return i18n.T(lang, "parent.progress.examType.final")
+	case "QUIZ":
+		return i18n.T(lang, "parent.progress.examType.quiz")
+	case "UNIT_TEST":
+		return i18n.T(lang, "parent.progress.examType.unitTest")
+	}
+	return examType
+}
+
+func progressExamDates(exam ExamRow) string {
+	if exam.EndDate == "" || exam.EndDate == exam.StartDate {
+		return exam.StartDate
+	}
+	if exam.StartDate == "" {
+		return exam.EndDate
+	}
+	return exam.StartDate + " – " + exam.EndDate
+}
+
+func progressHomeworkStatusLabel(lang string, row HomeworkRow) string {
+	switch row.Status {
+	case HomeworkSubmitted:
+		return i18n.T(lang, "parent.progress.homework.status.submitted")
+	case HomeworkLate:
+		return i18n.T(lang, "parent.progress.homework.status.late")
+	case HomeworkGraded:
+		return i18n.T(lang, "parent.progress.homework.status.graded")
+	}
+	return i18n.T(lang, "parent.progress.homework.status.notSubmitted")
+}
+
+func progressHomeworkStatusVariant(row HomeworkRow) string {
+	switch row.Status {
+	case HomeworkGraded:
+		return "success"
+	case HomeworkSubmitted:
+		return "info"
+	case HomeworkLate:
+		return "warning"
+	}
+	return "neutral"
+}
+
+func progressRank(report *ReportCardView) string {
+	if report.ClassSize == "" {
+		return report.Rank
+	}
+	return report.Rank + " / " + report.ClassSize
+}
+
+func progressDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "—"
+	}
+	return value
+}
+
+templ Progress(props ProgressProps) {
+	@layouts.ParentLayout(i18n.T(props.Lang, "nav.progress"), "progress", props.Lang, props.UserName, props.SchoolName) {
+		@ui.PageHeader(i18n.T(props.Lang, "parent.progress.title"), i18n.T(props.Lang, "parent.progress.intro"))
+		if props.Failed {
+			@ui.ListError(props.Lang, "/parent/progress")
+		} else if len(props.Children) == 0 {
+			@ui.ListEmpty(props.Lang, "parent.children.empty", nil)
+		} else {
+			if len(props.Children) > 1 {
+				@progressChildSelector(props)
+			}
+			<div class={ "grid grid-cols-1 lg:grid-cols-2 gap-6", templ.KV("hidden lg:grid", props.Selected != nil) } data-testid="progress-lists">
+				@ui.Card(i18n.T(props.Lang, "parent.progress.homework.title"), "") {
+					@progressHomework(props)
+				}
+				@ui.Card(i18n.T(props.Lang, "parent.progress.exams.title"), "") {
+					@progressExams(props)
+				}
 			</div>
+			if props.Selected != nil {
+				@progressSelectedExam(props)
+			}
+		}
+	}
+}
+
+templ progressChildSelector(props ProgressProps) {
+	<nav class="flex flex-wrap gap-2" aria-label={ i18n.T(props.Lang, "parent.progress.childSelector") } data-testid="child-selector">
+		for _, child := range props.Children {
+			<a
+				href={ progressLink(child.ID, "") }
+				class={ "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors",
+					templ.KV("bg-blue-600 text-white", child.ID == props.ChildID),
+					templ.KV("bg-zinc-800 hover:bg-zinc-700 text-zinc-300", child.ID != props.ChildID) }
+				if child.ID == props.ChildID {
+					aria-current="page"
+				}
+			>
+				{ child.Name }
+			</a>
+		}
+	</nav>
+}
+
+templ progressHomework(props ProgressProps) {
+	<div class="p-3.5 sm:p-5" data-testid="homework-block">
+		if props.HomeworkFailed {
+			@ui.ListError(props.Lang, string(progressLink(props.ChildID, props.ExamID)))
+		} else if len(props.Homework) == 0 {
+			@ui.ListEmpty(props.Lang, "parent.progress.homework.empty", nil)
+		} else {
+			<ul class="divide-y divide-white/5" data-testid="homework-list">
+				for _, row := range props.Homework {
+					<li class="py-3 flex items-start justify-between gap-3" data-testid="homework-item">
+						<div class="min-w-0">
+							<p class="text-sm font-semibold text-white break-words">{ row.Title }</p>
+							<p class="text-xs text-zinc-400 mt-0.5">
+								{ ui.SubjectName(props.Lang, row.Subject) } · { i18n.T(props.Lang, "parent.progress.homework.due") }: { progressDash(row.DueDate) }
+							</p>
+						</div>
+						<div class="flex flex-col items-end gap-1 shrink-0">
+							@ui.Badge(progressHomeworkStatusLabel(props.Lang, row), progressHomeworkStatusVariant(row))
+							if row.Overdue {
+								@ui.Badge(i18n.T(props.Lang, "parent.progress.homework.overdue"), "danger")
+							}
+						</div>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ progressExams(props ProgressProps) {
+	<div class="p-3.5 sm:p-5" data-testid="exams-block">
+		if props.ExamsFailed {
+			@ui.ListError(props.Lang, string(progressLink(props.ChildID, props.ExamID)))
+		} else if len(props.Exams) == 0 {
+			@ui.ListEmpty(props.Lang, "parent.progress.exams.empty", nil)
+		} else {
+			<ul class="space-y-2" data-testid="exam-list">
+				for _, exam := range props.Exams {
+					<li>
+						<a
+							href={ progressLink(props.ChildID, exam.ID) }
+							class={ "block rounded-xl border px-4 py-3 transition-colors",
+								templ.KV("border-blue-500/40 bg-blue-500/10", exam.ID == props.ExamID),
+								templ.KV("border-white/5 hover:bg-white/[0.03]", exam.ID != props.ExamID) }
+							if exam.ID == props.ExamID {
+								aria-current="true"
+							}
+							data-testid="exam-item"
+						>
+							<p class="text-sm font-semibold text-white break-words">{ exam.Name }</p>
+							<p class="text-xs text-zinc-400 mt-0.5">{ progressExamTypeLabel(props.Lang, exam.Type) } · { progressDash(progressExamDates(exam)) }</p>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+templ progressSelectedExam(props ProgressProps) {
+	<section class="space-y-4" data-testid="exam-panel" aria-label={ i18n.T(props.Lang, "parent.progress.results.title") }>
+		<a href={ progressLink(props.ChildID, "") } class="lg:hidden inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300">
+			<span aria-hidden="true">←</span>
+			<span>{ i18n.T(props.Lang, "parent.progress.backToExams") }</span>
+		</a>
+		if props.Selected.NotPublished {
+			<div class="flex items-start gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-4" role="status" data-testid="results-not-published">
+				<span class="text-blue-400" aria-hidden="true">ℹ</span>
+				<p class="text-sm text-blue-200">{ i18n.T(props.Lang, "parent.progress.results.notPublished") }</p>
+			</div>
+		} else {
+			@ui.Card(progressDash(props.Selected.Name), i18n.T(props.Lang, "parent.progress.results.title")) {
+				@progressResults(props)
+			}
+			@ui.Card(i18n.T(props.Lang, "parent.progress.reportCard.title"), "") {
+				@progressReportCard(props)
+			}
+		}
+	</section>
+}
+
+templ progressResults(props ProgressProps) {
+	<div data-testid="results-block">
+		if props.Selected.ResultsFailed {
+			<div class="p-3.5 sm:p-5">
+				@ui.ListError(props.Lang, string(progressLink(props.ChildID, props.ExamID)))
+			</div>
+		} else if len(props.Selected.Results) == 0 {
+			<div class="p-3.5 sm:p-5">
+				@ui.ListEmpty(props.Lang, "parent.progress.results.empty", nil)
+			</div>
+		} else {
 			<div class="overflow-x-auto">
-				<table class="w-full text-left text-sm text-zinc-300">
+				<table class="w-full text-left text-sm text-zinc-300" data-testid="results-table">
 					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
 						<tr>
-							<th class="px-6 py-4">{ i18n.T(lang, "common.subject") }</th>
-							<th class="px-6 py-4">Instructor</th>
-							<th class="px-6 py-4">Midterm</th>
-							<th class="px-6 py-4">Coursework</th>
-							<th class="px-6 py-4">Overall Score</th>
-							<th class="px-6 py-4 text-right">{ i18n.T(lang, "common.status") }</th>
+							<th scope="col" class="px-4 sm:px-6 py-3">{ i18n.T(props.Lang, "parent.progress.results.subject") }</th>
+							<th scope="col" class="px-4 sm:px-6 py-3">{ i18n.T(props.Lang, "parent.progress.results.marks") }</th>
+							<th scope="col" class="px-4 sm:px-6 py-3">{ i18n.T(props.Lang, "parent.progress.results.grade") }</th>
+							<th scope="col" class="px-4 sm:px-6 py-3">{ i18n.T(props.Lang, "parent.progress.results.remark") }</th>
 						</tr>
 					</thead>
 					<tbody class="divide-y divide-white/5">
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">Advanced Physics 101</td>
-							<td class="px-6 py-4">Sarah Jenkins</td>
-							<td class="px-6 py-4 text-zinc-300">95.0%</td>
-							<td class="px-6 py-4 text-zinc-300">98.0%</td>
-							<td class="px-6 py-4 font-bold text-emerald-400">96.5% (A)</td>
-							<td class="px-6 py-4 text-right">
-								@ui.Badge("Excellent", "success")
-							</td>
-						</tr>
-						<tr class="hover:bg-white/[0.02] transition-colors">
-							<td class="px-6 py-4 font-semibold text-white">Calculus BC</td>
-							<td class="px-6 py-4">Michael Chen</td>
-							<td class="px-6 py-4 text-zinc-300">99.0%</td>
-							<td class="px-6 py-4 text-zinc-300">97.0%</td>
-							<td class="px-6 py-4 font-bold text-emerald-400">98.0% (A+)</td>
-							<td class="px-6 py-4 text-right">
-								@ui.Badge("Outstanding", "success")
-							</td>
-						</tr>
+						for _, r := range props.Selected.Results {
+							<tr data-testid="result-row">
+								<td class="px-4 sm:px-6 py-3 font-semibold text-white">{ ui.SubjectName(props.Lang, r.Subject) }</td>
+								<td class="px-4 sm:px-6 py-3 whitespace-nowrap">
+									if r.Absent {
+										@ui.Badge(i18n.T(props.Lang, "parent.progress.results.absent"), "warning")
+									} else {
+										{ r.Marks } / { r.MaxMarks }
+									}
+								</td>
+								<td class="px-4 sm:px-6 py-3 font-bold text-white">{ progressDash(r.Grade) }</td>
+								<td class="px-4 sm:px-6 py-3 text-zinc-400">{ progressDash(r.Remark) }</td>
+							</tr>
+						}
 					</tbody>
 				</table>
 			</div>
-		</div>
-	}
+		}
+	</div>
+}
+
+templ progressReportCard(props ProgressProps) {
+	<div class="p-3.5 sm:p-5" data-testid="report-card-block">
+		if props.Selected.ReportFailed || props.Selected.Report == nil {
+			@ui.ListError(props.Lang, string(progressLink(props.ChildID, props.ExamID)))
+		} else {
+			<dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm" data-testid="report-card">
+				<div>
+					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.total") }</dt>
+					<dd class="mt-1 font-bold text-white">{ props.Selected.Report.Total } / { props.Selected.Report.MaxTotal }</dd>
+				</div>
+				<div>
+					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.percentage") }</dt>
+					<dd class="mt-1 font-bold text-white">{ props.Selected.Report.Percentage }%</dd>
+				</div>
+				<div>
+					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.grade") }</dt>
+					<dd class="mt-1 font-bold text-white">{ progressDash(props.Selected.Report.Grade) }</dd>
+				</div>
+				if props.Selected.Report.Rank != "" {
+					<div>
+						<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.rank") }</dt>
+						<dd class="mt-1 font-bold text-white">
+							{ progressRank(props.Selected.Report) }
+						</dd>
+					</div>
+				}
+			</dl>
+			if props.Selected.Report.Remarks != "" {
+				<div class="mt-4 border-t border-white/5 pt-4">
+					<p class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.remarks") }</p>
+					<p class="mt-1 text-sm text-zinc-300 break-words">{ props.Selected.Report.Remarks }</p>
+				</div>
+			}
+		}
+	</div>
 }

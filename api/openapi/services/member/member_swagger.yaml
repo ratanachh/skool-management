@@ -139,6 +139,33 @@ definitions:
     - LineItemBonus
     - LineItemOvertime
     - LineItemAdjustment
+  domain.PortalStudent:
+    properties:
+      admission_number:
+        type: string
+      class_name:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD, "" when unknown
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+      photo_url:
+        type: string
+      roll_number:
+        description: '"" when not assigned'
+        type: string
+      section_name:
+        type: string
+      status:
+        type: string
+    type: object
   domain.SectionEnrollment:
     properties:
       class_id:
@@ -998,6 +1025,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Leave request not found in this school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1014,14 +1045,21 @@ paths:
   /parent/children:
     get:
       description: 'Multi-child switcher: lists every student linked to the authenticated
-        PARENT/guardian'
+        PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalStudent'
+                  type: array
+              type: object
         "404":
           description: Not Found
           schema:
@@ -1037,8 +1075,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}:
     get:
-      description: Returns a single child's profile after verifying the caller is
-        a linked guardian
+      description: Returns a single child's allow-listed profile (C-04) after verifying
+        the caller is a linked guardian
       parameters:
       - description: Student ID
         in: path
@@ -1051,7 +1089,12 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -1120,11 +1163,11 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: Invalid payload or leave request
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Forbidden
+          description: Caller is not a linked guardian of the student
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1166,7 +1209,15 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: Invalid payload or PTM request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Caller is not a linked guardian of the student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Staff member not found in this school
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1316,6 +1367,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1347,6 +1402,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1413,6 +1472,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1469,6 +1532,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1581,6 +1648,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: PTM appointment not found in this school
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -2157,7 +2228,8 @@ paths:
       - staff
   /staff/payslips:
     get:
-      description: Lists the authenticated staff member's own payslip history
+      description: Lists the authenticated staff member's own payslips from APPROVED
+        or PAID payroll runs only
       produces:
       - application/json
       responses:
@@ -2180,8 +2252,8 @@ paths:
       - payroll-self-service
   /staff/payslips/{id}:
     get:
-      description: Returns a single payslip after verifying it belongs to the authenticated
-        staff member
+      description: Returns a single payslip of the authenticated staff member from
+        an APPROVED or PAID payroll run; any other payslip answers 404
       parameters:
       - description: Payslip ID
         in: path
@@ -2197,6 +2269,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -2292,15 +2368,20 @@ paths:
       - student-portal
   /student/me:
     get:
-      description: Resolves and returns the authenticated STUDENT's own admissions
-        profile
+      description: Returns the authenticated STUDENT's own profile as an allow-listed
+        portal DTO (C-04)
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "404":
           description: Not Found
           schema:

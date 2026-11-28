@@ -193,6 +193,8 @@ func (s *GatewayServer) WatchPermissionChanges(ctx context.Context, natsURL stri
 // SetupRoutes registers all public and protected gateway routes.
 func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(recover.New())
+	// Every request gets an X-Request-ID before auth, which the proxy forwards downstream (C-08).
+	s.app.Use(handler.NewRequestIDMiddleware())
 	s.app.Use(fiberLogger.New(fiberLogger.Config{
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
@@ -211,6 +213,9 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	handler.NewDocsHandler(s.docs).RegisterRoutes(s.app)
 
 	api := s.app.Group("/api/v1")
+	// The access log for children's records (C-08) runs around the auth middleware and logs after
+	// the response, so it records the identity auth verified and also requests auth rejected.
+	api.Use(handler.NewAccessLogMiddleware(logger.Log))
 	api.Use(handler.NewAuthMiddleware(s.auth))
 	api.Use(handler.NewMaintenanceMiddleware(s.policies))
 	api.Use(handler.NewParentPortalMiddleware(s.policies))

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -94,5 +95,60 @@ func TestGatewayProxy_OverwritesAClaimedClientIP(t *testing.T) {
 	// app.Test's connections come from 0.0.0.0.
 	if len(got) != 1 || got[0] != "0.0.0.0" {
 		t.Errorf("X-Forwarded-For at the gateway = %v, want only the connection's real address", got)
+	}
+}
+
+// Even with MOCK_FALLBACK=true, a write that cannot reach the gateway gets the error, never mock data.
+func TestGatewayProxy_WritesNeverFallBackToMock(t *testing.T) {
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		t.Run(method, func(t *testing.T) {
+			mockCalls := 0
+			mockFiber := func(c *fiber.Ctx) error {
+				mockCalls++
+				return c.SendString(`{"success":true}`)
+			}
+			app := fiber.New()
+			cfg := &config.Config{GatewayURL: "http://127.0.0.1:59999", MockFallback: true}
+			app.Use("/api/v1", gatewayProxy(cfg, mockFiber))
+
+			resp, err := app.Test(httptest.NewRequest(method, "/api/v1/tenants/t1/subscription", nil), 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if mockCalls != 0 {
+				t.Fatalf("%s was answered by the mock", method)
+			}
+			if resp.StatusCode < 500 {
+				t.Fatalf("%s status = %d, want a server error", method, resp.StatusCode)
+			}
+		})
+	}
+}
+
+func TestMockWarnings(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      config.Config
+		wantLine string // "" = no warning
+	}{
+		{name: "default", cfg: config.Config{}},
+		{name: "MOCK_API", cfg: config.Config{MockMode: true}, wantLine: "WARNING: MOCK_API=true"},
+		{name: "MOCK_FALLBACK", cfg: config.Config{MockFallback: true}, wantLine: "WARNING: MOCK_FALLBACK=true"},
+		{name: "both", cfg: config.Config{MockMode: true, MockFallback: true}, wantLine: "WARNING: MOCK_API=true"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mockWarnings(&tt.cfg)
+			if tt.wantLine == "" {
+				if len(got) != 0 {
+					t.Fatalf("want no warning, got %q", got)
+				}
+				return
+			}
+			if len(got) != 1 || !strings.HasPrefix(got[0], tt.wantLine) {
+				t.Fatalf("want exactly one warning starting %q, got %q", tt.wantLine, got)
+			}
+		})
 	}
 }

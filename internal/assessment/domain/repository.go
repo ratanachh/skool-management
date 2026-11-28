@@ -20,6 +20,10 @@ type AssessmentRepository interface {
 	CreateAssignment(ctx context.Context, asgn *Assignment) error
 	GetAssignment(ctx context.Context, schoolID string, id string) (*Assignment, error)
 	ListAssignments(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string, teacherID string) ([]*Assignment, error)
+	// ListPublishedAssignmentsForStudent returns the school's PUBLISHED assignments for classID
+	// that are class-wide (no section) or set for sectionID, optionally narrowed to subjectID,
+	// earliest due date first.
+	ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*Assignment, error)
 	UpdateAssignment(ctx context.Context, asgn *Assignment) error
 	DeleteAssignment(ctx context.Context, schoolID string, id string) error
 
@@ -45,6 +49,11 @@ type AssessmentRepository interface {
 	CreateExamSchedule(ctx context.Context, sched *ExamSchedule) error
 	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
 	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
+	// ListPublishedExamsForClass returns the school's PUBLISHED exams that have at least one
+	// schedule for classID, newest start date first.
+	ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*Exam, error)
+	// IsExamScheduledForClass reports whether the school's exam has at least one schedule for classID.
+	IsExamScheduledForClass(ctx context.Context, schoolID string, examID string, classID string) (bool, error)
 
 	// 5. Results & Marksheets
 	UpsertBatchExamResults(ctx context.Context, results []*ExamResult) error

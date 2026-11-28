@@ -1,0 +1,18 @@
+{
+  "student.home.greeting": "សួស្តី {name}",
+  "student.home.greetingNoName": "សួស្តី",
+  "student.home.profile.error": "មិនអាចផ្ទុកព័ត៌មានថ្នាក់របស់អ្នកបានទេ។ សូមព្យាយាមម្តងទៀត។",
+  "student.home.attendance.title": "វត្តមាន",
+  "student.home.attendance.rate": "អត្រាវត្តមាន",
+  "student.home.attendance.present": "មានវត្តមាន",
+  "student.home.attendance.absent": "អវត្តមាន",
+  "student.home.attendance.late": "មកយឺត",
+  "student.home.attendance.empty": "មិនទាន់មានកំណត់ត្រាវត្តមាននៅឡើយ",
+  "student.home.homework.title": "ជិតដល់ថ្ងៃកំណត់",
+  "student.home.homework.due": "ថ្ងៃកំណត់",
+  "student.home.homework.overdue": "ហួសកំណត់",
+  "student.home.homework.dueEmpty": "មិនមានកិច្ចការផ្ទះត្រូវប្រគល់ទេ",
+  "student.home.homework.all": "កិច្ចការទាំងអស់",
+  "student.home.notAvailable.courses": "មុខវិជ្ជារបស់អ្នកនឹងបង្ហាញនៅទីនេះក្នុងការធ្វើបច្ចុប្បន្នភាពលើកក្រោយ។",
+  "student.home.notAvailable.schedule": "កាលវិភាគរបស់អ្នកនឹងបង្ហាញនៅទីនេះក្នុងការធ្វើបច្ចុប្បន្នភាពលើកក្រោយ។"
+}

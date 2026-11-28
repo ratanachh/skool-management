@@ -1,80 +1,129 @@
 package student
 
 import (
+	"strings"
+
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-templ Dashboard(lang string, userName ...string) {
-	@layouts.StudentLayout(i18n.T(lang, "nav.dashboard"), "dashboard", lang, userName...) {
-		<!-- Stats -->
-		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-			@ui.StatCard(i18n.T(lang, "student.stats.gpa"), "3.92", "Top 5% of Cohort", true, "academic-cap", "indigo")
-			@ui.StatCard(i18n.T(lang, "student.stats.courses"), "6 Active", "18 Total Credits", true, "book-open", "blue")
-			@ui.StatCard(i18n.T(lang, "student.stats.assignmentsDue"), "3 Tasks", "Physics & History", false, "document-text", "amber")
-			@ui.StatCard(i18n.T(lang, "student.stats.attendance"), "99.1%", "1 excused absence", true, "clipboard-check", "emerald")
-		</div>
-		<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-			<!-- Upcoming Assignments -->
-			<div class="lg:col-span-2">
-				@ui.Card("Assignments & Deadlines", "Pending deliverables for this academic week") {
-					<div class="space-y-3">
-						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
-							<div class="flex items-center gap-3.5">
-								<div class="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400 flex items-center justify-center shrink-0 border border-amber-500/20">
-									<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+// ProfileBlock is the student's own allow-listed name and class from /student/me (C-04).
+type ProfileBlock struct {
+	Failed      bool
+	Name        string
+	ClassName   string
+	SectionName string
+}
+
+// AttendanceBlock is the attendance summary. Counts are pre-formatted by the handler so no
+// figure is built in the template (W7).
+type AttendanceBlock struct {
+	Failed     bool
+	HasRecords bool
+	Present    string
+	Absent     string
+	Late       string
+	Rate       string
+}
+
+// DueItem is one not-yet-submitted homework in the "Due soon" list.
+type DueItem struct {
+	Title   string
+	Subject string
+	DueDate string
+	Overdue bool
+}
+
+// HomeworkBlock is the "Due soon" list.
+type HomeworkBlock struct {
+	Failed  bool
+	DueSoon []DueItem
+}
+
+// DashboardProps is the data for the student dashboard (S-ST-DASH).
+type DashboardProps struct {
+	Lang       string
+	UserName   string
+	SchoolName string
+	Profile    ProfileBlock
+	Attendance AttendanceBlock
+	Homework   HomeworkBlock
+}
+
+func studentGreeting(props DashboardProps) string {
+	name := strings.TrimSpace(props.Profile.Name)
+	if name == "" {
+		name = strings.TrimSpace(props.UserName)
+	}
+	if name == "" {
+		return i18n.T(props.Lang, "student.home.greetingNoName")
+	}
+	return strings.ReplaceAll(i18n.T(props.Lang, "student.home.greeting"), "{name}", name)
+}
+
+func studentClassSection(p ProfileBlock) string {
+	parts := make([]string, 0, 2)
+	if p.ClassName != "" {
+		parts = append(parts, p.ClassName)
+	}
+	if p.SectionName != "" {
+		parts = append(parts, p.SectionName)
+	}
+	return strings.Join(parts, " · ")
+}
+
+templ Dashboard(props DashboardProps) {
+	@layouts.StudentLayout(i18n.T(props.Lang, "nav.dashboard"), "dashboard", props.Lang, props.UserName, props.SchoolName) {
+		@ui.PageHeader(studentGreeting(props), studentClassSection(props.Profile))
+		if props.Profile.Failed {
+			<p class="text-sm text-rose-300" role="alert" data-testid="profile-error">{ i18n.T(props.Lang, "student.home.profile.error") }</p>
+		}
+		<section class="space-y-3" data-testid="attendance-block">
+			<h3 class="text-sm font-semibold uppercase tracking-wider text-zinc-400">{ i18n.T(props.Lang, "student.home.attendance.title") }</h3>
+			if props.Attendance.Failed {
+				@ui.ListError(props.Lang, "/student/")
+			} else if !props.Attendance.HasRecords {
+				@ui.ListEmpty(props.Lang, "student.home.attendance.empty", nil)
+			} else {
+				<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+					@ui.StatCard(i18n.T(props.Lang, "student.home.attendance.rate"), props.Attendance.Rate, "", true, "clipboard-check", "indigo")
+					@ui.StatCard(i18n.T(props.Lang, "student.home.attendance.present"), props.Attendance.Present, "", true, "clipboard-check", "emerald")
+					@ui.StatCard(i18n.T(props.Lang, "student.home.attendance.absent"), props.Attendance.Absent, "", false, "calendar", "rose")
+					@ui.StatCard(i18n.T(props.Lang, "student.home.attendance.late"), props.Attendance.Late, "", false, "calendar", "amber")
+				</div>
+			}
+		</section>
+		<section data-testid="homework-block">
+			@ui.Card(i18n.T(props.Lang, "student.home.homework.title"), "") {
+				if props.Homework.Failed {
+					@ui.ListError(props.Lang, "/student/")
+				} else if len(props.Homework.DueSoon) == 0 {
+					@ui.ListEmpty(props.Lang, "student.home.homework.dueEmpty", nil)
+				} else {
+					<ul class="divide-y divide-white/5" data-testid="due-soon">
+						for _, item := range props.Homework.DueSoon {
+							<li class="py-3 flex items-start justify-between gap-3">
+								<div class="min-w-0">
+									<p class="text-sm font-semibold text-white truncate">{ item.Title }</p>
+									<p class="text-xs text-zinc-400 mt-0.5 truncate">{ ui.SubjectName(props.Lang, item.Subject) }</p>
 								</div>
-								<div>
-									<h4 class="text-white font-semibold text-sm">Physics Lab Report #3</h4>
-									<p class="text-xs text-zinc-400 mt-0.5">Advanced Physics 101 • Due Oct 14</p>
+								<div class="flex flex-col items-end gap-1 shrink-0">
+									<span class="text-xs text-zinc-300 whitespace-nowrap">
+										{ i18n.T(props.Lang, "student.home.homework.due") } <time>{ item.DueDate }</time>
+									</span>
+									if item.Overdue {
+										@ui.Badge(i18n.T(props.Lang, "student.home.homework.overdue"), "danger")
+									}
 								</div>
-							</div>
-							@ui.Badge(i18n.T(lang, "common.pending"), "warning")
-						</div>
-						<div class="p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors">
-							<div class="flex items-center gap-3.5">
-								<div class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/20">
-									<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-								</div>
-								<div>
-									<h4 class="text-white font-semibold text-sm">Calculus Problem Set #4</h4>
-									<p class="text-xs text-zinc-400 mt-0.5">Calculus BC • Score: 98/100</p>
-								</div>
-							</div>
-							@ui.Badge(i18n.T(lang, "common.completed"), "success")
-						</div>
-					</div>
+							</li>
+						}
+					</ul>
 				}
-			</div>
-			<!-- Quick Schedule -->
-			<div>
-				@ui.Card("Classes Today", "Your daily lecture timetable") {
-					<div class="space-y-3">
-						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
-							<div class="flex items-center justify-between text-xs">
-								<span class="font-bold text-white">Advanced Physics 101</span>
-								<span class="font-mono text-emerald-400">09:00 AM</span>
-							</div>
-							<p class="text-[11px] text-zinc-400 mt-1">Room 402 • Sarah Jenkins</p>
-						</div>
-						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
-							<div class="flex items-center justify-between text-xs">
-								<span class="font-bold text-white">Intro to Mechanics</span>
-								<span class="font-mono text-zinc-400">11:30 AM</span>
-							</div>
-							<p class="text-[11px] text-zinc-400 mt-1">Room 405 • Sarah Jenkins</p>
-						</div>
-						<div class="p-3 rounded-xl bg-zinc-900/60 border border-white/5">
-							<div class="flex items-center justify-between text-xs">
-								<span class="font-bold text-white">Calculus BC</span>
-								<span class="font-mono text-zinc-400">02:00 PM</span>
-							</div>
-							<p class="text-[11px] text-zinc-400 mt-1">Room 205 • Michael Chen</p>
-						</div>
-					</div>
-				}
-			</div>
-		</div>
+				<div class="mt-4">
+					<a href="/student/assignments" class="text-sm font-medium text-indigo-400 hover:text-indigo-300">{ i18n.T(props.Lang, "student.home.homework.all") }</a>
+				</div>
+			}
+		</section>
 	}
 }

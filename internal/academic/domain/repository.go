@@ -34,6 +34,9 @@ type AcademicRepository interface {
 	CreateSubject(ctx context.Context, subject *Subject) error
 	GetSubject(ctx context.Context, schoolID string, id string) (*Subject, error)
 	ListSubjects(ctx context.Context, schoolID string) ([]*Subject, error)
+	// ListSubjectsByIDs returns the school's subjects among ids; unknown ids and other schools'
+	// subjects are left out.
+	ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*Subject, error)
 	UpdateSubject(ctx context.Context, subject *Subject) error
 
 	// Curriculum / Class-Subject Mappings

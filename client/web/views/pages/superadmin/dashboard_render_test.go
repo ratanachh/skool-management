@@ -92,7 +92,7 @@ func TestDashboard_RenderLiveAPIData(t *testing.T) {
 	activitiesData := mock.GetMockPlatformActivities(1, 5)
 
 	var buf bytes.Buffer
-	err := superadmin.Dashboard("en", data, tenants, clusterHealth, activitiesData, user, "Skool Cloud").Render(context.Background(), &buf)
+	err := superadmin.Dashboard("en", data, tenants, clusterHealth, activitiesData, superadmin.LoadErrors{}, user, "Skool Cloud").Render(context.Background(), &buf)
 	if err != nil {
 		t.Fatalf("failed to render superadmin Dashboard: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestDashboard_RenderEmptyFallback(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	err := superadmin.Dashboard("en", emptyData, nil, nil, emptyActivities, user).Render(context.Background(), &buf)
+	err := superadmin.Dashboard("en", emptyData, nil, nil, emptyActivities, superadmin.LoadErrors{}, user).Render(context.Background(), &buf)
 	if err != nil {
 		t.Fatalf("failed to render empty superadmin Dashboard: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestDashboard_RenderEmptyFallback(t *testing.T) {
 		"All Cluster Services",
 		"No school tenants provisioned yet",
 		"Super Administrator",
-		"No platform activity events recorded yet",
+		"No activity yet",
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered empty superadmin Dashboard missing %q", want)
@@ -167,7 +167,7 @@ func TestActivityFeedPartial_Pagination(t *testing.T) {
 	page2Activities := mock.GetMockPlatformActivities(2, 5)
 
 	var buf bytes.Buffer
-	err := superadmin.ActivityFeedPartial(page2Activities, "en").Render(context.Background(), &buf)
+	err := superadmin.ActivityFeedPartial(page2Activities, "en", false).Render(context.Background(), &buf)
 	if err != nil {
 		t.Fatalf("failed to render ActivityFeedPartial page 2: %v", err)
 	}
@@ -183,4 +183,55 @@ func TestActivityFeedPartial_Pagination(t *testing.T) {
 	if !strings.Contains(html, "hx-get=\"/superadmin/activities?page=1&amp;page_size=5\"") {
 		t.Errorf("expected hx-get to page 1 on Previous button, got:\n%s", html)
 	}
+}
+
+func TestDashboard_RenderLoadErrors(t *testing.T) {
+	user := navigation.NewSuperAdminUser("Super Admin", "en")
+	loadErrs := superadmin.LoadErrors{
+		Stats: true,
+		List:  true,
+	}
+
+	var buf bytes.Buffer
+	err := superadmin.Dashboard("en", domain.PlatformDashboardData{}, nil, nil, domain.PlatformActivitiesData{}, loadErrs, user).Render(context.Background(), &buf)
+	if err != nil {
+		t.Fatalf("failed to render dashboard with load errors: %v", err)
+	}
+
+	html := buf.String()
+	if !strings.Contains(html, "—") {
+		t.Errorf("expected dash '—' for failed stat tiles, got: %s", html)
+	}
+	if !strings.Contains(html, `data-state="error"`) {
+		t.Errorf("expected error state in activity feed on load failure, got: %s", html)
+	}
+	if !strings.Contains(html, "Something went wrong. Please try again.") {
+		t.Errorf("expected generic error message, got: %s", html)
+	}
+}
+
+func TestActivityFeedPartial_ErrorAndEmpty(t *testing.T) {
+	t.Run("load failed shows error state", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.ActivityFeedPartial(domain.PlatformActivitiesData{}, "en", true).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render: %v", err)
+		}
+		html := buf.String()
+		if !strings.Contains(html, `data-state="error"`) || !strings.Contains(html, "Something went wrong. Please try again.") {
+			t.Errorf("expected error state: %s", html)
+		}
+	})
+
+	t.Run("empty events shows empty state", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.ActivityFeedPartial(domain.PlatformActivitiesData{}, "en", false).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render: %v", err)
+		}
+		html := buf.String()
+		if !strings.Contains(html, `data-state="empty"`) || !strings.Contains(html, "No activity yet") {
+			t.Errorf("expected empty state: %s", html)
+		}
+	})
 }

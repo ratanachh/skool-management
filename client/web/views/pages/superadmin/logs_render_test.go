@@ -75,7 +75,7 @@ func TestLogs_Render(t *testing.T) {
 
 	t.Run("Full Page Render", func(t *testing.T) {
 		var buf bytes.Buffer
-		err := superadmin.Logs("en", logsPage, stats, tenants, filter, user, "Skool Cloud").Render(context.Background(), &buf)
+		err := superadmin.Logs("en", logsPage, stats, tenants, filter, superadmin.LoadErrors{}, user, "Skool Cloud").Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render superadmin Logs: %v", err)
 		}
@@ -118,23 +118,23 @@ func TestLogs_Render(t *testing.T) {
 			PageSize:   20,
 			TotalPages: 1,
 		}
-		err := superadmin.Logs("en", emptyPage, stats, tenants, filter, user, "Skool Cloud").Render(context.Background(), &buf)
+		err := superadmin.Logs("en", emptyPage, stats, tenants, filter, superadmin.LoadErrors{}, user, "Skool Cloud").Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render empty superadmin Logs: %v", err)
 		}
 
 		html := buf.String()
-		if !strings.Contains(html, "No audit log events found") {
-			t.Errorf("expected empty state message in rendered HTML")
+		if !strings.Contains(html, "No audit log entries match these filters") {
+			t.Errorf("expected empty state message in rendered HTML, got: %s", html)
 		}
-		if !strings.Contains(html, "Clear All Filters") {
-			t.Errorf("expected Clear All Filters button in rendered HTML")
+		if !strings.Contains(html, "resetLogsFilters") {
+			t.Errorf("expected resetLogsFilters button in rendered HTML")
 		}
 	})
 
 	t.Run("LogsTablePartial Render", func(t *testing.T) {
 		var buf bytes.Buffer
-		err := superadmin.LogsTablePartial("en", logsPage).Render(context.Background(), &buf)
+		err := superadmin.LogsTablePartial("en", logsPage, false).Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render LogsTablePartial: %v", err)
 		}
@@ -145,6 +145,39 @@ func TestLogs_Render(t *testing.T) {
 		}
 		if !strings.Contains(html, "Page 1 of 1") {
 			t.Errorf("expected pagination indicator in LogsTablePartial HTML")
+		}
+	})
+
+	t.Run("LogsTablePartial Load Failed", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.LogsTablePartial("en", domain.AuditLogPage{}, true).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render LogsTablePartial: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, `data-state="error"`) || !strings.Contains(html, "Something went wrong. Please try again.") {
+			t.Errorf("expected error state in LogsTablePartial: %s", html)
+		}
+	})
+
+	t.Run("Full Page Render with Load Errors", func(t *testing.T) {
+		loadErrs := superadmin.LoadErrors{
+			Stats: true,
+			List:  true,
+		}
+		var buf bytes.Buffer
+		err := superadmin.Logs("en", domain.AuditLogPage{}, stats, tenants, filter, loadErrs, user).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render Logs with errors: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, "—") {
+			t.Errorf("expected '—' for unavailable stats: %s", html)
+		}
+		if !strings.Contains(html, `data-state="error"`) {
+			t.Errorf("expected data-state error in logs table: %s", html)
 		}
 	})
 }

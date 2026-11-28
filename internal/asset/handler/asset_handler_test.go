@@ -117,6 +117,7 @@ func setupTestApp(mockCli *mockStorageClient, authTenantID string) *fiber.App {
 		if authTenantID != "" {
 			c.Locals("tenant_id", authTenantID)
 			c.Locals("user_id", "user_test_1")
+			c.Locals("user_role", "SCHOOL_ADMIN")
 		}
 		return c.Next()
 	})
@@ -374,6 +375,7 @@ func TestUpload_FollowsPlatformRules(t *testing.T) {
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals("tenant_id", "tenant_abc")
+		c.Locals("user_role", "TEACHER")
 		return c.Next()
 	})
 	handler.NewAssetHandler(assetSvc).RegisterRoutes(app.Group("/api/v1"))

@@ -65,6 +65,8 @@ var AllowedCallers = map[string][]string{
 	"tenant-service": {"api-gateway", "auth-service", "notification-service"},
 	// Student lookups, guardian links and portal ownership checks.
 	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service"},
+	// Subject codes and names for assessment's portal responses (ADR-001).
+	"academic-service": {"assessment-service"},
 }
 
 // Callers lists every service that calls another's /internal routes, so needs a private key.

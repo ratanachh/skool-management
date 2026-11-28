@@ -80,6 +80,12 @@ func setupTestPortalApp(t *testing.T, assessRepo domain.AssessmentRepository, at
 
 func setupTestPortalAppWithMember(t *testing.T, assessRepo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository, memberURL string) *fiber.App {
 	t.Helper()
+	return setupTestPortalAppWithLookup(t, assessRepo, attendanceRepo, memberURL, nil)
+}
+
+// setupTestPortalAppWithLookup is setupTestPortalAppWithMember with subject names resolved by subjects.
+func setupTestPortalAppWithLookup(t *testing.T, assessRepo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository, memberURL string, subjects service.SubjectLookup) *fiber.App {
+	t.Helper()
 	app := fiber.New()
 
 	app.Use(func(c *fiber.Ctx) error {
@@ -97,7 +103,7 @@ func setupTestPortalAppWithMember(t *testing.T, assessRepo domain.AssessmentRepo
 
 	attendanceSvc := newAttendanceServiceForTest(attendanceRepo)
 	assessmentSvc := newAssessmentServiceForTest(assessRepo, attendanceRepo)
-	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
+	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc, subjects)
 
 	memberClient := memberclienttest.NewClient(memberURL)
 
@@ -194,10 +200,11 @@ func TestPortalHTTPHandler_SubmitMyHomework_IgnoresSpoofedStudentID(t *testing.T
 		t.Fatalf("failed to seed assignment: %v", err)
 	}
 
-	byUser := map[string]memberclient.AuthorizedStudents{
-		"kc-user-student-1": {Role: "STUDENT", StudentIDs: []string{"std-1"}},
-	}
-	app := setupTestPortalApp(t, assessRepo, attendanceRepo, byUser)
+	members := newFakeMembers()
+	members.students[testAssessmentSchoolID+"/std-1"] = memberclient.Student{ID: "std-1", SchoolID: testAssessmentSchoolID, ClassID: "cls-g10"}
+	members.link(testAssessmentSchoolID, "kc-user-student-1", "STUDENT", "std-1")
+	srv := memberclienttest.NewServer(t, members.serve)
+	app := setupTestPortalAppWithMember(t, assessRepo, attendanceRepo, srv.URL)
 
 	// The caller (std-1) tries to submit homework claiming to be a DIFFERENT student in the payload;
 	// the handler must ignore the client-supplied student_id and force it to the resolved identity.

@@ -1,0 +1,22 @@
+{
+	"collections.nav": "Collections",
+	"collections.title": "Collections",
+	"collections.period": "%s to %s",
+	"collections.summary.label": "Collection summary",
+	"collections.summary.billed": "Billed",
+	"collections.summary.collected": "Collected",
+	"collections.summary.outstanding": "Outstanding",
+	"collections.list.title": "Overdue families",
+	"collections.list.subtitle": "Students with overdue invoices, most days overdue first",
+	"collections.col.student": "Student",
+	"collections.col.class": "Class",
+	"collections.col.guardian": "Guardian",
+	"collections.col.amount": "Overdue amount",
+	"collections.col.days": "Days overdue",
+	"collections.col.action": "Actions",
+	"collections.daysOverdue": "%d days",
+	"collections.dueDate": "Due %s",
+	"collections.guardian.none": "No guardian contact on file",
+	"collections.viewInvoices": "View invoices",
+	"collections.empty": "No overdue invoices"
+}

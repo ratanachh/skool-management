@@ -1,0 +1,660 @@
+package admin
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/money"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// InvoiceDetailData is the view model for S-INVOICE-DETAIL (INC1-11).
+type InvoiceDetailData struct {
+	Invoice            *domain.Invoice
+	Payments           []domain.Payment
+	Currency           string
+	CurrencyErr        bool
+	LoadErr            bool
+	PaymentsErr        bool
+	BackHref           string
+	RetryHref          string
+	PaymentFormToken   string
+	CancelFormToken    string
+	PaymentDefaultDate string
+	LineSubTotal       float64
+	LineDiscountTotal  float64
+	LineNetTotal       float64
+	Toast              string
+	ToastSuccess       bool
+	ToastInfo          bool
+	PaymentFormError   string
+	PaymentNotice      string
+	OpenPayment        bool
+}
+
+// CanRecordInvoicePayment reports whether an offline payment can be recorded on inv.
+func CanRecordInvoicePayment(inv *domain.Invoice) bool {
+	if inv == nil {
+		return false
+	}
+	return inv.AmountDue > 0 && inv.Status != domain.InvoiceStatusCancelled && inv.Status != domain.InvoiceStatusPaid
+}
+
+// CanCancelInvoice reports whether inv can be cancelled (PENDING or OVERDUE with no payments).
+func CanCancelInvoice(inv *domain.Invoice) bool {
+	if inv == nil {
+		return false
+	}
+	return (inv.Status == domain.InvoiceStatusPending || inv.Status == domain.InvoiceStatusOverdue) && inv.AmountPaid <= 0
+}
+
+func invoiceDetailClass(inv *domain.Invoice) string {
+	if inv == nil {
+		return "—"
+	}
+	switch {
+	case inv.ClassName != "" && inv.SectionName != "":
+		return inv.ClassName + " — " + inv.SectionName
+	case inv.ClassName != "":
+		return inv.ClassName
+	case inv.SectionName != "":
+		return inv.SectionName
+	default:
+		return "—"
+	}
+}
+
+func invoiceDetailOrDash(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return "—"
+	}
+	return v
+}
+
+func invoiceDetailDate(t time.Time) string {
+	if t.IsZero() {
+		return "—"
+	}
+	return t.Format("2006-01-02")
+}
+
+func invoiceDetailTelHref(phone string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(phone) {
+		switch {
+		case r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r == '+' && b.Len() == 0:
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 || b.String() == "+" {
+		return ""
+	}
+	return "tel:" + b.String()
+}
+
+func invoiceDetailPaymentModeLabel(lang string, mode domain.PaymentMode) string {
+	key := "finance.invoiceDetail.payments.mode." + string(mode)
+	if label := i18n.T(lang, key); label != key {
+		return label
+	}
+	return string(mode)
+}
+
+func invoiceDetailPaymentStatusLabel(lang string, status domain.PaymentStatus) string {
+	key := "finance.invoiceDetail.payments.status." + string(status)
+	if label := i18n.T(lang, key); label != key {
+		return label
+	}
+	return string(status)
+}
+
+func invoiceDetailPaymentStatusVariant(status domain.PaymentStatus) string {
+	switch status {
+	case domain.PaymentStatusConfirmed:
+		return "success"
+	case domain.PaymentStatusRecorded:
+		return "info"
+	case domain.PaymentStatusFailed:
+		return "danger"
+	default:
+		return "neutral"
+	}
+}
+
+func invoiceDetailPaymentRef(p domain.Payment) string {
+	if p.TransactionRef != "" {
+		return p.TransactionRef
+	}
+	if p.GatewayReference != "" {
+		return p.GatewayReference
+	}
+	return "—"
+}
+
+func invoiceDetailAmountInput(amount float64, currency string) string {
+	if strings.EqualFold(strings.TrimSpace(currency), "KHR") {
+		return fmt.Sprintf("%.0f", amount)
+	}
+	return fmt.Sprintf("%.2f", amount)
+}
+
+func invoiceDetailAmountStep(currency string) string {
+	if strings.EqualFold(strings.TrimSpace(currency), "KHR") {
+		return "1"
+	}
+	return "0.01"
+}
+
+func invoiceDetailCurrencyScale(currency string) int64 {
+	if strings.EqualFold(strings.TrimSpace(currency), "KHR") {
+		return 1
+	}
+	return 100
+}
+
+func invoiceDetailBalanceMinor(amount float64, currency string) int64 {
+	scale := invoiceDetailCurrencyScale(currency)
+	return int64(amount*float64(scale) + 0.5)
+}
+
+func invoiceDetailOverBalanceText(lang string, inv *domain.Invoice, currency string) string {
+	if inv == nil || currency == "" {
+		return ""
+	}
+	return strings.ReplaceAll(
+		i18n.T(lang, "finance.invoiceDetail.payment.amount.overBalance"),
+		"{balance}",
+		money.Format(inv.AmountDue, currency),
+	)
+}
+
+func invoiceDetailCancelConfirmText(lang string, inv *domain.Invoice, currency string) string {
+	if inv == nil {
+		return ""
+	}
+	bal := "—"
+	if currency != "" {
+		bal = money.Format(inv.AmountDue, currency)
+	}
+	return strings.NewReplacer(
+		"{number}", invoiceNumber(*inv),
+		"{balance}", bal,
+	).Replace(i18n.T(lang, "finance.invoiceDetail.cancel.confirm"))
+}
+
+func invoiceDetailPaymentActionURL(inv *domain.Invoice) string {
+	if inv == nil {
+		return ""
+	}
+	return "/admin/invoices/" + url.PathEscape(inv.ID) + "/payments"
+}
+
+func invoiceDetailCancelActionURL(inv *domain.Invoice) string {
+	if inv == nil {
+		return ""
+	}
+	return "/admin/invoices/" + url.PathEscape(inv.ID) + "/cancel"
+}
+
+// InvoiceDetail renders the admin invoice detail page (S-INVOICE-DETAIL).
+templ InvoiceDetail(page layouts.AdminContext, data InvoiceDetailData) {
+	{{
+		lang := page.Lang
+		title := i18n.T(lang, "finance.invoiceDetail.pageTitle")
+		if data.Invoice != nil {
+			title = fmt.Sprintf(i18n.T(lang, "finance.invoiceDetail.title"), invoiceNumber(*data.Invoice))
+		}
+	}}
+	@layouts.SchoolAdminLayout(title, "invoices", page) {
+		@InvoiceDetailPanel(lang, data)
+	}
+}
+
+// InvoiceDetailPanel is the swappable body of the invoice detail page.
+templ InvoiceDetailPanel(lang string, data InvoiceDetailData) {
+	<div
+		id="invoice-detail-panel"
+		x-data={ fmt.Sprintf("{ openPayment: %t, openCancel: false, pending: false, cancelPending: false, clientError: '' }", data.OpenPayment) }
+		@keydown.escape.window="if (!pending) openPayment = false; if (!cancelPending) openCancel = false"
+		class="space-y-6"
+	>
+		if data.Toast != "" {
+			if data.ToastInfo {
+				<div role="status" class="px-4 py-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm text-blue-300" data-testid="payment-already-recorded">
+					{ data.Toast }
+				</div>
+			} else {
+				@SettingsToast(data.ToastSuccess, data.Toast)
+			}
+		}
+		if data.PaymentNotice != "" {
+			<div role="alert" class="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-sm text-amber-200" data-testid="payment-unconfirmed">
+				{ data.PaymentNotice }
+			</div>
+		}
+		<div>
+			@backLink(lang, data.BackHref)
+		</div>
+		if data.LoadErr || data.Invoice == nil {
+			@ui.PageHeader(i18n.T(lang, "finance.invoiceDetail.pageTitle"), "")
+			@ui.ListError(lang, data.RetryHref)
+		} else {
+			@invoiceDetailContent(lang, data)
+		}
+	</div>
+}
+
+templ invoiceDetailContent(lang string, data InvoiceDetailData) {
+	{{ inv := data.Invoice }}
+	<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-2">
+		<div class="space-y-1">
+			<div class="flex flex-wrap items-center gap-3">
+				<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white" data-testid="invoice-detail-title">
+					{ fmt.Sprintf(i18n.T(lang, "finance.invoiceDetail.title"), invoiceNumber(*inv)) }
+				</h2>
+				<span data-testid="invoice-status-badge">
+					@ui.Badge(invoiceStatusLabel(lang, inv.Status), invoiceStatusVariant(inv.Status))
+				</span>
+			</div>
+			if inv.PeriodLabel != "" {
+				<p class="text-sm text-zinc-400">{ inv.PeriodLabel }</p>
+			}
+		</div>
+		<div class="flex flex-wrap items-center gap-3 shrink-0">
+			if !data.CurrencyErr && CanRecordInvoicePayment(inv) {
+				<button
+					type="button"
+					@click="clientError = ''; openPayment = true"
+					class={ primaryButtonClass }
+					data-testid="record-payment-open"
+				>
+					{ i18n.T(lang, "finance.invoiceDetail.payment.open") }
+				</button>
+			}
+			if !data.CurrencyErr && CanCancelInvoice(inv) {
+				<button
+					type="button"
+					@click="openCancel = true"
+					class="px-4 py-2.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 rounded-xl text-sm font-semibold transition-colors cursor-pointer"
+					data-testid="cancel-invoice-open"
+				>
+					{ i18n.T(lang, "finance.invoiceDetail.cancel.open") }
+				</button>
+			}
+		</div>
+	</div>
+
+	<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+		@ui.Card(i18n.T(lang, "finance.invoiceDetail.billedTo.title"), "") {
+			<dl class="divide-y divide-white/5" data-testid="invoice-billed-to">
+				@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.student"), invoiceStudentName(*inv))
+				@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.class"), invoiceDetailClass(inv))
+				@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.guardian"), invoiceDetailOrDash(inv.GuardianName))
+				<div class="flex justify-between gap-4 py-2.5 border-b border-white/5 last:border-0">
+					<dt class="text-sm text-zinc-400">{ i18n.T(lang, "finance.invoiceDetail.billedTo.phone") }</dt>
+					<dd class="text-sm font-medium text-white text-right">
+						if tel := invoiceDetailTelHref(inv.GuardianPhone); tel != "" {
+							<a href={ templ.SafeURL(tel) } class="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline" data-testid="guardian-phone-link">{ inv.GuardianPhone }</a>
+						} else {
+							<span>{ invoiceDetailOrDash(inv.GuardianPhone) }</span>
+						}
+					</dd>
+				</div>
+				if inv.GuardianEmail != "" {
+					<div class="flex justify-between gap-4 py-2.5 border-b border-white/5 last:border-0">
+						<dt class="text-sm text-zinc-400">{ i18n.T(lang, "finance.invoiceDetail.billedTo.email") }</dt>
+						<dd class="text-sm font-medium text-white text-right break-all">
+							<a href={ templ.URL("mailto:" + inv.GuardianEmail) } class="text-blue-400 hover:text-blue-300 underline-offset-2 hover:underline">{ inv.GuardianEmail }</a>
+						</dd>
+					</div>
+				}
+				@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.issueDate"), invoiceDetailDate(inv.IssueDate))
+				@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.dueDate"), invoiceDetailDate(inv.DueDate))
+				if inv.Status == domain.InvoiceStatusCancelled && inv.CancelledReason != "" {
+					@detailRow(i18n.T(lang, "finance.invoiceDetail.billedTo.cancelReason"), inv.CancelledReason)
+				}
+			</dl>
+		}
+
+		@ui.Card(i18n.T(lang, "finance.invoiceDetail.amounts.title"), "") {
+			if data.CurrencyErr {
+				<div data-testid="amounts-currency-error">
+					@ui.ListError(lang, data.RetryHref)
+				</div>
+			} else {
+				<dl class="divide-y divide-white/5" data-testid="invoice-amounts">
+					@amountDetailRow(i18n.T(lang, "finance.invoiceDetail.amounts.subtotal"), inv.SubTotal, data.Currency, "text-zinc-200")
+					@amountDetailRow(i18n.T(lang, "finance.invoiceDetail.amounts.discount"), inv.DiscountTotal, data.Currency, "text-zinc-200")
+					if inv.LateFineTotal > 0 {
+						@amountDetailRow(i18n.T(lang, "finance.invoiceDetail.amounts.lateFine"), inv.LateFineTotal, data.Currency, "text-amber-300")
+					}
+					@amountDetailRow(i18n.T(lang, "finance.invoiceDetail.amounts.total"), inv.TotalAmount, data.Currency, "text-white font-semibold")
+					@amountDetailRow(i18n.T(lang, "finance.invoiceDetail.amounts.paid"), inv.AmountPaid, data.Currency, "text-emerald-400 font-semibold")
+					<div class="flex justify-between items-center gap-4 pt-3">
+						<dt class="text-sm font-semibold text-white flex items-center gap-2">
+							<span>{ i18n.T(lang, "finance.invoiceDetail.amounts.balance") }</span>
+							if inv.Status == domain.InvoiceStatusOverdue {
+								<span class="text-xs font-semibold text-rose-400" data-testid="invoice-overdue-label">{ i18n.T(lang, "finance.invoices.status.overdue") }</span>
+							}
+						</dt>
+						<dd class="text-xl font-bold text-white text-right" data-testid="invoice-balance">
+							@ui.Money(inv.AmountDue, data.Currency)
+						</dd>
+					</div>
+				</dl>
+			}
+		}
+	</div>
+
+	@ui.Card(i18n.T(lang, "finance.invoiceDetail.lines.title"), "") {
+		if data.CurrencyErr {
+			<div data-testid="lines-currency-error">
+				@ui.ListError(lang, data.RetryHref)
+			</div>
+		} else if len(inv.LineItems) == 0 {
+			@ui.ListEmpty(lang, "finance.invoiceDetail.lines.empty", nil)
+		} else {
+			@invoiceLinesTable(lang, data)
+		}
+	}
+
+	@ui.Card(i18n.T(lang, "finance.invoiceDetail.payments.title"), "") {
+		if data.PaymentsErr || data.CurrencyErr {
+			<div data-testid="payments-error">
+				@ui.ListError(lang, data.RetryHref)
+			</div>
+		} else if len(data.Payments) == 0 {
+			@ui.ListEmpty(lang, "finance.invoiceDetail.payments.empty", nil)
+		} else {
+			@invoicePaymentsTable(lang, data)
+		}
+	}
+
+	if !data.CurrencyErr && CanRecordInvoicePayment(inv) {
+		@recordPaymentModal(lang, data)
+	}
+	if !data.CurrencyErr && CanCancelInvoice(inv) {
+		@cancelInvoiceModal(lang, data)
+	}
+}
+
+templ amountDetailRow(label string, amount float64, currency string, valueClass string) {
+	<div class="flex justify-between gap-4 py-2.5">
+		<dt class="text-sm text-zinc-400">{ label }</dt>
+		<dd class={ "text-sm text-right " + valueClass }>
+			@ui.Money(amount, currency)
+		</dd>
+	</div>
+}
+
+templ invoiceLinesTable(lang string, data InvoiceDetailData) {
+	{{ inv := data.Invoice }}
+	<div class="hidden md:block overflow-x-auto" data-testid="invoice-lines-table">
+		<table class="w-full text-sm text-left">
+			<thead class="text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+				<tr>
+					<th scope="col" class="py-3 pr-4 font-semibold">{ i18n.T(lang, "finance.invoiceDetail.lines.description") }</th>
+					<th scope="col" class="py-3 pr-4 font-semibold text-right">{ i18n.T(lang, "finance.invoiceDetail.lines.amount") }</th>
+					<th scope="col" class="py-3 pr-4 font-semibold text-right">{ i18n.T(lang, "finance.invoiceDetail.lines.discount") }</th>
+					<th scope="col" class="py-3 font-semibold text-right">{ i18n.T(lang, "finance.invoiceDetail.lines.total") }</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-white/5">
+				for _, line := range inv.LineItems {
+					<tr class="text-zinc-200" data-testid="invoice-line-row">
+						<td class="py-3 pr-4 font-medium text-white">{ line.Description }</td>
+						<td class="py-3 pr-4 text-right">@ui.Money(line.Amount, data.Currency)</td>
+						<td class="py-3 pr-4 text-right text-zinc-400">@ui.Money(line.DiscountAmount, data.Currency)</td>
+						<td class="py-3 text-right font-semibold text-white">@ui.Money(line.NetAmount, data.Currency)</td>
+					</tr>
+				}
+			</tbody>
+			<tfoot class="border-t border-white/10 font-semibold text-white">
+				<tr>
+					<td class="pt-3 pr-4">{ i18n.T(lang, "finance.invoiceDetail.lines.totalsLabel") }</td>
+					<td class="pt-3 pr-4 text-right">@ui.Money(data.LineSubTotal, data.Currency)</td>
+					<td class="pt-3 pr-4 text-right text-zinc-300">@ui.Money(data.LineDiscountTotal, data.Currency)</td>
+					<td class="pt-3 text-right">@ui.Money(data.LineNetTotal, data.Currency)</td>
+				</tr>
+			</tfoot>
+		</table>
+	</div>
+	<div class="md:hidden space-y-3">
+		for _, line := range inv.LineItems {
+			<div class="p-3 rounded-xl border border-white/5 bg-zinc-900/40 space-y-2 text-sm">
+				<div class="font-medium text-white">{ line.Description }</div>
+				<div class="grid grid-cols-3 gap-2 text-xs">
+					<div>
+						<div class="text-zinc-500">{ i18n.T(lang, "finance.invoiceDetail.lines.amount") }</div>
+						<div class="text-zinc-200">@ui.Money(line.Amount, data.Currency)</div>
+					</div>
+					<div>
+						<div class="text-zinc-500">{ i18n.T(lang, "finance.invoiceDetail.lines.discount") }</div>
+						<div class="text-zinc-400">@ui.Money(line.DiscountAmount, data.Currency)</div>
+					</div>
+					<div>
+						<div class="text-zinc-500">{ i18n.T(lang, "finance.invoiceDetail.lines.total") }</div>
+						<div class="font-semibold text-white">@ui.Money(line.NetAmount, data.Currency)</div>
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ invoicePaymentsTable(lang string, data InvoiceDetailData) {
+	<div class="hidden md:block overflow-x-auto" data-testid="invoice-payments-table">
+		<table class="w-full text-sm text-left">
+			<thead class="text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+				<tr>
+					<th scope="col" class="py-3 pr-4 font-semibold">{ i18n.T(lang, "finance.invoiceDetail.payments.date") }</th>
+					<th scope="col" class="py-3 pr-4 font-semibold text-right">{ i18n.T(lang, "finance.invoiceDetail.payments.amount") }</th>
+					<th scope="col" class="py-3 pr-4 font-semibold">{ i18n.T(lang, "finance.invoiceDetail.payments.method") }</th>
+					<th scope="col" class="py-3 pr-4 font-semibold">{ i18n.T(lang, "finance.invoiceDetail.payments.reference") }</th>
+					<th scope="col" class="py-3 font-semibold">{ i18n.T(lang, "finance.invoiceDetail.payments.status") }</th>
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-white/5">
+				for _, p := range data.Payments {
+					<tr class="text-zinc-200" data-testid="invoice-payment-row">
+						<td class="py-3 pr-4 whitespace-nowrap">{ invoiceDetailDate(p.PaidAt) }</td>
+						<td class="py-3 pr-4 text-right font-semibold text-white">@ui.Money(p.Amount, data.Currency)</td>
+						<td class="py-3 pr-4">{ invoiceDetailPaymentModeLabel(lang, p.Mode) }</td>
+						<td class="py-3 pr-4 font-mono text-xs text-zinc-300">{ invoiceDetailPaymentRef(p) }</td>
+						<td class="py-3">@ui.Badge(invoiceDetailPaymentStatusLabel(lang, p.Status), invoiceDetailPaymentStatusVariant(p.Status))</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<div class="md:hidden space-y-3">
+		for _, p := range data.Payments {
+			<div class="p-3 rounded-xl border border-white/5 bg-zinc-900/40 space-y-2 text-sm" data-testid="invoice-payment-card">
+				<div class="flex items-center justify-between gap-2">
+					<span class="font-semibold text-white">@ui.Money(p.Amount, data.Currency)</span>
+					@ui.Badge(invoiceDetailPaymentStatusLabel(lang, p.Status), invoiceDetailPaymentStatusVariant(p.Status))
+				</div>
+				<div class="flex items-center justify-between gap-2 text-xs text-zinc-400">
+					<span>{ invoiceDetailPaymentModeLabel(lang, p.Mode) }</span>
+					<span>{ invoiceDetailDate(p.PaidAt) }</span>
+				</div>
+				if ref := invoiceDetailPaymentRef(p); ref != "—" {
+					<div class="text-xs font-mono text-zinc-300">{ ref }</div>
+				}
+			</div>
+		}
+	</div>
+}
+
+templ recordPaymentModal(lang string, data InvoiceDetailData) {
+	{{
+		inv := data.Invoice
+		scale := invoiceDetailCurrencyScale(data.Currency)
+		balanceMinor := invoiceDetailBalanceMinor(inv.AmountDue, data.Currency)
+		positiveMsg := i18n.T(lang, "finance.invoiceDetail.payment.amount.positive")
+		overBalanceMsg := invoiceDetailOverBalanceText(lang, inv, data.Currency)
+	}}
+	@modal("openPayment", i18n.T(lang, "finance.invoiceDetail.payment.title")) {
+		<form
+			method="POST"
+			action={ templ.SafeURL(invoiceDetailPaymentActionURL(inv)) }
+			hx-post={ invoiceDetailPaymentActionURL(inv) }
+			hx-target="#invoice-payment-error"
+			hx-swap="innerHTML"
+			hx-sync="this:drop"
+			hx-disabled-elt="find button[type='submit']"
+			data-scale={ strconv.FormatInt(scale, 10) }
+			data-balance-minor={ strconv.FormatInt(balanceMinor, 10) }
+			data-positive-msg={ positiveMsg }
+			data-over-balance-msg={ overBalanceMsg }
+			@submit={ `
+				clientError = '';
+				const raw = parseFloat($el.elements.amount.value);
+				const s = parseInt($el.dataset.scale, 10) || 100;
+				const bal = parseInt($el.dataset.balanceMinor, 10) || 0;
+				const amtMinor = Number.isFinite(raw) ? Math.round(raw * s) : 0;
+				if (!Number.isFinite(raw) || amtMinor <= 0) {
+					clientError = $el.dataset.positiveMsg;
+					$event.preventDefault();
+					$event.stopImmediatePropagation();
+					return;
+				}
+				if (amtMinor > bal) {
+					clientError = $el.dataset.overBalanceMsg;
+					$event.preventDefault();
+					$event.stopImmediatePropagation();
+					return;
+				}
+			` }
+			@htmx:before-request="pending = true"
+			@htmx:after-request="pending = false"
+			class="space-y-4"
+			data-testid="record-payment-form"
+		>
+			<input type="hidden" id="invoice-payment-token" name="form_token" value={ data.PaymentFormToken }/>
+			<div x-show="clientError !== ''" style="display: none;" role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300" x-text="clientError" data-testid="payment-client-error"></div>
+			<div id="invoice-payment-error" aria-live="polite">
+				if data.PaymentFormError != "" {
+					@FormError(data.PaymentFormError)
+				}
+			</div>
+			<div>
+				<label for="payment-amount" class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.payment.amount") }</label>
+				<input
+					id="payment-amount"
+					type="number"
+					step={ invoiceDetailAmountStep(data.Currency) }
+					min={ invoiceDetailAmountStep(data.Currency) }
+					name="amount"
+					value={ invoiceDetailAmountInput(inv.AmountDue, data.Currency) }
+					required
+					class={ inputClass }
+				/>
+			</div>
+			<fieldset>
+				<legend class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.payment.method") }</legend>
+				<div class="flex flex-col sm:flex-row gap-3 text-sm text-zinc-200">
+					<label class="flex items-center gap-2 cursor-pointer">
+						<input type="radio" name="mode" value={ string(domain.PaymentModeCash) } checked/>
+						<span>{ i18n.T(lang, "finance.invoiceDetail.payments.mode.CASH") }</span>
+					</label>
+					<label class="flex items-center gap-2 cursor-pointer">
+						<input type="radio" name="mode" value={ string(domain.PaymentModeBankTransfer) }/>
+						<span>{ i18n.T(lang, "finance.invoiceDetail.payments.mode.BANK_TRANSFER") }</span>
+					</label>
+				</div>
+			</fieldset>
+			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+				<div>
+					<label for="payment-ref" class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.payment.reference") }</label>
+					<input
+						id="payment-ref"
+						type="text"
+						name="transaction_ref"
+						placeholder={ i18n.T(lang, "finance.invoiceDetail.payment.referenceHint") }
+						class={ inputClass }
+					/>
+				</div>
+				<div>
+					<label for="payment-date" class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.payment.date") }</label>
+					<input
+						id="payment-date"
+						type="date"
+						name="payment_date"
+						value={ data.PaymentDefaultDate }
+						class={ inputClass }
+					/>
+				</div>
+			</div>
+			<div>
+				<label for="payment-notes" class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.payment.notes") }</label>
+				<input id="payment-notes" type="text" name="notes" class={ inputClass }/>
+			</div>
+			<div class="pt-2 flex justify-end gap-2">
+				<button type="button" @click="if (!pending) openPayment = false" :disabled="pending" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</button>
+				<button type="submit" :disabled="pending" class={ primaryButtonClass } data-testid="record-payment-submit">
+					<span x-show="!pending">{ i18n.T(lang, "finance.invoiceDetail.payment.submit") }</span>
+					<span x-show="pending" style="display: none;">{ i18n.T(lang, "finance.invoiceDetail.payment.saving") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}
+
+templ cancelInvoiceModal(lang string, data InvoiceDetailData) {
+	{{ inv := data.Invoice }}
+	@modal("openCancel", i18n.T(lang, "finance.invoiceDetail.cancel.title")) {
+		<form
+			method="POST"
+			action={ templ.SafeURL(invoiceDetailCancelActionURL(inv)) }
+			hx-post={ invoiceDetailCancelActionURL(inv) }
+			hx-target="#invoice-cancel-error"
+			hx-swap="innerHTML"
+			hx-sync="this:drop"
+			hx-disabled-elt="find button[type='submit']"
+			@htmx:before-request="cancelPending = true"
+			@htmx:after-request="cancelPending = false"
+			class="space-y-4"
+			data-testid="cancel-invoice-form"
+		>
+			<input type="hidden" id="invoice-cancel-token" name="form_token" value={ data.CancelFormToken }/>
+			<p class="text-sm text-zinc-200">{ invoiceDetailCancelConfirmText(lang, inv, data.Currency) }</p>
+			<div id="invoice-cancel-error" aria-live="polite"></div>
+			<div>
+				<label for="cancel-reason" class={ labelClass }>{ i18n.T(lang, "finance.invoiceDetail.cancel.reason") }</label>
+				<input id="cancel-reason" type="text" name="reason" class={ inputClass }/>
+			</div>
+			<div class="pt-2 flex justify-end gap-2">
+				<button type="button" @click="if (!cancelPending) openCancel = false" :disabled="cancelPending" class="px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "finance.invoiceDetail.cancel.keep") }</button>
+				<button type="submit" :disabled="cancelPending" class="px-5 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-sm font-semibold transition-colors cursor-pointer" data-testid="cancel-invoice-submit">
+					<span x-show="!cancelPending">{ i18n.T(lang, "finance.invoiceDetail.cancel.submit") }</span>
+					<span x-show="cancelPending" style="display: none;">{ i18n.T(lang, "finance.invoiceDetail.cancel.saving") }</span>
+				</button>
+			</div>
+		</form>
+	}
+}
+
+// InvoicePaymentFormError fills the payment modal error slot and refreshes the form token.
+templ InvoicePaymentFormError(message string, freshToken string) {
+	if freshToken != "" {
+		<input type="hidden" id="invoice-payment-token" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+	}
+	@FormError(message)
+}
+
+// InvoiceCancelFormError fills the cancel modal error slot and refreshes the form token.
+templ InvoiceCancelFormError(message string, freshToken string) {
+	if freshToken != "" {
+		<input type="hidden" id="invoice-cancel-token" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+	}
+	@FormError(message)
+}

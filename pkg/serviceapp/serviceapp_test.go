@@ -85,6 +85,7 @@ func useEnv(t *testing.T, in infra) int {
 	t.Setenv("ACADEMIC_SERVICE_PORT", fmt.Sprint(port))
 	t.Setenv("ZITADEL_URL", "http://127.0.0.1:1")
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("assessment-service"))
 	t.Chdir(t.TempDir())
 	return port
 }

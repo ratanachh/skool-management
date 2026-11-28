@@ -1,6 +1,9 @@
 package layouts
 
-import "github.com/ratanachh/skool-management/client/web/views/components/navigation"
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
+)
 
 templ StudentLayout(title string, activeID string, lang string, userName ...string) {
 	{{
@@ -27,5 +30,8 @@ templ StudentLayout(title string, activeID string, lang string, userName ...stri
 	}}
 	@AppShell(title, lang, brand, navItems, user) {
 		{ children... }
+		<footer class="mt-8 pt-4 border-t border-white/5 flex justify-center text-xs text-zinc-500">
+			<a href="/privacy" class="hover:text-zinc-300 underline transition-colors">{ i18n.T(lang, "privacy.link") }</a>
+		</footer>
 	}
 }

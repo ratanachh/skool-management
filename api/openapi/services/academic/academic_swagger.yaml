@@ -342,6 +342,15 @@ definitions:
       updated_at:
         type: string
     type: object
+  handler.InternalSubject:
+    properties:
+      code:
+        type: string
+      id:
+        type: string
+      name:
+        type: string
+    type: object
   response.APIResponse:
     properties:
       data: {}
@@ -2047,6 +2056,55 @@ paths:
       summary: Get current active academic year
       tags:
       - academic
+  /internal/subjects:
+    get:
+      description: |-
+        Returns the id, code and name of the school's subjects among the given ids; unknown ids
+        are left out. At most 100 ids per call. Used by assessment-service to show subject names.
+        The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Comma-separated subject IDs
+        in: query
+        name: ids
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handler.InternalSubject'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Look up subject codes and names by ID'
+      tags:
+      - internal
 schemes:
 - http
 - https

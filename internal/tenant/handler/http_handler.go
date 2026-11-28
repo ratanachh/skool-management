@@ -46,6 +46,7 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 	// A school admin's own school. Registered before "/:id" so "me" isn't read as a tenant ID.
 	tenants.Get("/me", middleware.RequirePermission(rbac.PermTenantRead), h.GetMyTenant)
 	tenants.Patch("/me", middleware.RequirePermission(rbac.PermSettingsWrite), h.UpdateMyTenant)
+	tenants.Get("/me/currency", middleware.RequireRole(currencyReaderRoles...), h.GetMyCurrency)
 
 	// School Admin & Staff Tenant Operations
 	tenants.Get("/:id", middleware.RequirePermission(rbac.PermTenantRead), h.GetTenantByID)

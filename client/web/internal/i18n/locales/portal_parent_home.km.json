@@ -1,0 +1,22 @@
+{
+  "parent.home.greeting": "សួស្តី {name}",
+  "parent.home.greetingNoName": "សួស្តី",
+  "parent.home.subtitle": "ទិដ្ឋភាពសង្ខេបអំពីកូនៗរបស់អ្នក",
+  "parent.home.attendance.title": "វត្តមាន",
+  "parent.home.attendance.present": "មានវត្តមាន",
+  "parent.home.attendance.absent": "អវត្តមាន",
+  "parent.home.attendance.late": "មកយឺត",
+  "parent.home.attendance.excused": "មានច្បាប់",
+  "parent.home.attendance.empty": "មិនទាន់មានកំណត់ត្រាវត្តមាននៅឡើយ",
+  "parent.home.fees.title": "ថ្លៃសិក្សា",
+  "parent.home.fees.outstanding": "ប្រាក់ដែលនៅជំពាក់",
+  "parent.home.fees.nothingDue": "គ្មានប្រាក់ត្រូវបង់",
+  "parent.home.invoices.empty": "មិនទាន់មានវិក្កយបត្រនៅឡើយ",
+  "parent.home.link.attendance": "វត្តមាន",
+  "parent.home.link.progress": "លទ្ធផលសិក្សា",
+  "parent.home.link.tuition": "ថ្លៃសិក្សា",
+  "parent.children.empty": "មិនមានកូនភ្ជាប់ជាមួយគណនីរបស់អ្នកទេ។ សូមទាក់ទងសាលារបស់អ្នក។",
+  "parent.children.studentCode": "អត្តលេខសិស្ស",
+  "parent.children.class": "ថ្នាក់",
+  "parent.children.section": "ផ្នែក"
+}

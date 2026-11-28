@@ -180,10 +180,15 @@ func (f *fakePayrollRepo) ListPayslipsByRun(_ context.Context, schoolID string, 
 	sort.Slice(out, func(i, j int) bool { return out[i].StaffName < out[j].StaffName })
 	return out, nil
 }
+
+// ListPayslipsByStaff mirrors the SQL: only payslips whose run (same school) is APPROVED or PAID.
 func (f *fakePayrollRepo) ListPayslipsByStaff(_ context.Context, schoolID string, staffID string) ([]*domain.Payslip, error) {
 	var out []*domain.Payslip
 	for _, p := range f.payslips {
-		if p.SchoolID == schoolID && p.StaffID == staffID {
+		run, ok := f.runs[p.PayrollRunID]
+		final := ok && run.SchoolID == schoolID &&
+			(run.Status == domain.PayrollRunStatusApproved || run.Status == domain.PayrollRunStatusPaid)
+		if final && p.SchoolID == schoolID && p.StaffID == staffID {
 			c := *p
 			out = append(out, &c)
 		}
@@ -462,6 +467,12 @@ func TestPayrollService_SelfServiceOwnership(t *testing.T) {
 	f.giveSalary(t, "st-1", 1000)
 	f.giveSalary(t, "st-2", 1500)
 	res, _ := f.payroll.GenerateBatchPayrollRun(ctx, school, service.GenerateBatchPayrollRunDTO{PeriodLabel: "Sep", PeriodStart: day(1), PeriodEnd: day(30)})
+	if _, err := f.payroll.SubmitForApproval(ctx, school, res.Run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.payroll.ApprovePayrollRun(ctx, school, res.Run.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
 	slips, _ := f.payroll.ListPayslipsByRun(ctx, school, res.Run.ID)
 
 	mine, err := f.payroll.GetMyPayslips(ctx, school, "u-1")
@@ -479,6 +490,96 @@ func TestPayrollService_SelfServiceOwnership(t *testing.T) {
 	}
 	if _, err := f.payroll.GetMyPayslips(ctx, school, "unknown-user"); err == nil {
 		t.Error("non-staff user must not resolve")
+	}
+}
+
+// seedRunPerStatus stores one run per status in school, each with a payslip for st-1
+// ("mine-<STATUS>") and st-2 ("theirs-<STATUS>").
+func (f *fixture) seedRunPerStatus() {
+	for _, st := range []domain.PayrollRunStatus{
+		domain.PayrollRunStatusDraft, domain.PayrollRunStatusPendingApproval, domain.PayrollRunStatusApproved,
+		domain.PayrollRunStatusPaid, domain.PayrollRunStatusCancelled,
+	} {
+		runID := "run-" + string(st)
+		f.repo.runs[runID] = &domain.PayrollRun{ID: runID, SchoolID: school, Status: st, PeriodLabel: string(st)}
+		f.repo.payslips["mine-"+string(st)] = &domain.Payslip{ID: "mine-" + string(st), SchoolID: school, PayrollRunID: runID, StaffID: "st-1", Status: st}
+		f.repo.payslips["theirs-"+string(st)] = &domain.Payslip{ID: "theirs-" + string(st), SchoolID: school, PayrollRunID: runID, StaffID: "st-2", Status: st}
+	}
+}
+
+func TestPayrollService_GetMyPayslips_OnlyFinalRuns(t *testing.T) {
+	f := newFixture(t)
+	f.seedRunPerStatus()
+	mine, err := f.payroll.GetMyPayslips(context.Background(), school, "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(mine))
+	for _, p := range mine {
+		got = append(got, p.ID)
+	}
+	sort.Strings(got)
+	if len(got) != 2 || got[0] != "mine-APPROVED" || got[1] != "mine-PAID" {
+		t.Errorf("payslips = %v, want [mine-APPROVED mine-PAID]", got)
+	}
+}
+
+// failingRunRepo fails GetPayrollRun with an infrastructure error.
+type failingRunRepo struct {
+	*fakePayrollRepo
+}
+
+func (failingRunRepo) GetPayrollRun(context.Context, string, string) (*domain.PayrollRun, error) {
+	return nil, errors.New("connection reset")
+}
+
+func TestPayrollService_GetMyPayslip_RunStatusAndOwnership(t *testing.T) {
+	tests := []struct {
+		name      string
+		userID    string
+		schoolID  string
+		payslipID string
+		orphan    bool
+		wantErr   error
+	}{
+		{"APPROVED is returned", "u-1", school, "mine-APPROVED", false, nil},
+		{"PAID is returned", "u-1", school, "mine-PAID", false, nil},
+		{"DRAFT is not found", "u-1", school, "mine-DRAFT", false, domain.ErrPayslipNotFound},
+		{"PENDING_APPROVAL is not found", "u-1", school, "mine-PENDING_APPROVAL", false, domain.ErrPayslipNotFound},
+		{"CANCELLED is not found", "u-1", school, "mine-CANCELLED", false, domain.ErrPayslipNotFound},
+		{"colleague's APPROVED is not found", "u-1", school, "theirs-APPROVED", false, domain.ErrPayslipNotFound},
+		{"unknown id is not found", "u-1", school, "missing", false, domain.ErrPayslipNotFound},
+		{"cross-tenant is not found", "u-x", "other", "mine-APPROVED", false, domain.ErrPayslipNotFound},
+		{"payslip whose run is gone is not found", "u-1", school, "mine-APPROVED", true, domain.ErrPayslipNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.seedRunPerStatus()
+			if tt.orphan {
+				delete(f.repo.runs, "run-APPROVED")
+			}
+			p, err := f.payroll.GetMyPayslip(context.Background(), tt.schoolID, tt.userID, tt.payslipID)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || p != nil {
+					t.Fatalf("got (%v, %v), want %v", p, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || p == nil || p.ID != tt.payslipID {
+				t.Fatalf("got (%+v, %v), want payslip %s", p, err, tt.payslipID)
+			}
+		})
+	}
+}
+
+func TestPayrollService_GetMyPayslip_RunRepositoryError(t *testing.T) {
+	f := newFixture(t)
+	f.seedRunPerStatus()
+	svc := service.NewPayrollService(failingRunRepo{f.repo}, f.members, nil, nil)
+	_, err := svc.GetMyPayslip(context.Background(), school, "u-1", "mine-APPROVED")
+	if err == nil || errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Fatalf("an infrastructure error must surface, not be masked as not found; got %v", err)
 	}
 }
 

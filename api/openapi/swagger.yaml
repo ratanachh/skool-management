@@ -309,6 +309,18 @@ definitions:
     - EventTypeMeeting
     - EventTypeExam
     - EventTypeActivity
+  domain.ExamStatus:
+    enum:
+    - SCHEDULED
+    - ONGOING
+    - COMPLETED
+    - PUBLISHED
+    type: string
+    x-enum-varnames:
+    - ExamStatusScheduled
+    - ExamStatusOngoing
+    - ExamStatusCompleted
+    - ExamStatusPublished
   domain.ExamType:
     enum:
     - MID_TERM
@@ -409,6 +421,20 @@ definitions:
       min_score:
         type: number
     type: object
+  domain.InvoiceStatus:
+    enum:
+    - PENDING
+    - PARTIALLY_PAID
+    - PAID
+    - OVERDUE
+    - CANCELLED
+    type: string
+    x-enum-varnames:
+    - InvoiceStatusPending
+    - InvoiceStatusPartiallyPaid
+    - InvoiceStatusPaid
+    - InvoiceStatusOverdue
+    - InvoiceStatusCancelled
   domain.KYCDocument:
     properties:
       file_name:
@@ -670,6 +696,154 @@ definitions:
       subscription:
         $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
       updated_at:
+        type: string
+    type: object
+  domain.PortalAssignment:
+    properties:
+      due_date:
+        type: string
+      id:
+        type: string
+      status:
+        $ref: '#/definitions/domain.AssignmentStatus'
+      subject_id:
+        type: string
+      subject_name:
+        description: SubjectName is filled at read time from academic-service; empty
+          when the lookup fails.
+        type: string
+      title:
+        type: string
+    type: object
+  domain.PortalExam:
+    properties:
+      academic_year_id:
+        type: string
+      end_date:
+        type: string
+      exam_type:
+        $ref: '#/definitions/domain.ExamType'
+      id:
+        type: string
+      name:
+        type: string
+      start_date:
+        type: string
+      status:
+        $ref: '#/definitions/domain.ExamStatus'
+      term_id:
+        type: string
+    type: object
+  domain.PortalHomeworkItem:
+    properties:
+      assignment:
+        $ref: '#/definitions/domain.PortalAssignment'
+      submission:
+        $ref: '#/definitions/domain.PortalHomeworkSubmission'
+    type: object
+  domain.PortalHomeworkSubmission:
+    properties:
+      feedback:
+        type: string
+      graded_at:
+        type: string
+      marks_obtained:
+        type: number
+      max_marks:
+        type: number
+      status:
+        $ref: '#/definitions/domain.SubmissionStatus'
+      submitted_at:
+        type: string
+    type: object
+  domain.PortalInvoice:
+    properties:
+      amount_due:
+        type: number
+      amount_paid:
+        type: number
+      discount_total:
+        type: number
+      due_date:
+        type: string
+      id:
+        type: string
+      issue_date:
+        type: string
+      late_fine_total:
+        type: number
+      line_items:
+        items:
+          $ref: '#/definitions/domain.PortalInvoiceLine'
+        type: array
+      period_label:
+        type: string
+      status:
+        $ref: '#/definitions/domain.InvoiceStatus'
+      sub_total:
+        type: number
+      total_amount:
+        type: number
+    type: object
+  domain.PortalInvoiceLine:
+    properties:
+      amount:
+        type: number
+      description:
+        type: string
+      discount_amount:
+        type: number
+      fee_head_type:
+        $ref: '#/definitions/domain.FeeHeadType'
+      net_amount:
+        type: number
+    type: object
+  domain.PortalStudent:
+    properties:
+      admission_number:
+        type: string
+      class_name:
+        type: string
+      date_of_birth:
+        description: YYYY-MM-DD, "" when unknown
+        type: string
+      first_name:
+        type: string
+      gender:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+      photo_url:
+        type: string
+      roll_number:
+        description: '"" when not assigned'
+        type: string
+      section_name:
+        type: string
+      status:
+        type: string
+    type: object
+  domain.PortalSubmission:
+    properties:
+      assignment_id:
+        type: string
+      feedback:
+        type: string
+      graded_at:
+        type: string
+      marks_obtained:
+        type: number
+      max_marks:
+        type: number
+      status:
+        $ref: '#/definitions/domain.SubmissionStatus'
+      submission_file_url:
+        type: string
+      submission_text:
+        type: string
+      submitted_at:
         type: string
     type: object
   domain.PricingModel:
@@ -1027,6 +1201,16 @@ definitions:
     - SubjectTypeElective
     - SubjectTypeExtraCurricular
     - SubjectTypeLanguage
+  domain.SubmissionStatus:
+    enum:
+    - SUBMITTED
+    - GRADED
+    - LATE
+    type: string
+    x-enum-varnames:
+    - SubmissionStatusSubmitted
+    - SubmissionStatusGraded
+    - SubmissionStatusLate
   domain.SubscriptionDefaultsConfig:
     properties:
       default_max_students:
@@ -1443,6 +1627,12 @@ definitions:
       notes:
         type: string
       transaction_ref:
+        type: string
+    type: object
+  handler.SchoolCurrency:
+    properties:
+      currency:
+        example: KHR
         type: string
     type: object
   handler.abortMultipartRequest:
@@ -4939,6 +5129,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5065,6 +5259,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -5152,6 +5350,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -5360,7 +5562,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Upload coursework solution or answer text for grading
+      description: Upload coursework solution or answer text for grading. Resubmitting
+        replaces the earlier work until it is GRADED; a GRADED submission answers
+        409 and is left unchanged.
       parameters:
       - description: Assignment ID
         in: path
@@ -8379,6 +8583,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Leave request not found in this school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -8506,14 +8714,21 @@ paths:
   /parent/children:
     get:
       description: 'Multi-child switcher: lists every student linked to the authenticated
-        PARENT/guardian'
+        PARENT/guardian as allow-listed portal DTOs (C-04); [] when none is linked'
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalStudent'
+                  type: array
+              type: object
         "404":
           description: Not Found
           schema:
@@ -8529,8 +8744,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}:
     get:
-      description: Returns a single child's profile after verifying the caller is
-        a linked guardian
+      description: Returns a single child's allow-listed profile (C-04) after verifying
+        the caller is a linked guardian
       parameters:
       - description: Student ID
         in: path
@@ -8543,7 +8758,12 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -8599,9 +8819,59 @@ paths:
       summary: Get a child's attendance history & stats
       tags:
       - parent-portal
+  /parent/children/{studentId}/exams:
+    get:
+      description: Guardian lists the PUBLISHED exams scheduled for a linked child's
+        current class, newest first. Always an array.
+      parameters:
+      - description: Student ID
+        in: path
+        name: studentId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalExam'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List a child's published exams
+      tags:
+      - parent-portal
   /parent/children/{studentId}/exams/{examId}/results:
     get:
-      description: Guardian views a linked child's recorded marks for a given exam
+      description: Guardian views a linked child's recorded marks for a PUBLISHED
+        exam of the child's class
       parameters:
       - description: Student ID
         in: path
@@ -8620,8 +8890,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -8639,22 +8917,14 @@ paths:
       - parent-portal
   /parent/children/{studentId}/homework:
     get:
-      description: Guardian views homework assigned to a linked child's class/section,
-        merged with submission status
+      description: Guardian lists the PUBLISHED homework of a linked child's own class
+        and section (resolved from the enrolment record), each with the child's submission
+        status, grade and feedback. Always an array; empty when the child has no class.
       parameters:
       - description: Student ID
         in: path
         name: studentId
         required: true
-        type: string
-      - description: Class ID
-        in: query
-        name: class_id
-        required: true
-        type: string
-      - description: Section ID
-        in: query
-        name: section_id
         type: string
       - description: Subject ID
         in: query
@@ -8666,9 +8936,24 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalHomeworkItem'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -8686,6 +8971,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices:
     get:
+      description: 'Lists a linked child''s invoices for the authenticated PARENT
+        as portal invoice DTOs (C-14: money fields only)'
       parameters:
       - description: Student ID
         in: path
@@ -8702,7 +8989,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalInvoice'
+                  type: array
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -8722,6 +9016,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices/{invoiceId}:
     get:
+      description: 'Returns one invoice of a linked child for the authenticated PARENT
+        as the portal invoice DTO (C-14: money fields only)'
       parameters:
       - description: Student ID
         in: path
@@ -8739,9 +9035,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalInvoice'
+              type: object
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -8812,11 +9117,11 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: Invalid payload or leave request
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Forbidden
+          description: Caller is not a linked guardian of the student
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -8858,7 +9163,15 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: Invalid payload or PTM request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Caller is not a linked guardian of the student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Staff member not found in this school
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -8876,7 +9189,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/report-cards/{examId}:
     get:
-      description: Guardian generates and downloads a linked child's term report card
+      description: Guardian generates a linked child's report card for a PUBLISHED
+        exam of the child's class
       parameters:
       - description: Student ID
         in: path
@@ -8895,8 +9209,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -9147,6 +9469,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -9178,6 +9504,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -9244,6 +9574,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -9300,6 +9634,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -10142,6 +10480,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: PTM appointment not found in this school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -10744,7 +11086,8 @@ paths:
       - staff
   /staff/payslips:
     get:
-      description: Lists the authenticated staff member's own payslip history
+      description: Lists the authenticated staff member's own payslips from APPROVED
+        or PAID payroll runs only
       produces:
       - application/json
       responses:
@@ -10767,8 +11110,8 @@ paths:
       - payroll-self-service
   /staff/payslips/{id}:
     get:
-      description: Returns a single payslip after verifying it belongs to the authenticated
-        staff member
+      description: Returns a single payslip of the authenticated staff member from
+        an APPROVED or PAID payroll run; any other payslip answers 404
       parameters:
       - description: Payslip ID
         in: path
@@ -10784,6 +11127,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -10890,10 +11237,53 @@ paths:
       summary: Get my attendance history & stats
       tags:
       - student-portal
+  /student/exams:
+    get:
+      description: Lists the PUBLISHED exams scheduled for the authenticated STUDENT's
+        current class, newest first. Always an array.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalExam'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List my published exams
+      tags:
+      - student-portal
   /student/exams/{examId}/results:
     get:
-      description: Returns the authenticated STUDENT's own recorded marks for a given
-        exam
+      description: Returns the authenticated STUDENT's own recorded marks for a PUBLISHED
+        exam of their class
       parameters:
       - description: Exam ID
         in: path
@@ -10907,8 +11297,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -10926,18 +11324,11 @@ paths:
       - student-portal
   /student/homework:
     get:
-      description: Lists homework assigned to the authenticated STUDENT's class/section,
-        merged with their own submission status
+      description: Lists the PUBLISHED homework of the authenticated STUDENT's own
+        class and section (resolved from the enrolment record), each with the student's
+        own submission status, grade and feedback. Always an array; empty when the
+        student has no class.
       parameters:
-      - description: Class ID
-        in: query
-        name: class_id
-        required: true
-        type: string
-      - description: Section ID
-        in: query
-        name: section_id
-        type: string
       - description: Subject ID
         in: query
         name: subject_id
@@ -10948,9 +11339,24 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalHomeworkItem'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -10968,8 +11374,10 @@ paths:
       - student-portal
   /student/homework/{assignmentId}/submission:
     get:
-      description: Returns the authenticated STUDENT's own submission, grading, and
-        feedback for one assignment
+      description: Returns the authenticated STUDENT's own submission, grade and feedback
+        for one assignment as an allow-listed view (no submission, school or student
+        identifiers, grader or assignment title). 404 when the student has no submission
+        for that assignment in the caller's school.
       parameters:
       - description: Assignment ID
         in: path
@@ -10982,9 +11390,22 @@ paths:
         "200":
           description: OK
           schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalSubmission'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -11004,8 +11425,13 @@ paths:
     post:
       consumes:
       - application/json
-      description: Authenticated STUDENT uploads/submits completed coursework for
-        an assignment
+      description: 'Authenticated STUDENT submits (or resubmits) coursework for a
+        PUBLISHED assignment of their own class and section, resolved from the enrolment
+        record. An assignment that is missing, of another school, not PUBLISHED, or
+        for another class or section answers 404 and writes nothing. 400 only for
+        an invalid payload (malformed JSON, or neither submission_text nor submission_file_url).
+        A submission already GRADED cannot be resubmitted: 409, nothing written, the
+        grade untouched. Returns the allow-listed submission view.'
       parameters:
       - description: Assignment ID
         in: path
@@ -11025,13 +11451,26 @@ paths:
         "201":
           description: Created
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalSubmission'
+              type: object
         "400":
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -11053,7 +11492,8 @@ paths:
       - student-portal
   /student/invoices:
     get:
-      description: Lists the authenticated STUDENT's own fee invoices
+      description: 'Lists the authenticated STUDENT''s own fee invoices as portal
+        invoice DTOs (C-14: money fields only)'
       parameters:
       - description: Filter by status
         in: query
@@ -11065,7 +11505,14 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/domain.PortalInvoice'
+                  type: array
+              type: object
         "403":
           description: Forbidden
           schema:
@@ -11085,6 +11532,8 @@ paths:
       - student-portal
   /student/invoices/{invoiceId}:
     get:
+      description: 'Returns one of the authenticated STUDENT''s own invoices as the
+        portal invoice DTO (C-14: money fields only)'
       parameters:
       - description: Invoice ID
         in: path
@@ -11097,9 +11546,18 @@ paths:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalInvoice'
+              type: object
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -11141,15 +11599,20 @@ paths:
       - student-portal
   /student/me:
     get:
-      description: Resolves and returns the authenticated STUDENT's own admissions
-        profile
+      description: Returns the authenticated STUDENT's own profile as an allow-listed
+        portal DTO (C-04)
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/response.APIResponse'
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PortalStudent'
+              type: object
         "404":
           description: Not Found
           schema:
@@ -11165,8 +11628,8 @@ paths:
       - student-portal
   /student/report-cards/{examId}:
     get:
-      description: Generates the authenticated STUDENT's own term report card with
-        subject breakdown, GPA, and class rank
+      description: Generates the authenticated STUDENT's own report card (subject
+        breakdown, GPA, class rank) for a PUBLISHED exam of their class
       parameters:
       - description: Exam ID
         in: path
@@ -11180,8 +11643,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -12094,6 +12565,49 @@ paths:
       security:
       - BearerAuth: []
       summary: Update the caller's school settings
+      tags:
+      - Tenants
+  /tenants/me/currency:
+    get:
+      description: 'Returns the ISO 4217 currency of the school the caller belongs
+        to, taken from their verified identity. USD when the school has not set one.
+        No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT;
+        SUPER_ADMIN gets 403.'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.SchoolCurrency'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the caller's school currency
       tags:
       - Tenants
   /tenants/public/{subdomain}:

@@ -2,6 +2,7 @@ package assessment_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -304,6 +305,20 @@ func (m *mockAssessmentRepository) DeleteAssignment(ctx context.Context, schoolI
 func (m *mockAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Like the Postgres upsert on (school_id, assignment_id, student_id): a resubmission
+	// replaces the stored row and keeps its original ID.
+	for id, existing := range m.submissions {
+		if existing.SchoolID == sub.SchoolID && existing.AssignmentID == sub.AssignmentID && existing.StudentID == sub.StudentID {
+			// Like the guarded DO UPDATE: a GRADED row is never overwritten.
+			if existing.Status == domain.SubmissionStatusGraded {
+				return domain.ErrSubmissionAlreadyGraded
+			}
+			updated := *sub
+			updated.ID = id
+			m.submissions[id] = &updated
+			return nil
+		}
+	}
 	m.submissions[sub.ID] = sub
 	return nil
 }
@@ -778,5 +793,88 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	}
 	if classCards[1].StudentID != "std-02" || classCards[1].ClassRank != 2 {
 		t.Errorf("Expected std-02 to be rank 2, got %+v", classCards[1])
+	}
+}
+
+// staffSubmitFixture creates a PUBLISHED assignment and a first submission by std-01, then sets
+// that submission to prior (GRADED carries a grade, as after GradeSubmission).
+func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAssessmentRepository, *mockOutboxAppender, *service.AssessmentService, string, string) {
+	t.Helper()
+	repo := newMockAssessmentRepository()
+	outbox := &mockOutboxAppender{}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	ctx := context.Background()
+	schoolID := "tenant-greenwood-uuid-001"
+	asgn, err := svc.CreateAssignment(ctx, schoolID, service.CreateAssignmentDTO{
+		ClassID: "cls-10", SubjectID: "subj-chem", TeacherID: "staff-curie", Title: "Lab report",
+		DueDate: time.Now().AddDate(0, 0, 7), MaxMarks: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := svc.SubmitAssignment(ctx, schoolID, asgn.ID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "first answer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prior == domain.SubmissionStatusGraded {
+		if err := repo.GradeSubmission(ctx, schoolID, sub.ID, 42, "well done", "staff-curie"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		repo.mu.Lock()
+		repo.submissions[sub.ID].Status = prior
+		repo.mu.Unlock()
+	}
+	outbox.mu.Lock()
+	outbox.appended = nil
+	outbox.mu.Unlock()
+	return repo, outbox, svc, asgn.ID, sub.ID
+}
+
+// FU-W7-1 / FU-W7-4 (2): staff submit-on-behalf cannot overwrite a GRADED submission.
+func TestAssessmentService_SubmitAssignment_GradedGuard(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		prior    domain.SubmissionStatus
+		wantErr  error
+		wantText string
+		wantEvts int
+	}{
+		{name: "graded answers already graded", prior: domain.SubmissionStatusGraded, wantErr: domain.ErrSubmissionAlreadyGraded, wantText: "first answer"},
+		{name: "submitted is rewritten", prior: domain.SubmissionStatusSubmitted, wantText: "second answer", wantEvts: 1},
+		{name: "late is rewritten", prior: domain.SubmissionStatusLate, wantText: "second answer", wantEvts: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo, outbox, svc, asgnID, subID := staffSubmitFixture(t, tt.prior)
+			_, err := svc.SubmitAssignment(context.Background(), "tenant-greenwood-uuid-001", asgnID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "second answer"})
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+			} else if errors.Is(err, domain.ErrSubmissionAlreadyGraded) {
+				// The read-back after a resubmission is FU-W7-4 (1), out of scope here; only the
+				// write and the absence of the graded guard are asserted.
+				t.Fatalf("ungraded resubmission was refused: %v", err)
+			}
+			stored, gerr := repo.GetSubmission(context.Background(), "tenant-greenwood-uuid-001", subID)
+			if gerr != nil {
+				t.Fatal(gerr)
+			}
+			if stored.SubmissionText != tt.wantText {
+				t.Errorf("stored text = %q, want %q", stored.SubmissionText, tt.wantText)
+			}
+			outbox.mu.Lock()
+			evts := len(outbox.appended)
+			outbox.mu.Unlock()
+			if evts != tt.wantEvts {
+				t.Errorf("outbox events = %d, want %d", evts, tt.wantEvts)
+			}
+			if tt.wantErr != nil && (stored.Status != domain.SubmissionStatusGraded || stored.MarksObtained == nil || *stored.MarksObtained != 42 || stored.Feedback != "well done" || stored.GradedAt == nil) {
+				t.Errorf("grade changed by a rejected resubmission: %+v", stored)
+			}
+		})
 	}
 }

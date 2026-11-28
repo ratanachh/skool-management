@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
+// Dashboard shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
 func Dashboard(lang string, userName ...string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -44,103 +45,7 @@ func Dashboard(lang string, userName ...string) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!-- Stats --> <div class=\"grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "teacher.stats.todayClasses"), "3 Classes", "09:00 AM - 03:30 PM", true, "calendar", "emerald").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "teacher.stats.totalStudents"), "69", "Across 3 cohorts", true, "users", "blue").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "teacher.stats.pendingGrading"), "18", "Due Friday", false, "check-circle", "amber").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = ui.StatCard(i18n.T(lang, "teacher.stats.attendanceRate"), "97.8%", "+1.2% this week", true, "clipboard-check", "purple").Render(ctx, templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><div class=\"grid grid-cols-1 lg:grid-cols-3 gap-6\"><!-- Today's Schedule --><div class=\"lg:col-span-2\">")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Var3 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-				if !templ_7745c5c3_IsBuffer {
-					defer func() {
-						templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-						if templ_7745c5c3_Err == nil {
-							templ_7745c5c3_Err = templ_7745c5c3_BufErr
-						}
-					}()
-				}
-				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<div class=\"space-y-3\"><div class=\"p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors\"><div class=\"flex items-center gap-4\"><div class=\"w-12 h-12 rounded-xl bg-emerald-500/10 text-emerald-400 flex flex-col items-center justify-center shrink-0 border border-emerald-500/20\"><span class=\"text-xs font-bold uppercase\">09:00</span> <span class=\"text-[10px] uppercase opacity-70\">AM</span></div><div><h4 class=\"text-white font-semibold text-base\">Advanced Physics 101</h4><p class=\"text-xs sm:text-sm text-zinc-400 mt-0.5\">Room 402 • 24 Students</p></div></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = ui.Badge("Starting Soon", "success").Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "</div><div class=\"p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors\"><div class=\"flex items-center gap-4\"><div class=\"w-12 h-12 rounded-xl bg-zinc-800 text-zinc-400 flex flex-col items-center justify-center shrink-0 border border-zinc-700\"><span class=\"text-xs font-bold uppercase\">11:30</span> <span class=\"text-[10px] uppercase opacity-70\">AM</span></div><div><h4 class=\"text-white font-semibold text-base\">Intro to Mechanics</h4><p class=\"text-xs sm:text-sm text-zinc-400 mt-0.5\">Room 405 • 30 Students</p></div></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = ui.Badge("Upcoming", "neutral").Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</div><div class=\"p-4 rounded-xl bg-zinc-900/60 border border-white/5 flex items-center justify-between hover:bg-white/[0.02] transition-colors\"><div class=\"flex items-center gap-4\"><div class=\"w-12 h-12 rounded-xl bg-zinc-800 text-zinc-400 flex flex-col items-center justify-center shrink-0 border border-zinc-700\"><span class=\"text-xs font-bold uppercase\">02:00</span> <span class=\"text-[10px] uppercase opacity-70\">PM</span></div><div><h4 class=\"text-white font-semibold text-base\">Lab: Thermodynamics</h4><p class=\"text-xs sm:text-sm text-zinc-400 mt-0.5\">Science Lab B • 15 Students</p></div></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = ui.Badge("Upcoming", "neutral").Render(ctx, templ_7745c5c3_Buffer)
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</div></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				return nil
-			})
-			templ_7745c5c3_Err = ui.Card("Today's Teaching Schedule", "Live schedule for room allocation and student rosters").Render(templ.WithChildren(ctx, templ_7745c5c3_Var3), templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 7, "</div><!-- Action Items --><div>")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Var4 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
-				templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
-				templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
-				if !templ_7745c5c3_IsBuffer {
-					defer func() {
-						templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
-						if templ_7745c5c3_Err == nil {
-							templ_7745c5c3_Err = templ_7745c5c3_BufErr
-						}
-					}()
-				}
-				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<div class=\"space-y-4\"><div class=\"p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20\"><div class=\"flex items-center justify-between\"><span class=\"text-xs font-bold text-amber-400 uppercase tracking-wider\">Grading Task</span> <span class=\"text-xs text-amber-400/80\">18 left</span></div><p class=\"text-sm font-semibold text-white mt-1\">Physics Lab Report #3</p><p class=\"text-xs text-zinc-400 mt-0.5\">Section A • Due Oct 14</p><a href=\"/teacher/grading\" class=\"inline-block mt-3 text-xs font-bold text-amber-400 hover:text-amber-300\">Open Grading Queue →</a></div><div class=\"p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/20\"><div class=\"flex items-center justify-between\"><span class=\"text-xs font-bold text-blue-400 uppercase tracking-wider\">Attendance Call</span> <span class=\"text-xs text-blue-400/80\">Pending</span></div><p class=\"text-sm font-semibold text-white mt-1\">Room 402 Roll Call</p><p class=\"text-xs text-zinc-400 mt-0.5\">Advanced Physics 101</p><a href=\"/teacher/attendance\" class=\"inline-block mt-3 text-xs font-bold text-blue-400 hover:text-blue-300\">Take Roll Call →</a></div></div>")
-				if templ_7745c5c3_Err != nil {
-					return templ_7745c5c3_Err
-				}
-				return nil
-			})
-			templ_7745c5c3_Err = ui.Card("Action Items", "Pending student evaluations and attendance").Render(templ.WithChildren(ctx, templ_7745c5c3_Var4), templ_7745c5c3_Buffer)
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 9, "</div></div>")
+			templ_7745c5c3_Err = ui.NotAvailable(lang, "teacher.notAvailable.dashboard").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

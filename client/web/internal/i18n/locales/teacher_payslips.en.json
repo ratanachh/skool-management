@@ -1,0 +1,23 @@
+{
+  "teacher.payslips.nav": "My payslips",
+  "teacher.payslips.title": "My payslips",
+  "teacher.payslips.subtitle": "Your payslips from approved payroll runs.",
+  "teacher.payslips.empty": "No payslips yet. Payslips appear here after the school approves a payroll run.",
+  "teacher.payslips.listLabel": "Payslips",
+  "teacher.payslips.period": "Period",
+  "teacher.payslips.gross": "Gross",
+  "teacher.payslips.deductions": "Deductions",
+  "teacher.payslips.net": "Net pay",
+  "teacher.payslips.view": "View payslip",
+  "teacher.payslips.back": "Back to my payslips",
+  "teacher.payslips.status.approved": "Approved",
+  "teacher.payslips.status.paid": "Paid",
+  "teacher.payslips.detail.title": "Payslip",
+  "teacher.payslips.employeeCode": "Employee code",
+  "teacher.payslips.baseSalary": "Base salary",
+  "teacher.payslips.group.earnings": "Earnings",
+  "teacher.payslips.group.bonuses": "Bonuses",
+  "teacher.payslips.group.deductions": "Deductions",
+  "teacher.payslips.group.adjustments": "Adjustments",
+  "teacher.payslips.subtotal": "Subtotal"
+}

@@ -12,8 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
-	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
-	"github.com/ratanachh/skool-management/client/web/views/pages/student"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
@@ -52,6 +50,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	teacherGroup.Get("/grading", h.TeacherGrading)
 	teacherGroup.Get("/attendance", h.TeacherAttendance)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
+	h.setupTeacherPayslipsRoutes(teacherGroup)
 
 	// Student Subpages
 	studentGroup := router.Group("/student", authMw, middleware.RequireRole("student"))
@@ -60,6 +59,8 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	studentGroup.Get("/courses", h.StudentCourses)
 	studentGroup.Get("/grades", h.StudentGrades)
 	studentGroup.Get("/schedule", h.StudentSchedule)
+	h.setupStudentAssignmentRoutes(studentGroup)
+	h.setupStudentGradeRoutes(studentGroup)
 
 	// Parent Subpages
 	parentGroup := router.Group("/parent", authMw, middleware.RequireRole("parent"))
@@ -68,6 +69,8 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	parentGroup.Get("/progress", h.ParentProgress)
 	parentGroup.Get("/tuition", h.ParentTuition)
 	parentGroup.Get("/attendance", h.ParentAttendance)
+	h.setupParentProgressRoutes(parentGroup)
+	h.setupParentTuitionRoutes(parentGroup)
 
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
@@ -91,6 +94,9 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	superGroup.Get("/settings", h.SuperAdminSettings)
 	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
 	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)
+
+	// Public privacy notice (INC1-29 stub)
+	h.SetupPrivacyRoutes(router)
 }
 
 func (h *PageHandler) getLangAndUser(c *fiber.Ctx) (string, string, string) {
@@ -153,9 +159,9 @@ func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
 	case "teacher":
 		return Render(c, teacher.Dashboard(lang, userName, schoolName))
 	case "student":
-		return Render(c, student.Dashboard(lang, userName, schoolName))
+		return h.StudentOverview(c)
 	case "parent":
-		return Render(c, parent.Dashboard(lang, userName, schoolName))
+		return h.ParentOverview(c)
 	case "superadmin", "super_admin":
 		return h.SuperAdminOverview(c)
 	default:

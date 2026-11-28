@@ -136,7 +136,7 @@ func TestSubscriptions_Render(t *testing.T) {
 
 	t.Run("Full Page Render", func(t *testing.T) {
 		var buf bytes.Buffer
-		err := superadmin.Subscriptions("en", stats, plans, subsPage, user).Render(context.Background(), &buf)
+		err := superadmin.Subscriptions("en", stats, plans, subsPage, superadmin.LoadErrors{}, user).Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render subscriptions full page: %v", err)
 		}
@@ -167,7 +167,7 @@ func TestSubscriptions_Render(t *testing.T) {
 
 	t.Run("SubscriptionsTablePartial Render", func(t *testing.T) {
 		var buf bytes.Buffer
-		err := superadmin.SubscriptionsTablePartial("en", subsPage, plans).Render(context.Background(), &buf)
+		err := superadmin.SubscriptionsTablePartial("en", subsPage, plans, false).Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render table partial: %v", err)
 		}
@@ -191,21 +191,55 @@ func TestSubscriptions_Render(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		err := superadmin.SubscriptionsTablePartial("en", emptyPage, plans).Render(context.Background(), &buf)
+		err := superadmin.SubscriptionsTablePartial("en", emptyPage, plans, false).Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render empty subscriptions table partial: %v", err)
 		}
 
 		html := buf.String()
-		if !strings.Contains(html, "No subscriptions found") {
-			t.Errorf("expected empty state message 'No subscriptions found': %s", html)
+		if !strings.Contains(html, "No subscriptions yet") {
+			t.Errorf("expected empty state message 'No subscriptions yet': %s", html)
+		}
+	})
+
+	t.Run("SubscriptionsTablePartial Load Failed", func(t *testing.T) {
+		var buf bytes.Buffer
+		err := superadmin.SubscriptionsTablePartial("en", domain.SubscriptionPage{}, plans, true).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render table partial: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, `data-state="error"`) || !strings.Contains(html, "Something went wrong. Please try again.") {
+			t.Errorf("expected error state in SubscriptionsTablePartial: %s", html)
+		}
+	})
+
+	t.Run("Full Page Render with Load Errors", func(t *testing.T) {
+		loadErrs := superadmin.LoadErrors{
+			Stats: true,
+			Plans: true,
+			List:  true,
+		}
+		var buf bytes.Buffer
+		err := superadmin.Subscriptions("en", stats, plans, subsPage, loadErrs, user).Render(context.Background(), &buf)
+		if err != nil {
+			t.Fatalf("failed to render subscriptions with errors: %v", err)
+		}
+
+		html := buf.String()
+		if !strings.Contains(html, "—") {
+			t.Errorf("expected '—' for unavailable stats: %s", html)
+		}
+		if !strings.Contains(html, `data-state="error"`) {
+			t.Errorf("expected data-state error in plans and table: %s", html)
 		}
 	})
 
 	t.Run("Khmer (km) Full Page Render Localization", func(t *testing.T) {
 		kmUser := navigation.NewSuperAdminUser("Super Admin", "km")
 		var buf bytes.Buffer
-		err := superadmin.Subscriptions("km", stats, plans, subsPage, kmUser).Render(context.Background(), &buf)
+		err := superadmin.Subscriptions("km", stats, plans, subsPage, superadmin.LoadErrors{}, kmUser).Render(context.Background(), &buf)
 		if err != nil {
 			t.Fatalf("failed to render subscriptions full page in Khmer: %v", err)
 		}

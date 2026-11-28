@@ -13,7 +13,7 @@ type Config struct {
 	DefaultColor  string
 	DefaultLogo   string
 	MockMode      bool // Forces mock responses for all external API requests (MOCK_API=true)
-	MockFallback  bool // Automatically falls back to mock responses when API Gateway is offline (default: true)
+	MockFallback  bool // Automatically falls back to mock responses when API Gateway is offline; reads only (MOCK_FALLBACK=true, default false)
 }
 
 // loadEnvFiles loads environment variables from .env files if not already set in the process environment.
@@ -107,7 +107,8 @@ func LoadConfig() *Config {
 	}
 
 	mockMode := os.Getenv("MOCK_API") == "true" || os.Getenv("MOCK_MODE") == "true"
-	mockFallback := os.Getenv("MOCK_FALLBACK") != "false"
+	// Off unless asked for: an outage must never look like healthy demo data.
+	mockFallback := os.Getenv("MOCK_FALLBACK") == "true"
 
 	return &Config{
 		GatewayURL:    gatewayURL,

@@ -20,8 +20,22 @@ import (
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
 
+// mockWarnings returns the startup warnings for the mock settings: one line when MOCK_API is on,
+// otherwise one line when MOCK_FALLBACK is on, and none in the default (real data only) setup.
+func mockWarnings(cfg *config.Config) []string {
+	switch {
+	case cfg.MockMode:
+		return []string{"WARNING: MOCK_API=true - all gateway calls return mock data; never enable in production"}
+	case cfg.MockFallback:
+		return []string{"WARNING: MOCK_FALLBACK=true - reads fall back to mock data when the gateway is down; never enable in production"}
+	default:
+		return nil
+	}
+}
+
 // gatewayProxy forwards the original request path and query to the gateway.
-// If the gateway is offline or MockMode is enabled, it smoothly forwards to mockFiberHandler.
+// With MockMode it answers from mockFiberHandler. With MockFallback, a read (GET/HEAD) whose
+// gateway call fails is answered by the mock; a write never is.
 func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		if cfg.MockMode && mockFiberHandler != nil {
@@ -35,7 +49,7 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler) fiber.Hand
 			}
 		}
 		err := proxy.Do(c, cfg.GatewayURL+c.OriginalURL())
-		if err != nil && cfg.MockFallback && mockFiberHandler != nil {
+		if err != nil && cfg.MockFallback && mockFiberHandler != nil && client.MockFallbackAllowed(c.Method()) {
 			return mockFiberHandler(c)
 		}
 		return err
@@ -61,6 +75,7 @@ func main() {
 	app.Use(logger.New())
 	app.Use(middleware.I18n())
 	app.Use(middleware.ClientIP())
+	app.Use(middleware.ValidateOrigin())
 
 	// Static assets
 	app.Static("/static", "./static")
@@ -73,10 +88,8 @@ func main() {
 	mockFiberHandler := adaptor.HTTPHandler(mockHandler)
 	gatewayClient := client.NewGatewayClient(cfg, mockHandler)
 
-	if cfg.MockMode {
-		log.Println("[INFO] Running in forced MOCK API mode (MOCK_API=true)")
-	} else if cfg.MockFallback {
-		log.Println("[INFO] Real API mode enabled with automatic MOCK fallback when Gateway is offline")
+	for _, warning := range mockWarnings(cfg) {
+		log.Println(warning)
 	}
 
 	// Pages show the platform's public settings without waiting for them.

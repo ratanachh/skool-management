@@ -11,6 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/infrastructure"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 )
@@ -75,7 +76,10 @@ func main() {
 	assessmentHandler.RegisterRoutes(api)
 
 	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
-	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc)
+	// Subject names live only in academic-service; portal responses resolve them at read time
+	// (docs/arch/adr/001-subject-names-read-time-lookup.md).
+	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
+	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc, academicSvcClient)
 	portalHandler := handler.NewPortalHTTPHandler(assessmentSvc, portalSvc, memberSvcClient)
 	portalHandler.RegisterRoutes(api)
 
