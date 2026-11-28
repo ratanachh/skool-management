@@ -3477,7 +3477,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 \"this submission changed while you were grading\" and nothing is written.",
+                "description": "Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 \"this submission changed while you were grading\" and nothing is written. Marks outside 0..max_marks answer 400; an unknown submission or another school's answers 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3515,6 +3515,12 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
