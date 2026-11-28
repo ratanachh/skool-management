@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -390,6 +391,9 @@ func (s *AssessmentService) CreateExam(ctx context.Context, schoolID string, dto
 	if err := exam.Validate(); err != nil {
 		return nil, err
 	}
+	if err := s.requireSchoolGradingScale(ctx, schoolID, exam.GradingScaleID); err != nil {
+		return nil, err
+	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateExam(ctx, exam); err != nil {
@@ -430,8 +434,20 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if dto.EndDate != "" {
 		existing.EndDate = dto.EndDate
 	}
+	if dto.AcademicYearID != "" {
+		existing.AcademicYearID = dto.AcademicYearID
+	}
+	if dto.TermID != "" {
+		existing.TermID = dto.TermID
+	}
 	if dto.GradingScaleID != "" {
+		if err := s.requireSchoolGradingScale(ctx, schoolID, dto.GradingScaleID); err != nil {
+			return nil, err
+		}
 		existing.GradingScaleID = dto.GradingScaleID
+	}
+	if err := existing.Validate(); err != nil {
+		return nil, err
 	}
 	existing.UpdatedAt = time.Now()
 
@@ -449,7 +465,29 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	return s.repo.GetExam(ctx, schoolID, id)
 }
 
+// requireSchoolGradingScale checks that a grading scale id sent in an exam body belongs to the
+// school. Another school's scale and an unknown id both answer domain.ErrGradingScaleNotFound, so the
+// answer does not tell them apart. An empty id means "no scale" and is accepted.
+func (s *AssessmentService) requireSchoolGradingScale(ctx context.Context, schoolID string, scaleID string) error {
+	if scaleID == "" {
+		return nil
+	}
+	if _, err := s.repo.GetGradingScale(ctx, schoolID, scaleID); err != nil {
+		if errors.Is(err, domain.ErrGradingScaleNotFound) {
+			return domain.ErrGradingScaleNotFound
+		}
+		return fmt.Errorf("check grading scale: %w", err)
+	}
+	return nil
+}
+
+// CreateExamSchedule adds a (class, subject) paper to the school's exam. The exam is loaded scoped to
+// the school first: another school's exam and an unknown id both answer domain.ErrExamNotFound and
+// nothing is written.
 func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID string, examID string, dto CreateExamScheduleDTO) (*domain.ExamSchedule, error) {
+	if _, err := s.repo.GetExam(ctx, schoolID, examID); err != nil {
+		return nil, err
+	}
 	if dto.MaxMarks <= 0 {
 		dto.MaxMarks = 100.0
 	}
@@ -488,6 +526,33 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 		return nil, err
 	}
 	return s.repo.GetExamSchedule(ctx, schoolID, sched.ID)
+}
+
+// DeleteExamSchedule removes one paper from the school's exam. Another school's exam or schedule and
+// unknown ids answer not found. A schedule that already has marks is kept (domain.ErrExamScheduleHasMarks),
+// because removing it would delete those marks with it.
+func (s *AssessmentService) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, scheduleID string) error {
+	if _, err := s.repo.GetExam(ctx, schoolID, examID); err != nil {
+		return err
+	}
+	sched, err := s.repo.GetExamSchedule(ctx, schoolID, scheduleID)
+	if err != nil {
+		return err
+	}
+	if sched.ExamID != examID {
+		return domain.ErrExamScheduleNotFound
+	}
+	hasMarks, err := s.repo.ExamScheduleHasResults(ctx, schoolID, scheduleID)
+	if err != nil {
+		return fmt.Errorf("check exam schedule marks: %w", err)
+	}
+	if hasMarks {
+		return domain.ErrExamScheduleHasMarks
+	}
+	if err := s.repo.DeleteExamSchedule(ctx, schoolID, examID, scheduleID); err != nil {
+		return fmt.Errorf("delete exam schedule: %w", err)
+	}
+	return nil
 }
 
 func (s *AssessmentService) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {

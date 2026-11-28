@@ -54,6 +54,7 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 	exams.Put("/:id", adminOnly, h.UpdateExam)
 
 	exams.Post("/:id/schedules", adminOnly, h.CreateExamSchedule)
+	exams.Delete("/:id/schedules/:scheduleId", adminOnly, h.DeleteExamSchedule)
 	exams.Get("/:id/schedules", h.ListExamSchedules)
 
 	// 3. Marksheet & Report Cards
@@ -481,7 +482,8 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 }
 
 // UpdateExam godoc
-// @Summary      Update exam status or schedule
+// @Summary      Update exam details
+// @Description  Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 "grading scale not found".
 // @Tags         exams
 // @Accept       json
 // @Produce      json
@@ -489,6 +491,8 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Param        request body service.CreateExamDTO true "Update payload"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
@@ -507,6 +511,9 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 
 	updated, err := h.svc.UpdateExam(ctx, schoolID, id, dto)
 	if err != nil {
+		if errors.Is(err, domain.ErrExamNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, domain.ErrExamNotFound)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Success(c, updated)
@@ -514,6 +521,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 
 // CreateExamSchedule godoc
 // @Summary      Schedule exam paper for class and subject
+// @Description  Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.
 // @Tags         exams
 // @Accept       json
 // @Produce      json
@@ -522,6 +530,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
@@ -539,9 +548,48 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 
 	sched, err := h.svc.CreateExamSchedule(ctx, schoolID, examID, dto)
 	if err != nil {
+		if errors.Is(err, domain.ErrExamNotFound) {
+			return response.FromError(c, fiber.StatusNotFound, domain.ErrExamNotFound)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sched)
+}
+
+// DeleteExamSchedule godoc
+// @Summary      Remove a subject from an exam
+// @Description  Removes one (class, subject) paper from the school's exam. Another school's exam or schedule and unknown ids answer 404 with the same body and nothing is removed. A paper that already has marks answers 409 and is kept.
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        scheduleId path string true "Exam schedule ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      404 {object} response.APIResponse "Exam or schedule not found or of another school"
+// @Failure      409 {object} response.APIResponse "Marks already entered for this paper"
+// @Failure      500 {object} response.APIResponse
+// @Router       /exams/{id}/schedules/{scheduleId} [delete]
+func (h *AssessmentHTTPHandler) DeleteExamSchedule(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	examID := c.Params("id")
+	scheduleID := c.Params("scheduleId")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	err := h.svc.DeleteExamSchedule(ctx, schoolID, examID, scheduleID)
+	switch {
+	case err == nil:
+		return response.Success(c, fiber.Map{"id": scheduleID})
+	case errors.Is(err, domain.ErrExamNotFound), errors.Is(err, domain.ErrExamScheduleNotFound):
+		// One body for both, so the answer does not tell which id was wrong or foreign.
+		return response.FromError(c, fiber.StatusNotFound, domain.ErrExamScheduleNotFound)
+	case errors.Is(err, domain.ErrExamScheduleHasMarks):
+		return response.FromError(c, fiber.StatusConflict, domain.ErrExamScheduleHasMarks)
+	default:
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
 }
 
 // ListExamSchedules godoc

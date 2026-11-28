@@ -499,6 +499,28 @@ func (m *mockAssessmentRepository) GetExamSchedule(ctx context.Context, schoolID
 	return &copyES, nil
 }
 
+func (m *mockAssessmentRepository) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	es, ok := m.schedules[id]
+	if !ok || es.SchoolID != schoolID || es.ExamID != examID {
+		return domain.ErrExamScheduleNotFound
+	}
+	delete(m.schedules, id)
+	return nil
+}
+
+func (m *mockAssessmentRepository) ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, r := range m.results {
+		if r.SchoolID == schoolID && r.ExamScheduleID == scheduleID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (m *mockAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

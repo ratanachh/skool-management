@@ -55,6 +55,10 @@ type AssessmentRepository interface {
 	CreateExamSchedule(ctx context.Context, sched *ExamSchedule) error
 	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
 	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
+	// DeleteExamSchedule removes the school's schedule of examID; ErrExamScheduleNotFound when no row matched.
+	DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error
+	// ExamScheduleHasResults reports whether any marks are stored for the school's schedule.
+	ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error)
 	// ListPublishedExamsForClass returns the school's PUBLISHED exams that have at least one
 	// schedule for classID, newest start date first.
 	ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*Exam, error)
