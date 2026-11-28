@@ -44,7 +44,7 @@ type SubmitAssignmentDTO struct {
 type GradeSubmissionDTO struct {
 	MarksObtained float64 `json:"marks_obtained"`
 	Feedback      string  `json:"feedback,omitempty"`
-	// Deprecated: ignored. The grader is set from the token's staff ID (ADR-004 §5); the field
+	// Ignored: the grader is set from the token's staff ID (ADR-004 §5); the field
 	// stays one increment for old clients, then goes.
 	GradedBy string `json:"graded_by,omitempty"`
 	// ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored

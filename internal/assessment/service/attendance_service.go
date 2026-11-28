@@ -27,7 +27,7 @@ type RecordBatchAttendanceDTO struct {
 	AttendanceMode domain.AttendanceMode `json:"attendance_mode"`
 	PeriodID       string                `json:"period_id,omitempty"`
 	SubjectID      string                `json:"subject_id,omitempty"`
-	// Deprecated: ignored. The recorder is set from the token's staff ID (ADR-004 §5); the field
+	// Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field
 	// stays one increment for old clients, then goes.
 	TakenByTeacherID string                  `json:"taken_by_teacher_id,omitempty"`
 	MarkAllPresent   bool                    `json:"mark_all_present,omitempty"`
