@@ -401,7 +401,7 @@ func TestParentProgress_Khmer(t *testing.T) {
 	gw.homework = map[string][]domain.PortalHomeworkItem{}
 	app := parentApp(t, gw)
 	_, body := getAs(t, app, "parent", "/parent/progress?child="+progressChildA, "km")
-	assertProgressContains(t, body, "មិនទាន់មានកិច្ចការផ្ទះនៅឡើយទេ", "ពាក់កណ្តាលឆមាស")
+	assertProgressContains(t, body, "មិនទាន់មានកិច្ចការផ្ទះនៅឡើយទេ", "ការប្រឡងពាក់កណ្តាលឆមាស")
 	assertNotContains(t, body, "No homework assigned yet")
 }
 
