@@ -289,6 +289,54 @@ func TestStudentAssignmentDetail_SubmittedNotGraded(t *testing.T) {
 	assertNotContains(t, body, "Not submitted yet", "Teacher feedback")
 }
 
+// FU-W7-1: a row that is not GRADED may still carry an older grade from the backend. The page
+// must show neither that mark nor that feedback next to work the teacher has not graded.
+func TestStudentAssignmentDetail_StaleMarksHiddenUnlessGraded(t *testing.T) {
+	tests := []struct {
+		name       string
+		status     string
+		wantStatus string
+		wantMark   bool
+	}{
+		{name: "submitted with stale grade", status: "SUBMITTED", wantStatus: "Submitted"},
+		{name: "late with stale grade", status: "LATE", wantStatus: "Late"},
+		{name: "graded shows the grade", status: "GRADED", wantStatus: "Graded", wantMark: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newStudentAssignmentsGateway()
+			studentAssignmentsSeed(gw)
+			gw.submissions["hw-graded"] = &domain.PortalSubmission{
+				ID: "sub-1", AssignmentID: "hw-graded", Status: tt.status,
+				SubmittedAt:   time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC),
+				MarksObtained: studentAssignmentsFloat(17.5), MaxMarks: 20,
+				Feedback: "Clear labels, check the nucleus.",
+			}
+			app := studentAssignmentsApp(t, gw)
+
+			status, body := getAs(t, app, "student", "/student/assignments/hw-graded")
+			if status != http.StatusOK {
+				t.Fatalf("expected 200, got %d", status)
+			}
+			if !strings.Contains(body, tt.wantStatus) {
+				t.Errorf("detail must contain status %q", tt.wantStatus)
+			}
+			if tt.wantMark {
+				for _, want := range []string{"17.5 / 20", "Clear labels, check the nucleus."} {
+					if !strings.Contains(body, want) {
+						t.Errorf("graded detail must contain %q", want)
+					}
+				}
+				return
+			}
+			if !strings.Contains(body, "Not graded yet") {
+				t.Errorf("ungraded detail must say %q", "Not graded yet")
+			}
+			assertNotContains(t, body, "17.5", "Clear labels, check the nucleus.", "Teacher feedback")
+		})
+	}
+}
+
 func TestStudentAssignmentDetail_NotSubmittedYet(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -512,5 +560,49 @@ func TestStudentAssignments_SubjectNamesShownWithFallback(t *testing.T) {
 	status, body = getAs(t, app, "student", "/student/assignments/hw-graded")
 	if status != http.StatusOK || !strings.Contains(body, "Plant cell diagram") {
 		t.Errorf("detail empty subject_name failed: status=%d", status)
+	}
+}
+
+// TestStudentAssignmentDetail_StaleGradeHiddenForAnyNonGradedStatus (QA-46 criterion 6): the mark
+// and feedback appear only for exactly GRADED, whatever other status or locale the row comes with.
+func TestStudentAssignmentDetail_StaleGradeHiddenForAnyNonGradedStatus(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   string
+		lang     string
+		marks    *float64
+		wantMark bool
+		wantFb   bool
+	}{
+		{name: "unknown status", status: "PENDING", lang: "en", marks: studentAssignmentsFloat(17.5)},
+		{name: "empty status", status: "", lang: "en", marks: studentAssignmentsFloat(17.5)},
+		{name: "lower-case graded is not GRADED", status: "graded", lang: "en", marks: studentAssignmentsFloat(17.5)},
+		{name: "km submitted with stale grade", status: "SUBMITTED", lang: "km", marks: studentAssignmentsFloat(17.5)},
+		{name: "km graded shows the grade", status: "GRADED", lang: "km", marks: studentAssignmentsFloat(17.5), wantMark: true, wantFb: true},
+		{name: "graded with feedback and no mark", status: "GRADED", lang: "en", wantFb: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newStudentAssignmentsGateway()
+			studentAssignmentsSeed(gw)
+			gw.submissions["hw-graded"] = &domain.PortalSubmission{
+				ID: "sub-1", AssignmentID: "hw-graded", Status: tt.status,
+				SubmittedAt:   time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC),
+				MarksObtained: tt.marks, MaxMarks: 20,
+				Feedback: "Clear labels, check the nucleus.",
+			}
+			app := studentAssignmentsApp(t, gw)
+
+			status, body := getAs(t, app, "student", "/student/assignments/hw-graded", tt.lang)
+			if status != http.StatusOK {
+				t.Fatalf("expected 200, got %d", status)
+			}
+			if got := strings.Contains(body, "17.5"); got != tt.wantMark {
+				t.Errorf("mark shown = %v, want %v", got, tt.wantMark)
+			}
+			if got := strings.Contains(body, "Clear labels, check the nucleus."); got != tt.wantFb {
+				t.Errorf("feedback shown = %v, want %v", got, tt.wantFb)
+			}
+		})
 	}
 }

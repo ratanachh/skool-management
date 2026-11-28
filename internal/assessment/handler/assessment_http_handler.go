@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -206,7 +208,7 @@ func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
 
 // SubmitAssignment godoc
 // @Summary      Submit student homework
-// @Description  Upload coursework solution or answer text for grading
+// @Description  Upload coursework solution or answer text for grading. Resubmitting replaces the earlier work until it is GRADED; a GRADED submission answers 409 and is left unchanged.
 // @Tags         assignments
 // @Accept       json
 // @Produce      json
@@ -231,6 +233,9 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 
 	sub, err := h.svc.SubmitAssignment(ctx, schoolID, assignmentID, dto)
 	if err != nil {
+		if errors.Is(err, domain.ErrSubmissionAlreadyGraded) {
+			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionAlreadyGraded)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	return response.Created(c, sub)

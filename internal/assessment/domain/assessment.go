@@ -20,6 +20,9 @@ var (
 	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
 	ErrEmptySubmission        = apperr.New("submission_text or submission_file_url is required")
 	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
+	// ErrSubmissionAlreadyGraded is returned when a student's submission has been GRADED: it can no
+	// longer be resubmitted, so the teacher's grade is never shown next to work they did not grade.
+	ErrSubmissionAlreadyGraded = apperr.New("this submission has already been graded and cannot be resubmitted")
 )
 
 type AssignmentStatus string

@@ -299,7 +299,7 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 
 // SubmitMyHomework godoc
 // @Summary      Submit my homework
-// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). Returns the allow-listed submission view.
+// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.
 // @Tags         student-portal
 // @Accept       json
 // @Produce      json
@@ -311,6 +311,7 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/homework/{assignmentId}/submissions [post]
@@ -343,6 +344,8 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 			return response.FromError(c, fiber.StatusBadRequest, domain.ErrEmptySubmission)
 		case errors.Is(err, domain.ErrAssignmentNotFound):
 			return response.FromError(c, fiber.StatusNotFound, domain.ErrAssignmentNotFound)
+		case errors.Is(err, domain.ErrSubmissionAlreadyGraded):
+			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionAlreadyGraded)
 		default:
 			return response.FromError(c, fiber.StatusInternalServerError, err)
 		}
