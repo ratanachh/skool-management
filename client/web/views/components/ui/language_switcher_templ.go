@@ -43,7 +43,7 @@ func LanguageSwitcher(lang string) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var2 = []any{"flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "en"), templ.KV("text-zinc-400 hover:text-white", lang != "en")}
+				var templ_7745c5c3_Var2 = []any{"flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "en"), templ.KV("text-zinc-400 hover:text-white", lang != "en")}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var2...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
@@ -89,7 +89,7 @@ func LanguageSwitcher(lang string) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				var templ_7745c5c3_Var4 = []any{"flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "km"), templ.KV("text-zinc-400 hover:text-white", lang != "km")}
+				var templ_7745c5c3_Var4 = []any{"flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "km"), templ.KV("text-zinc-400 hover:text-white", lang != "km")}
 				templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var4...)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err

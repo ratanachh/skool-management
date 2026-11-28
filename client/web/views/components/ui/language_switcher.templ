@@ -12,7 +12,7 @@ templ LanguageSwitcher(lang string) {
 			href="/set-lang?lang=en"
 			hx-boost="false"
 			onclick="this.href='/set-lang?lang=en&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)"
-			class={ "flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "en"), templ.KV("text-zinc-400 hover:text-white", lang != "en") }
+			class={ "flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "en"), templ.KV("text-zinc-400 hover:text-white", lang != "en") }
 			title="English"
 		>
 			<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0" viewBox="0 0 512 512">
@@ -34,7 +34,7 @@ templ LanguageSwitcher(lang string) {
 			href="/set-lang?lang=km"
 			hx-boost="false"
 			onclick="this.href='/set-lang?lang=km&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)"
-			class={ "flex items-center gap-1.5 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "km"), templ.KV("text-zinc-400 hover:text-white", lang != "km") }
+			class={ "flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "km"), templ.KV("text-zinc-400 hover:text-white", lang != "km") }
 			title="ភាសាខ្មែរ"
 		>
 			<svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 shrink-0" viewBox="0 0 36 36">
