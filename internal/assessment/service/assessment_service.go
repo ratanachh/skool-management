@@ -434,10 +434,12 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if dto.EndDate != "" {
 		existing.EndDate = dto.EndDate
 	}
-	if dto.AcademicYearID != "" {
+	if dto.AcademicYearID != "" && dto.AcademicYearID != existing.AcademicYearID {
+		// A term belongs to its year: moving the exam to another year takes the term sent with it,
+		// or none, never the old year's term.
 		existing.AcademicYearID = dto.AcademicYearID
-	}
-	if dto.TermID != "" {
+		existing.TermID = dto.TermID
+	} else if dto.TermID != "" {
 		existing.TermID = dto.TermID
 	}
 	if dto.GradingScaleID != "" {

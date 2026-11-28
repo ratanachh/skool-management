@@ -7518,6 +7518,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin (CTO F-5)
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7558,6 +7562,10 @@ paths:
     put:
       consumes:
       - application/json
+      description: Updates the name, type, academic year, term, dates and grading
+        scale of the school's exam; empty fields are kept and status is ignored. Another
+        school's exam or an unknown id answers 404 with the same body. A grading_scale_id
+        that is not one of the school's scales answers 400 "grading scale not found".
       parameters:
       - description: Exam ID
         in: path
@@ -7577,6 +7585,18 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin (CTO F-5)
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7587,7 +7607,7 @@ paths:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Update exam status or schedule
+      summary: Update exam details
       tags:
       - exams
   /exams/{id}/classes/{classId}/report-cards:
@@ -7730,6 +7750,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: Adds a (class, subject) paper to the school's exam. Another school's
+        exam or an unknown id answers 404 with the same body and nothing is stored.
       parameters:
       - description: Exam ID
         in: path
@@ -7753,6 +7775,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin (CTO F-5)
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7764,6 +7794,50 @@ paths:
       security:
       - BearerAuth: []
       summary: Schedule exam paper for class and subject
+      tags:
+      - exams
+  /exams/{id}/schedules/{scheduleId}:
+    delete:
+      description: Removes one (class, subject) paper from the school's exam. Another
+        school's exam or schedule and unknown ids answer 404 with the same body and
+        nothing is removed. A paper that already has marks answers 409 and is kept.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Exam schedule ID
+        in: path
+        name: scheduleId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin (CTO F-5)
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam or schedule not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Marks already entered for this paper
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove a subject from an exam
       tags:
       - exams
   /exams/{id}/students/{studentId}/report-card:
@@ -7839,6 +7913,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin (CTO F-5)
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
