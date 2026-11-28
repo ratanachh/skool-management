@@ -18,7 +18,7 @@ import (
 // INC2-02 unit tests: GRADED-only marks (FU-W7-8), the grade precondition expected_submitted_at
 // (I2-C11 change 4) and the staff resubmission read-back (FU-W7-4 part 1).
 
-const inc202School = "tenant-inc2-02"
+const unitSchool = "tenant-submission-unit"
 
 var gradeOnlyKeys = []string{"marks_obtained", "feedback", "graded_at", "graded_by"}
 
@@ -28,7 +28,7 @@ func gradedLeftovers(status domain.SubmissionStatus) *domain.AssignmentSubmissio
 	marks := 17.0
 	gradedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	return &domain.AssignmentSubmission{
-		ID: "sub-1", SchoolID: inc202School, AssignmentID: "asg-1", StudentID: "std-1",
+		ID: "sub-1", SchoolID: unitSchool, AssignmentID: "asg-1", StudentID: "std-1",
 		SubmittedAt: time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC), SubmissionText: "my work",
 		Status: status, MarksObtained: &marks, MaxMarks: 20, Feedback: "Good", GradedBy: "stf-1", GradedAt: &gradedAt,
 	}
@@ -47,7 +47,7 @@ func jsonKeys(t *testing.T, v any) map[string]any {
 	return m
 }
 
-func TestINC202_SubmissionViewsShowMarksOnlyWhenGraded(t *testing.T) {
+func TestSubmissionViewsShowMarksOnlyWhenGraded(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		status    domain.SubmissionStatus
@@ -99,7 +99,7 @@ func (r gradeErrRepo) GradeSubmissionIfUnchanged(context.Context, string, string
 	return errGradeWrite
 }
 
-func TestINC202_GradeSubmissionPrecondition(t *testing.T) {
+func TestGradeSubmissionPrecondition(t *testing.T) {
 	t.Parallel()
 	submittedAt := time.Date(2026, 12, 2, 10, 0, 0, 123456000, time.UTC)
 	other := submittedAt.Add(time.Minute)
@@ -140,7 +140,7 @@ func TestINC202_GradeSubmissionPrecondition(t *testing.T) {
 			}
 			svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
 
-			got, err := svc.GradeSubmission(context.Background(), inc202School, tt.id, service.GradeSubmissionDTO{
+			got, err := svc.GradeSubmission(context.Background(), unitSchool, tt.id, service.GradeSubmissionDTO{
 				MarksObtained: tt.marks, Feedback: "ok", GradedBy: "stf-1", ExpectedSubmittedAt: tt.expected,
 			})
 			if !errors.Is(err, tt.wantErr) {
@@ -163,21 +163,21 @@ func TestINC202_GradeSubmissionPrecondition(t *testing.T) {
 	}
 }
 
-func TestINC202_StaffResubmissionReturnsStoredSubmission(t *testing.T) {
+func TestStaffResubmissionReturnsStoredSubmission(t *testing.T) {
 	t.Parallel()
 	repo := newMockAssessmentRepository()
 	repo.assignments["asg-1"] = &domain.Assignment{
-		ID: "asg-1", SchoolID: inc202School, ClassID: "cls-1", SubjectID: "sub-math", TeacherID: "stf-1",
+		ID: "asg-1", SchoolID: unitSchool, ClassID: "cls-1", SubjectID: "sub-math", TeacherID: "stf-1",
 		Title: "Fractions", DueDate: time.Now().Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished,
 	}
 	svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
 	ctx := context.Background()
 
-	first, err := svc.SubmitAssignment(ctx, inc202School, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	first, err := svc.SubmitAssignment(ctx, unitSchool, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
 	if err != nil {
 		t.Fatalf("first SubmitAssignment() = %v", err)
 	}
-	second, err := svc.SubmitAssignment(ctx, inc202School, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
+	second, err := svc.SubmitAssignment(ctx, unitSchool, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
 	if err != nil {
 		t.Fatalf("resubmission SubmitAssignment() = %v, want the stored submission", err)
 	}
@@ -186,8 +186,8 @@ func TestINC202_StaffResubmissionReturnsStoredSubmission(t *testing.T) {
 	}
 }
 
-// TestINC202_GradeHandler covers the grade route's 409 and the staff list's GRADED-only keys.
-func TestINC202_GradeHandler(t *testing.T) {
+// TestGradeHandler covers the grade route's 409 and the staff list's GRADED-only keys.
+func TestGradeHandler(t *testing.T) {
 	t.Parallel()
 	submittedAt := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	repo := newMockAssessmentRepository()
@@ -203,7 +203,7 @@ func TestINC202_GradeHandler(t *testing.T) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Tenant-ID", inc202School)
+		req.Header.Set("X-Tenant-ID", unitSchool)
 		resp, err := app.Test(req, 3000)
 		if err != nil {
 			t.Fatal(err)
