@@ -150,13 +150,13 @@ templ dashboardChildCard(lang string, currency string, card ChildCard) {
 			</section>
 		</div>
 		<nav class="flex flex-wrap items-center gap-2" aria-label={ card.Name }>
-			<a href={ childLink("/parent/attendance", card.ID) } class="px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-semibold transition-colors">
+			<a href={ childLink("/parent/attendance", card.ID) } class="inline-flex items-center min-h-11 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-semibold transition-colors">
 				{ i18n.T(lang, "parent.home.link.attendance") }
 			</a>
-			<a href={ childLink("/parent/progress", card.ID) } class="px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-semibold transition-colors">
+			<a href={ childLink("/parent/progress", card.ID) } class="inline-flex items-center min-h-11 px-3.5 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-xs font-semibold transition-colors">
 				{ i18n.T(lang, "parent.home.link.progress") }
 			</a>
-			<a href={ childLink("/parent/tuition", card.ID) } class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors">
+			<a href={ childLink("/parent/tuition", card.ID) } class="inline-flex items-center min-h-11 px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold transition-colors">
 				{ i18n.T(lang, "parent.home.link.tuition") }
 			</a>
 		</nav>

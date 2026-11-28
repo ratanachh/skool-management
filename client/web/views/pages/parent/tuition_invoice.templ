@@ -53,7 +53,7 @@ func lineDescription(line TuitionInvoiceLine) string {
 
 templ TuitionInvoice(props TuitionInvoiceProps) {
 	@layouts.ParentLayout(i18n.T(props.Lang, "nav.tuition"), "tuition", props.Lang, props.UserName, props.SchoolName) {
-		<a href={ templ.SafeURL(props.BackHref) } class="inline-flex items-center gap-1 text-sm text-blue-400 hover:text-blue-300 font-semibold" data-testid="tuition-back-link">
+		<a href={ templ.SafeURL(props.BackHref) } class="inline-flex items-center min-h-11 gap-1 text-sm text-blue-400 hover:text-blue-300 font-semibold" data-testid="tuition-back-link">
 			{ i18n.T(props.Lang, "parent.tuition.backLink") }
 		</a>
 		if props.Failed || props.Invoice == nil {

@@ -304,3 +304,61 @@ func TestParentAttendance_UnknownStatusAndExcuseFallback(t *testing.T) {
 	}
 	assertContains(t, body, "Other", "Severe flooding")
 }
+
+// sectionAfter returns the markup from marker up to the next closing tag end, for checking one block.
+func sectionAfter(t *testing.T, body string, marker string, end string) string {
+	t.Helper()
+	start := strings.Index(body, marker)
+	if start < 0 {
+		t.Fatalf("missing %s", marker)
+	}
+	rest := body[start:]
+	if stop := strings.Index(rest, end); stop >= 0 {
+		return rest[:stop]
+	}
+	return rest
+}
+
+// On a phone the records are stacked cards with the same data and order as the desktop table
+// (S-PA-ATT-PHONE), so the page never scrolls sideways.
+func TestParentAttendance_PhoneCardsShowTheSameRecordsAsTheTable(t *testing.T) {
+	app := parentApp(t, parentAttendanceGateway())
+
+	status, body := getAs(t, app, "parent", "/parent/attendance")
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	cards := sectionAfter(t, body, `data-testid="attendance-cards"`, `</ul>`)
+	if !strings.Contains(body, `class="md:hidden space-y-3" data-testid="attendance-cards"`) {
+		t.Errorf("cards must show only below md")
+	}
+	if !strings.Contains(body, `class="hidden md:block`) {
+		t.Errorf("the table must show only from md up")
+	}
+	if cardCount, rowCount := strings.Count(cards, `data-testid="attendance-card"`), strings.Count(body, `data-testid="attendance-row"`); cardCount != rowCount || cardCount != 4 {
+		t.Errorf("expected 4 cards matching 4 table rows, got %d cards and %d rows", cardCount, rowCount)
+	}
+	assertContains(t, cards, "Wednesday", "Fever reported by phone", "Family wedding", "bg-rose-500/10", "bg-emerald-500/10")
+	last := -1
+	for _, date := range []string{"2026-11-18", "2026-11-10", "2026-11-05", "2026-11-02"} {
+		i := strings.Index(cards, date)
+		if i <= last {
+			t.Fatalf("cards are not in table order at %s", date)
+		}
+		last = i
+	}
+}
+
+// The phone child selector and its button are 44 px tap targets (ui-spec I2-1.1).
+func TestParentAttendance_PhoneChildSelectorIsATouchTarget(t *testing.T) {
+	app := parentApp(t, parentAttendanceGateway())
+
+	_, body := getAs(t, app, "parent", "/parent/attendance")
+	selector := sectionAfter(t, body, `data-testid="child-selector"`, `</nav>`)
+	if n := strings.Count(selector, "min-h-11"); n != 4 {
+		t.Errorf("expected the two chips, the select and the button to be 44px high, got %d", n)
+	}
+	if !strings.Contains(selector, "text-base text-white") {
+		t.Errorf("the select needs a 16px font so iOS does not zoom")
+	}
+}

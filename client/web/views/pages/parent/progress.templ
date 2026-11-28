@@ -197,7 +197,7 @@ templ progressChildSelector(props ProgressProps) {
 		for _, child := range props.Children {
 			<a
 				href={ progressLink(child.ID, "") }
-				class={ "px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors",
+				class={ "inline-flex items-center min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors",
 					templ.KV("bg-blue-600 text-white", child.ID == props.ChildID),
 					templ.KV("bg-zinc-800 hover:bg-zinc-700 text-zinc-300", child.ID != props.ChildID) }
 				if child.ID == props.ChildID {
@@ -271,7 +271,7 @@ templ progressExams(props ProgressProps) {
 
 templ progressSelectedExam(props ProgressProps) {
 	<section class="space-y-4" data-testid="exam-panel" aria-label={ i18n.T(props.Lang, "parent.progress.results.title") }>
-		<a href={ progressLink(props.ChildID, "") } class="lg:hidden inline-flex items-center gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300">
+		<a href={ progressLink(props.ChildID, "") } class="lg:hidden inline-flex items-center min-h-11 gap-1 text-xs font-semibold text-blue-400 hover:text-blue-300">
 			<span aria-hidden="true">←</span>
 			<span>{ i18n.T(props.Lang, "parent.progress.backToExams") }</span>
 		</a>
@@ -302,7 +302,32 @@ templ progressResults(props ProgressProps) {
 				@ui.ListEmpty(props.Lang, "parent.progress.results.empty", nil)
 			</div>
 		} else {
-			<div class="overflow-x-auto">
+			// Below md each result is a subject card with the same data, so a phone never scrolls
+			// sideways (S-PA-PROGRESS-PHONE).
+			<ul class="md:hidden divide-y divide-white/5" data-testid="result-cards">
+				for _, r := range props.Selected.Results {
+					<li class="px-4 py-3 text-sm text-zinc-300" data-testid="result-card">
+						<p class="font-semibold text-white break-words">{ ui.SubjectName(props.Lang, r.Subject) }</p>
+						<p class="mt-1 flex items-center justify-between gap-3">
+							<span class="whitespace-nowrap">
+								if r.Absent {
+									@ui.Badge(i18n.T(props.Lang, "parent.progress.results.absent"), "warning")
+								} else {
+									{ r.Marks } / { r.MaxMarks }
+								}
+							</span>
+							<span class="font-bold text-white">
+								<span class="sr-only">{ i18n.T(props.Lang, "parent.progress.results.grade") }: </span>
+								{ progressDash(r.Grade) }
+							</span>
+						</p>
+						if r.Remark != "" {
+							<p class="mt-1 text-xs text-zinc-400 break-words">{ r.Remark }</p>
+						}
+					</li>
+				}
+			</ul>
+			<div class="hidden md:block overflow-x-auto">
 				<table class="w-full text-left text-sm text-zinc-300" data-testid="results-table">
 					<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
 						<tr>
@@ -339,23 +364,23 @@ templ progressReportCard(props ProgressProps) {
 		if props.Selected.ReportFailed || props.Selected.Report == nil {
 			@ui.ListError(props.Lang, string(progressLink(props.ChildID, props.ExamID)))
 		} else {
-			<dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm" data-testid="report-card">
-				<div>
+			<dl class="grid grid-cols-1 sm:grid-cols-4 gap-3 sm:gap-4 text-sm" data-testid="report-card">
+				<div class="flex items-baseline justify-between gap-3 sm:block">
 					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.total") }</dt>
-					<dd class="mt-1 font-bold text-white">{ props.Selected.Report.Total } / { props.Selected.Report.MaxTotal }</dd>
+					<dd class="sm:mt-1 font-bold text-white text-right sm:text-left">{ props.Selected.Report.Total } / { props.Selected.Report.MaxTotal }</dd>
 				</div>
-				<div>
+				<div class="flex items-baseline justify-between gap-3 sm:block">
 					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.percentage") }</dt>
-					<dd class="mt-1 font-bold text-white">{ props.Selected.Report.Percentage }%</dd>
+					<dd class="sm:mt-1 font-bold text-white text-right sm:text-left">{ props.Selected.Report.Percentage }%</dd>
 				</div>
-				<div>
+				<div class="flex items-baseline justify-between gap-3 sm:block">
 					<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.grade") }</dt>
-					<dd class="mt-1 font-bold text-white">{ progressDash(props.Selected.Report.Grade) }</dd>
+					<dd class="sm:mt-1 font-bold text-white text-right sm:text-left">{ progressDash(props.Selected.Report.Grade) }</dd>
 				</div>
 				if props.Selected.Report.Rank != "" {
-					<div>
+					<div class="flex items-baseline justify-between gap-3 sm:block">
 						<dt class="text-xs text-zinc-500">{ i18n.T(props.Lang, "parent.progress.reportCard.rank") }</dt>
-						<dd class="mt-1 font-bold text-white">
+						<dd class="sm:mt-1 font-bold text-white text-right sm:text-left">
 							{ progressRank(props.Selected.Report) }
 						</dd>
 					</div>
