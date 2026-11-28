@@ -1,8 +1,8 @@
 package assessment_test
 
-// INC2-01 AC14: every case of the ADR-004 security test list (docs/arch/adr/004-teacher-scope.md,
-// "Security test list") is a named integration test below, TestADR004Case<NN>_... Case 7
-// (publish) belongs to INC2-03. The stack is in teacher_scope_stack_test.go.
+// Every case of the ADR-004 security test list (docs/arch/adr/004-teacher-scope.md, "Security test
+// list") is an integration test below, named by its behaviour; the comment above each test gives
+// its case number ("ADR-004 security case N"). Case 7 (publish) belongs to INC2-03. The stack is in teacher_scope_stack_test.go.
 
 import (
 	"context"
@@ -43,9 +43,9 @@ func (st *tsStack) resultRows(t *testing.T, student string) int {
 	return st.countRows(t, `SELECT COUNT(*) FROM exam_results WHERE school_id = $1 AND student_id = $2`, tsSchoolA, student)
 }
 
-// Case 1: a teacher mapped to C1/S1/M1 records C1/S1 attendance; the stored recorder is their own
+// ADR-004 security case 1: a teacher mapped to C1/S1/M1 records C1/S1 attendance; the stored recorder is their own
 // staff ID even when the body names another teacher (AC4, AC5).
-func TestADR004Case01_AttendanceInScopeRecordsCallerAsTaker(t *testing.T) {
+func TestAttendanceInScopeRecordsCallerAsTaker(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -72,9 +72,9 @@ func TestADR004Case01_AttendanceInScopeRecordsCallerAsTaker(t *testing.T) {
 	}
 }
 
-// Case 2: the same teacher on another section of their class: 403 and nothing written. Naming
+// ADR-004 security case 2: the same teacher on another section of their class: 403 and nothing written. Naming
 // their own section but listing a pupil of the other section is 400, also with nothing written.
-func TestADR004Case02_AnotherSectionOfOwnClassIsForbidden(t *testing.T) {
+func TestAnotherSectionOfOwnClassIsForbidden(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -92,9 +92,9 @@ func TestADR004Case02_AnotherSectionOfOwnClassIsForbidden(t *testing.T) {
 	}
 }
 
-// Case 3: another class is 403; PERIOD with a subject the teacher does not teach in their own
+// ADR-004 security case 3: another class is 403; PERIOD with a subject the teacher does not teach in their own
 // section is 403.
-func TestADR004Case03_AnotherClassAndUntaughtPeriodSubjectAreForbidden(t *testing.T) {
+func TestAnotherClassAndUntaughtPeriodSubjectAreForbidden(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -109,9 +109,9 @@ func TestADR004Case03_AnotherClassAndUntaughtPeriodSubjectAreForbidden(t *testin
 	}
 }
 
-// Case 4: a head teacher with no subject in the section: DAILY 200, PERIOD for any subject 403,
+// ADR-004 security case 4: a head teacher with no subject in the section: DAILY 200, PERIOD for any subject 403,
 // marks 403.
-func TestADR004Case04_HeadTeacherWithoutSubject(t *testing.T) {
+func TestHeadTeacherWithoutSubjectTakesDailyAttendanceOnly(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -128,9 +128,9 @@ func TestADR004Case04_HeadTeacherWithoutSubject(t *testing.T) {
 	}
 }
 
-// Case 5: marks for M1 for pupils of S1 succeed; one row for a pupil of S2 (the mapping is
+// ADR-004 security case 5: marks for M1 for pupils of S1 succeed; one row for a pupil of S2 (the mapping is
 // section-only) rejects the whole request and writes no row of it (AC6).
-func TestADR004Case05_MarksheetRejectsWholeRequestForPupilOfOtherSection(t *testing.T) {
+func TestMarksheetRejectsWholeRequestForPupilOfOtherSection(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	path := "/api/v1/exams/" + st.examID + "/marksheet"
@@ -154,8 +154,8 @@ func TestADR004Case05_MarksheetRejectsWholeRequestForPupilOfOtherSection(t *test
 	expect(t, "pupil of another class", status, body, http.StatusBadRequest)
 }
 
-// Case 6: marks for a schedule of a subject the teacher does not teach: 403.
-func TestADR004Case06_MarksheetForUntaughtSubjectIsForbidden(t *testing.T) {
+// ADR-004 security case 6: marks for a schedule of a subject the teacher does not teach: 403.
+func TestMarksheetForUntaughtSubjectIsForbidden(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -166,10 +166,10 @@ func TestADR004Case06_MarksheetForUntaughtSubjectIsForbidden(t *testing.T) {
 	}
 }
 
-// Case 8: homework of C1/S1/M1 lists and grades; C1/S2/M1 and C2 are out of scope (single-record
+// ADR-004 security case 8: homework of C1/S1/M1 lists and grades; C1/S2/M1 and C2 are out of scope (single-record
 // read 404, write 403, AC7). A class-wide assignment shows only the teacher's sections' pupils.
 // The grader is the caller, whatever the body says (AC13).
-func TestADR004Case08_HomeworkListAndGrade(t *testing.T) {
+func TestTeacherHomeworkListAndGradeAreScoped(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	grade := map[string]any{"marks_obtained": 15, "feedback": "ok", "graded_by": tsStaff2}
@@ -234,9 +234,9 @@ func TestADR004Case08_HomeworkListAndGrade(t *testing.T) {
 	}
 }
 
-// Case 9: dashboard and timetable: own staff ID 200, another teacher's 403, /me the caller's
+// ADR-004 security case 9: dashboard and timetable: own staff ID 200, another teacher's 403, /me the caller's
 // own data (AC8, AC12).
-func TestADR004Case09_DashboardAndTimetableSelfCheck(t *testing.T) {
+func TestTeacherDashboardAndTimetableAreSelfOnly(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	app := st.academicApp
 
@@ -281,7 +281,7 @@ func TestADR004Case09_DashboardAndTimetableSelfCheck(t *testing.T) {
 }
 
 // AC12: /academic/teachers/me/scope lists the caller's (class, section) entries with names.
-func TestINC201AC12_MyScopeListsOwnClassesOnly(t *testing.T) {
+func TestMyScopeListsOwnClassesOnly(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	app := st.academicApp
 	type entry struct {
@@ -331,9 +331,9 @@ func TestINC201AC12_MyScopeListsOwnClassesOnly(t *testing.T) {
 	expect(t, "school admin", status, body, http.StatusForbidden)
 }
 
-// Case 10: SCHOOL_ADMIN bypasses the scope everywhere above, but another school's exam or class
+// ADR-004 security case 10: SCHOOL_ADMIN bypasses the scope everywhere above, but another school's exam or class
 // is 404 (AC9).
-func TestADR004Case10_SchoolAdminBypassesScopeButNotTenant(t *testing.T) {
+func TestSchoolAdminBypassesScopeButNotTenant(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	admin := func(method string, path string, body any) (int, []byte) {
@@ -362,9 +362,9 @@ func TestADR004Case10_SchoolAdminBypassesScopeButNotTenant(t *testing.T) {
 	}
 }
 
-// Case 11: a school B teacher on school A IDs gets 404 for records and 403 for a class they hold
+// ADR-004 security case 11: a school B teacher on school A IDs gets 404 for records and 403 for a class they hold
 // nothing in; the internal route for a school A user asked for school B returns no grants.
-func TestADR004Case11_CrossTenant(t *testing.T) {
+func TestTeacherOfAnotherSchoolGetsNothing(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	teacherB := func(method string, path string, body any) (int, []byte) {
@@ -400,8 +400,8 @@ func TestADR004Case11_CrossTenant(t *testing.T) {
 	}
 }
 
-// Case 12: after the mapping is removed, the teacher's next request is 403 (no cache, AC10).
-func TestADR004Case12_UnassignmentAppliesToNextRequest(t *testing.T) {
+// ADR-004 security case 12: after the mapping is removed, the teacher's next request is 403 (no cache, AC10).
+func TestUnassignmentAppliesToNextRequest(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -412,8 +412,8 @@ func TestADR004Case12_UnassignmentAppliesToNextRequest(t *testing.T) {
 	expect(t, "next request after unassignment", status, body, http.StatusForbidden)
 }
 
-// Case 13: a timetable slot of a past academic year grants nothing; one of the current year does.
-func TestADR004Case13_PastYearTimetableSlotGrantsNothing(t *testing.T) {
+// ADR-004 security case 13: a timetable slot of a past academic year grants nothing; one of the current year does.
+func TestPastYearTimetableSlotGrantsNothing(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
@@ -428,10 +428,10 @@ func TestADR004Case13_PastYearTimetableSlotGrantsNothing(t *testing.T) {
 	}
 }
 
-// Case 14: when the scope cannot be resolved (academic-service down, slower than 3 s, a 500,
+// ADR-004 security case 14: when the scope cannot be resolved (academic-service down, slower than 3 s, a 500,
 // invalid JSON; member-service down) every teacher read and write is 503 and writes nothing;
 // school admin requests still succeed (AC10).
-func TestADR004Case14_FailsClosedWhenScopeUnavailable(t *testing.T) {
+func TestTeacherWritesFailClosedWhenScopeUnavailable(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	slow := failingServer(t, func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -505,10 +505,10 @@ func TestADR004Case14_FailsClosedWhenScopeUnavailable(t *testing.T) {
 	expect(t, "admin dashboard with member down", status, body, http.StatusOK)
 }
 
-// Case 15: the internal routes reject a request without a valid service token (401). That the
-// gateway does not route them is TestADR004Case15_InternalTeacherScopeRoutesAreNotRouted in
+// ADR-004 security case 15: the internal routes reject a request without a valid service token (401). That the
+// gateway does not route them is TestInternalTeacherScopeRoutesAreNotRouted in
 // internal/gateway/handler.
-func TestADR004Case15_InternalRoutesNeedServiceToken(t *testing.T) {
+func TestInternalTeacherScopeRoutesNeedServiceToken(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	for _, url := range []string{
 		st.academicURL + "/api/v1/internal/teachers/by-user/" + tsUserA + "/assignments",
@@ -530,9 +530,9 @@ func TestADR004Case15_InternalRoutesNeedServiceToken(t *testing.T) {
 	}
 }
 
-// Case 16: PARENT and STUDENT tokens on every route of this story are 403; a TEACHER whose user
+// ADR-004 security case 16: PARENT and STUDENT tokens on every route of this story are 403; a TEACHER whose user
 // has no staff row is 403 on writes and self routes, and sees empty lists.
-func TestADR004Case16_ParentStudentAndStafflessTeacherAreForbidden(t *testing.T) {
+func TestParentStudentAndStafflessTeacherAreForbidden(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	assessmentRoutes := []struct {
@@ -601,7 +601,7 @@ func TestADR004Case16_ParentStudentAndStafflessTeacherAreForbidden(t *testing.T)
 
 // AC13: assignment create, update and delete by a TEACHER are checked against the scope; the
 // creator is the caller, whatever the body says.
-func TestINC201AC13_AssignmentWritesAreScoped(t *testing.T) {
+func TestAssignmentWritesAreScoped(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	teacherA := func(method string, path string, body any) (int, []byte) {

@@ -12,11 +12,11 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 )
 
-// TestADR004Case15_InternalTeacherScopeRoutesAreNotRouted: the teacher-scope internal routes
+// ADR-004 security case 15: TestInternalTeacherScopeRoutesAreNotRouted: the teacher-scope internal routes
 // (academic's teacher grants, member's staff by user) are service-to-service only. The gateway has
 // no route for them, so a request from outside is 404 and never reaches a service (INC2-01 AC1,
 // ADR-004 security test 15). The 401 without a service token is tested in internal/assessment.
-func TestADR004Case15_InternalTeacherScopeRoutesAreNotRouted(t *testing.T) {
+func TestInternalTeacherScopeRoutesAreNotRouted(t *testing.T) {
 	var hits atomic.Int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
