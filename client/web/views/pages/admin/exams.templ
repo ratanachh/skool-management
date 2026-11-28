@@ -1,6 +1,9 @@
 package admin
 
 import (
+	"fmt"
+	"strconv"
+
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
@@ -170,7 +173,7 @@ templ examForm(lang string, prefix string, action string, values ExamFormValues,
 		<div id={ "exam-" + prefix + "-error" } aria-live="polite"></div>
 		<div>
 			<label for={ "exam-" + prefix + "-name" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.name") }</label>
-			<input id={ "exam-" + prefix + "-name" } type="text" name="name" value={ values.Name } required maxlength="200" class={ inputClass + " min-h-[44px]" }/>
+			<input id={ "exam-" + prefix + "-name" } type="text" name="name" value={ values.Name } required maxlength={ strconv.Itoa(domain.ExamNameMaxLength) } class={ inputClass + " min-h-[44px]" }/>
 		</div>
 		<div>
 			<label for={ "exam-" + prefix + "-type" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.type") }</label>
@@ -351,6 +354,9 @@ templ scheduleList(lang string, data ExamDetailData) {
 				<th scope="col" class="py-2 pr-4">{ i18n.T(lang, "admin.exams.schedule.subject") }</th>
 				<th scope="col" class="py-2 pr-4">{ i18n.T(lang, "admin.exams.schedule.date") }</th>
 				<th scope="col" class="py-2 text-right">{ i18n.T(lang, "admin.exams.schedule.maxMarks") }</th>
+				if !data.ReadOnly() {
+					<th scope="col" class="py-2 pl-2 w-12"><span class="sr-only">{ i18n.T(lang, "admin.exams.schedule.actions") }</span></th>
+				}
 			</tr>
 		</thead>
 		<tbody>
@@ -360,18 +366,39 @@ templ scheduleList(lang string, data ExamDetailData) {
 					<td class="py-2.5 pr-4 text-zinc-300">{ data.ScheduleSubjectName(schedule) }</td>
 					<td class="py-2.5 pr-4 text-zinc-300 whitespace-nowrap">{ ExamDate(lang, schedule.ExamDate) }</td>
 					<td class="py-2.5 text-zinc-300 text-right tabular-nums">{ FormatMarks(schedule.MaxMarks) }</td>
+					if !data.ReadOnly() {
+						<td class="py-1 pl-2 text-right">
+							@removeScheduleButton(lang, data, schedule)
+						</td>
+					}
 				</tr>
 			}
 		</tbody>
 	</table>
 	<ul class="md:hidden space-y-2" role="list" aria-label={ i18n.T(lang, "admin.exams.schedule.listLabel") }>
 		for _, schedule := range data.Schedules {
-			<li class="rounded-xl border border-white/5 bg-zinc-900/40 p-3">
-				<p class="text-sm font-medium text-white">{ data.ScheduleSubjectName(schedule) } · { data.ScheduleClassName(schedule) }</p>
-				<p class="text-sm text-zinc-400">{ ExamDate(lang, schedule.ExamDate) } · <span class="tabular-nums">{ FormatMarks(schedule.MaxMarks) }</span> { i18n.T(lang, "admin.exams.schedule.maxMarks") }</p>
+			<li class="rounded-xl border border-white/5 bg-zinc-900/40 p-3 flex items-start gap-2">
+				<div class="flex-1 min-w-0">
+					<p class="text-sm font-medium text-white">{ data.ScheduleSubjectName(schedule) } · { data.ScheduleClassName(schedule) }</p>
+					<p class="text-sm text-zinc-400">{ ExamDate(lang, schedule.ExamDate) } · <span class="tabular-nums">{ FormatMarks(schedule.MaxMarks) }</span> { i18n.T(lang, "admin.exams.schedule.maxMarks") }</p>
+				</div>
+				if !data.ReadOnly() {
+					@removeScheduleButton(lang, data, schedule)
+				}
 			</li>
 		}
 	</ul>
+}
+
+// removeScheduleButton is the per-row remove control (ui-spec S-AD-EXAMS Subjects card): an icon
+// button named "Remove {subject} for {class}" that posts a one-time token and swaps the card.
+templ removeScheduleButton(lang string, data ExamDetailData, schedule domain.ExamSchedule) {
+	<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove" } hx-target="#exam-subjects-card" hx-swap="outerHTML" hx-confirm={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.removeConfirm"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule)) } hx-disabled-elt="find button" class="inline-flex">
+		<input type="hidden" name="form_token" value={ data.RemoveToken }/>
+		<button type="submit" data-testid="schedule-remove" aria-label={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.remove"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule)) } class="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60">
+			<svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.87 12.14A2 2 0 0116.14 21H7.86a2 2 0 01-1.99-1.86L5 7m5 4v6m4-6v6M4 7h16M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"></path></svg>
+		</button>
+	</form>
 }
 
 templ addScheduleForm(lang string, data ExamDetailData) {

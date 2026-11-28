@@ -140,6 +140,9 @@ func (g *fakeExamGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if req.Name != "" {
 				exam.Name = req.Name
 			}
+			if req.AcademicYearID != "" {
+				exam.AcademicYearID, exam.TermID = req.AcademicYearID, req.TermID
+			}
 			if req.GradingScaleID != "" {
 				exam.GradingScaleID = req.GradingScaleID
 			}
@@ -160,6 +163,24 @@ func (g *fakeExamGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s := domain.ExamSchedule{ID: "sc-new", ExamID: exam.ID, ClassID: req.ClassID, SubjectID: req.SubjectID, ExamDate: req.ExamDate, MaxMarks: req.MaxMarks}
 			g.schedules[exam.ID] = append(g.schedules[exam.ID], s)
 			send(http.StatusCreated, s)
+		case len(rest) == 3 && rest[1] == "schedules" && r.Method == http.MethodDelete:
+			kept := g.schedules[exam.ID][:0:0]
+			found := false
+			for _, s := range g.schedules[exam.ID] {
+				if s.ID == rest[2] {
+					found = true
+					continue
+				}
+				kept = append(kept, s)
+			}
+			if !found {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "exam schedule not found"})
+				return
+			}
+			g.schedules[exam.ID] = kept
+			send(http.StatusOK, map[string]string{"id": rest[2]})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -350,7 +371,8 @@ func TestExamCreateRejectsInvalidForm(t *testing.T) {
 		change func(url.Values)
 		want   string
 	}{
-		{"no name", func(v url.Values) { v.Set("name", " ") }, "Enter the exam name."},
+		{"no name", func(v url.Values) { v.Set("name", " ") }, "Enter the exam name, up to 150 characters."},
+		{"name longer than the database column", func(v url.Values) { v.Set("name", strings.Repeat("ក", 151)) }, "Enter the exam name, up to 150 characters."},
 		{"unknown type", func(v url.Values) { v.Set("exam_type", "ORAL") }, "Choose the exam type."},
 		{"unknown year", func(v url.Values) { v.Set("academic_year_id", "yr-99") }, "Choose an academic year."},
 		{"term of another year", func(v url.Values) { v.Set("term_id", "tm-old") }, "Choose a term of this academic year."},
@@ -473,7 +495,7 @@ func TestExamAddScheduleDuplicateShowsFieldErrorAndKeepsValues(t *testing.T) {
 	assertNotContains(t, body, "A record with these details already exists", "Subject added")
 
 	// The re-rendered card has a fresh token, so the admin can correct and retry.
-	match := formTokenRe.FindStringSubmatch(body)
+	match := formTokenRe.FindStringSubmatch(body[strings.Index(body, `hx-post="/admin/exams/ex-mid/schedules"`):])
 	if match == nil || match[1] == token {
 		t.Fatal("no fresh token after the duplicate")
 	}

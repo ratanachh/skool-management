@@ -46,6 +46,10 @@ func TestExamSetupClientCallsGatewayContract(t *testing.T) {
 				return
 			}
 			send(http.StatusCreated, domain.ExamSchedule{ID: "sc-2"})
+		case "DELETE /api/v1/exams/ex-1/schedules/sc-1":
+			send(http.StatusOK, map[string]string{"id": "sc-1"})
+		case "DELETE /api/v1/exams/ex-1/schedules/sc-marked":
+			send(http.StatusConflict, nil)
 		case "GET /api/v1/exams/grading-scales":
 			send(http.StatusOK, []domain.GradingScale{{ID: "gs-1", Name: "A-F"}})
 		case "POST /api/v1/exams/grading-scales":
@@ -89,6 +93,15 @@ func TestExamSetupClientCallsGatewayContract(t *testing.T) {
 	var apiErr *client.APIError
 	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict {
 		t.Fatalf("duplicate schedule error = %v, want a 409 APIError", err)
+	}
+	if err := gc.DeleteExamSchedule(ctx, "tok", "ex-1", "sc-1"); err != nil {
+		t.Fatalf("DeleteExamSchedule: %v", err)
+	}
+	if err := gc.DeleteExamSchedule(ctx, "tok", "ex-1", "sc-marked"); !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict {
+		t.Fatalf("delete of a paper with marks = %v, want a 409 APIError", err)
+	}
+	if err := gc.DeleteExamSchedule(ctx, "tok", "ex-1", "missing"); !client.IsNotFound(err) {
+		t.Fatalf("delete of an unknown paper = %v, want not found", err)
 	}
 	if scales, err := gc.ListGradingScales(ctx, "tok"); err != nil || len(scales) != 1 {
 		t.Fatalf("ListGradingScales: %v %v", scales, err)

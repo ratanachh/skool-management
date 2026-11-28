@@ -20,6 +20,7 @@ func TestExamWritesAreNotFoundForEveryNonAdminRole(t *testing.T) {
 		{"/admin/exams/ex-mid/schedules", url.Values{"class_id": {"cls-7"}, "subject_id": {"sub-kh"}, "exam_date": {"2026-12-03"}, "max_marks": {"50"}}},
 		{"/admin/exams/ex-mid/grading-scale", url.Values{"grading_scale_id": {"gs-1"}}},
 		{"/admin/exams/ex-mid/grading-scale/standard", url.Values{}},
+		{"/admin/exams/ex-mid/schedules/sc-1/remove", url.Values{}},
 	}
 	for _, role := range []string{"teacher", "parent", "student"} {
 		for _, w := range writes {

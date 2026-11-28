@@ -9,6 +9,9 @@ const (
 	ExamStatusPublished = "PUBLISHED"
 )
 
+// ExamNameMaxLength is the longest exam name the assessment service stores (exams.name VARCHAR(150)).
+const ExamNameMaxLength = 150
+
 // ExamTypes are the exam types the backend accepts, in the order the form offers them.
 var ExamTypes = []string{"MID_TERM", "FINAL", "QUIZ", "UNIT_TEST"}
 

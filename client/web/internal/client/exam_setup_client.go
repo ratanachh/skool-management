@@ -78,6 +78,12 @@ func (c *GatewayClient) CreateExamSchedule(ctx context.Context, token string, ex
 	return &schedule, nil
 }
 
+// DeleteExamSchedule removes one paper via DELETE /api/v1/exams/:id/schedules/:scheduleId. Another
+// school's or an unknown paper is a 404; a paper with marks is a 409.
+func (c *GatewayClient) DeleteExamSchedule(ctx context.Context, token string, examID string, scheduleID string) error {
+	return c.callJSON(ctx, token, http.MethodDelete, "/api/v1/exams/"+url.PathEscape(examID)+"/schedules/"+url.PathEscape(scheduleID), nil, nil, nil)
+}
+
 // ListGradingScales returns the school's grading scales via GET /api/v1/exams/grading-scales.
 func (c *GatewayClient) ListGradingScales(ctx context.Context, token string) ([]domain.GradingScale, error) {
 	var scales []domain.GradingScale

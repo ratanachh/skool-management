@@ -27,6 +27,7 @@ const (
 	examNewForm      = "exam.new"
 	examEditForm     = "exam.edit"
 	examScheduleForm = "exam.schedule"
+	examRemoveForm   = "exam.schedule.remove"
 	examScaleForm    = "exam.scale"
 
 	examsPath = "/admin/exams"
@@ -224,6 +225,70 @@ func (h *PageHandler) AdminUpdateExam(c *fiber.Ctx) error {
 		return fail(examSaveError(lang, "update exam", err))
 	}
 	return redirectAfterSave(c, examsPath+"/"+examID+"?notice=saved")
+}
+
+// AdminRemoveExamSchedule removes one (class, subject) paper from an exam.
+// @Summary      Remove exam subject
+// @Description  Removes one schedule of a scheduled exam and re-renders the subjects card; a paper that already has marks is kept and the card says why
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id         path     string true "Exam ID"
+// @Param        scheduleId path     string true "Exam schedule ID"
+// @Param        form_token formData string true "One-time form token"
+// @Success      200 {string} string "Subjects card"
+// @Success      303 {string} string "Redirect to the exam"
+// @Failure      404 {string} string "Not-found page"
+// @Router       /admin/exams/{id}/schedules/{scheduleId}/remove [post]
+func (h *PageHandler) AdminRemoveExamSchedule(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	req := h.loadAdmin(ctx, c)
+	lang := req.page.Lang
+	examID := c.Params("id")
+	scheduleID := c.Params("scheduleId")
+	data, err := h.loadExamDetail(ctx, c, req, examID)
+	if err != nil {
+		return h.adminDetailError(c, req, "exams", err)
+	}
+
+	switch {
+	case !formtoken.Consume(userTokenKey(c), examRemoveForm, examID, c.FormValue("form_token")):
+		data.ScheduleError = i18n.T(lang, "admin.exams.formExpired")
+	case data.ReadOnly():
+		// The card hides the remove buttons; a stale page still posting gets the read-only state back.
+	default:
+		if err := h.client.DeleteExamSchedule(ctx, req.token, examID, scheduleID); err != nil {
+			var apiErr *client.APIError
+			switch {
+			case errors.As(err, &apiErr) && apiErr.Status == http.StatusConflict:
+				data.ScheduleError = i18n.T(lang, "admin.exams.schedule.hasMarks")
+			case errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound:
+				// Already gone (another tab): the fresh list below shows that.
+			default:
+				data.ScheduleError = examSaveError(lang, "remove exam schedule", err)
+			}
+			break
+		}
+		if c.Get("HX-Request") != "true" {
+			return c.Redirect(examsPath+"/"+examID, fiber.StatusSeeOther)
+		}
+		data.ScheduleToast = i18n.T(lang, "admin.exams.schedule.removed")
+	}
+	if data.ScheduleError == "" {
+		if schedules, err := h.client.ListExamSchedules(ctx, req.token, examID); err == nil {
+			data.Schedules = schedules
+		} else {
+			logIfFailed("exam schedules", err)
+			data.SchedulesError = true
+		}
+	}
+
+	if c.Get("HX-Request") != "true" {
+		return Render(c, admin.ExamDetail(req.page, data))
+	}
+	return Render(c, admin.ExamSubjectsCard(lang, data))
 }
 
 // AdminAddExamSchedule adds one whole-class (class, subject) paper to an exam.
@@ -453,6 +518,7 @@ func (h *PageHandler) loadExamDetail(ctx context.Context, c *fiber.Ctx, req admi
 
 	if !data.ReadOnly() {
 		data.ScheduleToken = formtoken.Issue(userKey, examScheduleForm, examID)
+		data.RemoveToken = formtoken.Issue(userKey, examRemoveForm, examID)
 		data.ScaleToken = formtoken.Issue(userKey, examScaleForm, examID)
 	}
 	return data, nil
@@ -527,7 +593,7 @@ func parseExamForm(c *fiber.Ctx, lang string, years []admin.ExamYearOption) (dom
 		StartDate:      strings.TrimSpace(c.FormValue("start_date")),
 		EndDate:        strings.TrimSpace(c.FormValue("end_date")),
 	}
-	if body.Name == "" || len([]rune(body.Name)) > 200 {
+	if body.Name == "" || len([]rune(body.Name)) > domain.ExamNameMaxLength {
 		return body, i18n.T(lang, "admin.exams.invalid.name")
 	}
 	if !slices.Contains(domain.ExamTypes, body.ExamType) {

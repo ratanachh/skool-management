@@ -94,6 +94,7 @@ type ExamDetailData struct {
 	DuplicateError bool
 	ScheduleToast  string
 	ScheduleToken  string
+	RemoveToken    string
 
 	Toast string
 }
