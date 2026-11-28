@@ -99,7 +99,7 @@ func TestConfigValidation(t *testing.T) {
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service")},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service")},
 			},
 			expectError: false,
 		},
@@ -181,13 +181,28 @@ func TestConfigValidation(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name:        "academic-service serves assessment-service and calls no one, so needs only that public key",
+			name:        "academic-service without its own service-token key is invalid (it calls member-service, ADR-004)",
 			serviceName: "academic-service",
 			cfg: config.Config{
 				AppEnv: "development", Port: 8000,
 				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
 				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("assessment-service")},
+			},
+			expectError: true,
+		},
+		{
+			name:        "academic-service serves assessment-service and calls member-service, so needs that public key and its own key",
+			serviceName: "academic-service",
+			cfg: config.Config{
+				AppEnv: "development", Port: 8000,
+				Database: config.DatabaseConfig{URL: "postgres://user:pass@localhost:5432/db"},
+				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{
+					GatewayIdentityPublicKey: servicetokentest.PublicKey,
+					ServiceTokenPublicKeys:   servicetokentest.ServicePublicKeys("assessment-service"),
+					ServiceTokenKey:          servicetokentest.ServiceKey("academic-service"),
+				},
 			},
 			expectError: false,
 		},

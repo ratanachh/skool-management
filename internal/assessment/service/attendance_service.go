@@ -21,12 +21,14 @@ type BatchStudentStatusDTO struct {
 }
 
 type RecordBatchAttendanceDTO struct {
-	ClassID          string                  `json:"class_id"`
-	SectionID        string                  `json:"section_id"`
-	Date             string                  `json:"date"` // YYYY-MM-DD
-	AttendanceMode   domain.AttendanceMode   `json:"attendance_mode"`
-	PeriodID         string                  `json:"period_id,omitempty"`
-	SubjectID        string                  `json:"subject_id,omitempty"`
+	ClassID        string                `json:"class_id"`
+	SectionID      string                `json:"section_id"`
+	Date           string                `json:"date"` // YYYY-MM-DD
+	AttendanceMode domain.AttendanceMode `json:"attendance_mode"`
+	PeriodID       string                `json:"period_id,omitempty"`
+	SubjectID      string                `json:"subject_id,omitempty"`
+	// Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field
+	// stays one increment for old clients, then goes.
 	TakenByTeacherID string                  `json:"taken_by_teacher_id,omitempty"`
 	MarkAllPresent   bool                    `json:"mark_all_present,omitempty"`
 	Records          []BatchStudentStatusDTO `json:"records"`
@@ -50,6 +52,7 @@ type AttendanceService struct {
 	repo   domain.AttendanceRepository
 	txs    AttendanceTxRunner
 	outbox OutboxAppender
+	scope  *TeacherScopeResolver
 }
 
 func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
@@ -60,8 +63,18 @@ func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunn
 	}
 }
 
-// RecordBatchAttendance processes homeroom daily or period-wise attendance for a whole class/section
-func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, schoolID string, dto RecordBatchAttendanceDTO) (*BatchAttendanceResult, error) {
+// UseTeacherScope sets the teacher-scope resolver. Without one, TEACHER writes fail closed.
+func (s *AttendanceService) UseTeacherScope(scope *TeacherScopeResolver) *AttendanceService {
+	s.scope = scope
+	return s
+}
+
+// RecordBatchAttendance processes homeroom daily or period-wise attendance for a whole class/section.
+// A TEACHER may record only for a section they may take attendance for (ADR-004 §2), and only for
+// pupils of that section; the recorder is always the caller's staff ID from the token, never the
+// body. The scope is resolved before the transaction, and any miss rejects the whole batch.
+func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Caller, dto RecordBatchAttendanceDTO) (*BatchAttendanceResult, error) {
+	schoolID := caller.SchoolID
 	if dto.Date == "" {
 		dto.Date = time.Now().Format("2006-01-02")
 	}
@@ -76,6 +89,29 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, schoolID 
 	}
 	if len(dto.Records) == 0 && !dto.MarkAllPresent {
 		return nil, domain.ErrEmptyAttendanceBatch
+	}
+
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	dto.TakenByTeacherID = scope.StaffID()
+	if !scope.IsAdmin() {
+		if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
+			return nil, domain.ErrPeriodSubjectRequired
+		}
+		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
+			return nil, domain.ErrOutOfScope
+		}
+		sections, err := s.scope.StudentSections(ctx, schoolID, dto.ClassID)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range dto.Records {
+			if section, ok := sections[entry.StudentID]; !ok || section != dto.SectionID {
+				return nil, domain.ErrStudentNotInClass
+			}
+		}
 	}
 
 	var entities []*domain.AttendanceRecord
@@ -132,7 +168,7 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, schoolID 
 		}
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AttendanceRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AttendanceRepository, tx pgx.Tx) error {
 		if err := txRepo.UpsertBatchAttendance(ctx, entities); err != nil {
 			return err
 		}

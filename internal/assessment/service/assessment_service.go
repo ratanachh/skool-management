@@ -44,7 +44,9 @@ type SubmitAssignmentDTO struct {
 type GradeSubmissionDTO struct {
 	MarksObtained float64 `json:"marks_obtained"`
 	Feedback      string  `json:"feedback,omitempty"`
-	GradedBy      string  `json:"graded_by"`
+	// Ignored: the grader is set from the token's staff ID (ADR-004 §5); the field
+	// stays one increment for old clients, then goes.
+	GradedBy string `json:"graded_by,omitempty"`
 	// ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored
 	// submitted_at differs (the student resubmitted meanwhile), grading answers 409
 	// ErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.
@@ -100,6 +102,7 @@ type AssessmentService struct {
 	attendanceRepo domain.AttendanceRepository
 	txs            AssessmentTxRunner
 	outbox         OutboxAppender
+	scope          *TeacherScopeResolver
 }
 
 func NewAssessmentService(
@@ -116,11 +119,31 @@ func NewAssessmentService(
 	}
 }
 
+// UseTeacherScope sets the teacher-scope resolver. Without one, TEACHER requests fail closed.
+func (s *AssessmentService) UseTeacherScope(scope *TeacherScopeResolver) *AssessmentService {
+	s.scope = scope
+	return s
+}
+
 // -------------------------------------------------------------
 // 1. Homework Assignments
 // -------------------------------------------------------------
 
-func (s *AssessmentService) CreateAssignment(ctx context.Context, schoolID string, dto CreateAssignmentDTO) (*domain.Assignment, error) {
+// CreateAssignment creates homework. A TEACHER may create it only for a (class, section, subject)
+// they teach (for the whole class when no section is given), and is recorded as its teacher.
+func (s *AssessmentService) CreateAssignment(ctx context.Context, caller Caller, dto CreateAssignmentDTO) (*domain.Assignment, error) {
+	schoolID := caller.SchoolID
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.IsAdmin() {
+		if !canChangeAssignment(scope, dto.ClassID, dto.SectionID, dto.SubjectID) {
+			return nil, domain.ErrOutOfScope
+		}
+		dto.TeacherID = scope.StaffID()
+	}
+
 	asgn := &domain.Assignment{
 		ID:            uuid.New().String(),
 		SchoolID:      schoolID,
@@ -142,7 +165,7 @@ func (s *AssessmentService) CreateAssignment(ctx context.Context, schoolID strin
 		return nil, err
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateAssignment(ctx, asgn); err != nil {
 			return err
 		}
@@ -156,16 +179,67 @@ func (s *AssessmentService) CreateAssignment(ctx context.Context, schoolID strin
 	return s.repo.GetAssignment(ctx, schoolID, asgn.ID)
 }
 
-func (s *AssessmentService) GetAssignment(ctx context.Context, schoolID string, id string) (*domain.Assignment, error) {
-	return s.repo.GetAssignment(ctx, schoolID, id)
+// GetAssignment returns one assignment. A TEACHER gets ErrAssignmentNotFound (404) for one they do
+// not teach, so an out-of-scope single-record read looks the same as a missing one.
+func (s *AssessmentService) GetAssignment(ctx context.Context, caller Caller, id string) (*domain.Assignment, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	asgn, err := s.repo.GetAssignment(ctx, caller.SchoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !canSeeAssignment(scope, asgn) {
+		return nil, domain.ErrAssignmentNotFound
+	}
+	return asgn, nil
 }
 
-func (s *AssessmentService) ListAssignments(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string, teacherID string) ([]*domain.Assignment, error) {
-	return s.repo.ListAssignments(ctx, schoolID, classID, sectionID, subjectID, teacherID)
+// ListAssignments lists the school's assignments by the given filters. A TEACHER sees only the
+// ones whose (class, section, subject) they teach; an empty scope is an empty list.
+func (s *AssessmentService) ListAssignments(ctx context.Context, caller Caller, classID string, sectionID string, subjectID string, teacherID string) ([]*domain.Assignment, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	list, err := s.repo.ListAssignments(ctx, caller.SchoolID, classID, sectionID, subjectID, teacherID)
+	if err != nil {
+		return nil, err
+	}
+	if scope.IsAdmin() {
+		return list, nil
+	}
+	visible := make([]*domain.Assignment, 0, len(list))
+	for _, asgn := range list {
+		if canSeeAssignment(scope, asgn) {
+			visible = append(visible, asgn)
+		}
+	}
+	return visible, nil
 }
 
-func (s *AssessmentService) UpdateAssignment(ctx context.Context, schoolID string, id string, dto UpdateAssignmentDTO) (*domain.Assignment, error) {
-	existing, err := s.repo.GetAssignment(ctx, schoolID, id)
+// loadChangeableAssignment loads an assignment for a write: 404 when it is missing or of another
+// school, 403 when a TEACHER may not change it.
+func (s *AssessmentService) loadChangeableAssignment(ctx context.Context, caller Caller, id string) (*domain.Assignment, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	asgn, err := s.repo.GetAssignment(ctx, caller.SchoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !canChangeAssignment(scope, asgn.ClassID, asgn.SectionID, asgn.SubjectID) {
+		return nil, domain.ErrOutOfScope
+	}
+	return asgn, nil
+}
+
+// UpdateAssignment changes an assignment the caller may change (see loadChangeableAssignment).
+func (s *AssessmentService) UpdateAssignment(ctx context.Context, caller Caller, id string, dto UpdateAssignmentDTO) (*domain.Assignment, error) {
+	schoolID := caller.SchoolID
+	existing, err := s.loadChangeableAssignment(ctx, caller, id)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +278,12 @@ func (s *AssessmentService) UpdateAssignment(ctx context.Context, schoolID strin
 	return s.repo.GetAssignment(ctx, schoolID, id)
 }
 
-func (s *AssessmentService) DeleteAssignment(ctx context.Context, schoolID string, id string) error {
+// DeleteAssignment deletes an assignment the caller may change (see loadChangeableAssignment).
+func (s *AssessmentService) DeleteAssignment(ctx context.Context, caller Caller, id string) error {
+	schoolID := caller.SchoolID
+	if _, err := s.loadChangeableAssignment(ctx, caller, id); err != nil {
+		return err
+	}
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.DeleteAssignment(ctx, schoolID, id); err != nil {
 			return err
@@ -219,10 +298,25 @@ func (s *AssessmentService) DeleteAssignment(ctx context.Context, schoolID strin
 // 2. Submissions
 // -------------------------------------------------------------
 
-func (s *AssessmentService) SubmitAssignment(ctx context.Context, schoolID string, assignmentID string, dto SubmitAssignmentDTO) (*domain.AssignmentSubmission, error) {
+// SubmitAssignment records a submission on a pupil's behalf (staff path). A TEACHER may do so only
+// for an assignment they teach and a pupil of a section they teach it in.
+func (s *AssessmentService) SubmitAssignment(ctx context.Context, caller Caller, assignmentID string, dto SubmitAssignmentDTO) (*domain.AssignmentSubmission, error) {
+	schoolID := caller.SchoolID
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
 	asgn, err := s.repo.GetAssignment(ctx, schoolID, assignmentID)
 	if err != nil {
 		return nil, err
+	}
+	if !scope.IsAdmin() {
+		if !canSeeAssignment(scope, asgn) {
+			return nil, domain.ErrOutOfScope
+		}
+		if err := s.checkPupilInScope(ctx, scope, schoolID, asgn, dto.StudentID); err != nil {
+			return nil, err
+		}
 	}
 	sub, err := s.recordSubmission(ctx, schoolID, asgn, dto)
 	if err != nil {
@@ -270,8 +364,60 @@ func (s *AssessmentService) recordSubmission(ctx context.Context, schoolID strin
 	return sub, nil
 }
 
-func (s *AssessmentService) ListSubmissions(ctx context.Context, schoolID string, assignmentID string) ([]*domain.AssignmentSubmission, error) {
-	return s.repo.ListSubmissions(ctx, schoolID, assignmentID)
+// ListSubmissions lists an assignment's submissions. A TEACHER gets ErrAssignmentNotFound (404)
+// for an assignment they do not teach at all, and of a class-wide assignment sees only the
+// submissions of pupils in the sections they teach its subject in.
+func (s *AssessmentService) ListSubmissions(ctx context.Context, caller Caller, assignmentID string) ([]*domain.AssignmentSubmission, error) {
+	schoolID := caller.SchoolID
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if scope.IsAdmin() {
+		return s.repo.ListSubmissions(ctx, schoolID, assignmentID)
+	}
+	asgn, err := s.repo.GetAssignment(ctx, schoolID, assignmentID)
+	if err != nil {
+		return nil, err
+	}
+	if !canSeeAssignment(scope, asgn) {
+		return nil, domain.ErrAssignmentNotFound
+	}
+	sections, err := s.scope.StudentSections(ctx, schoolID, asgn.ClassID)
+	if err != nil {
+		return nil, err
+	}
+	subs, err := s.repo.ListSubmissions(ctx, schoolID, assignmentID)
+	if err != nil {
+		return nil, err
+	}
+	visible := make([]*domain.AssignmentSubmission, 0, len(subs))
+	for _, sub := range subs {
+		section, ok := sections[sub.StudentID]
+		if ok && pupilFitsAssignment(asgn, section) && scope.CanTeach(asgn.ClassID, section, asgn.SubjectID) {
+			visible = append(visible, sub)
+		}
+	}
+	return visible, nil
+}
+
+// pupilFitsAssignment reports whether a pupil of section belongs to the assignment's audience.
+func pupilFitsAssignment(asgn *domain.Assignment, section string) bool {
+	return asgn.SectionID == "" || asgn.SectionID == section
+}
+
+// checkPupilInScope checks that studentID is a pupil of the assignment's class (and section, if it
+// has one), in a section where the teacher teaches the assignment's subject.
+func (s *AssessmentService) checkPupilInScope(ctx context.Context, scope domain.Scope, schoolID string, asgn *domain.Assignment, studentID string) error {
+	sections, err := s.scope.StudentSections(ctx, schoolID, asgn.ClassID)
+	if err != nil {
+		return err
+	}
+	section, ok := sections[studentID]
+	if !ok || !pupilFitsAssignment(asgn, section) || !scope.CanTeach(asgn.ClassID, section, asgn.SubjectID) {
+		return domain.ErrOutOfScope
+	}
+	return nil
 }
 
 // ListSubmissionsByStudent returns every submission made by a single student, used by the Student Portal
@@ -285,12 +431,38 @@ func (s *AssessmentService) GetSubmissionByStudent(ctx context.Context, schoolID
 	return s.repo.GetSubmissionByStudent(ctx, schoolID, assignmentID, studentID)
 }
 
-func (s *AssessmentService) GradeSubmission(ctx context.Context, schoolID string, submissionID string, dto GradeSubmissionDTO) (*domain.AssignmentSubmission, error) {
+// GradeSubmission grades a submission. A TEACHER may grade only a submission of an assignment they
+// teach, by a pupil of a section they teach it in (else 403). The grader is the caller's staff ID
+// from the token, never the body.
+func (s *AssessmentService) GradeSubmission(ctx context.Context, caller Caller, submissionID string, dto GradeSubmissionDTO) (*domain.AssignmentSubmission, error) {
+	schoolID := caller.SchoolID
 	if dto.MarksObtained < 0 {
 		return nil, domain.ErrInvalidMarks
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	dto.GradedBy = scope.StaffID()
+	if !scope.IsAdmin() {
+		sub, err := s.repo.GetSubmission(ctx, schoolID, submissionID)
+		if err != nil {
+			return nil, err
+		}
+		asgn, err := s.repo.GetAssignment(ctx, schoolID, sub.AssignmentID)
+		if err != nil {
+			return nil, err
+		}
+		if !canSeeAssignment(scope, asgn) {
+			return nil, domain.ErrOutOfScope
+		}
+		if err := s.checkPupilInScope(ctx, scope, schoolID, asgn, sub.StudentID); err != nil {
+			return nil, err
+		}
+	}
+
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := gradeSubmission(ctx, txRepo, schoolID, submissionID, dto); err != nil {
 			return err
 		}
@@ -565,15 +737,51 @@ func (s *AssessmentService) ListExamSchedules(ctx context.Context, schoolID stri
 // 5. Results & Marksheet Processing
 // -------------------------------------------------------------
 
-func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, schoolID string, examID string, dto BatchMarksheetEntryDTO) (int, error) {
+// RecordBatchMarksheet records marks for one exam paper. A TEACHER must teach the paper's subject
+// in the section of every pupil in the request; one miss rejects the whole request (403) and
+// nothing is written. A pupil who is not in the paper's class is 400.
+func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, caller Caller, examID string, dto BatchMarksheetEntryDTO) (int, error) {
+	schoolID := caller.SchoolID
 	sched, err := s.repo.GetExamSchedule(ctx, schoolID, dto.ExamScheduleID)
 	if err != nil {
 		return 0, fmt.Errorf("invalid exam schedule: %w", err)
+	}
+	if sched.ExamID != examID {
+		return 0, fmt.Errorf("exam schedule %s is not part of exam %s: %w", dto.ExamScheduleID, examID, domain.ErrExamScheduleNotFound)
 	}
 
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
 		return 0, fmt.Errorf("invalid exam: %w", err)
+	}
+
+	for _, entry := range dto.Entries {
+		if !entry.IsAbsent && (entry.MarksObtained < 0 || (sched.MaxMarks > 0 && entry.MarksObtained > sched.MaxMarks)) {
+			return 0, domain.ErrMarksOutOfRange
+		}
+	}
+
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return 0, err
+	}
+	if !scope.IsAdmin() {
+		if !scope.CanTeachInAnySection(sched.ClassID, sched.SubjectID) {
+			return 0, domain.ErrOutOfScope
+		}
+		sections, err := s.scope.StudentSections(ctx, schoolID, sched.ClassID)
+		if err != nil {
+			return 0, err
+		}
+		for _, entry := range dto.Entries {
+			section, ok := sections[entry.StudentID]
+			if !ok {
+				return 0, domain.ErrStudentNotInClass
+			}
+			if !scope.CanTeach(sched.ClassID, section, sched.SubjectID) {
+				return 0, domain.ErrOutOfScope
+			}
+		}
 	}
 
 	// Fetch Grading Scale

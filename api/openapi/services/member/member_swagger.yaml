@@ -258,6 +258,11 @@ definitions:
       user_id:
         type: string
     type: object
+  handler.StaffByUserResponse:
+    properties:
+      staff_id:
+        type: string
+    type: object
   handler.VerifyGuardianClaimRequest:
     properties:
       admission_number:
@@ -922,6 +927,50 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Check a parent''s claim to be a student''s guardian'
+      tags:
+      - internal
+  /internal/staff/by-user/{userId}:
+    get:
+      description: |-
+        Returns the ID of the staff member of the token's school linked to the user, or an empty
+        staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
+        service token. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Platform user ID (from a verified user token)
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.StaffByUserResponse'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Resolve a platform user to their staff ID'
       tags:
       - internal
   /internal/students/authorized:

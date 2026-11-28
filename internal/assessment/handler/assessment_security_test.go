@@ -18,6 +18,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/infrastructure"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
@@ -69,6 +70,13 @@ func (d *fakeMemberDirectory) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
+// emptyTeacherScope answers every teacher-scope lookup with a staff ID and no grants.
+type emptyTeacherScope struct{}
+
+func (emptyTeacherScope) TeacherScope(ctx context.Context, schoolID string, userID string) (*academicclient.TeacherScope, error) {
+	return &academicclient.TeacherScope{StaffID: "stf-" + userID}, nil
+}
+
 func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberDirectory) (*fiber.App, *infrastructure.PostgresAssessmentRepository, *service.AssessmentService, *service.AttendanceService) {
 	t.Helper()
 	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)
@@ -80,12 +88,15 @@ func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberD
 		t.Fatalf("NewPostgresAttendanceRepository: %v", err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, attSvc, nil)
-
 	srv := dir.server(t)
 	mc := memberclienttest.NewClient(srv.URL)
+
+	// Teachers here hold no grants (teacher scope has its own suite); their requests are decided by
+	// tenant scoping and the empty scope, never by an unavailable resolver.
+	noGrants := service.NewTeacherScopeResolver(emptyTeacherScope{}, mc)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseTeacherScope(noGrants)
+	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore).UseTeacherScope(noGrants)
+	portalSvc := service.NewPortalService(assessSvc, attSvc, nil)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -173,7 +184,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	now := time.Now().UTC()
 
 	// Seed attendance, homework + submissions, and published/unpublished/other-class exams in A and B.
-	if _, err := attSvc.RecordBatchAttendance(ctx, schoolA, service.RecordBatchAttendanceDTO{
+	if _, err := attSvc.RecordBatchAttendance(ctx, adminCaller(schoolA), service.RecordBatchAttendanceDTO{
 		ClassID: class10, SectionID: secA, Date: "2026-10-01",
 		Records: []service.BatchStudentStatusDTO{{StudentID: stdA1, Status: domain.StatusPresent, Remarks: "SecretNoteA1"}},
 	}); err != nil {
@@ -221,7 +232,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 			t.Fatalf("CreateExamSchedule(%s): %v", examID, err)
 		}
 		if studentID != "" {
-			if _, err := assessSvc.RecordBatchMarksheet(ctx, schoolID, examID, service.BatchMarksheetEntryDTO{
+			if _, err := assessSvc.RecordBatchMarksheet(ctx, adminCaller(schoolID), examID, service.BatchMarksheetEntryDTO{
 				ExamScheduleID: sched.ID,
 				Entries:        []service.StudentMarkEntryDTO{{StudentID: studentID, MarksObtained: marks, Remarks: "SecretMark-" + examID}},
 			}); err != nil {

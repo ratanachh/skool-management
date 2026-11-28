@@ -354,6 +354,72 @@ const docTemplatemember = `{
                 }
             }
         },
+        "/internal/staff/by-user/{userId}": {
+            "get": {
+                "description": "Returns the ID of the staff member of the token's school linked to the user, or an empty\nstaff_id when the user has no staff row there (or is TERMINATED). The school comes from the\nservice token. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Resolve a platform user to their staff ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform user ID (from a verified user token)",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.StaffByUserResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/students/authorized": {
             "get": {
                 "description": "Service-to-service endpoint used by other microservices (assessment, academic) to\nverify which student records a caller (identified by their verified JWT user_id) may access.\nRequires an X-Service-Token from another internal service; the school comes from that token.",
@@ -3641,6 +3707,14 @@ const docTemplatemember = `{
                     "type": "string"
                 },
                 "user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.StaffByUserResponse": {
+            "type": "object",
+            "properties": {
+                "staff_id": {
                     "type": "string"
                 }
             }

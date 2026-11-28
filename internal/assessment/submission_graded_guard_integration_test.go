@@ -142,7 +142,9 @@ func (e *guardEnv) submitStaff(t *testing.T, school string, assignmentID string,
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-ID", school)
 	req.Header.Set("X-User-ID", "kc-teacher")
-	req.Header.Set("X-Staff-Role", "TEACHER")
+	// The staff path as SCHOOL_ADMIN: this test is about the graded guard; teacher scope
+	// on this route is covered by teacher_scope_integration_test.go.
+	req.Header.Set("X-Staff-Role", "SCHOOL_ADMIN")
 	resp, err := e.app.Test(req, 10000)
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +352,7 @@ func TestSubmissionGradedGuard_Race_Integration(t *testing.T) {
 		return err
 	}
 	grade := func(submissionID string) error {
-		_, err := e.assessSvc.GradeSubmission(ctx, guardSchoolA, submissionID, service.GradeSubmissionDTO{MarksObtained: 17, Feedback: "well done", GradedBy: "stf-1"})
+		_, err := e.assessSvc.GradeSubmission(ctx, adminCaller(guardSchoolA), submissionID, service.GradeSubmissionDTO{MarksObtained: 17, Feedback: "well done", GradedBy: "stf-1"})
 		return err
 	}
 
