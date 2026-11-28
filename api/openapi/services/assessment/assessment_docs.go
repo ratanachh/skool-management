@@ -22,7 +22,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Filter homework assignments by class, section, subject, or teacher",
+                "description": "Filter homework assignments by class, section, subject, or teacher. Each item carries submitted_count, late_count and graded_count, counted only within the caller's school.",
                 "produces": [
                     "application/json"
                 ],
@@ -134,7 +134,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Assign marks and written teacher feedback",
+                "description": "Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 \"this submission changed while you were grading\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -198,7 +198,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve assignment details and submission counts",
+                "description": "Retrieve assignment details and submission counts (submission_count, submitted_count, late_count, graded_count; only within the caller's school)",
                 "produces": [
                     "application/json"
                 ],
@@ -350,7 +350,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Review submitted student work and grades",
+                "description": "Review submitted student work and grades. marks_obtained, feedback, graded_by and graded_at are present only on a GRADED submission; a SUBMITTED or LATE one has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -1655,7 +1655,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.",
+                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2002,7 +2002,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.",
+                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2080,7 +2080,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.",
+                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2156,7 +2156,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2794,6 +2794,10 @@ const docTemplateassessment = `{
         "service.GradeSubmissionDTO": {
             "type": "object",
             "properties": {
+                "expected_submitted_at": {
+                    "description": "ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored\nsubmitted_at differs (the student resubmitted meanwhile), grading answers 409\nErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.",
+                    "type": "string"
+                },
                 "feedback": {
                     "type": "string"
                 },
