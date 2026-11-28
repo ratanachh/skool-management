@@ -174,6 +174,20 @@ definitions:
     - MaterialTypeWorksheet
     - MaterialTypeVideoLink
     - MaterialTypeExternalLink
+  domain.PeriodSlot:
+    properties:
+      teacher_id:
+        type: string
+    type: object
+  domain.PeriodSlots:
+    properties:
+      period_exists:
+        type: boolean
+      slots:
+        items:
+          $ref: '#/definitions/domain.PeriodSlot'
+        type: array
+    type: object
   domain.PeriodType:
     enum:
     - LESSON
@@ -2461,6 +2475,74 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Teacher scope of a platform user'
+      tags:
+      - internal
+  /internal/timetable/period-slots:
+    get:
+      description: |-
+        Returns the teachers of the current academic year's slots of the period in the class section
+        on the date's weekday (a class-wide slot counts for every section; a slot of a term counts only
+        when the term covers the date). period_exists is false for an unknown period and for another
+        school's; empty slots means the period is free there. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Timetable period ID
+        in: query
+        name: period_id
+        required: true
+        type: string
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID (empty for a class with no sections)
+        in: query
+        name: section_id
+        type: string
+      - description: Date (YYYY-MM-DD)
+        in: query
+        name: date
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PeriodSlots'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Teachers of a timetable period in a class section on a
+        date'
       tags:
       - internal
 schemes:

@@ -34,11 +34,13 @@ func statusFor(err error, fallback int) int {
 		return fiber.StatusConflict
 	case errors.Is(err, domain.ErrAssignmentNotFound),
 		errors.Is(err, domain.ErrSubmissionNotFound),
+		errors.Is(err, domain.ErrPeriodNotFound),
 		errors.Is(err, domain.ErrExamNotFound),
 		errors.Is(err, domain.ErrExamScheduleNotFound):
 		return fiber.StatusNotFound
 	case errors.Is(err, domain.ErrStudentNotInClass),
 		errors.Is(err, domain.ErrPeriodSubjectRequired),
+		errors.Is(err, domain.ErrDailyWithPeriod),
 		errors.Is(err, domain.ErrMarksOutOfRange):
 		return fiber.StatusBadRequest
 	default:

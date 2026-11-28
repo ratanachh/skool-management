@@ -80,6 +80,22 @@ type fakeScopeSource struct {
 	err   error
 	delay time.Duration
 	calls int
+
+	slots      *academicclient.PeriodSlots
+	slotsErr   error
+	slotsCalls int
+}
+
+func (f *fakeScopeSource) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*academicclient.PeriodSlots, error) {
+	f.slotsCalls++
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return f.slots, f.slotsErr
 }
 
 func (f *fakeScopeSource) TeacherScope(ctx context.Context, schoolID string, userID string) (*academicclient.TeacherScope, error) {

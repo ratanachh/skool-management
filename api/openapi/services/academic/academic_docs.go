@@ -2752,6 +2752,104 @@ const docTemplateacademic = `{
                     }
                 }
             }
+        },
+        "/internal/timetable/period-slots": {
+            "get": {
+                "description": "Returns the teachers of the current academic year's slots of the period in the class section\non the date's weekday (a class-wide slot counts for every section; a slot of a term counts only\nwhen the term covers the date). period_exists is false for an unknown period and for another\nschool's; empty slots means the period is free there. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Teachers of a timetable period in a class section on a date",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timetable period ID",
+                        "name": "period_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Class ID",
+                        "name": "class_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID (empty for a class with no sections)",
+                        "name": "section_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD)",
+                        "name": "date",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PeriodSlots"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -2996,6 +3094,28 @@ const docTemplateacademic = `{
                 "MaterialTypeVideoLink",
                 "MaterialTypeExternalLink"
             ]
+        },
+        "domain.PeriodSlot": {
+            "type": "object",
+            "properties": {
+                "teacher_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PeriodSlots": {
+            "type": "object",
+            "properties": {
+                "period_exists": {
+                    "type": "boolean"
+                },
+                "slots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.PeriodSlot"
+                    }
+                }
+            }
         },
         "domain.PeriodType": {
             "type": "string",

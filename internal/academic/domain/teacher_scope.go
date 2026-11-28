@@ -3,6 +3,7 @@ package domain
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
@@ -11,6 +12,8 @@ import (
 // class_subject_mappings, sections.head_teacher_id and the current year's timetable_slots.
 
 var (
+	// ErrPeriodSlotQuery means a period-slot lookup lacks period_id, class_id or a valid date.
+	ErrPeriodSlotQuery = apperr.New("period_id, class_id and date (YYYY-MM-DD) are required")
 	// ErrTeacherScopeUnavailable means the staff lookup (member-service) failed, so the teacher's
 	// permissions cannot be checked. Teacher requests are denied with 503, never allowed.
 	ErrTeacherScopeUnavailable = apperr.New("teacher permissions are temporarily unavailable, please try again")
@@ -64,6 +67,23 @@ type TeacherScopeRepository interface {
 	ListTeacherGrants(ctx context.Context, schoolID string, staffID string) ([]TeacherGrant, error)
 	// ListSectionIDsByClass returns the section IDs of each given class.
 	ListSectionIDsByClass(ctx context.Context, schoolID string, classIDs []string) (map[string][]string, error)
+	// LookupPeriodSlots returns who holds the period's current-year slots for the class section on
+	// date (see PeriodSlots).
+	LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*PeriodSlots, error)
+}
+
+// PeriodSlot is one timetable slot of a period. TeacherID is "" when nobody is assigned.
+type PeriodSlot struct {
+	TeacherID string `json:"teacher_id"`
+}
+
+// PeriodSlots answers "whose lesson is this period in this class section on this date". PeriodExists
+// is false for an unknown period and for another school's, which look the same. Slots holds the
+// current academic year's slots on the date's weekday whose term (if any) covers the date; a
+// class-wide slot counts for every section. Empty Slots means the period is free.
+type PeriodSlots struct {
+	PeriodExists bool         `json:"period_exists"`
+	Slots        []PeriodSlot `json:"slots"`
 }
 
 // BuildTeacherScope deduplicates grants and computes ClassWide: a subject is class-wide when a

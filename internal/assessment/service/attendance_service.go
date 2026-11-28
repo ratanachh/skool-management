@@ -69,10 +69,29 @@ func (s *AttendanceService) UseTeacherScope(scope *TeacherScopeResolver) *Attend
 	return s
 }
 
+// checkPeriodSlot rejects a period whose lesson in the class section on the date is another
+// teacher's (ADR-004 §2). It runs before the transaction.
+func (s *AttendanceService) checkPeriodSlot(ctx context.Context, scope domain.Scope, schoolID string, dto RecordBatchAttendanceDTO) error {
+	// Strict, because the weekday decides the slot: no other spelling PostgreSQL accepts may pass.
+	if _, err := time.Parse("2006-01-02", dto.Date); err != nil {
+		return domain.ErrInvalidAttendanceDate
+	}
+	teachers, err := s.scope.PeriodTeachers(ctx, schoolID, dto.PeriodID, dto.ClassID, dto.SectionID, dto.Date)
+	if err != nil {
+		return err
+	}
+	if !scope.CanTakePeriod(teachers) {
+		return domain.ErrOutOfScope
+	}
+	return nil
+}
+
 // RecordBatchAttendance processes homeroom daily or period-wise attendance for a whole class/section.
 // A TEACHER may record only for a section they may take attendance for (ADR-004 §2), and only for
 // pupils of that section; the recorder is always the caller's staff ID from the token, never the
-// body. The scope is resolved before the transaction, and any miss rejects the whole batch.
+// body. A period_id must name a period that is free in the section or the caller's own slot, and a
+// teacher's PERIOD record is never overwritten by another teacher. The scope is resolved before the
+// transaction, and any miss rejects the whole batch.
 func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Caller, dto RecordBatchAttendanceDTO) (*BatchAttendanceResult, error) {
 	schoolID := caller.SchoolID
 	if dto.Date == "" {
@@ -100,8 +119,16 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
 			return nil, domain.ErrPeriodSubjectRequired
 		}
+		if dto.AttendanceMode == domain.ModeDaily && dto.PeriodID != "" {
+			return nil, domain.ErrDailyWithPeriod
+		}
 		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
 			return nil, domain.ErrOutOfScope
+		}
+		if dto.PeriodID != "" {
+			if err := s.checkPeriodSlot(ctx, scope, schoolID, dto); err != nil {
+				return nil, err
+			}
 		}
 		sections, err := s.scope.StudentSections(ctx, schoolID, dto.ClassID)
 		if err != nil {

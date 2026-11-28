@@ -6082,8 +6082,11 @@ paths:
     post:
       consumes:
       - application/json
-      description: Submit daily roll call or period-wise attendance for an entire
-        classroom section with status toggles and auto parent alerts
+      description: |-
+        Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.
+        A TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on
+        the date, unless the section has no slot for it (then the subject grant decides): 403 for another
+        teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked.
       parameters:
       - description: Batch attendance payload
         in: body

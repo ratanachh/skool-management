@@ -60,3 +60,42 @@ func (c *Client) TeacherScope(ctx context.Context, schoolID string, userID strin
 	}
 	return &scope, nil
 }
+
+// PeriodSlot is one timetable slot of a period. TeacherID is "" when nobody is assigned.
+type PeriodSlot struct {
+	TeacherID string `json:"teacher_id"`
+}
+
+// PeriodSlots says who teaches a period in a class section on a date. PeriodExists is false for an
+// unknown period and for another school's; empty Slots means the period is free there.
+type PeriodSlots struct {
+	PeriodExists bool         `json:"period_exists"`
+	Slots        []PeriodSlot `json:"slots"`
+}
+
+// PeriodSlots returns who teaches periodID in the class section on date (YYYY-MM-DD) in schoolID.
+// Like TeacherScope it authorizes writes: no degrade, no cache, and every failure is an error the
+// caller must treat as a denial, including an answer without a slot list.
+func (c *Client) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*PeriodSlots, error) {
+	if schoolID == "" || periodID == "" || classID == "" || date == "" {
+		return nil, fmt.Errorf("school_id, period_id, class_id and date are required")
+	}
+
+	query := url.Values{"period_id": {periodID}, "class_id": {classID}, "section_id": {sectionID}, "date": {date}}
+	resp, err := c.http.Get(ctx, schoolID, "/timetable/period-slots", query)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("academic-service period-slots endpoint returned status %d", resp.StatusCode)
+	}
+
+	var slots PeriodSlots
+	if err := resp.DecodeData(&slots); err != nil {
+		return nil, fmt.Errorf("academic-service period-slots lookup failed: %w", err)
+	}
+	if slots.Slots == nil {
+		return nil, fmt.Errorf("academic-service period-slots lookup answered without slots")
+	}
+	return &slots, nil
+}

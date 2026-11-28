@@ -16,6 +16,11 @@ var (
 	ErrStudentNotInClass = apperr.New("a student in this request is not in the class or section")
 	// ErrPeriodSubjectRequired means PERIOD attendance was sent without its subject.
 	ErrPeriodSubjectRequired = apperr.New("subject_id is required for period attendance")
+	// ErrDailyWithPeriod means a teacher sent DAILY attendance with a period_id. The period is part
+	// of a record's key, so it would overwrite a period record without the slot check.
+	ErrDailyWithPeriod = apperr.New("period_id is only for period attendance")
+	// ErrPeriodNotFound means the period does not exist in the caller's school.
+	ErrPeriodNotFound = apperr.New("timetable period not found")
 	// ErrMarksOutOfRange means a mark is below 0 or above the paper's maximum.
 	ErrMarksOutOfRange = apperr.New("marks must be between 0 and the paper's maximum marks")
 )
@@ -167,4 +172,26 @@ func (s Scope) CanTakeAttendance(classID string, sectionID string, mode Attendan
 	default:
 		return false
 	}
+}
+
+// CanTakePeriod reports whether the caller may take attendance for a period whose slots in the
+// class section on that date are held by slotTeacherIDs ("" = a slot with nobody assigned): the
+// period is free (no slot), or one of its slots is the caller's. It narrows CanTakeAttendance and
+// never replaces it.
+func (s Scope) CanTakePeriod(slotTeacherIDs []string) bool {
+	if s.admin {
+		return true
+	}
+	if s.staffID == "" {
+		return false
+	}
+	if len(slotTeacherIDs) == 0 {
+		return true
+	}
+	for _, id := range slotTeacherIDs {
+		if id == s.staffID {
+			return true
+		}
+	}
+	return false
 }

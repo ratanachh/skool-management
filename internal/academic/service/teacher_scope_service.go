@@ -69,6 +69,23 @@ func (s *TeacherScopeService) ResolveTeacherScope(ctx context.Context, schoolID 
 	return domain.BuildTeacherScope(staffID, grants, sections), nil
 }
 
+// PeriodSlots returns who teaches periodID in the class section on date (YYYY-MM-DD), for
+// assessment-service's PERIOD attendance check.
+func (s *TeacherScopeService) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*domain.PeriodSlots, error) {
+	if s == nil || s.repo == nil {
+		return nil, fmt.Errorf("%w: teacher scope repository is not configured", domain.ErrTeacherScopeUnavailable)
+	}
+	day, err := time.Parse("2006-01-02", date)
+	if err != nil || periodID == "" || classID == "" {
+		return nil, domain.ErrPeriodSlotQuery
+	}
+	slots, err := s.repo.LookupPeriodSlots(ctx, schoolID, periodID, classID, sectionID, day)
+	if err != nil {
+		return nil, fmt.Errorf("look up period slots: %w", err)
+	}
+	return slots, nil
+}
+
 // AuthorizeTeacherRecord decides whether the caller may read teacherID's dashboard or timetable.
 // SCHOOL_ADMIN may read any teacher of their school (the data reads stay school-scoped). A TEACHER
 // may read only their own: another staff ID, or no staff row at all, is domain.ErrNotOwnTeacherRecord.

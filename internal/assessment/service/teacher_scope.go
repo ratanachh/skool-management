@@ -23,9 +23,10 @@ type Caller struct {
 	Role     rbac.Role
 }
 
-// TeacherScopeSource returns a user's grants (pkg/academicclient.Client.TeacherScope).
+// TeacherScopeSource returns a user's grants and a period's slot teachers (pkg/academicclient.Client).
 type TeacherScopeSource interface {
 	TeacherScope(ctx context.Context, schoolID string, userID string) (*academicclient.TeacherScope, error)
+	PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*academicclient.PeriodSlots, error)
 }
 
 // StudentDirectory lists a class's pupils with their sections (pkg/memberclient.Client.ListStudents).
@@ -120,6 +121,32 @@ func (r *TeacherScopeResolver) StudentSections(ctx context.Context, schoolID str
 		sections[st.ID] = st.SectionID
 	}
 	return sections, nil
+}
+
+// PeriodTeachers returns the staff IDs holding the period's slots in the class section on date, none
+// when the period is free. A period the school does not have is domain.ErrPeriodNotFound; any lookup
+// failure is domain.ErrScopeUnavailable.
+func (r *TeacherScopeResolver) PeriodTeachers(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) ([]string, error) {
+	if r == nil || r.source == nil {
+		return nil, fmt.Errorf("%w: teacher scope source is not configured", domain.ErrScopeUnavailable)
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	raw, err := r.source.PeriodSlots(lookupCtx, schoolID, periodID, classID, sectionID, date)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", domain.ErrScopeUnavailable, err)
+	}
+	if raw == nil {
+		return nil, fmt.Errorf("%w: empty period slots answer", domain.ErrScopeUnavailable)
+	}
+	if !raw.PeriodExists {
+		return nil, domain.ErrPeriodNotFound
+	}
+	teachers := make([]string, 0, len(raw.Slots))
+	for _, slot := range raw.Slots {
+		teachers = append(teachers, slot.TeacherID)
+	}
+	return teachers, nil
 }
 
 // canSeeAssignment is the read rule for one assignment: a sectioned assignment needs the teacher to

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -87,6 +89,44 @@ func (f *fakeGrantRepo) ListTeacherGrants(ctx context.Context, schoolID string, 
 
 func (f *fakeGrantRepo) ListSectionIDsByClass(ctx context.Context, schoolID string, classIDs []string) (map[string][]string, error) {
 	return f.sections, nil
+}
+
+func (f *fakeGrantRepo) LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*domain.PeriodSlots, error) {
+	f.asked = append(f.asked, schoolID+"/"+periodID+"/"+classID+"/"+sectionID+"/"+date.Format("2006-01-02"))
+	return &domain.PeriodSlots{PeriodExists: true, Slots: []domain.PeriodSlot{{TeacherID: "stf-1"}}}, f.err
+}
+
+func TestTeacherScopeService_PeriodSlotsValidatesQueryAndWrapsErrors(t *testing.T) {
+	t.Parallel()
+	errDB := errors.New("db down")
+	tests := []struct {
+		name, period, class, date string
+		repoErr, wantErr          error
+		wantAsked                 string
+	}{
+		{name: "valid", period: "p1", class: "c1", date: "2026-11-30", wantAsked: "school-a/p1/c1/s1/2026-11-30"},
+		{name: "no period", class: "c1", date: "2026-11-30", wantErr: domain.ErrPeriodSlotQuery},
+		{name: "no class", period: "p1", date: "2026-11-30", wantErr: domain.ErrPeriodSlotQuery},
+		{name: "bad date", period: "p1", class: "c1", date: "30-11-2026", wantErr: domain.ErrPeriodSlotQuery},
+		{name: "repository failure", period: "p1", class: "c1", date: "2026-11-30", repoErr: errDB, wantErr: errDB, wantAsked: "school-a/p1/c1/s1/2026-11-30"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := &fakeGrantRepo{err: tt.repoErr}
+			_, err := service.NewTeacherScopeService(repo, nil, nil).PeriodSlots(context.Background(), "school-a", tt.period, tt.class, "s1", tt.date)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if got := strings.Join(repo.asked, ","); got != tt.wantAsked {
+				t.Errorf("repository asked %q, want %q", got, tt.wantAsked)
+			}
+		})
+	}
+	var unset *service.TeacherScopeService
+	if _, err := unset.PeriodSlots(context.Background(), "school-a", "p1", "c1", "s1", "2026-11-30"); !errors.Is(err, domain.ErrTeacherScopeUnavailable) {
+		t.Errorf("no resolver: err = %v, want ErrTeacherScopeUnavailable", err)
+	}
 }
 
 func TestTeacherScopeService_ResolveTeacherScope(t *testing.T) {
