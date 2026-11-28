@@ -75,6 +75,18 @@ func (r *PostgresAssessmentRepository) CreateAssignment(ctx context.Context, asg
 	return nil
 }
 
+// assignmentCountsSubquery counts an assignment's submissions in total and by status. It joins on
+// sub.school_id = a.school_id as well as the assignment ID, so a submission row of another school
+// can never be counted, even one that carries the same assignment ID (FU-W7-2).
+const assignmentCountsSubquery = `
+	SELECT
+		COUNT(*) AS total,
+		COUNT(*) FILTER (WHERE sub.status = 'SUBMITTED') AS submitted,
+		COUNT(*) FILTER (WHERE sub.status = 'LATE') AS late,
+		COUNT(*) FILTER (WHERE sub.status = 'GRADED') AS graded
+	FROM assignment_submissions sub
+	WHERE sub.school_id = a.school_id AND sub.assignment_id = a.id`
+
 func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, schoolID string, id string) (*domain.Assignment, error) {
 	query := `
 		SELECT 
@@ -82,8 +94,9 @@ func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, school
 			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
 			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
 			a.created_at, a.updated_at,
-			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+			cnt.total, cnt.submitted, cnt.late, cnt.graded
 		FROM assignments a
+		CROSS JOIN LATERAL (` + assignmentCountsSubquery + `) cnt
 		WHERE a.id = $1 AND a.school_id = $2
 	`
 	var a domain.Assignment
@@ -93,7 +106,8 @@ func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, school
 		&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
 		&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
 		&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
-		&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+		&a.CreatedAt, &a.UpdatedAt,
+		&a.SubmissionCount, &a.SubmittedCount, &a.LateCount, &a.GradedCount,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -112,8 +126,9 @@ func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, scho
 			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
 			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
 			a.created_at, a.updated_at,
-			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+			cnt.total, cnt.submitted, cnt.late, cnt.graded
 		FROM assignments a
+		CROSS JOIN LATERAL (` + assignmentCountsSubquery + `) cnt
 		WHERE a.school_id = $1
 		  AND (a.class_id = $2 OR $2 = '')
 		  AND (a.section_id = $3 OR $3 = '' OR a.section_id IS NULL)
@@ -135,7 +150,8 @@ func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, scho
 			&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
 			&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
 			&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
-			&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+			&a.CreatedAt, &a.UpdatedAt,
+			&a.SubmissionCount, &a.SubmittedCount, &a.LateCount, &a.GradedCount,
 		); err != nil {
 			return nil, err
 		}
@@ -196,21 +212,26 @@ func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub
 			updated_at = NOW()
 		WHERE assignment_submissions.school_id = $2
 			AND assignment_submissions.status <> 'GRADED'
+		RETURNING id
 	`
-	tag, err := r.db.Exec(ctx, query,
+	var storedID string
+	err := r.db.QueryRow(ctx, query,
 		sub.ID, sub.SchoolID, sub.AssignmentID, sub.StudentID, sub.SubmittedAt,
 		sub.SubmissionFileURL, sub.SubmissionText, string(sub.Status),
 		sub.CreatedAt, sub.UpdatedAt,
-	)
+	).Scan(&storedID)
 	if err != nil {
+		// The insert always returns one row; only the conflict branch can be skipped, and only by
+		// the GRADED guard. Checking in the same statement keeps the guard atomic: a grade
+		// committed between a read and this write can never be overwritten.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrSubmissionAlreadyGraded
+		}
 		return fmt.Errorf("failed to submit assignment: %w", err)
 	}
-	// The insert always affects one row; only the conflict branch can be skipped, and only by the
-	// GRADED guard. Checking in the same statement keeps the guard atomic: a grade committed
-	// between a read and this write can never be overwritten.
-	if tag.RowsAffected() == 0 {
-		return domain.ErrSubmissionAlreadyGraded
-	}
+	// A resubmission updates the existing row, which keeps its original ID; report the stored ID
+	// so callers read back the row that was written (FU-W7-4 part 1).
+	sub.ID = storedID
 	return nil
 }
 
@@ -295,6 +316,38 @@ func (r *PostgresAssessmentRepository) GradeSubmission(ctx context.Context, scho
 		return domain.ErrSubmissionNotFound
 	}
 	return nil
+}
+
+// GradeSubmissionIfUnchanged grades the submission only while its stored submitted_at still equals
+// expectedSubmittedAt. The comparison is part of the UPDATE, so a resubmission committed after the
+// grader loaded the work can never be graded by mistake. It returns domain.ErrSubmissionChanged
+// when the submission exists but was resubmitted, and domain.ErrSubmissionNotFound when there is
+// no such submission in the school.
+func (r *PostgresAssessmentRepository) GradeSubmissionIfUnchanged(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string, expectedSubmittedAt time.Time) error {
+	query := `
+		UPDATE assignment_submissions
+		SET marks_obtained = $2, feedback = $3, graded_by = $4,
+		    status = 'GRADED', graded_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND school_id = $5 AND submitted_at = $6
+	`
+	tag, err := r.db.Exec(ctx, query, id, marks, feedback, gradedBy, schoolID, expectedSubmittedAt.Truncate(time.Microsecond))
+	if err != nil {
+		return fmt.Errorf("failed to grade submission: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var exists bool
+	if err := r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM assignment_submissions WHERE id = $1 AND school_id = $2)`,
+		id, schoolID,
+	).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to check submission: %w", err)
+	}
+	if exists {
+		return domain.ErrSubmissionChanged
+	}
+	return domain.ErrSubmissionNotFound
 }
 
 // -------------------------------------------------------------

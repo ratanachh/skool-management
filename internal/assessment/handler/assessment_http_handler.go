@@ -97,7 +97,7 @@ func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
 
 // GetAssignment godoc
 // @Summary      Get assignment by ID
-// @Description  Retrieve assignment details and submission counts
+// @Description  Retrieve assignment details and submission counts (submission_count, submitted_count, late_count, graded_count; only within the caller's school)
 // @Tags         assignments
 // @Produce      json
 // @Param        id path string true "Assignment ID"
@@ -122,7 +122,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 
 // ListAssignments godoc
 // @Summary      List assignments
-// @Description  Filter homework assignments by class, section, subject, or teacher
+// @Description  Filter homework assignments by class, section, subject, or teacher. Each item carries submitted_count, late_count and graded_count, counted only within the caller's school.
 // @Tags         assignments
 // @Produce      json
 // @Param        class_id query string false "Class ID"
@@ -238,12 +238,12 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	return response.Created(c, sub)
+	return response.Created(c, sub.GradeView())
 }
 
 // ListSubmissions godoc
 // @Summary      List submissions for assignment
-// @Description  Review submitted student work and grades
+// @Description  Review submitted student work and grades. marks_obtained, feedback, graded_by and graded_at are present only on a GRADED submission; a SUBMITTED or LATE one has no such keys.
 // @Tags         assignments
 // @Produce      json
 // @Param        id path string true "Assignment ID"
@@ -262,12 +262,22 @@ func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, list)
+	return response.Success(c, staffSubmissionViews(list))
+}
+
+// staffSubmissionViews returns the staff view of each submission: marks, feedback and graded_at
+// only on a GRADED submission (FU-W7-8).
+func staffSubmissionViews(list []*domain.AssignmentSubmission) []*domain.AssignmentSubmission {
+	views := make([]*domain.AssignmentSubmission, 0, len(list))
+	for _, sub := range list {
+		views = append(views, sub.GradeView())
+	}
+	return views
 }
 
 // GradeSubmission godoc
 // @Summary      Grade student submission
-// @Description  Assign marks and written teacher feedback
+// @Description  Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 "this submission changed while you were grading" and nothing is written.
 // @Tags         assignments
 // @Accept       json
 // @Produce      json
@@ -292,9 +302,12 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 
 	sub, err := h.svc.GradeSubmission(ctx, schoolID, submissionID, dto)
 	if err != nil {
+		if errors.Is(err, domain.ErrSubmissionChanged) {
+			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionChanged)
+		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	return response.Success(c, sub)
+	return response.Success(c, sub.GradeView())
 }
 
 // -------------------------------------------------------------
