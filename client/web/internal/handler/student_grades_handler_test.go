@@ -460,7 +460,7 @@ func TestStudentGrades_ExamTypeBadge(t *testing.T) {
 
 	// Khmer
 	_, bodyKM := getAs(t, app, "student", "/student/grades", "km")
-	assertContains(t, bodyKM, "ប្រឡងបញ្ចប់", "តេស្តតាមមេរៀន", "CUSTOM_TYPE")
+	assertContains(t, bodyKM, "ការប្រឡងបញ្ចប់ឆមាស", "តេស្តតាមមេរៀន", "CUSTOM_TYPE")
 }
 
 // TestStudentGrades_SubjectNamesShownWithFallback checks that the grades page shows the subject
