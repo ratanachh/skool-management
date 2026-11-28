@@ -36,6 +36,7 @@ var accessLoggedSegments = map[string]struct{}{
 	"grades":       {},
 	"exams":        {},
 	"homework":     {},
+	"assignments":  {},
 	"report-cards": {},
 }
 

@@ -44,6 +44,10 @@ type GradeSubmissionDTO struct {
 	MarksObtained float64 `json:"marks_obtained"`
 	Feedback      string  `json:"feedback,omitempty"`
 	GradedBy      string  `json:"graded_by"`
+	// ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored
+	// submitted_at differs (the student resubmitted meanwhile), grading answers 409
+	// ErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.
+	ExpectedSubmittedAt *time.Time `json:"expected_submitted_at,omitempty"`
 }
 
 // DTOs for Grading Scales
@@ -286,7 +290,7 @@ func (s *AssessmentService) GradeSubmission(ctx context.Context, schoolID string
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
-		if err := txRepo.GradeSubmission(ctx, schoolID, submissionID, dto.MarksObtained, dto.Feedback, dto.GradedBy); err != nil {
+		if err := gradeSubmission(ctx, txRepo, schoolID, submissionID, dto); err != nil {
 			return err
 		}
 		return publishAssessmentEvent(ctx, s.outbox, tx, domain.EventSubmissionGraded, schoolID, domain.SubmissionGradedPayload{
@@ -297,6 +301,24 @@ func (s *AssessmentService) GradeSubmission(ctx context.Context, schoolID string
 		return nil, err
 	}
 	return s.repo.GetSubmission(ctx, schoolID, submissionID)
+}
+
+// gradeSubmission writes the grade, guarded by dto.ExpectedSubmittedAt when the grader sent one.
+// It reads the submission first, school-scoped, so an unknown submission and another school's
+// both answer domain.ErrSubmissionNotFound, and marks above the assignment's max_marks are
+// refused with domain.ErrMarksAboveMax before anything is written.
+func gradeSubmission(ctx context.Context, repo domain.AssessmentRepository, schoolID string, submissionID string, dto GradeSubmissionDTO) error {
+	sub, err := repo.GetSubmission(ctx, schoolID, submissionID)
+	if err != nil {
+		return err
+	}
+	if dto.MarksObtained > sub.MaxMarks {
+		return domain.ErrMarksAboveMax
+	}
+	if dto.ExpectedSubmittedAt != nil {
+		return repo.GradeSubmissionIfUnchanged(ctx, schoolID, submissionID, dto.MarksObtained, dto.Feedback, dto.GradedBy, *dto.ExpectedSubmittedAt)
+	}
+	return repo.GradeSubmission(ctx, schoolID, submissionID, dto.MarksObtained, dto.Feedback, dto.GradedBy)
 }
 
 // -------------------------------------------------------------

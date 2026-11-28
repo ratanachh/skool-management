@@ -316,6 +316,7 @@ func (m *mockAssessmentRepository) SubmitAssignment(ctx context.Context, sub *do
 			updated := *sub
 			updated.ID = id
 			m.submissions[id] = &updated
+			sub.ID = id // like RETURNING id: the caller learns the stored ID
 			return nil
 		}
 	}
@@ -331,6 +332,10 @@ func (m *mockAssessmentRepository) GetSubmission(ctx context.Context, schoolID s
 		return nil, domain.ErrSubmissionNotFound
 	}
 	copyS := *s
+	// The real query joins assignments for max_marks.
+	if a, ok := m.assignments[s.AssignmentID]; ok {
+		copyS.MaxMarks = a.MaxMarks
+	}
 	return &copyS, nil
 }
 
@@ -361,6 +366,20 @@ func (m *mockAssessmentRepository) GradeSubmission(ctx context.Context, schoolID
 	s.GradedAt = &now
 	s.Status = domain.SubmissionStatusGraded
 	return nil
+}
+
+func (m *mockAssessmentRepository) GradeSubmissionIfUnchanged(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string, expectedSubmittedAt time.Time) error {
+	m.mu.RLock()
+	s, ok := m.submissions[id]
+	changed := ok && !s.SubmittedAt.Truncate(time.Microsecond).Equal(expectedSubmittedAt.Truncate(time.Microsecond))
+	m.mu.RUnlock()
+	if !ok || (schoolID != "" && s.SchoolID != schoolID) {
+		return domain.ErrSubmissionNotFound
+	}
+	if changed {
+		return domain.ErrSubmissionChanged
+	}
+	return m.GradeSubmission(ctx, schoolID, id, marks, feedback, gradedBy)
 }
 
 func (m *mockAssessmentRepository) CreateGradingScale(ctx context.Context, scale *domain.GradingScale) error {

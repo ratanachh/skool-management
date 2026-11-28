@@ -332,6 +332,12 @@ definitions:
     type: object
   service.GradeSubmissionDTO:
     properties:
+      expected_submitted_at:
+        description: |-
+          ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored
+          submitted_at differs (the student resubmitted meanwhile), grading answers 409
+          ErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.
+        type: string
       feedback:
         type: string
       graded_by:
@@ -408,7 +414,9 @@ info:
 paths:
   /assignments:
     get:
-      description: Filter homework assignments by class, section, subject, or teacher
+      description: Filter homework assignments by class, section, subject, or teacher.
+        Each item carries submitted_count, late_count and graded_count, counted only
+        within the caller's school.
       parameters:
       - description: Class ID
         in: query
@@ -508,7 +516,8 @@ paths:
       tags:
       - assignments
     get:
-      description: Retrieve assignment details and submission counts
+      description: Retrieve assignment details and submission counts (submission_count,
+        submitted_count, late_count, graded_count; only within the caller's school)
       parameters:
       - description: Assignment ID
         in: path
@@ -577,7 +586,9 @@ paths:
       - assignments
   /assignments/{id}/submissions:
     get:
-      description: Review submitted student work and grades
+      description: Review submitted student work and grades. marks_obtained, feedback,
+        graded_by and graded_at are present only on a GRADED submission; a SUBMITTED
+        or LATE one has no such keys.
       parameters:
       - description: Assignment ID
         in: path
@@ -646,7 +657,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: Assign marks and written teacher feedback
+      description: Assign marks and written teacher feedback. Re-grading a GRADED
+        submission is allowed. When expected_submitted_at is given and differs from
+        the stored submitted_at (the student resubmitted meanwhile), it answers 409
+        "this submission changed while you were grading" and nothing is written. Marks
+        outside 0..max_marks answer 400; an unknown submission or another school's
+        answers 404.
       parameters:
       - description: Submission ID
         in: path
@@ -668,6 +684,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1458,6 +1478,8 @@ paths:
       description: Guardian lists the PUBLISHED homework of a linked child's own class
         and section (resolved from the enrolment record), each with the child's submission
         status, grade and feedback. Always an array; empty when the child has no class.
+        Marks, feedback and graded_at are present only when the submission is GRADED;
+        a SUBMITTED or LATE submission has no such keys.
       parameters:
       - description: Student ID
         in: path
@@ -1681,7 +1703,8 @@ paths:
       description: Lists the PUBLISHED homework of the authenticated STUDENT's own
         class and section (resolved from the enrolment record), each with the student's
         own submission status, grade and feedback. Always an array; empty when the
-        student has no class.
+        student has no class. Marks, feedback and graded_at are present only when
+        the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
       parameters:
       - description: Subject ID
         in: query
@@ -1731,7 +1754,9 @@ paths:
       description: Returns the authenticated STUDENT's own submission, grade and feedback
         for one assignment as an allow-listed view (no submission, school or student
         identifiers, grader or assignment title). 404 when the student has no submission
-        for that assignment in the caller's school.
+        for that assignment in the caller's school. Marks, feedback and graded_at
+        are present only when the submission is GRADED; a SUBMITTED or LATE submission
+        has no such keys.
       parameters:
       - description: Assignment ID
         in: path
@@ -1785,7 +1810,9 @@ paths:
         for another class or section answers 404 and writes nothing. 400 only for
         an invalid payload (malformed JSON, or neither submission_text nor submission_file_url).
         A submission already GRADED cannot be resubmitted: 409, nothing written, the
-        grade untouched. Returns the allow-listed submission view.'
+        grade untouched. Returns the allow-listed submission view. Marks, feedback
+        and graded_at are present only when the submission is GRADED; a SUBMITTED
+        or LATE submission has no such keys.'
       parameters:
       - description: Assignment ID
         in: path

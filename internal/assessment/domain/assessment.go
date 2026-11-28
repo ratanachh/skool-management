@@ -17,12 +17,18 @@ var (
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
 	ErrInvalidExamName        = apperr.New("exam name is required")
 	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
-	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
-	ErrEmptySubmission        = apperr.New("submission_text or submission_file_url is required")
-	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
+	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (I2-C11: marks
+	// outside 0..max answer 400).
+	ErrMarksAboveMax       = apperr.New("marks must not exceed the assignment's max marks")
+	ErrDuplicateSubmission = apperr.New("student has already submitted this assignment")
+	ErrEmptySubmission     = apperr.New("submission_text or submission_file_url is required")
+	ErrDuplicateExamResult = apperr.New("marks for this student and exam paper already entered")
 	// ErrSubmissionAlreadyGraded is returned when a student's submission has been GRADED: it can no
 	// longer be resubmitted, so the teacher's grade is never shown next to work they did not grade.
 	ErrSubmissionAlreadyGraded = apperr.New("this submission has already been graded and cannot be resubmitted")
+	// ErrSubmissionChanged is returned when a grade carries an expected_submitted_at that no longer
+	// matches the stored submitted_at: the student resubmitted while the teacher was grading (409).
+	ErrSubmissionChanged = apperr.New("this submission changed while you were grading")
 )
 
 type AssignmentStatus string
@@ -120,8 +126,13 @@ type Assignment struct {
 	AttachmentURL   string           `json:"attachment_url,omitempty"`
 	Status          AssignmentStatus `json:"status"`
 	SubmissionCount int              `json:"submission_count,omitempty"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	// SubmittedCount, LateCount and GradedCount count the assignment's submissions by status,
+	// only within the assignment's own school.
+	SubmittedCount int       `json:"submitted_count"`
+	LateCount      int       `json:"late_count"`
+	GradedCount    int       `json:"graded_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func (a *Assignment) Validate() error {
@@ -202,13 +213,14 @@ func NewPortalHomeworkItem(a *Assignment, sub *AssignmentSubmission) PortalHomew
 		},
 	}
 	if sub != nil {
+		g := sub.GradeView()
 		item.Submission = &PortalHomeworkSubmission{
-			Status:        sub.Status,
-			SubmittedAt:   sub.SubmittedAt,
-			MarksObtained: sub.MarksObtained,
-			MaxMarks:      sub.MaxMarks,
-			Feedback:      sub.Feedback,
-			GradedAt:      sub.GradedAt,
+			Status:        g.Status,
+			SubmittedAt:   g.SubmittedAt,
+			MarksObtained: g.MarksObtained,
+			MaxMarks:      g.MaxMarks,
+			Feedback:      g.Feedback,
+			GradedAt:      g.GradedAt,
 		}
 	}
 	return item
@@ -251,8 +263,33 @@ type PortalSubmission struct {
 	GradedAt          *time.Time       `json:"graded_at,omitempty"`
 }
 
-// NewPortalSubmission copies the portal-visible fields of a submission.
+// IsGraded reports whether the submission's current status is GRADED.
+func (s *AssignmentSubmission) IsGraded() bool {
+	return s != nil && s.Status == SubmissionStatusGraded
+}
+
+// GradeView returns a copy of the submission that carries marks_obtained, feedback, graded_at and
+// graded_by only when the status is GRADED (FU-W7-8). A SUBMITTED or LATE submission never shows a
+// mark, so a stale grade from earlier work can never reach a reader. Every staff and portal view
+// of a submission goes through it.
+func (s *AssignmentSubmission) GradeView() *AssignmentSubmission {
+	if s == nil {
+		return nil
+	}
+	v := *s
+	if !v.IsGraded() {
+		v.MarksObtained = nil
+		v.Feedback = ""
+		v.GradedAt = nil
+		v.GradedBy = ""
+	}
+	return &v
+}
+
+// NewPortalSubmission copies the portal-visible fields of a submission. Marks, feedback and
+// graded_at are present only when the submission is GRADED.
 func NewPortalSubmission(sub *AssignmentSubmission) PortalSubmission {
+	sub = sub.GradeView()
 	return PortalSubmission{
 		AssignmentID:      sub.AssignmentID,
 		Status:            sub.Status,

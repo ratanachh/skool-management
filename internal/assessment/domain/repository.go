@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // AttendanceRepository defines database persistence operations for attendance records
 type AttendanceRepository interface {
@@ -34,6 +37,9 @@ type AssessmentRepository interface {
 	ListSubmissionsByStudent(ctx context.Context, schoolID string, studentID string) ([]*AssignmentSubmission, error)
 	GetSubmissionByStudent(ctx context.Context, schoolID string, assignmentID string, studentID string) (*AssignmentSubmission, error)
 	GradeSubmission(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string) error
+	// GradeSubmissionIfUnchanged grades only while the stored submitted_at equals
+	// expectedSubmittedAt, in the same statement; ErrSubmissionChanged when it differs.
+	GradeSubmissionIfUnchanged(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string, expectedSubmittedAt time.Time) error
 
 	// 3. Grading Scales
 	CreateGradingScale(ctx context.Context, scale *GradingScale) error
