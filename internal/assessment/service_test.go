@@ -332,6 +332,10 @@ func (m *mockAssessmentRepository) GetSubmission(ctx context.Context, schoolID s
 		return nil, domain.ErrSubmissionNotFound
 	}
 	copyS := *s
+	// The real query joins assignments for max_marks.
+	if a, ok := m.assignments[s.AssignmentID]; ok {
+		copyS.MaxMarks = a.MaxMarks
+	}
 	return &copyS, nil
 }
 

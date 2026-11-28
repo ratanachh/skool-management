@@ -17,9 +17,12 @@ var (
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
 	ErrInvalidExamName        = apperr.New("exam name is required")
 	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
-	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
-	ErrEmptySubmission        = apperr.New("submission_text or submission_file_url is required")
-	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
+	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (I2-C11: marks
+	// outside 0..max answer 400).
+	ErrMarksAboveMax       = apperr.New("marks must not exceed the assignment's max marks")
+	ErrDuplicateSubmission = apperr.New("student has already submitted this assignment")
+	ErrEmptySubmission     = apperr.New("submission_text or submission_file_url is required")
+	ErrDuplicateExamResult = apperr.New("marks for this student and exam paper already entered")
 	// ErrSubmissionAlreadyGraded is returned when a student's submission has been GRADED: it can no
 	// longer be resubmitted, so the teacher's grade is never shown next to work they did not grade.
 	ErrSubmissionAlreadyGraded = apperr.New("this submission has already been graded and cannot be resubmitted")

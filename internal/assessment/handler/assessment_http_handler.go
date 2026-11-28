@@ -277,7 +277,7 @@ func staffSubmissionViews(list []*domain.AssignmentSubmission) []*domain.Assignm
 
 // GradeSubmission godoc
 // @Summary      Grade student submission
-// @Description  Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 "this submission changed while you were grading" and nothing is written.
+// @Description  Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 "this submission changed while you were grading" and nothing is written. Marks outside 0..max_marks answer 400; an unknown submission or another school's answers 404.
 // @Tags         assignments
 // @Accept       json
 // @Produce      json
@@ -286,6 +286,7 @@ func staffSubmissionViews(list []*domain.AssignmentSubmission) []*domain.Assignm
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /assignments/submissions/{submissionId}/grade [put]
@@ -304,6 +305,10 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 	if err != nil {
 		if errors.Is(err, domain.ErrSubmissionChanged) {
 			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionChanged)
+		}
+		if errors.Is(err, domain.ErrSubmissionNotFound) {
+			// Unknown and another school's submission get the same 404 body (no existence oracle).
+			return response.FromError(c, fiber.StatusNotFound, domain.ErrSubmissionNotFound)
 		}
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

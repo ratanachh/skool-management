@@ -304,7 +304,17 @@ func (s *AssessmentService) GradeSubmission(ctx context.Context, schoolID string
 }
 
 // gradeSubmission writes the grade, guarded by dto.ExpectedSubmittedAt when the grader sent one.
+// It reads the submission first, school-scoped, so an unknown submission and another school's
+// both answer domain.ErrSubmissionNotFound, and marks above the assignment's max_marks are
+// refused with domain.ErrMarksAboveMax before anything is written.
 func gradeSubmission(ctx context.Context, repo domain.AssessmentRepository, schoolID string, submissionID string, dto GradeSubmissionDTO) error {
+	sub, err := repo.GetSubmission(ctx, schoolID, submissionID)
+	if err != nil {
+		return err
+	}
+	if dto.MarksObtained > sub.MaxMarks {
+		return domain.ErrMarksAboveMax
+	}
 	if dto.ExpectedSubmittedAt != nil {
 		return repo.GradeSubmissionIfUnchanged(ctx, schoolID, submissionID, dto.MarksObtained, dto.Feedback, dto.GradedBy, *dto.ExpectedSubmittedAt)
 	}

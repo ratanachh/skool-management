@@ -122,6 +122,10 @@ func TestGradeSubmissionPrecondition(t *testing.T) {
 		{name: "re-grading a GRADED submission is allowed", status: domain.SubmissionStatusGraded, id: "sub-1", marks: 19, expected: ptr(submittedAt), wantGraded: true},
 		{name: "unknown submission", status: domain.SubmissionStatusSubmitted, id: "sub-404", marks: 15, expected: ptr(submittedAt), wantErr: domain.ErrSubmissionNotFound},
 		{name: "negative marks", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: -1, expected: ptr(submittedAt), wantErr: domain.ErrInvalidMarks},
+		{name: "marks equal to max_marks grade", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 20, wantGraded: true},
+		{name: "marks above max_marks", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 20.5, wantErr: domain.ErrMarksAboveMax},
+		{name: "marks above max_marks with precondition", status: domain.SubmissionStatusGraded, id: "sub-1", marks: 21, expected: ptr(submittedAt), wantErr: domain.ErrMarksAboveMax},
+		{name: "unknown submission with marks above max is not found", status: domain.SubmissionStatusSubmitted, id: "sub-404", marks: 500, wantErr: domain.ErrSubmissionNotFound},
 		{name: "repository error", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 15, expected: ptr(submittedAt), failRepo: true, wantErr: errGradeWrite},
 	}
 	for _, tt := range tests {
