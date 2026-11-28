@@ -140,3 +140,46 @@ function confirmMFAChange(event, form) {
     event.preventDefault();
     event.stopImmediatePropagation();
 }
+
+// ==========================================================================
+// Exam setup (INC2-07): modals and the year -> term filter of the exam forms. Registered as an
+// Alpine component so the templ markup stays CSP-safe (ui-spec I2-1.6).
+// ==========================================================================
+function syncTermSelect(yearSelect) {
+    const form = yearSelect.form;
+    const termSelect = form && form.querySelector('select[data-term-select]');
+    if (!termSelect) return;
+    const year = yearSelect.value;
+    termSelect.querySelectorAll('optgroup[data-year]').forEach(function(group) {
+        const show = year === '' || group.dataset.year === year;
+        group.hidden = !show;
+        group.disabled = !show;
+    });
+    const chosen = termSelect.selectedOptions[0];
+    if (chosen && chosen.dataset.year && year !== '' && chosen.dataset.year !== year) {
+        termSelect.value = '';
+    }
+}
+
+function registerExamSetup() {
+    if (typeof Alpine === 'undefined') return;
+    Alpine.data('examSetup', function() {
+        return {
+            newOpen: false,
+            editOpen: false,
+            init() {
+                this.$el.querySelectorAll('select[data-year-select]').forEach(syncTermSelect);
+            },
+            openNew() { this.newOpen = true; },
+            openEdit() { this.editOpen = true; },
+            closeModals() { this.newOpen = false; this.editOpen = false; },
+            filterTerms(event) { syncTermSelect(event.target); },
+        };
+    });
+}
+
+if (typeof window.Alpine !== 'undefined') {
+    registerExamSetup();
+} else {
+    document.addEventListener('alpine:init', registerExamSetup);
+}

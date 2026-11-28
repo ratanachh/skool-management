@@ -3,20 +3,26 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrAssignmentNotFound     = apperr.New("assignment not found")
-	ErrSubmissionNotFound     = apperr.New("assignment submission not found")
-	ErrGradingScaleNotFound   = apperr.New("grading scale not found")
-	ErrExamNotFound           = apperr.New("exam not found")
-	ErrExamScheduleNotFound   = apperr.New("exam schedule not found")
+	ErrAssignmentNotFound   = apperr.New("assignment not found")
+	ErrSubmissionNotFound   = apperr.New("assignment submission not found")
+	ErrGradingScaleNotFound = apperr.New("grading scale not found")
+	ErrExamNotFound         = apperr.New("exam not found")
+	ErrExamScheduleNotFound = apperr.New("exam schedule not found")
+	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
+	ErrExamScheduleHasMarks   = apperr.New("marks have been entered for this subject, so it cannot be removed")
 	ErrExamResultNotFound     = apperr.New("exam result record not found")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
 	ErrInvalidExamName        = apperr.New("exam name is required")
-	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
+	// ErrExamNameTooLong is returned for a name longer than ExamNameMaxLength characters
+	// (exams.name is VARCHAR(150)).
+	ErrExamNameTooLong = apperr.Newf("exam name must be at most %d characters", ExamNameMaxLength)
+	ErrInvalidMarks    = apperr.New("marks must be greater than or equal to 0")
 	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (I2-C11: marks
 	// outside 0..max answer 400).
 	ErrMarksAboveMax       = apperr.New("marks must not exceed the assignment's max marks")
@@ -319,12 +325,18 @@ type Exam struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
+// ExamNameMaxLength is the longest exam name the database stores (exams.name VARCHAR(150)).
+const ExamNameMaxLength = 150
+
 func (e *Exam) Validate() error {
 	if strings.TrimSpace(e.SchoolID) == "" {
 		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(e.Name) == "" {
 		return ErrInvalidExamName
+	}
+	if utf8.RuneCountInString(e.Name) > ExamNameMaxLength {
+		return ErrExamNameTooLong
 	}
 	if strings.TrimSpace(e.AcademicYearID) == "" {
 		return apperr.New("academic_year_id is required")

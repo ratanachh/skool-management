@@ -880,6 +880,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Not a school admin (CTO F-5)",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -961,6 +967,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin (CTO F-5)",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1063,6 +1075,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 \"grading scale not found\".",
                 "consumes": [
                     "application/json"
                 ],
@@ -1072,7 +1085,7 @@ const docTemplateassessment = `{
                 "tags": [
                     "exams"
                 ],
-                "summary": "Update exam status or schedule",
+                "summary": "Update exam details",
                 "parameters": [
                     {
                         "type": "string",
@@ -1094,6 +1107,24 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin (CTO F-5)",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found or of another school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1331,6 +1362,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1372,8 +1404,85 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Not a school admin (CTO F-5)",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found or of another school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/exams/{id}/schedules/{scheduleId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes one (class, subject) paper from the school's exam. Another school's exam or schedule and unknown ids answer 404 with the same body and nothing is removed. A paper that already has marks answers 409 and is kept.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Remove a subject from an exam",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exam schedule ID",
+                        "name": "scheduleId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin (CTO F-5)",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam or schedule not found or of another school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Marks already entered for this paper",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

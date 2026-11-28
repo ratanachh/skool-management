@@ -631,17 +631,20 @@ func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *dom
 	query := `
 		UPDATE exams
 		SET name = $2, exam_type = $3, start_date = $4, end_date = $5,
-		    grading_scale_id = $6, status = $7, updated_at = NOW()
+		    grading_scale_id = $6, status = $7, academic_year_id = $9, term_id = $10, updated_at = NOW()
 		WHERE id = $1 AND school_id = $8
 	`
-	var scaleID *string
+	var scaleID, termID *string
 	if exam.GradingScaleID != "" {
 		scaleID = &exam.GradingScaleID
+	}
+	if exam.TermID != "" {
+		termID = &exam.TermID
 	}
 
 	tag, err := r.db.Exec(ctx, query,
 		exam.ID, exam.Name, string(exam.ExamType), exam.StartDate, exam.EndDate,
-		scaleID, string(exam.Status), exam.SchoolID,
+		scaleID, string(exam.Status), exam.SchoolID, exam.AcademicYearID, termID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update exam: %w", err)
@@ -680,7 +683,7 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 			es.max_marks, es.pass_marks, es.weightage_percentage,
 			es.created_at, es.updated_at
 		FROM exam_schedules es
-		INNER JOIN exams e ON es.exam_id = e.id
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
 		WHERE es.id = $1 AND es.school_id = $2
 	`
 	var es domain.ExamSchedule
@@ -699,6 +702,30 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 	return &es, nil
 }
 
+// DeleteExamSchedule removes one schedule of the school's exam. The row must match the school and the
+// exam, so an id of another school or another exam deletes nothing and answers ErrExamScheduleNotFound.
+func (r *PostgresAssessmentRepository) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error {
+	query := `DELETE FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3`
+	tag, err := r.db.Exec(ctx, query, id, examID, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to delete exam schedule: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrExamScheduleNotFound
+	}
+	return nil
+}
+
+// ExamScheduleHasResults reports whether marks are stored for the school's schedule.
+func (r *PostgresAssessmentRepository) ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error) {
+	query := `SELECT EXISTS (SELECT 1 FROM exam_results WHERE school_id = $1 AND exam_schedule_id = $2)`
+	var has bool
+	if err := r.db.QueryRow(ctx, query, schoolID, scheduleID).Scan(&has); err != nil {
+		return false, fmt.Errorf("failed to check exam schedule results: %w", err)
+	}
+	return has, nil
+}
+
 func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
 	query := `
 		SELECT 
@@ -707,7 +734,7 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 			es.max_marks, es.pass_marks, es.weightage_percentage,
 			es.created_at, es.updated_at
 		FROM exam_schedules es
-		INNER JOIN exams e ON es.exam_id = e.id
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
 		WHERE es.school_id = $1
 		  AND es.exam_id = $2
 		  AND (es.class_id = $3 OR $3 = '')
@@ -798,7 +825,7 @@ func (r *PostgresAssessmentRepository) ListExamResults(ctx context.Context, scho
 			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
-		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id AND es.school_id = er.school_id
 		WHERE er.school_id = $1
 		  AND (er.exam_id = $2 OR $2 = '')
 		  AND (er.exam_schedule_id = $3 OR $3 = '')
@@ -841,7 +868,7 @@ func (r *PostgresAssessmentRepository) GetClassExamResults(ctx context.Context, 
 			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
-		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id AND es.school_id = er.school_id
 		WHERE er.school_id = $1
 		  AND er.exam_id = $2
 		  AND es.class_id = $3
