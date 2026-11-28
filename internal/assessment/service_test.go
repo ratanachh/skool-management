@@ -604,7 +604,7 @@ func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
 		},
 	}
 
-	result, err := svc.RecordBatchAttendance(ctx, schoolID, dto)
+	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
 	if err != nil {
 		t.Fatalf("RecordBatchAttendance() failed: %v", err)
 	}
@@ -651,7 +651,7 @@ func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
 		},
 	}
 
-	result, err := svc.RecordBatchAttendance(ctx, schoolID, dto)
+	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
 	if err != nil {
 		t.Fatalf("Period RecordBatchAttendance() failed: %v", err)
 	}
@@ -675,7 +675,7 @@ func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 	statuses := []domain.AttendanceStatus{domain.StatusPresent, domain.StatusAbsent, domain.StatusAbsent, domain.StatusPresent, domain.StatusAbsent}
 
 	for i, d := range dates {
-		_, _ = svc.RecordBatchAttendance(ctx, schoolID, service.RecordBatchAttendanceDTO{
+		_, _ = svc.RecordBatchAttendance(ctx, adminCaller(schoolID), service.RecordBatchAttendanceDTO{
 			ClassID:        "cls-11",
 			SectionID:      "sec-11b",
 			Date:           d,
@@ -710,7 +710,7 @@ func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 
 	// 1. Create Assignment
 	due := time.Now().AddDate(0, 0, 7)
-	asgn, err := svc.CreateAssignment(ctx, schoolID, service.CreateAssignmentDTO{
+	asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
 		ClassID:       "cls-10",
 		SectionID:     "sec-10a",
 		SubjectID:     "subj-chem",
@@ -729,7 +729,7 @@ func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 	}
 
 	// 2. Submit Assignment
-	sub, err := svc.SubmitAssignment(ctx, schoolID, asgn.ID, service.SubmitAssignmentDTO{
+	sub, err := svc.SubmitAssignment(ctx, adminCaller(schoolID), asgn.ID, service.SubmitAssignmentDTO{
 		StudentID:         "std-01",
 		SubmissionFileURL: "https://cdn.greenwood.edu/submissions/std01_lab4.pdf",
 		SubmissionText:    "All calculations verified with experimental error < 2%",
@@ -742,7 +742,7 @@ func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 	}
 
 	// 3. Grade Submission
-	graded, err := svc.GradeSubmission(ctx, schoolID, sub.ID, service.GradeSubmissionDTO{
+	graded, err := svc.GradeSubmission(ctx, adminCaller(schoolID), sub.ID, service.GradeSubmissionDTO{
 		MarksObtained: 48.5,
 		Feedback:      "Exceptional analysis and clear error bounds.",
 		GradedBy:      "staff-curie",
@@ -791,14 +791,14 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	})
 
 	// 3. Record Marksheet for Math & Science for std-01 and std-02
-	_, _ = svc.RecordBatchMarksheet(ctx, schoolID, exam.ID, service.BatchMarksheetEntryDTO{
+	_, _ = svc.RecordBatchMarksheet(ctx, adminCaller(schoolID), exam.ID, service.BatchMarksheetEntryDTO{
 		ExamScheduleID: mathPaper.ID,
 		Entries: []service.StudentMarkEntryDTO{
 			{StudentID: "std-01", MarksObtained: 95.0}, // A+
 			{StudentID: "std-02", MarksObtained: 75.0}, // B
 		},
 	})
-	_, _ = svc.RecordBatchMarksheet(ctx, schoolID, exam.ID, service.BatchMarksheetEntryDTO{
+	_, _ = svc.RecordBatchMarksheet(ctx, adminCaller(schoolID), exam.ID, service.BatchMarksheetEntryDTO{
 		ExamScheduleID: sciPaper.ID,
 		Entries: []service.StudentMarkEntryDTO{
 			{StudentID: "std-01", MarksObtained: 88.0}, // A
@@ -846,14 +846,14 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
-	asgn, err := svc.CreateAssignment(ctx, schoolID, service.CreateAssignmentDTO{
+	asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
 		ClassID: "cls-10", SubjectID: "subj-chem", TeacherID: "staff-curie", Title: "Lab report",
 		DueDate: time.Now().AddDate(0, 0, 7), MaxMarks: 50,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := svc.SubmitAssignment(ctx, schoolID, asgn.ID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "first answer"})
+	sub, err := svc.SubmitAssignment(ctx, adminCaller(schoolID), asgn.ID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "first answer"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -890,7 +890,7 @@ func TestAssessmentService_SubmitAssignment_GradedGuard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			repo, outbox, svc, asgnID, subID := staffSubmitFixture(t, tt.prior)
-			_, err := svc.SubmitAssignment(context.Background(), "tenant-greenwood-uuid-001", asgnID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "second answer"})
+			_, err := svc.SubmitAssignment(context.Background(), adminCaller("tenant-greenwood-uuid-001"), asgnID, service.SubmitAssignmentDTO{StudentID: "std-01", SubmissionText: "second answer"})
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tt.wantErr)

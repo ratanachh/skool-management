@@ -14,11 +14,18 @@ import (
 )
 
 type AcademicHTTPHandler struct {
-	svc *service.AcademicService
+	svc   *service.AcademicService
+	scope *service.TeacherScopeService
 }
 
-func NewAcademicHTTPHandler(svc *service.AcademicService) *AcademicHTTPHandler {
-	return &AcademicHTTPHandler{svc: svc}
+// NewAcademicHTTPHandler builds the handler. Pass WithTeacherScope to enable the teacher-scope
+// routes and self checks; without it they fail closed for teachers.
+func NewAcademicHTTPHandler(svc *service.AcademicService, opts ...Option) *AcademicHTTPHandler {
+	h := &AcademicHTTPHandler{svc: svc}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }
 
 func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
@@ -28,6 +35,7 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	read := middleware.RequirePermission(rbac.PermAcademicRead)
 	write := middleware.RequirePermission(rbac.PermAcademicWrite)
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
+	teacher := middleware.RequireRole(rbac.RoleTeacher)
 
 	academic := router.Group("/academic")
 
@@ -71,6 +79,8 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Delete("/timetable/slots/:id", write, h.DeleteSlot)
 
 	academic.Get("/timetable/grid", read, h.GetClassTimetableGrid)
+	// The /me routes come before :teacherId so "me" is never taken as a staff ID.
+	academic.Get("/timetable/teachers/me", teacher, h.GetMyTeacherSchedule)
 	academic.Get("/timetable/teachers/:teacherId", staff, h.GetTeacherSchedule)
 
 	// Lesson Plans & Curriculum Tracking
@@ -88,6 +98,8 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Delete("/materials/:id", staff, h.DeleteStudyMaterial)
 
 	// Teacher Academic Dashboard
+	academic.Get("/teachers/me/scope", teacher, h.GetMyTeacherScope)
+	academic.Get("/teachers/me/dashboard", teacher, h.GetMyTeacherDashboard)
 	academic.Get("/teachers/:teacherId/dashboard", staff, h.GetTeacherDashboard)
 }
 
@@ -442,6 +454,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 // supplies the tenant.
 func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/subjects", h.LookupSubjects)
+	router.Get("/teachers/by-user/:userId/assignments", h.LookupTeacherScope)
 }
 
 // InternalSubject is the allow-listed view of a subject sent to other services.
@@ -948,11 +961,15 @@ func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
 // @Description  Retrieve weekly scheduled periods and total teaching load for a specific teacher
 // @Tags         timetable
 // @Produce      json
-// @Param        teacherId path string true "Teacher User ID"
+// @Description  A TEACHER may read only their own staff ID (else 403; use /academic/timetable/teachers/me);
+// @Description  SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
+// @Param        teacherId path string true "Teacher staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TeacherSchedule}
+// @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/timetable/teachers/{teacherId} [get]
 func (h *AcademicHTTPHandler) GetTeacherSchedule(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -964,6 +981,10 @@ func (h *AcademicHTTPHandler) GetTeacherSchedule(c *fiber.Ctx) error {
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
+
+	if err := h.scope.AuthorizeTeacherRecord(ctx, schoolID, middleware.UserID(c), middleware.UserRole(c), teacherID); err != nil {
+		return response.FromError(c, teacherScopeStatus(err, fiber.StatusForbidden), err)
+	}
 
 	schedule, err := h.svc.GetTeacherSchedule(ctx, schoolID, teacherID)
 	if err != nil {
@@ -1273,12 +1294,16 @@ func (h *AcademicHTTPHandler) DeleteStudyMaterial(c *fiber.Ctx) error {
 // @Description  Retrieve educator workspace overview: today's scheduled classes, current & next periods, syllabus completion rates, and quick action metrics
 // @Tags         teachers
 // @Produce      json
-// @Param        teacherId path string true "Teacher ID"
+// @Description  A TEACHER may read only their own staff ID (else 403; use /academic/teachers/me/dashboard);
+// @Description  SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
+// @Param        teacherId path string true "Teacher staff ID"
 // @Param        date query string false "Date (YYYY-MM-DD, defaults to today)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/teachers/{teacherId}/dashboard [get]
 func (h *AcademicHTTPHandler) GetTeacherDashboard(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -1298,6 +1323,13 @@ func (h *AcademicHTTPHandler) GetTeacherDashboard(c *fiber.Ctx) error {
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
+
+	if teacherID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "teacherId path parameter is required")
+	}
+	if err := h.scope.AuthorizeTeacherRecord(ctx, schoolID, middleware.UserID(c), middleware.UserRole(c), teacherID); err != nil {
+		return response.FromError(c, teacherScopeStatus(err, fiber.StatusForbidden), err)
+	}
 
 	dashboard, err := h.svc.GetTeacherDashboard(ctx, schoolID, teacherID, targetDate)
 	if err != nil {

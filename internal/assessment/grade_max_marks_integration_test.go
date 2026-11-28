@@ -30,7 +30,7 @@ func TestGradeMarksBoundedByMaxMarks_Integration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sub, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-max", service.SubmitAssignmentDTO{StudentID: tt.student, SubmissionText: "work"})
+			sub, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-max", service.SubmitAssignmentDTO{StudentID: tt.student, SubmissionText: "work"})
 			if err != nil {
 				t.Fatal(err)
 			}

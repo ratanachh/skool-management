@@ -50,9 +50,12 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      400 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance/batch [post]
 func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
+	caller := callerOf(c)
 
 	var dto service.RecordBatchAttendanceDTO
 	if err := c.BodyParser(&dto); err != nil {
@@ -62,9 +65,9 @@ func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	result, err := h.svc.RecordBatchAttendance(ctx, schoolID, dto)
+	result, err := h.svc.RecordBatchAttendance(ctx, caller, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, statusFor(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, result)
 }

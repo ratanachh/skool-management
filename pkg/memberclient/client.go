@@ -188,6 +188,32 @@ func (c *Client) GetStudent(ctx context.Context, schoolID string, studentID stri
 	return &student, nil
 }
 
+// StaffByUser returns the ID of the school's staff member linked to the platform user userID, or ""
+// when the user has no staff row in that school (or is no longer employed there). The user ID must
+// come from a verified token, never from a request. Every failure is returned as an error: callers
+// that authorize with the answer (teacher scope, docs/arch/adr/004-teacher-scope.md) fail closed.
+func (c *Client) StaffByUser(ctx context.Context, schoolID string, userID string) (string, error) {
+	if schoolID == "" || userID == "" {
+		return "", fmt.Errorf("school_id and user_id are required")
+	}
+
+	resp, err := c.http.Get(ctx, schoolID, "/staff/by-user/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("member-service staff-by-user endpoint returned status %d", resp.StatusCode)
+	}
+
+	var staff struct {
+		StaffID string `json:"staff_id"`
+	}
+	if err := resp.DecodeData(&staff); err != nil {
+		return "", fmt.Errorf("member-service staff-by-user lookup failed: %w", err)
+	}
+	return staff.StaffID, nil
+}
+
 // post sends an authenticated POST to member-service's internal path and decodes the response's
 // data into out, which may be nil.
 func (c *Client) post(ctx context.Context, schoolID string, path string, body any, out any) error {

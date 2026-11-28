@@ -63,7 +63,7 @@ func TestGradePrecondition_RaceWithResubmission_Integration(t *testing.T) {
 	outcomes := map[string]int{}
 	for i := range rounds {
 		student := fmt.Sprintf("std-race-%d", i)
-		first, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-race", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "v1"})
+		first, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-race", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "v1"})
 		if err != nil {
 			t.Fatalf("round %d first submit: %v", i, err)
 		}
@@ -76,12 +76,12 @@ func TestGradePrecondition_RaceWithResubmission_Integration(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, gradeErr = e.assessSvc.GradeSubmission(ctx, submissionSchoolA, first.ID, service.GradeSubmissionDTO{MarksObtained: 15, Feedback: "ok", GradedBy: "stf-1", ExpectedSubmittedAt: &seen})
+			_, gradeErr = e.assessSvc.GradeSubmission(ctx, adminCaller(submissionSchoolA), first.ID, service.GradeSubmissionDTO{MarksObtained: 15, Feedback: "ok", GradedBy: "stf-1", ExpectedSubmittedAt: &seen})
 		}()
 		go func() {
 			defer wg.Done()
 			<-start
-			_, resubmitErr = e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-race", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "v2"})
+			_, resubmitErr = e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-race", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "v2"})
 		}()
 		close(start)
 		wg.Wait()
@@ -115,7 +115,7 @@ func TestGradePrecondition_ResubmitCommitsWhileGradeWaits_Integration(t *testing
 	e := newSubmissionEnv(t)
 	ctx := context.Background()
 	e.assignment(t, submissionSchoolA, "asg-lock", time.Now().Add(48*time.Hour))
-	first, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-lock", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	first, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-lock", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestGradePrecondition_ResubmitCommitsWhileGradeWaits_Integration(t *testing
 
 	gradeDone := make(chan error, 1)
 	go func() {
-		_, err := e.assessSvc.GradeSubmission(ctx, submissionSchoolA, first.ID, service.GradeSubmissionDTO{MarksObtained: 18, GradedBy: "stf-1", ExpectedSubmittedAt: &seen})
+		_, err := e.assessSvc.GradeSubmission(ctx, adminCaller(submissionSchoolA), first.ID, service.GradeSubmissionDTO{MarksObtained: 18, GradedBy: "stf-1", ExpectedSubmittedAt: &seen})
 		gradeDone <- err
 	}()
 
@@ -184,7 +184,7 @@ func TestGradePrecondition_TimestampSemantics_Integration(t *testing.T) {
 	e.assignment(t, submissionSchoolA, "asg-ts", time.Now().Add(48*time.Hour))
 
 	submit := func(student string) *domain.AssignmentSubmission {
-		sub, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-ts", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "work"})
+		sub, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-ts", service.SubmitAssignmentDTO{StudentID: student, SubmissionText: "work"})
 		if err != nil {
 			t.Fatalf("submit %s: %v", student, err)
 		}
@@ -249,7 +249,7 @@ func TestGradePrecondition_NoCrossTenantOracle_Integration(t *testing.T) {
 	e := newSubmissionEnv(t)
 	ctx := context.Background()
 	e.assignment(t, submissionSchoolA, "asg-oracle", time.Now().Add(48*time.Hour))
-	sub, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-oracle", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "work"})
+	sub, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-oracle", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "work"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -627,6 +627,7 @@ func (c *Config) serviceTokenKeyProblems(service string) []string {
 // committed in deployments/docker-compose.yml and .env.example. Production refuses them.
 var DevServiceTokenPublicKeys = map[string]string{
 	"api-gateway":          "chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=",
+	"academic-service":     "pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=",
 	"auth-service":         "FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=",
 	"tenant-service":       "OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=",
 	"notification-service": "0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=",

@@ -85,7 +85,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		if err := repo.CreateExamSchedule(ctx, sched); err != nil {
 			t.Fatalf("CreateExamSchedule(%s): %v", examID, err)
 		}
-		if _, err := assessSvc.RecordBatchMarksheet(ctx, schoolA, examID, service.BatchMarksheetEntryDTO{
+		if _, err := assessSvc.RecordBatchMarksheet(ctx, adminCaller(schoolA), examID, service.BatchMarksheetEntryDTO{
 			ExamScheduleID: sched.ID,
 			Entries:        []service.StudentMarkEntryDTO{{StudentID: stdA1, MarksObtained: marks, Remarks: "QA30Mark-" + examID}},
 		}); err != nil {

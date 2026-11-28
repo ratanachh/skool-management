@@ -17,6 +17,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
@@ -86,6 +87,8 @@ func useEnv(t *testing.T, in infra) int {
 	t.Setenv("ZITADEL_URL", "http://127.0.0.1:1")
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("assessment-service"))
+	// academic-service calls member-service (teacher scope, ADR-004), so it needs its own key.
+	t.Setenv(servicetoken.PrivateKeyEnv("academic-service"), servicetokentest.ServiceKey("academic-service"))
 	t.Chdir(t.TempDir())
 	return port
 }

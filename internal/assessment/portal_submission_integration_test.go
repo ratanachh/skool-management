@@ -415,7 +415,9 @@ func TestSubmission_GradedGuard_Integration(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Tenant-ID", school)
 		req.Header.Set("X-User-ID", "kc-teacher")
-		req.Header.Set("X-Staff-Role", "TEACHER")
+		// The staff path as SCHOOL_ADMIN: this test is about the graded guard; teacher scope
+		// on this route is covered by teacher_scope_integration_test.go.
+		req.Header.Set("X-Staff-Role", "SCHOOL_ADMIN")
 		resp, err := app.Test(req, 10000)
 		if err != nil {
 			t.Fatal(err)

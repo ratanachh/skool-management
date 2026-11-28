@@ -78,6 +78,40 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/students/:id", h.GetStudent)
 	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", h.LinkGuardianUser)
+	router.Get("/staff/by-user/:userId", h.GetStaffByUser)
+}
+
+// StaffByUserResponse is the allow-listed answer of the staff-by-user lookup: only the staff ID.
+type StaffByUserResponse struct {
+	StaffID string `json:"staff_id"`
+}
+
+// GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004).
+// @Summary      [Internal] Resolve a platform user to their staff ID
+// @Description  Returns the ID of the staff member of the token's school linked to the user, or an empty
+// @Description  staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
+// @Description  service token. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        userId path string true "Platform user ID (from a verified user token)"
+// @Success      200 {object} response.APIResponse{data=StaffByUserResponse}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/by-user/{userId} [get]
+func (h *MemberHTTPHandler) GetStaffByUser(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	userID := c.Params("userId")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	staffID, err := h.svc.StaffIDByUser(ctx, schoolID, userID)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, StaffByUserResponse{StaffID: staffID})
 }
 
 // VerifyGuardianClaimRequest is what a parent signing up gives to prove they are a student's guardian.

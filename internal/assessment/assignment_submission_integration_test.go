@@ -186,11 +186,11 @@ func TestStaffResubmissionReadsBackStoredRow(t *testing.T) {
 	ctx := context.Background()
 	e.assignment(t, submissionSchoolA, "asg-resub", time.Now().Add(48*time.Hour))
 
-	first, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-resub", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	first, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-resub", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
 	if err != nil {
 		t.Fatalf("first submit: %v", err)
 	}
-	second, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-resub", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
+	second, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-resub", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
 	if err != nil {
 		t.Fatalf("resubmission: %v, want the stored submission", err)
 	}
@@ -218,7 +218,7 @@ func TestGradePreconditionAndGradedOnlyViews(t *testing.T) {
 	ctx := context.Background()
 	e.assignment(t, submissionSchoolA, "asg-grade", time.Now().Add(48*time.Hour))
 
-	first, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-grade", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	first, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-grade", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestGradePreconditionAndGradedOnlyViews(t *testing.T) {
 
 	// The student resubmits meanwhile.
 	time.Sleep(5 * time.Millisecond)
-	if _, err := e.assessSvc.SubmitAssignment(ctx, submissionSchoolA, "asg-grade", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"}); err != nil {
+	if _, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(submissionSchoolA), "asg-grade", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"}); err != nil {
 		t.Fatal(err)
 	}
 	gradePath := "/api/v1/assignments/submissions/" + first.ID + "/grade"
@@ -270,10 +270,10 @@ func TestGradePreconditionAndGradedOnlyViews(t *testing.T) {
 	}
 
 	// Another school, or an unknown ID, is not found and never graded.
-	if _, err := e.assessSvc.GradeSubmission(ctx, submissionSchoolB, first.ID, service.GradeSubmissionDTO{MarksObtained: 1, ExpectedSubmittedAt: &first.SubmittedAt}); !errors.Is(err, domain.ErrSubmissionNotFound) {
+	if _, err := e.assessSvc.GradeSubmission(ctx, adminCaller(submissionSchoolB), first.ID, service.GradeSubmissionDTO{MarksObtained: 1, ExpectedSubmittedAt: &first.SubmittedAt}); !errors.Is(err, domain.ErrSubmissionNotFound) {
 		t.Errorf("grade from school B = %v, want not found", err)
 	}
-	if _, err := e.assessSvc.GradeSubmission(ctx, submissionSchoolA, "sb-missing", service.GradeSubmissionDTO{MarksObtained: 1, ExpectedSubmittedAt: &first.SubmittedAt}); !errors.Is(err, domain.ErrSubmissionNotFound) {
+	if _, err := e.assessSvc.GradeSubmission(ctx, adminCaller(submissionSchoolA), "sb-missing", service.GradeSubmissionDTO{MarksObtained: 1, ExpectedSubmittedAt: &first.SubmittedAt}); !errors.Is(err, domain.ErrSubmissionNotFound) {
 		t.Errorf("grade of an unknown ID = %v, want not found", err)
 	}
 

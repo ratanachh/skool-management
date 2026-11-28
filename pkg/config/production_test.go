@@ -60,7 +60,7 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		}, want: "SETTINGS_ENCRYPTION_KEY"},
 		{name: "the Zitadel SMTP override", service: "auth-service", change: func(c *config.Config) { c.Zitadel.SMTPHostOverride = "mailpit:1025" }, want: "ZITADEL_SMTP_HOST_OVERRIDE"},
 		{name: "dev service-token public key", service: "member-service", change: func(c *config.Config) {
-			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service") +
+			c.Internal.ServiceTokenPublicKeys = servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "academic-service") +
 				",finance-service=" + config.DevServiceTokenPublicKeys["finance-service"]
 		}, want: "SERVICE_TOKEN"},
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},

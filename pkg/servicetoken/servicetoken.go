@@ -63,8 +63,9 @@ const (
 var AllowedCallers = map[string][]string{
 	// Tenant policies (gateway, auth-service) and platform SMTP settings (auth-, notification-service).
 	"tenant-service": {"api-gateway", "auth-service", "notification-service"},
-	// Student lookups, guardian links and portal ownership checks.
-	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service"},
+	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
+	// teacher's staff ID for the teacher-scope check (ADR-004).
+	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service"},
 	// Subject codes and names for assessment's portal responses (ADR-001).
 	"academic-service": {"assessment-service"},
 }

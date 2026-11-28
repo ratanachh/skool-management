@@ -40,7 +40,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// 1. Test Attendance Batch Entry
-	res, err := attSvc.RecordBatchAttendance(ctx, schoolID, service.RecordBatchAttendanceDTO{
+	res, err := attSvc.RecordBatchAttendance(ctx, adminCaller(schoolID), service.RecordBatchAttendanceDTO{
 		ClassID:        "cls-g10",
 		SectionID:      "sec-10a",
 		Date:           "2026-09-01",
@@ -58,7 +58,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 2. Test Homework Assignment Creation & Submission in Real Postgres
-	asgn, err := assessSvc.CreateAssignment(ctx, schoolID, service.CreateAssignmentDTO{
+	asgn, err := assessSvc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
 		ClassID:       "cls-g10",
 		SectionID:     "sec-10a",
 		SubjectID:     "subj-chem",
@@ -76,7 +76,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 		t.Errorf("Unexpected assignment title: %s", asgn.Title)
 	}
 
-	sub, err := assessSvc.SubmitAssignment(ctx, schoolID, asgn.ID, service.SubmitAssignmentDTO{
+	sub, err := assessSvc.SubmitAssignment(ctx, adminCaller(schoolID), asgn.ID, service.SubmitAssignmentDTO{
 		StudentID:         "std-01",
 		SubmissionFileURL: "https://cdn.greenwood.edu/subs/std01_titration.pdf",
 		SubmissionText:    "Calculated standard deviation < 0.05",
@@ -88,7 +88,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 		t.Errorf("Expected SUBMITTED status, got %s", sub.Status)
 	}
 
-	graded, err := assessSvc.GradeSubmission(ctx, schoolID, sub.ID, service.GradeSubmissionDTO{
+	graded, err := assessSvc.GradeSubmission(ctx, adminCaller(schoolID), sub.ID, service.GradeSubmissionDTO{
 		MarksObtained: 96.0,
 		Feedback:      "Masterful titration curve analysis.",
 		GradedBy:      "staff-curie",
@@ -136,7 +136,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 4. Test Batch Marksheet Recording in Real Postgres
-	count, err := assessSvc.RecordBatchMarksheet(ctx, schoolID, exam.ID, service.BatchMarksheetEntryDTO{
+	count, err := assessSvc.RecordBatchMarksheet(ctx, adminCaller(schoolID), exam.ID, service.BatchMarksheetEntryDTO{
 		ExamScheduleID: paper.ID,
 		Entries: []service.StudentMarkEntryDTO{
 			{StudentID: "std-01", MarksObtained: 94.0},
@@ -221,7 +221,7 @@ func TestAssessmentService_StaffSubmitPathUnchanged(t *testing.T) {
 	ctx := context.Background()
 
 	for _, id := range []string{"scope-staff-other-class", "scope-staff-draft"} {
-		sub, err := e.assessSvc.SubmitAssignment(ctx, scopeSchool, id, service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "staff entered"})
+		sub, err := e.assessSvc.SubmitAssignment(ctx, adminCaller(scopeSchool), id, service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "staff entered"})
 		if err != nil {
 			t.Errorf("staff SubmitAssignment(%s) error = %v, want nil", id, err)
 			continue
@@ -230,7 +230,7 @@ func TestAssessmentService_StaffSubmitPathUnchanged(t *testing.T) {
 			t.Errorf("staff SubmitAssignment(%s) = %+v", id, sub)
 		}
 	}
-	if _, err := e.assessSvc.SubmitAssignment(ctx, "scope-school-b", "scope-staff-draft", service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "x"}); !errors.Is(err, domain.ErrAssignmentNotFound) {
+	if _, err := e.assessSvc.SubmitAssignment(ctx, adminCaller("scope-school-b"), "scope-staff-draft", service.SubmitAssignmentDTO{StudentID: "scope-std-x", SubmissionText: "x"}); !errors.Is(err, domain.ErrAssignmentNotFound) {
 		t.Errorf("cross-school staff SubmitAssignment error = %v, want ErrAssignmentNotFound", err)
 	}
 }

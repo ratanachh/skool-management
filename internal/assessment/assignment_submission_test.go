@@ -144,7 +144,7 @@ func TestGradeSubmissionPrecondition(t *testing.T) {
 			}
 			svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
 
-			got, err := svc.GradeSubmission(context.Background(), unitSchool, tt.id, service.GradeSubmissionDTO{
+			got, err := svc.GradeSubmission(context.Background(), adminCaller(unitSchool), tt.id, service.GradeSubmissionDTO{
 				MarksObtained: tt.marks, Feedback: "ok", GradedBy: "stf-1", ExpectedSubmittedAt: tt.expected,
 			})
 			if !errors.Is(err, tt.wantErr) {
@@ -177,11 +177,11 @@ func TestStaffResubmissionReturnsStoredSubmission(t *testing.T) {
 	svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
 	ctx := context.Background()
 
-	first, err := svc.SubmitAssignment(ctx, unitSchool, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	first, err := svc.SubmitAssignment(ctx, adminCaller(unitSchool), "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
 	if err != nil {
 		t.Fatalf("first SubmitAssignment() = %v", err)
 	}
-	second, err := svc.SubmitAssignment(ctx, unitSchool, "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
+	second, err := svc.SubmitAssignment(ctx, adminCaller(unitSchool), "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
 	if err != nil {
 		t.Fatalf("resubmission SubmitAssignment() = %v, want the stored submission", err)
 	}
