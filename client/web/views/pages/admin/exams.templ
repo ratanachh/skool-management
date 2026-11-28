@@ -1,0 +1,435 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Exam setup pages (INC2-07, ui-spec S-AD-EXAMS). CSP-safe (ui-spec I2-1.6): no inline script, the
+// Alpine component "examSetup" lives in /static/js/app.js. There is no publish button and no status
+// field anywhere on these pages (AC4): results are published from the marksheet (INC2-08).
+
+const examTouchButton = "min-h-[44px] inline-flex items-center justify-center gap-2"
+const examSecondaryButton = "min-h-[44px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
+const examCardClass = "bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 sm:p-6 space-y-4"
+
+// ExamsList is GET /admin/exams.
+templ ExamsList(page layouts.AdminContext, data ExamsListData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "admin.exams.title"), "exams", page) {
+		<div x-data="examSetup" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "admin.exams.title"), i18n.T(page.Lang, "admin.exams.subtitle")) {
+				@newExamButton(page.Lang)
+			}
+			if len(data.Years) > 0 {
+				@examFilters(page.Lang, data)
+			}
+			<section aria-label={ i18n.T(page.Lang, "admin.exams.listLabel") }>
+				if data.LoadError {
+					@ui.ListError(page.Lang, "/admin/exams")
+				} else if len(data.Rows) == 0 && data.Filtered() {
+					@ui.ListEmpty(page.Lang, "admin.exams.emptyFiltered", nil)
+				} else if len(data.Rows) == 0 {
+					@ui.ListEmpty(page.Lang, "admin.exams.empty", newExamButton(page.Lang))
+				} else {
+					@examTable(page.Lang, data.Rows)
+				}
+			</section>
+			if !data.LoadError {
+				@examModal(page.Lang, "new", i18n.T(page.Lang, "admin.exams.newTitle")) {
+					@examForm(page.Lang, "new", "/admin/exams", data.NewForm, data.Years, data.NewToken, i18n.T(page.Lang, "admin.exams.create"))
+				}
+			}
+		</div>
+	}
+}
+
+templ newExamButton(lang string) {
+	<button type="button" @click="openNew" data-testid="new-exam" class={ primaryButtonClass + " " + examTouchButton }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "admin.exams.new") }
+	</button>
+}
+
+templ examFilters(lang string, data ExamsListData) {
+	<form method="GET" action="/admin/exams" class="flex flex-col sm:flex-row sm:items-end gap-3">
+		<div class="sm:w-56">
+			<label for="filter-year" class={ labelClass }>{ i18n.T(lang, "admin.exams.field.year") }</label>
+			<select id="filter-year" name="academic_year_id" data-year-select @change="filterTerms" class={ inputClass + " min-h-[44px]" }>
+				<option value="">{ i18n.T(lang, "admin.exams.filter.all") }</option>
+				for _, year := range data.Years {
+					<option value={ year.ID } selected?={ year.ID == data.FilterYear }>{ year.Name }</option>
+				}
+			</select>
+		</div>
+		<div class="sm:w-56">
+			<label for="filter-term" class={ labelClass }>{ i18n.T(lang, "admin.exams.field.term") }</label>
+			<select id="filter-term" name="term_id" data-term-select class={ inputClass + " min-h-[44px]" }>
+				<option value="">{ i18n.T(lang, "admin.exams.filter.all") }</option>
+				@termOptions(data.Years, data.FilterTerm)
+			</select>
+		</div>
+		<div class="flex gap-2">
+			<button type="submit" class={ examSecondaryButton }>{ i18n.T(lang, "admin.exams.filter.apply") }</button>
+			if data.Filtered() {
+				<a href="/admin/exams" class={ examSecondaryButton + " inline-flex items-center" }>{ i18n.T(lang, "admin.exams.filter.clear") }</a>
+			}
+		</div>
+	</form>
+}
+
+// termOptions groups each year's terms so the year select can show only the matching group.
+templ termOptions(years []ExamYearOption, current string) {
+	for _, year := range years {
+		if len(year.Terms) > 0 {
+			<optgroup label={ year.Name } data-year={ year.ID }>
+				for _, term := range year.Terms {
+					<option value={ term.ID } data-year={ year.ID } selected?={ term.ID == current }>{ term.Name }</option>
+				}
+			</optgroup>
+		}
+	}
+}
+
+templ examTable(lang string, rows []ExamListRow) {
+	<div class="hidden md:block bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden">
+		<table class="w-full text-sm">
+			<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+				<tr>
+					<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.exams.col.name") }</th>
+					<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.exams.col.type") }</th>
+					<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.exams.col.yearTerm") }</th>
+					<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.exams.col.dates") }</th>
+					<th scope="col" class="px-4 py-3 text-right">{ i18n.T(lang, "admin.exams.col.subjects") }</th>
+					<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.exams.col.status") }</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, row := range rows {
+					<tr id={ "exam-row-" + row.Exam.ID } class="border-b border-white/5 last:border-0">
+						<td class="px-4 py-3">
+							<a href={ templ.SafeURL("/admin/exams/" + row.Exam.ID) } class="font-medium text-white hover:text-blue-300 underline-offset-2 hover:underline">{ row.Exam.Name }</a>
+						</td>
+						<td class="px-4 py-3 text-zinc-300">{ ExamTypeLabel(lang, row.Exam.ExamType) }</td>
+						<td class="px-4 py-3 text-zinc-300">{ YearTerm(row.YearName, row.TermName) }</td>
+						<td class="px-4 py-3 text-zinc-300 whitespace-nowrap">{ ExamDateRange(lang, row.Exam.StartDate, row.Exam.EndDate) }</td>
+						<td class="px-4 py-3 text-zinc-300 text-right tabular-nums">{ scheduleCount(row) }</td>
+						<td class="px-4 py-3">
+							@ui.Badge(ExamStatusLabel(lang, row.Exam.Status), ExamStatusVariant(row.Exam.Status))
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+	<ul class="md:hidden space-y-3" role="list">
+		for _, row := range rows {
+			<li class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 space-y-2">
+				<div class="flex items-start justify-between gap-3">
+					<a href={ templ.SafeURL("/admin/exams/" + row.Exam.ID) } class="min-h-[44px] inline-flex items-center font-semibold text-white break-words">{ row.Exam.Name }</a>
+					@ui.Badge(ExamStatusLabel(lang, row.Exam.Status), ExamStatusVariant(row.Exam.Status))
+				</div>
+				<p class="text-sm text-zinc-300">{ ExamTypeLabel(lang, row.Exam.ExamType) } · { YearTerm(row.YearName, row.TermName) }</p>
+				<p class="text-sm text-zinc-400">{ ExamDateRange(lang, row.Exam.StartDate, row.Exam.EndDate) }</p>
+				<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.exams.col.subjects") }: <span class="tabular-nums">{ scheduleCount(row) }</span></p>
+			</li>
+		}
+	</ul>
+}
+
+func scheduleCount(row ExamListRow) string {
+	if !row.CountKnown {
+		return "—"
+	}
+	return FormatMarks(float64(row.ScheduleCount))
+}
+
+// examModal is a dialog opened by the examSetup component ("new" or "edit").
+templ examModal(lang string, prefix string, title string) {
+	<div
+		x-show={ prefix + "Open" }
+		style="display: none;"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby={ "exam-" + prefix + "-title" }
+		@keydown.escape.window="closeModals"
+	>
+		<div class="bg-[#1c1c1e] text-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-8 border border-white/5" @click.outside="closeModals">
+			<h3 id={ "exam-" + prefix + "-title" } class="text-xl font-bold tracking-tight text-white mb-5">{ title }</h3>
+			{ children... }
+		</div>
+	</div>
+}
+
+// examForm is the new and edit exam form: name, type, year, term, dates. No status field (AC4).
+templ examForm(lang string, prefix string, action string, values ExamFormValues, years []ExamYearOption, token string, submitLabel string) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target={ "#exam-" + prefix + "-error" } hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		<input id={ "exam-" + prefix + "-token" } type="hidden" name="form_token" value={ token }/>
+		<div id={ "exam-" + prefix + "-error" } aria-live="polite"></div>
+		<div>
+			<label for={ "exam-" + prefix + "-name" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.name") }</label>
+			<input id={ "exam-" + prefix + "-name" } type="text" name="name" value={ values.Name } required maxlength="200" class={ inputClass + " min-h-[44px]" }/>
+		</div>
+		<div>
+			<label for={ "exam-" + prefix + "-type" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.type") }</label>
+			<select id={ "exam-" + prefix + "-type" } name="exam_type" required class={ inputClass + " min-h-[44px]" }>
+				for _, examType := range domain.ExamTypes {
+					<option value={ examType } selected?={ examType == values.Type }>{ ExamTypeLabel(lang, examType) }</option>
+				}
+			</select>
+		</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			<div>
+				<label for={ "exam-" + prefix + "-year" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.year") }</label>
+				<select id={ "exam-" + prefix + "-year" } name="academic_year_id" required data-year-select @change="filterTerms" class={ inputClass + " min-h-[44px]" }>
+					for _, year := range years {
+						<option value={ year.ID } selected?={ year.ID == values.YearID }>{ year.Name }</option>
+					}
+				</select>
+			</div>
+			<div>
+				<label for={ "exam-" + prefix + "-term" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.term") }</label>
+				<select id={ "exam-" + prefix + "-term" } name="term_id" data-term-select class={ inputClass + " min-h-[44px]" }>
+					<option value="">{ i18n.T(lang, "admin.exams.field.noTerm") }</option>
+					@termOptions(years, values.TermID)
+				</select>
+			</div>
+		</div>
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			<div>
+				<label for={ "exam-" + prefix + "-start" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.startDate") }</label>
+				<input id={ "exam-" + prefix + "-start" } type="date" name="start_date" value={ values.StartDate } required class={ inputClass + " min-h-[44px]" }/>
+			</div>
+			<div>
+				<label for={ "exam-" + prefix + "-end" } class={ labelClass }>{ i18n.T(lang, "admin.exams.field.endDate") }</label>
+				<input id={ "exam-" + prefix + "-end" } type="date" name="end_date" value={ values.EndDate } required class={ inputClass + " min-h-[44px]" }/>
+			</div>
+		</div>
+		<div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+			<button type="button" @click="closeModals" class={ examSecondaryButton }>{ i18n.T(lang, "common.cancel") }</button>
+			<button type="submit" class={ primaryButtonClass + " " + examTouchButton }>{ submitLabel }</button>
+		</div>
+	</form>
+}
+
+// ExamFormError fills an exam form's error slot (at the top of the modal, values kept) and replaces
+// its spent one-time token.
+templ ExamFormError(prefix string, message string, freshToken string) {
+	@FormError(message)
+	<input id={ "exam-" + prefix + "-token" } type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+}
+
+// ExamDetail is GET /admin/exams/{id}.
+templ ExamDetail(page layouts.AdminContext, data ExamDetailData) {
+	@layouts.SchoolAdminLayout(data.Exam.Name, "exams", page) {
+		<div x-data="examSetup" class="space-y-6">
+			@backLink(page.Lang, "/admin/exams")
+			<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+				<div class="flex flex-wrap items-center gap-3">
+					<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white break-words">{ data.Exam.Name }</h2>
+					@ui.Badge(ExamStatusLabel(page.Lang, data.Exam.Status), ExamStatusVariant(data.Exam.Status))
+				</div>
+				if data.CanEdit() {
+					<button type="button" @click="openEdit" data-testid="edit-exam" class={ examSecondaryButton }>{ i18n.T(page.Lang, "admin.exams.edit") }</button>
+				}
+			</div>
+			if data.Toast != "" {
+				<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.ReadOnly() {
+				<p role="status" data-testid="exam-read-only" class="px-3.5 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm text-blue-200">{ i18n.T(page.Lang, "admin.exams.publishedReadOnly") }</p>
+			}
+			<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+				<section class={ examCardClass } aria-labelledby="exam-details-title">
+					<h3 id="exam-details-title" class="text-base font-semibold text-white">{ i18n.T(page.Lang, "admin.exams.details") }</h3>
+					<dl>
+						@detailRow(i18n.T(page.Lang, "admin.exams.field.type"), ExamTypeLabel(page.Lang, data.Exam.ExamType))
+						@detailRow(i18n.T(page.Lang, "admin.exams.field.year"), YearTerm(data.YearName, ""))
+						@detailRow(i18n.T(page.Lang, "admin.exams.field.term"), YearTerm(data.TermName, ""))
+						@detailRow(i18n.T(page.Lang, "admin.exams.col.dates"), ExamDateRange(page.Lang, data.Exam.StartDate, data.Exam.EndDate))
+					</dl>
+				</section>
+				@ExamScaleCard(page.Lang, data)
+			</div>
+			@ExamSubjectsCard(page.Lang, data)
+			<section class={ examCardClass } aria-labelledby="exam-results-title">
+				<h3 id="exam-results-title" class="text-base font-semibold text-white">{ i18n.T(page.Lang, "admin.exams.results") }</h3>
+				<p class="text-sm text-zinc-300">{ i18n.T(page.Lang, "admin.exams.publishOnMarksheet") }</p>
+			</section>
+			if data.CanEdit() {
+				@examModal(page.Lang, "edit", i18n.T(page.Lang, "admin.exams.editTitle")) {
+					@examForm(page.Lang, "edit", "/admin/exams/"+data.Exam.ID, data.EditForm, data.Years, data.EditToken, i18n.T(page.Lang, "common.save"))
+				}
+			}
+		</div>
+	}
+}
+
+// ExamScaleCard is the grading scale card; saving or creating a scale swaps it whole.
+templ ExamScaleCard(lang string, data ExamDetailData) {
+	<section id="exam-scale-card" class={ examCardClass } aria-labelledby="exam-scale-title">
+		<h3 id="exam-scale-title" class="text-base font-semibold text-white">{ i18n.T(lang, "admin.exams.scale.title") }</h3>
+		if data.ScaleToast != "" {
+			<p role="status" class="text-sm text-emerald-300">{ data.ScaleToast }</p>
+		}
+		if data.ScaleError != "" {
+			@FormError(data.ScaleError)
+		}
+		if data.ScalesError {
+			@ui.ListError(lang, "/admin/exams/"+data.Exam.ID)
+		} else if len(data.Scales) == 0 {
+			if data.ReadOnly() {
+				@ui.ListEmpty(lang, "admin.exams.scale.none", nil)
+			} else {
+				@ui.ListEmpty(lang, "admin.exams.scale.none", standardScaleForm(lang, data))
+			}
+		} else if data.ReadOnly() {
+			<p class="text-sm text-zinc-300">
+				if summary := data.SelectedScaleSummary(lang); summary != "" {
+					{ summary }
+				} else {
+					{ i18n.T(lang, "admin.exams.scale.notSet") }
+				}
+			</p>
+		} else {
+			<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/grading-scale") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/grading-scale" } hx-target="#exam-scale-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="space-y-3">
+				<input type="hidden" name="form_token" value={ data.ScaleToken }/>
+				<div>
+					<label for="exam-scale" class={ labelClass }>{ i18n.T(lang, "admin.exams.scale.label") }</label>
+					<select id="exam-scale" name="grading_scale_id" required class={ inputClass + " min-h-[44px]" }>
+						<option value="">{ i18n.T(lang, "admin.exams.scale.choose") }</option>
+						for _, scale := range data.Scales {
+							<option value={ scale.ID } selected?={ scale.ID == data.Exam.GradingScaleID }>{ ScaleSummary(lang, scale) }</option>
+						}
+					</select>
+				</div>
+				<div class="flex justify-end">
+					<button type="submit" class={ primaryButtonClass + " " + examTouchButton }>{ i18n.T(lang, "admin.exams.scale.save") }</button>
+				</div>
+			</form>
+		}
+	</section>
+}
+
+// standardScaleForm creates the standard A-F scale inline and picks it for this exam (Flow C).
+templ standardScaleForm(lang string, data ExamDetailData) {
+	<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/grading-scale/standard") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/grading-scale/standard" } hx-target="#exam-scale-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="space-y-2">
+		<input type="hidden" name="form_token" value={ data.ScaleToken }/>
+		<button type="submit" data-testid="create-standard-scale" class={ primaryButtonClass + " " + examTouchButton }>{ i18n.T(lang, "admin.exams.scale.createStandard") }</button>
+		<p class="text-xs text-zinc-400">{ i18n.T(lang, "admin.exams.scale.standardHint") }</p>
+	</form>
+}
+
+// ExamSubjectsCard is the schedules card: one (class, subject) per row, always the whole class (no
+// section column or picker, F-I2-2, CTO F-12). Adding a subject swaps the card whole.
+templ ExamSubjectsCard(lang string, data ExamDetailData) {
+	<section id="exam-subjects-card" class={ examCardClass } aria-labelledby="exam-subjects-title">
+		<h3 id="exam-subjects-title" class="text-base font-semibold text-white">{ i18n.T(lang, "admin.exams.subjects") }</h3>
+		if data.ScheduleToast != "" {
+			<p role="status" class="text-sm text-emerald-300">{ data.ScheduleToast }</p>
+		}
+		if data.SchedulesError {
+			@ui.ListError(lang, "/admin/exams/"+data.Exam.ID)
+		} else if len(data.Schedules) == 0 {
+			@ui.ListEmpty(lang, "admin.exams.schedule.empty", nil)
+		} else {
+			@scheduleList(lang, data)
+		}
+		if !data.ReadOnly() && !data.SchedulesError {
+			@addScheduleForm(lang, data)
+		}
+	</section>
+}
+
+templ scheduleList(lang string, data ExamDetailData) {
+	<table class="hidden md:table w-full text-sm" aria-label={ i18n.T(lang, "admin.exams.schedule.listLabel") }>
+		<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+			<tr>
+				<th scope="col" class="py-2 pr-4">{ i18n.T(lang, "admin.exams.schedule.class") }</th>
+				<th scope="col" class="py-2 pr-4">{ i18n.T(lang, "admin.exams.schedule.subject") }</th>
+				<th scope="col" class="py-2 pr-4">{ i18n.T(lang, "admin.exams.schedule.date") }</th>
+				<th scope="col" class="py-2 text-right">{ i18n.T(lang, "admin.exams.schedule.maxMarks") }</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, schedule := range data.Schedules {
+				<tr id={ "exam-schedule-" + schedule.ID } class="border-b border-white/5 last:border-0">
+					<td class="py-2.5 pr-4 text-white">{ data.ScheduleClassName(schedule) }</td>
+					<td class="py-2.5 pr-4 text-zinc-300">{ data.ScheduleSubjectName(schedule) }</td>
+					<td class="py-2.5 pr-4 text-zinc-300 whitespace-nowrap">{ ExamDate(lang, schedule.ExamDate) }</td>
+					<td class="py-2.5 text-zinc-300 text-right tabular-nums">{ FormatMarks(schedule.MaxMarks) }</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+	<ul class="md:hidden space-y-2" role="list" aria-label={ i18n.T(lang, "admin.exams.schedule.listLabel") }>
+		for _, schedule := range data.Schedules {
+			<li class="rounded-xl border border-white/5 bg-zinc-900/40 p-3">
+				<p class="text-sm font-medium text-white">{ data.ScheduleSubjectName(schedule) } · { data.ScheduleClassName(schedule) }</p>
+				<p class="text-sm text-zinc-400">{ ExamDate(lang, schedule.ExamDate) } · <span class="tabular-nums">{ FormatMarks(schedule.MaxMarks) }</span> { i18n.T(lang, "admin.exams.schedule.maxMarks") }</p>
+			</li>
+		}
+	</ul>
+}
+
+templ addScheduleForm(lang string, data ExamDetailData) {
+	<div class="border-t border-white/5 pt-4 space-y-3">
+		<h4 class="text-sm font-semibold text-white">{ i18n.T(lang, "admin.exams.addSchedule") }</h4>
+		if data.ListsError {
+			@unavailableNotice(lang)
+		} else if len(data.Classes) == 0 || len(data.Subjects) == 0 {
+			<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.exams.schedule.noLists") }</p>
+		} else {
+			<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/schedules") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/schedules" } hx-target="#exam-subjects-card" hx-swap="outerHTML" hx-disabled-elt="find button[type=submit]" class="space-y-3">
+				<input type="hidden" name="form_token" value={ data.ScheduleToken }/>
+				if data.ScheduleError != "" {
+					@FormError(data.ScheduleError)
+				}
+				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+					<div>
+						<label for="schedule-class" class={ labelClass }>{ i18n.T(lang, "admin.exams.schedule.class") }</label>
+						<select id="schedule-class" name="class_id" required class={ inputClass + " min-h-[44px]" }>
+							<option value="">{ i18n.T(lang, "admin.exams.schedule.choose") }</option>
+							for _, class := range data.Classes {
+								<option value={ class.ID } selected?={ class.ID == data.ScheduleForm.ClassID }>{ class.Name }</option>
+							}
+						</select>
+					</div>
+					<div>
+						<label for="schedule-subject" class={ labelClass }>{ i18n.T(lang, "admin.exams.schedule.subject") }</label>
+						if data.DuplicateError {
+							<select id="schedule-subject" name="subject_id" required aria-invalid="true" aria-describedby="schedule-duplicate" class={ inputClass + " min-h-[44px] border-rose-500/60" }>
+								@subjectOptions(lang, data)
+							</select>
+							<p id="schedule-duplicate" class="mt-1.5 text-xs text-rose-300" data-testid="schedule-duplicate">{ i18n.T(lang, "admin.exams.schedule.duplicate") }</p>
+						} else {
+							<select id="schedule-subject" name="subject_id" required class={ inputClass + " min-h-[44px]" }>
+								@subjectOptions(lang, data)
+							</select>
+						}
+					</div>
+					<div>
+						<label for="schedule-date" class={ labelClass }>{ i18n.T(lang, "admin.exams.schedule.date") }</label>
+						<input id="schedule-date" type="date" name="exam_date" value={ data.ScheduleForm.ExamDate } required class={ inputClass + " min-h-[44px]" }/>
+					</div>
+					<div>
+						<label for="schedule-max" class={ labelClass }>{ i18n.T(lang, "admin.exams.schedule.maxMarks") }</label>
+						<input id="schedule-max" type="number" name="max_marks" inputmode="numeric" min="1" step="any" value={ data.ScheduleForm.MaxMarks } required class={ inputClass + " min-h-[44px]" }/>
+					</div>
+				</div>
+				<div class="flex justify-end">
+					<button type="submit" class={ primaryButtonClass + " " + examTouchButton }>{ i18n.T(lang, "admin.exams.addSchedule") }</button>
+				</div>
+			</form>
+		}
+	</div>
+}
+
+templ subjectOptions(lang string, data ExamDetailData) {
+	<option value="">{ i18n.T(lang, "admin.exams.schedule.choose") }</option>
+	for _, subject := range data.Subjects {
+		<option value={ subject.ID } selected?={ subject.ID == data.ScheduleForm.SubjectID }>{ subject.Name }</option>
+	}
+}

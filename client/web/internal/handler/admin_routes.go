@@ -38,4 +38,5 @@ func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	h.setupPayrollSalaryRoutes(adminGroup)
 	h.setupPayrollRunsRoutes(adminGroup)
 	h.setupPayrollRunDetailRoutes(adminGroup)
+	h.setupAdminExamsRoutes(adminGroup)
 }
