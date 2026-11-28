@@ -1,4 +1,4 @@
-.PHONY: all build dev templ tailwind vendor clean kill-dev docker-build docker-run
+.PHONY: all build dev templ tailwind vendor clean kill-dev docker-build docker-run check-390 check-390-checker
 
 # Ensure GOPATH/bin is on PATH so air and templ are found
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
@@ -41,6 +41,16 @@ clean:
 	rm -rf static/js/vendor/
 	rm -rf tmp/
 	rm -rf node_modules
+
+# 390 px phone check (test/responsive): every page in pages.json, en and km, on demo data
+# (MOCK_API=true). Needs Chrome; set CHROME_PATH if it is not in the usual place.
+check-390: vendor
+	go build -o bin/web ./cmd/web
+	WEB_BIN=./bin/web node test/responsive/run.cjs
+
+# Tests of the checker itself, including a page made deliberately wider than 390 px.
+check-390-checker:
+	node --test test/responsive/checker.test.cjs
 
 kill-dev:
 	@echo "Stopping running dev processes..."
