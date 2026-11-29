@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 )
@@ -116,5 +117,27 @@ func TestFormToken_CapacityCap(t *testing.T) {
 
 	if store.Len() > maxTokens {
 		t.Fatalf("store length %d exceeded maxTokens %d", store.Len(), maxTokens)
+	}
+}
+
+// A caller may pass strings that alias a buffer it reuses, as Fiber's request values do.
+func TestFormTokenKeepsItsOwnCopyOfEveryValue(t *testing.T) {
+	for _, reused := range []string{"user", "form", "resource"} {
+		t.Run(reused, func(t *testing.T) {
+			store := formtoken.NewStore(time.Minute, 10)
+			buffers := map[string][]byte{"user": []byte("usr-1"), "form": []byte("f-one"), "resource": []byte("res-1")}
+			alias := func(name string) string { return unsafe.String(&buffers[name][0], len(buffers[name])) }
+			issue := func() string { return store.Issue(alias("user"), alias("form"), alias("resource")) }
+
+			valid, crossed := issue(), issue()
+			copy(buffers[reused], "xxxxx")
+
+			if store.Consume(alias("user"), alias("form"), alias("resource"), crossed) {
+				t.Error("token accepted for the value that overwrote the buffer")
+			}
+			if !store.Consume("usr-1", "f-one", "res-1", valid) {
+				t.Error("token refused for the values it was issued for")
+			}
+		})
 	}
 }
