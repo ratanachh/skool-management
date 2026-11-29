@@ -125,7 +125,8 @@ type listedPackage struct {
 // service's name. pkg/config defaults every host to 127.0.0.1, which inside a
 // container is the caller's own loopback. It also fails on host variables a
 // service sets but never uses, and on any client built in a way that would hide
-// the downstream service from this test (see inspect).
+// the downstream service from this test (see inspect), apart from the blind
+// spots listed at inspect.
 func TestComposeServiceHosts(t *testing.T) {
 	mod := loadModule(t)
 	compose := readCompose(t, "docker-compose.yml")
@@ -427,9 +428,9 @@ func (m *module) parse(t *testing.T, name string, src any) *ast.File {
 }
 
 // inspect type-checks one package and returns the compose names of the services
-// it dials, with every construct that would hide one. It works on resolved types
-// rather than source text, so import aliases, line breaks and variables do not
-// get around it. It allows a downstream address in one form only,
+// it dials, with the constructs it can see that would hide one. It works on
+// resolved types rather than source text, so import aliases, line breaks and
+// variables do not get around it. It allows a downstream address in one form only,
 // cfg.Services.<X>Service.TargetURL(...):
 //   - no other use of config.ServicesConfig or config.ServiceEndpoint, in
 //     pkg/config too;
@@ -456,7 +457,11 @@ func (m *module) parse(t *testing.T, name string, src any) *ast.File {
 //     main package nested below cmd/<name> (QA-60-02);
 //   - Compose settings other than those in composeService: an override file,
 //     include, entrypoint, another dockerfile, a duplicate hostname, a target's
-//     changed PORT, and ENV in a Dockerfile (QA-60-04).
+//     changed PORT, and ENV in a Dockerfile (QA-60-04);
+//   - a client's base URL changed after construction (an Option or setter in a
+//     new file of pkg/internalhttp or tenantresolver), a client package using an
+//     internalhttp.Client built for another service or held in a package
+//     variable, and go:linkname (QA-60-07).
 func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[string]bool, []string) {
 	t.Helper()
 	info := &types.Info{
