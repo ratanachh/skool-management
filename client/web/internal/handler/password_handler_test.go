@@ -2,16 +2,20 @@ package handler_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v2/middleware/recover"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 )
@@ -255,4 +259,112 @@ func TestLoginFromPasswordChangedEmail(t *testing.T) {
 			t.Error("looked up a hint that wasn't in the URL")
 		}
 	})
+}
+
+// Several schools sign in over kept-open connections at once; every request must carry the school
+// it was made for, and every page must show that school.
+func TestPublicPages_UseTheSchoolOfTheirOwnRequest(t *testing.T) {
+	schools := []string{"alpha", "bravo", "delta", "gamma", "omega", "sigma"}
+	var (
+		mu    sync.Mutex
+		seen  = map[string]int{}
+		wrong = map[string]int{}
+	)
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/tenants/public/lookup" {
+			sub := r.URL.Query().Get("subdomain")
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+				"tenant_id": "id-" + sub, "subdomain": sub, "school_name": "School-" + sub, "parent_self_registration": true,
+			}})
+			return
+		}
+		var body struct{ Username, Email string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, school, _ := strings.Cut(body.Username+body.Email, "@") // the school the visitor meant
+		mu.Lock()
+		seen[r.URL.Path]++
+		if r.Header.Get("X-Tenant-ID") != "id-"+school || r.Header.Get("X-Tenant-Subdomain") != school {
+			wrong[r.URL.Path]++
+		}
+		mu.Unlock()
+		if r.URL.Path == "/api/v1/auth/login" {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	defer gateway.Close()
+
+	const rounds, visitors, requests = 3, 4, 48
+	for range rounds { // a fresh app, so every round starts with nothing kept
+		app := fiber.New(fiber.Config{DisableStartupMessage: true})
+		app.Use(recover.New()) // as cmd/web does
+		handler.NewAuthHandlerWithClient(newTestConfig(gateway.URL), gateway.Client()).SetupRoutes(app)
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { _ = app.Listener(ln) }()
+		base := "http://" + ln.Addr().String()
+
+		var wg sync.WaitGroup
+		for v := range visitors {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				web := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxConnsPerHost: 1}} // one reused connection
+				defer web.CloseIdleConnections()
+				for i := range requests {
+					school := schools[(i+v)%len(schools)]
+					var resp *http.Response
+					var err error
+					switch i / len(schools) % 4 {
+					case 0:
+						resp, err = web.Get(base + "/login?subdomain=" + school)
+					case 1:
+						resp, err = web.PostForm(base+"/login", url.Values{"tenant": {school}, "username": {"u@" + school}, "password": {"p"}})
+					case 2:
+						resp, err = web.PostForm(base+"/forgot-password", url.Values{"subdomain": {school}, "email": {"u@" + school}})
+					case 3:
+						resp, err = web.PostForm(base+"/register/parent", url.Values{"subdomain": {school}, "email": {"u@" + school},
+							"admission_number": {"A-1"}, "date_of_birth": {"2015-01-01"}})
+					}
+					if err != nil {
+						t.Errorf("%s: %v", school, err)
+						return
+					}
+					raw, err := io.ReadAll(resp.Body)
+					_ = resp.Body.Close()
+					page := string(raw)
+					// A confirmation may show no school at all; the sign-in page always shows its own.
+					bad := err != nil || resp.Request.URL.Path == "/login" && !strings.Contains(page, "School-"+school)
+					for _, other := range schools {
+						bad = bad || other != school && strings.Contains(page, "School-"+other)
+					}
+					mu.Lock()
+					seen["page"]++
+					if bad {
+						wrong["page"]++
+					}
+					mu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if err := app.Shutdown(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	want := rounds * visitors * requests
+	for path, count := range map[string]int{
+		"page": want, "/api/v1/auth/login": want / 4,
+		"/api/v1/auth/forgot-password": want / 4, "/api/v1/auth/parent-registration": want / 4,
+	} {
+		if seen[path] != count {
+			t.Errorf("%s: saw %d, want %d (%s)", path, seen[path], count, fmt.Sprint(seen))
+		}
+		if wrong[path] != 0 {
+			t.Errorf("%s: %d of %d used another school or none", path, wrong[path], count)
+		}
+	}
 }
