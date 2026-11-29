@@ -355,3 +355,42 @@ func TestInternalGuardianRoutes_ThroughMemberClient(t *testing.T) {
 		t.Error("a link with a bad service token was accepted")
 	}
 }
+
+// The school of a staff lookup is the service token's, whatever else the request says.
+func TestStaffExists_AnswersForTheTokensSchoolOnly(t *testing.T) {
+	repo := newMockMemberRepository()
+	repo.staff["own"] = &domain.StaffMember{ID: "own", SchoolID: "school-own", FirstName: "Sokha", Email: "sokha@example.test"}
+	repo.staff["other"] = &domain.StaffMember{ID: "other", SchoolID: "school-other"}
+	app := setupMemberServiceApp(t, repo)
+	token, err := servicetokentest.ServiceSigner("finance-service").Sign("member-service", "school-own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name   string
+		body   string
+		status int
+		answer string
+	}{
+		{"own and other", `{"staff_ids":["other","own"],"school_id":"school-other","tenant_id":"school-other"}`, 200, `{"success":true,"data":{"existing":["own"]}}`},
+		{"no match is an empty list", `{"staff_ids":["other"]}`, 200, `{"success":true,"data":{"existing":[]}}`},
+		{"empty list", `{"staff_ids":[]}`, 400, `{"success":false,"error":"between 1 and 20 staff ids are required"}`},
+		{"no list", `{}`, 400, `{"success":false,"error":"between 1 and 20 staff ids are required"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/internal/staff/exists?school_id=school-other", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(servicetoken.Header, token)
+			req.Header.Set("X-Tenant-ID", "school-other")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tt.status || string(answer) != tt.answer {
+				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
+			}
+		})
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -767,4 +768,169 @@ func TestAcademicCreates_SlotAndSetActiveDoNotDeadlock(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every ID a create accepts must be in parentCreates, so a new ID field cannot go unchecked unnoticed.
+func TestAcademicCreates_EveryIDFieldIsCovered(t *testing.T) {
+	inputs := map[string]any{
+		"term": service.CreateTermDTO{}, "section": service.CreateSectionDTO{}, "mapping": service.AssignClassSubjectDTO{},
+		"slot": service.AssignSlotDTO{}, "lesson plan": service.CreateLessonPlanDTO{}, "material": service.CreateStudyMaterialDTO{},
+	}
+	idFields := func(input any) []string {
+		var fields []string
+		for _, field := range reflect.VisibleFields(reflect.TypeOf(input)) {
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if strings.HasSuffix(name, "_id") || strings.HasSuffix(name, "_ids") {
+				fields = append(fields, name)
+			}
+		}
+		slices.Sort(fields)
+		return fields
+	}
+	for _, create := range parentCreates() {
+		if got, want := idFields(inputs[create.name]), slices.Sorted(maps.Keys(create.ids)); !slices.Equal(got, want) {
+			t.Errorf("%s accepts %v, the tests cover %v", create.name, got, want)
+		}
+	}
+	for _, input := range []any{
+		service.CreateAcademicYearDTO{}, service.CreateClassDTO{}, service.CreateSubjectDTO{}, service.CreatePeriodDTO{},
+		service.UpdatePeriodDTO{}, service.UpdateLessonPlanDTO{}, service.UpdateStudyMaterialDTO{},
+	} {
+		if got := idFields(input); len(got) != 0 {
+			t.Errorf("%T accepts %v, which no test covers", input, got)
+		}
+	}
+}
+
+func TestAcademicCreates_MatchIDsExactly(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "b")
+	for _, create := range parentCreates() {
+		for field, suffix := range create.ids {
+			for name, id := range map[string]string{
+				"own in upper case": strings.ToUpper("b" + suffix),
+				"percent":           "%",
+				"own prefix":        "b-%",
+				"underscore":        "b_" + strings.TrimPrefix(suffix, "-"),
+				"trailing space":    "b" + suffix + " ",
+				"trailing newline":  "b" + suffix + "\n",
+			} {
+				t.Run(create.name+"/"+field+" "+name, func(t *testing.T) {
+					body := create.body("b")
+					body[field] = id
+					rows, events := s.stored(t)
+					status, answer := s.post(t, "b", create.role, create.path, body)
+					if status != http.StatusBadRequest || !strings.Contains(answer, `"`+parentMessages[field]+`"`) {
+						t.Errorf("answer = %d %s, want 400 %q", status, answer, parentMessages[field])
+					}
+					if r, e := s.stored(t); r != rows || e != events {
+						t.Errorf("stored rows %d -> %d, events %d -> %d, want no change", rows, r, events, e)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestAcademicCreates_AcceptEveryAgreeingCombination(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "b")
+	for _, tt := range []struct {
+		create string
+		set    map[string]any
+	}{
+		{"slot", map[string]any{"academic_year_id": "b-year2", "academic_term_id": "b-term2"}},
+		{"slot", map[string]any{"class_id": "b-class2", "section_id": "b-section2"}},
+		{"slot", map[string]any{"subject_id": "b-subject2"}},
+		{"lesson plan", map[string]any{"academic_year_id": "b-year2"}},
+		{"lesson plan", map[string]any{"class_id": "b-class2", "section_id": ""}},
+		{"material", map[string]any{"class_id": "", "section_id": ""}},
+		{"material", map[string]any{"class_id": "", "section_id": "", "lesson_plan_id": "b-plan2"}},
+		{"material", map[string]any{"subject_id": "b-subject2", "lesson_plan_id": "b-plan3"}},
+		{"material", map[string]any{"class_id": "b-class2", "section_id": "b-section2", "lesson_plan_id": "b-plan2"}},
+	} {
+		t.Run(fmt.Sprint(tt.create, " ", tt.set), func(t *testing.T) {
+			s.exec(t, `DELETE FROM timetable_slots`)
+			i := slices.IndexFunc(parentCreates(), func(c parentCreate) bool { return c.name == tt.create })
+			create := parentCreates()[i]
+			body := create.body("b")
+			maps.Copy(body, tt.set)
+			rows, events := s.stored(t)
+			if status, answer := s.post(t, "b", create.role, create.path, body); status != http.StatusOK && status != http.StatusCreated {
+				t.Fatalf("answer = %d %s", status, answer)
+			}
+			if r, e := s.stored(t); r != rows+1 || e != events+1 {
+				t.Errorf("stored rows %d -> %d, events %d -> %d, want one more of each", rows, r, events, e)
+			}
+		})
+	}
+}
+
+// The staff lookup is another service's answer: no database connection may be held while it runs.
+func TestAcademicCreates_AskForStaffWithNoConnectionHeld(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "b")
+	lookups := 0
+	check := func() {
+		lookups++
+		if held := s.pool.Stat().AcquiredConns(); held != 0 {
+			t.Errorf("lookup %d ran with %d connections held", lookups, held)
+		}
+	}
+	svc := service.NewAcademicService(s.repo, s.repo, outbox.NewStore(), service.WithStaffDirectory(&mockStaffDirectory{
+		exists: func(_ string, id string) bool { check(); return id == "b-staff" },
+		byUser: func(string, string) string { check(); return "b-staff" },
+	}))
+	ctx, section, teacher := context.Background(), "b-section", "b-staff"
+	for name, create := range map[string]func() error{
+		"section": func() error {
+			_, err := svc.CreateSection(ctx, "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-user"})
+			return err
+		},
+		"mapping": func() error {
+			_, err := svc.AssignClassSubject(ctx, "b", service.AssignClassSubjectDTO{ClassID: "b-class", SectionID: &section, SubjectID: "b-subject", TeacherID: &teacher})
+			return err
+		},
+		"slot": func() error {
+			_, err := svc.AssignSlot(ctx, "b", service.AssignSlotDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", PeriodID: "b-period", TeacherID: teacher})
+			return err
+		},
+		"lesson plan": func() error {
+			_, err := svc.CreateLessonPlan(ctx, "b", service.CreateLessonPlanDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", TeacherID: teacher, Title: "New"})
+			return err
+		},
+		"material": func() error {
+			_, err := svc.CreateStudyMaterial(ctx, "b", service.CreateStudyMaterialDTO{SubjectID: "b-subject", TeacherID: teacher, Title: "New", FileURL: "https://example.test/a.pdf"})
+			return err
+		},
+	} {
+		lookups = 0
+		if err := create(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if lookups == 0 {
+			t.Errorf("%s asked for no staff member", name)
+		}
+	}
+}
+
+// A staff answer counts only if it names the staff member asked for.
+func TestAcademicCreates_StaffAnswerForAnotherIDIsNotUsed(t *testing.T) {
+	repo := newMockAcademicRepository()
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(otherStaffDirectory{}))
+	_, err := svc.CreateSection(context.Background(), "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-staff"})
+	if !errors.Is(err, domain.ErrStaffNotFound) || len(repo.sections) != 0 {
+		t.Errorf("err = %v, sections = %d, want %v and none", err, len(repo.sections), domain.ErrStaffNotFound)
+	}
+}
+
+// otherStaffDirectory answers every lookup with staff members nobody asked for.
+type otherStaffDirectory struct{}
+
+func (otherStaffDirectory) ExistingStaff(context.Context, string, []string) ([]string, error) {
+	return []string{"a-staff", "B-STAFF", "b-staff "}, nil
+}
+
+func (otherStaffDirectory) StaffByUser(context.Context, string, string) (string, error) {
+	return "", nil
 }

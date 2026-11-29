@@ -200,3 +200,14 @@ func TestExistingStaff(t *testing.T) {
 		t.Error("expected an error without a school")
 	}
 }
+
+// An answer without a list must not make the IDs asked for look as if they exist.
+func TestExistingStaff_AnswerWithoutAListNamesNobody(t *testing.T) {
+	for _, body := range []string{`{"success":true}`, `{"success":true,"data":null}`, `{"success":true,"data":{}}`, `{"success":false,"data":{"existing":["stf-1"]}}`} {
+		srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+		got, _ := memberclienttest.NewClient(srv.URL).ExistingStaff(context.Background(), "school-1", []string{"stf-1"})
+		if len(got) != 0 {
+			t.Errorf("%s: ExistingStaff = %v, want none", body, got)
+		}
+	}
+}
