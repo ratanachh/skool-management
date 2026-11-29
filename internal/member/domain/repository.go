@@ -6,6 +6,8 @@ type MemberRepository interface {
 	// Staff Management
 	CreateStaff(ctx context.Context, staff *StaffMember) error
 	GetStaff(ctx context.Context, schoolID string, id string) (*StaffMember, error)
+	// ListExistingStaffIDs returns the IDs among ids that are staff members of schoolID.
+	ListExistingStaffIDs(ctx context.Context, schoolID string, ids []string) ([]string, error)
 	GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*StaffMember, error)
 	ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*StaffMember, error)
 	SearchStaff(ctx context.Context, schoolID string, filter StaffFilter) ([]*StaffMember, int64, error)

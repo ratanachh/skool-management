@@ -45,7 +45,8 @@ func main() {
 		log.Fatalf("Failed to initialize PostgreSQL academic repository: %v", err)
 	}
 
-	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox)
+	memberSvcClient := memberclient.NewClient(rt.Config.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
+	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox, service.WithStaffDirectory(memberSvcClient))
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{
@@ -58,7 +59,6 @@ func main() {
 	api := app.Group("/api/v1")
 	// Teacher scope (ADR-004): who teaches what lives here, but staff IDs map to users only in
 	// member-service, so the one resolver asks member-service and fails closed when it cannot.
-	memberSvcClient := memberclient.NewClient(rt.Config.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
 	scopeSvc := service.NewTeacherScopeService(repo, repo, memberSvcClient)
 	httpHandler := handler.NewAcademicHTTPHandler(acadSvc, handler.WithTeacherScope(scopeSvc))
 

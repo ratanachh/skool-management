@@ -4,7 +4,9 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -146,18 +148,81 @@ type OutboxAppender interface {
 	Append(ctx context.Context, tx pgx.Tx, evt eventbus.Event) error
 }
 
+// StaffDirectory looks up a school's staff in member-service (pkg/memberclient.Client).
+type StaffDirectory interface {
+	StaffResolver
+	ExistingStaff(ctx context.Context, schoolID string, staffIDs []string) ([]string, error)
+}
+
 type AcademicService struct {
 	repo   domain.AcademicRepository
 	txs    TxRunner
 	outbox OutboxAppender
+	staff  StaffDirectory
 }
 
-func NewAcademicService(repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender) *AcademicService {
-	return &AcademicService{
+// Option customizes an AcademicService.
+type Option func(*AcademicService)
+
+// WithStaffDirectory gives the service the lookup that checks teacher and head teacher IDs. Without
+// it every create that names a staff member fails with domain.ErrStaffLookupUnavailable.
+func WithStaffDirectory(staff StaffDirectory) Option {
+	return func(s *AcademicService) { s.staff = staff }
+}
+
+func NewAcademicService(repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender, opts ...Option) *AcademicService {
+	s := &AcademicService{
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// staffRefPattern is what a staff or user ID can look like. Anything else is refused before a lookup:
+// a user ID becomes part of the lookup's URL path.
+var staffRefPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// checkStaff verifies that staffID is a staff member of the school; an empty staffID names nobody and
+// passes without a call. It runs before the transaction, so no row lock waits on another service.
+func (s *AcademicService) checkStaff(ctx context.Context, schoolID string, staffID string) error {
+	if staffID == "" {
+		return nil
+	}
+	if !staffRefPattern.MatchString(staffID) {
+		return domain.ErrStaffNotFound
+	}
+	if s.staff == nil {
+		return fmt.Errorf("%w: staff directory is not configured", domain.ErrStaffLookupUnavailable)
+	}
+	existing, err := s.staff.ExistingStaff(ctx, schoolID, []string{staffID})
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrStaffLookupUnavailable, err)
+	}
+	if !slices.Contains(existing, staffID) {
+		return domain.ErrStaffNotFound
+	}
+	return nil
+}
+
+// checkHeadTeacher is checkStaff for a section's head teacher, which the admin page names by user ID
+// when the teacher has a login. The value is stored as sent: what it resolves to is only a check.
+func (s *AcademicService) checkHeadTeacher(ctx context.Context, schoolID string, headTeacherID string) error {
+	err := s.checkStaff(ctx, schoolID, headTeacherID)
+	if !errors.Is(err, domain.ErrStaffNotFound) || !staffRefPattern.MatchString(headTeacherID) {
+		return err
+	}
+	staffID, err := s.staff.StaffByUser(ctx, schoolID, headTeacherID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrStaffLookupUnavailable, err)
+	}
+	if staffID == "" {
+		return domain.ErrStaffNotFound
+	}
+	return nil
 }
 
 // publish builds an event and appends it to the outbox within tx — the standard tail call for
@@ -409,6 +474,9 @@ func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID strin
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{AcademicYearID: term.AcademicYearID}); err != nil {
+			return err
+		}
 		if err := txRepo.CreateAcademicTerm(ctx, term); err != nil {
 			return err
 		}
@@ -493,7 +561,14 @@ func (s *AcademicService) CreateSection(ctx context.Context, schoolID string, dt
 		return nil, err
 	}
 
+	if err := s.checkHeadTeacher(ctx, schoolID, section.HeadTeacherID); err != nil {
+		return nil, err
+	}
+
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{ClassID: section.ClassID}); err != nil {
+			return err
+		}
 		if err := txRepo.CreateSection(ctx, section); err != nil {
 			return err
 		}
@@ -612,6 +687,20 @@ func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID strin
 		return nil, apperr.New("class_id and subject_id are required")
 	}
 
+	var sectionID, teacherID string
+	if dto.SectionID != nil {
+		if *dto.SectionID == "" {
+			return nil, domain.ErrSectionNotFound
+		}
+		sectionID = *dto.SectionID
+	}
+	if dto.TeacherID != nil {
+		teacherID = *dto.TeacherID
+	}
+	if err := s.checkStaff(ctx, schoolID, teacherID); err != nil {
+		return nil, err
+	}
+
 	mapping := &domain.ClassSubjectMapping{
 		ID:         uuid.New().String(),
 		SchoolID:   schoolID,
@@ -625,6 +714,11 @@ func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID strin
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
+			ClassID: mapping.ClassID, SectionID: sectionID, SubjectID: mapping.SubjectID,
+		}); err != nil {
+			return err
+		}
 		if err := txRepo.CreateClassSubjectMapping(ctx, mapping); err != nil {
 			return err
 		}
@@ -789,27 +883,29 @@ func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id 
 // Timetable Slots & Conflict Resolution
 // -------------------------------------------------------------
 
+func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot *domain.TimetableSlot) error {
+	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, "")
+	if err != nil {
+		return fmt.Errorf("failed checking schedule conflicts: %w", err)
+	}
+	if conflict == nil || !conflict.HasConflict {
+		return nil
+	}
+	switch conflict.ConflictType {
+	case "TEACHER":
+		return apperr.WithDetail(domain.ErrTeacherConflict, conflict.Message)
+	case "ROOM":
+		return apperr.WithDetail(domain.ErrRoomConflict, conflict.Message)
+	case "CLASS":
+		return apperr.WithDetail(domain.ErrClassSlotConflict, conflict.Message)
+	default:
+		return apperr.Newf("scheduling conflict detected: %s", conflict.Message)
+	}
+}
+
 func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto AssignSlotDTO) (*domain.TimetableSlot, error) {
 	if dto.DayOfWeek == "" {
 		dto.DayOfWeek = domain.DayMonday
-	}
-
-	// 1. Conflict detection engine
-	conflict, err := s.repo.CheckSlotConflict(ctx, schoolID, string(dto.DayOfWeek), dto.PeriodID, dto.TeacherID, dto.RoomNumber, dto.ClassID, dto.SectionID, "")
-	if err != nil {
-		return nil, fmt.Errorf("failed checking schedule conflicts: %w", err)
-	}
-	if conflict != nil && conflict.HasConflict {
-		switch conflict.ConflictType {
-		case "TEACHER":
-			return nil, apperr.WithDetail(domain.ErrTeacherConflict, conflict.Message)
-		case "ROOM":
-			return nil, apperr.WithDetail(domain.ErrRoomConflict, conflict.Message)
-		case "CLASS":
-			return nil, apperr.WithDetail(domain.ErrClassSlotConflict, conflict.Message)
-		default:
-			return nil, apperr.Newf("scheduling conflict detected: %s", conflict.Message)
-		}
 	}
 
 	slot := &domain.TimetableSlot{
@@ -832,7 +928,21 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto A
 		return nil, err
 	}
 
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+	if err := s.checkStaff(ctx, schoolID, slot.TeacherID); err != nil {
+		return nil, err
+	}
+
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
+			AcademicYearID: slot.AcademicYearID, TermID: slot.AcademicTermID, ClassID: slot.ClassID,
+			SectionID: slot.SectionID, SubjectID: slot.SubjectID, PeriodID: slot.PeriodID,
+		}); err != nil {
+			return err
+		}
+		// The conflict check reads only records the parent check has already accepted.
+		if err := checkSlotConflict(ctx, txRepo, slot); err != nil {
+			return err
+		}
 		if err := txRepo.CreateSlot(ctx, slot); err != nil {
 			return err
 		}
@@ -976,7 +1086,16 @@ func (s *AcademicService) CreateLessonPlan(ctx context.Context, schoolID string,
 		return nil, err
 	}
 
+	if err := s.checkStaff(ctx, schoolID, plan.TeacherID); err != nil {
+		return nil, err
+	}
+
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
+			AcademicYearID: plan.AcademicYearID, ClassID: plan.ClassID, SectionID: plan.SectionID, SubjectID: plan.SubjectID,
+		}); err != nil {
+			return err
+		}
 		if err := txRepo.CreateLessonPlan(ctx, plan); err != nil {
 			return err
 		}
@@ -1112,7 +1231,16 @@ func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID stri
 		return nil, err
 	}
 
+	if err := s.checkStaff(ctx, schoolID, material.TeacherID); err != nil {
+		return nil, err
+	}
+
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
+			ClassID: material.ClassID, SectionID: material.SectionID, SubjectID: material.SubjectID, LessonPlanID: material.LessonPlanID,
+		}); err != nil {
+			return err
+		}
 		if err := txRepo.CreateStudyMaterial(ctx, material); err != nil {
 			return err
 		}

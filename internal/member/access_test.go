@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,24 @@ func TestInternalRoutes_ThroughMemberClient(t *testing.T) {
 		}
 		if len(students) != 0 {
 			t.Errorf("students = %+v, want none", students)
+		}
+	})
+	t.Run("tells which staff ids are the tenant's", func(t *testing.T) {
+		repo.staff["exists-own"] = &domain.StaffMember{ID: "exists-own", SchoolID: testSchoolID}
+		repo.staff["exists-other"] = &domain.StaffMember{ID: "exists-other", SchoolID: "tenant-other"}
+		got, err := client.ExistingStaff(ctx, testSchoolID, []string{"exists-other", "exists-own", "nobody"})
+		if err != nil || !slices.Equal(got, []string{"exists-own"}) {
+			t.Errorf("ExistingStaff = %v, %v, want exists-own", got, err)
+		}
+		if _, err := client.ExistingStaff(ctx, testSchoolID, make([]string, 20)); err != nil {
+			t.Errorf("20 ids: %v", err)
+		}
+		if _, err := client.ExistingStaff(ctx, testSchoolID, make([]string, 21)); err == nil || !strings.Contains(err.Error(), "400") {
+			t.Errorf("21 ids: err = %v, want a 400", err)
+		}
+		bad := memberclient.NewClient(baseURL, servicetokentest.ImpostorSigner("academic-service"))
+		if _, err := bad.ExistingStaff(ctx, testSchoolID, []string{"exists-own"}); err == nil || !strings.Contains(err.Error(), "401") {
+			t.Errorf("wrong secret: err = %v, want a 401", err)
 		}
 	})
 	t.Run("client with the wrong secret is rejected", func(t *testing.T) {

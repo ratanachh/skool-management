@@ -263,6 +263,20 @@ definitions:
       staff_id:
         type: string
     type: object
+  handler.StaffExistsRequest:
+    properties:
+      staff_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  handler.StaffExistsResponse:
+    properties:
+      existing:
+        items:
+          type: string
+        type: array
+    type: object
   handler.VerifyGuardianClaimRequest:
     properties:
       admission_number:
@@ -971,6 +985,52 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Resolve a platform user to their staff ID'
+      tags:
+      - internal
+  /internal/staff/exists:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Returns those of the 1 to 20 given IDs that are staff members of the token's school, with any
+        status. An ID of another school is answered like an unknown one. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Staff IDs
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.StaffExistsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.StaffExistsResponse'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Check which staff IDs exist in the school'
       tags:
       - internal
   /internal/students/authorized:
