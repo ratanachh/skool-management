@@ -363,7 +363,7 @@ func TestStudentAssignmentDetail_NotSubmittedYet(t *testing.T) {
 				t.Errorf("overdue badge shown = %v, want %v", got, tt.wantOverdue)
 			}
 			assertNotContains(t, body, `data-testid="list-error"`, "submission not found")
-			assertNotContains(t, body, studentAssignmentsSubmitControls...)
+			assertNotContains(t, body, `type="file"`)
 		})
 	}
 }

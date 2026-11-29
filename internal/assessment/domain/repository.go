@@ -32,6 +32,10 @@ type AssessmentRepository interface {
 
 	// 2. Submissions
 	SubmitAssignment(ctx context.Context, sub *AssignmentSubmission) error
+	// LockOpenAssignment locks the assignment row against changes until the transaction ends and
+	// returns its due date. It returns ErrAssignmentClosed unless the assignment belongs to the
+	// school, is PUBLISHED and is set for the class and section. Call it inside RunInTx.
+	LockOpenAssignment(ctx context.Context, schoolID string, id string, classID string, sectionID string) (time.Time, error)
 	GetSubmission(ctx context.Context, schoolID string, id string) (*AssignmentSubmission, error)
 	ListSubmissions(ctx context.Context, schoolID string, assignmentID string) ([]*AssignmentSubmission, error)
 	ListSubmissionsByStudent(ctx context.Context, schoolID string, studentID string) ([]*AssignmentSubmission, error)
