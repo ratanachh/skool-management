@@ -256,7 +256,15 @@ func TestTimeouts(t *testing.T) {
 	t.Run("a caller cancelling stops waiting for a retry", func(t *testing.T) {
 		baseURL, calls := server(t, 503)
 		ctx, cancel := context.WithCancel(context.Background())
-		time.AfterFunc(20*time.Millisecond, cancel)
+		defer cancel()
+		// Cancel only once the first call has reached the server, however slow the machine is.
+		go func() {
+			for calls.Load() == 0 && ctx.Err() == nil {
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(20 * time.Millisecond)
+			cancel()
+		}()
 		start := time.Now()
 		_, err := newClient(t, baseURL, internalhttp.WithRetryDelays(time.Hour)).Get(ctx, tenant, "/x", nil)
 		if err == nil || time.Since(start) > 2*time.Second {
