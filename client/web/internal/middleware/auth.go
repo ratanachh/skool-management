@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -21,6 +23,33 @@ type TokenRefresher interface {
 // come from the profile, since Zitadel access tokens don't carry them.
 type ProfileFetcher interface {
 	FetchProfile(ctx context.Context, token string) (*domain.UserAccount, error)
+}
+
+// refusedByGateway reports whether err is the gateway refusing the session (401), as opposed to the
+// gateway being unreachable or failing, which must not sign a valid user out.
+func refusedByGateway(err error) bool {
+	var status interface{ StatusCode() int }
+	return errors.As(err, &status) && status.StatusCode() == http.StatusUnauthorized
+}
+
+// redirectToSignIn sends a refused session to sign in. The access cookie goes, because /login sends a
+// browser that still has one back to /. The refresh cookie stays: the gateway also answers 401 when
+// it can't reach the identity provider, and the next page can then recover without a password.
+func redirectToSignIn(c *fiber.Ctx) error {
+	c.Cookie(&fiber.Cookie{
+		Name:     "access_token",
+		Value:    "",
+		Expires:  time.Now().Add(-time.Hour),
+		HTTPOnly: true,
+		Secure:   true,
+		SameSite: "Lax",
+		Path:     "/",
+	})
+	if c.Get("HX-Request") == "true" {
+		c.Set("HX-Redirect", "/login")
+		return c.SendStatus(fiber.StatusOK)
+	}
+	return c.Redirect("/login")
 }
 
 // applyProfile overlays the gateway-verified profile onto the token-derived session. The role
@@ -99,7 +128,14 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		}
 
 		if pf, ok := tr.(ProfileFetcher); ok {
-			if profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken); err == nil && profile != nil {
+			profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken)
+			switch {
+			case refusedByGateway(err):
+				return redirectToSignIn(c)
+			case err != nil || profile == nil:
+				// Not accepted by the gateway: the cookie's subdomain may not be used to look up a school.
+				sess.TenantSubdomain = ""
+			default:
 				applyProfile(sess, profile)
 			}
 		}
