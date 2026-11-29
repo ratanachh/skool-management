@@ -196,6 +196,29 @@ func (r *PostgresAssessmentRepository) DeleteAssignment(ctx context.Context, sch
 // 2. Assignment Submissions
 // -------------------------------------------------------------
 
+// LockOpenAssignment re-checks, in the caller's transaction, that a student of classID/sectionID may
+// still hand in work (FU-W7-3). FOR SHARE makes a concurrent close, move or delete wait for this
+// transaction; one already in progress is waited for and the committed row is checked again. An
+// empty section_id is class-wide, as in the homework list.
+func (r *PostgresAssessmentRepository) LockOpenAssignment(ctx context.Context, schoolID string, id string, classID string, sectionID string) (time.Time, error) {
+	query := `
+		SELECT due_date
+		FROM assignments
+		WHERE id = $1 AND school_id = $2 AND status = $3 AND class_id = $4
+		  AND (section_id IS NULL OR section_id = '' OR section_id = $5)
+		FOR SHARE
+	`
+	var due time.Time
+	err := r.db.QueryRow(ctx, query, id, schoolID, string(domain.AssignmentStatusPublished), classID, sectionID).Scan(&due)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, domain.ErrAssignmentClosed
+		}
+		return time.Time{}, fmt.Errorf("failed to lock assignment for submission: %w", err)
+	}
+	return due, nil
+}
+
 func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
 	query := `
 		INSERT INTO assignment_submissions (

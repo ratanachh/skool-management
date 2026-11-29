@@ -13349,7 +13349,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. Homework that stops being PUBLISHED, or stops being set for their class and section, while the request is handled answers 409 \"this homework is closed\" and writes nothing. 400 only for an invalid payload (malformed JSON, neither submission_text nor submission_file_url, or a submission_file_url that is not a plain https URL). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13369,12 +13369,12 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "Submission payload (student_id is ignored; resolved from the caller's identity)",
+                        "description": "Submission payload (the student is resolved from the caller's identity)",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.SubmitAssignmentDTO"
+                            "$ref": "#/definitions/service.SubmitHomeworkDTO"
                         }
                     }
                 ],
@@ -19774,6 +19774,18 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "submission_file_url": {
+                    "type": "string"
+                },
+                "submission_text": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.SubmitHomeworkDTO": {
+            "type": "object",
+            "properties": {
+                "submission_file_url": {
+                    "description": "SubmissionFileURL is an https link to the work.",
                     "type": "string"
                 },
                 "submission_text": {

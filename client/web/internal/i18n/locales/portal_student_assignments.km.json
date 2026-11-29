@@ -6,7 +6,6 @@
   "student.assignments.dueDate": "កាលបរិច្ឆេទកំណត់",
   "student.assignments.view": "មើល",
   "student.assignments.back": "ត្រឡប់ទៅកិច្ចការ",
-  "student.assignments.readOnly": "កិច្ចការផ្ទះត្រូវប្រគល់ជូនគ្រូរបស់អ្នក។ ការដាក់ស្នើតាមអនឡាញមិនទាន់មាននៅឡើយទេ។",
   "student.assignments.status.notSubmitted": "មិនទាន់ដាក់ស្នើ",
   "student.assignments.status.submitted": "បានដាក់ស្នើ",
   "student.assignments.status.late": "យឺត",

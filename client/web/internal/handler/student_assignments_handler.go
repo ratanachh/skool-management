@@ -59,7 +59,7 @@ func (h *PageHandler) StudentAssignments(c *fiber.Ctx) error {
 
 // StudentAssignmentDetail shows one homework item and the student's own submission (INC1-23).
 // @Summary      Student assignment detail
-// @Description  Shows one homework item and the student's submission and marks from /student/homework/{assignmentId}/submission; a 404 submission shows "Not submitted yet". Read only, no submit form.
+// @Description  Shows one homework item and the student's submission and marks from /student/homework/{assignmentId}/submission; a 404 submission shows "Not submitted yet". Shows the hand-in form until the work is graded.
 // @Tags         Student
 // @Produce      text/html
 // @Security     BearerAuth
@@ -93,8 +93,11 @@ func (h *PageHandler) StudentAssignmentDetail(c *fiber.Ctx) error {
 	switch {
 	case err == nil:
 		data.Submission = buildSubmissionView(sub)
+		data.CanSubmit = sub.Status != submissionStatusGraded
+		data.Form = homeworkForm(sub)
 	case client.IsNotFound(err):
 		data.SubmissionMissing = true
+		data.CanSubmit = true
 		sub = nil
 	default:
 		log.Printf("[student assignments] get submission %s: %v", id, err)
@@ -102,6 +105,7 @@ func (h *PageHandler) StudentAssignmentDetail(c *fiber.Ctx) error {
 		sub = nil
 	}
 
+	prepareHomeworkForm(c, &data, id)
 	data.Assignment = buildAssignmentDetail(item.Assignment, sub, data.SubmissionFailed, time.Now())
 	return Render(c, student.AssignmentView(page, data))
 }
@@ -240,6 +244,12 @@ func buildSubmissionView(sub *domain.PortalSubmission) *student.SubmissionView {
 	}
 	if !sub.SubmittedAt.IsZero() {
 		view.SubmittedAt = sub.SubmittedAt.Format(assignmentDateTimeLayout)
+	}
+	view.Text = sub.SubmissionText
+	view.LinkText = sub.SubmissionFileURL
+	if domain.IsSafeSubmissionLink(sub.SubmissionFileURL) {
+		view.LinkHref = sub.SubmissionFileURL
+		view.LinkText = domain.SubmissionLinkLabel(sub.SubmissionFileURL)
 	}
 	// A mark and feedback belong to the graded work only. A row that is not GRADED may still carry
 	// an older grade (FU-W7-1), so it is never shown next to work the teacher has not graded.

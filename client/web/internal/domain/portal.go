@@ -149,6 +149,12 @@ type PortalHomeworkItem struct {
 	Submission *PortalSubmission `json:"submission,omitempty"`
 }
 
+// SubmitHomeworkRequest is what a student hands in. Who they are comes from the token.
+type SubmitHomeworkRequest struct {
+	SubmissionText    string `json:"submission_text,omitempty"`
+	SubmissionFileURL string `json:"submission_file_url,omitempty"`
+}
+
 // PortalExamResult represents marks achieved on an individual examination paper.
 type PortalExamResult struct {
 	ID             string  `json:"id"`

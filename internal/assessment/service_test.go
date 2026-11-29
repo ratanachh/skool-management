@@ -302,6 +302,16 @@ func (m *mockAssessmentRepository) DeleteAssignment(ctx context.Context, schoolI
 	return nil
 }
 
+func (m *mockAssessmentRepository) LockOpenAssignment(ctx context.Context, schoolID string, id string, classID string, sectionID string) (time.Time, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	a, ok := m.assignments[id]
+	if !ok || a.SchoolID != schoolID || !a.IsVisibleToStudent(classID, sectionID) {
+		return time.Time{}, domain.ErrAssignmentClosed
+	}
+	return a.DueDate, nil
+}
+
 func (m *mockAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
