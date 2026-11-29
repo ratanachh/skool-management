@@ -81,6 +81,10 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 			taken_by_teacher_id = EXCLUDED.taken_by_teacher_id,
 			subject_id = EXCLUDED.subject_id,
 			updated_at = NOW()
+		WHERE EXCLUDED.attendance_mode <> 'PERIOD'
+		   OR EXCLUDED.taken_by_teacher_id IS NULL
+		   OR attendance_records.taken_by_teacher_id IS NULL
+		   OR attendance_records.taken_by_teacher_id = EXCLUDED.taken_by_teacher_id
 	`
 
 	for _, rec := range records {
@@ -104,7 +108,7 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 		}
 		rec.UpdatedAt = now
 
-		_, err := tx.Exec(ctx, query,
+		tag, err := tx.Exec(ctx, query,
 			rec.ID, rec.SchoolID, rec.StudentID, rec.ClassID, rec.SectionID, rec.Date,
 			string(rec.AttendanceMode), periodID, subjectID, teacherID,
 			string(rec.Status), arrivalTime, rec.ExcuseReason, rec.Remarks,
@@ -112,6 +116,10 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 		)
 		if err != nil {
 			return fmt.Errorf("failed inserting attendance record for student %s: %w", rec.StudentID, err)
+		}
+		// The WHERE above skipped the row: a teacher's PERIOD record keeps its taker.
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("attendance record of student %s was taken by another teacher: %w", rec.StudentID, domain.ErrOutOfScope)
 		}
 	}
 

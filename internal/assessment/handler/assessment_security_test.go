@@ -77,6 +77,10 @@ func (emptyTeacherScope) TeacherScope(ctx context.Context, schoolID string, user
 	return &academicclient.TeacherScope{StaffID: "stf-" + userID}, nil
 }
 
+func (emptyTeacherScope) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*academicclient.PeriodSlots, error) {
+	return &academicclient.PeriodSlots{}, nil
+}
+
 func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberDirectory) (*fiber.App, *infrastructure.PostgresAssessmentRepository, *service.AssessmentService, *service.AttendanceService) {
 	t.Helper()
 	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)

@@ -3,6 +3,8 @@ package infrastructure
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
@@ -78,6 +80,51 @@ func (r *PostgresAcademicRepository) ListSectionIDsByClass(ctx context.Context, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to read class sections: %w", err)
+	}
+	return out, nil
+}
+
+// LookupPeriodSlots implements domain.TeacherScopeRepository. Every joined row must belong to schoolID.
+func (r *PostgresAcademicRepository) LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*domain.PeriodSlots, error) {
+	out := &domain.PeriodSlots{Slots: []domain.PeriodSlot{}}
+	if schoolID == "" || periodID == "" || classID == "" {
+		return out, nil
+	}
+	if err := r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM timetable_periods WHERE id = $1 AND school_id = $2)`, periodID, schoolID,
+	).Scan(&out.PeriodExists); err != nil {
+		return nil, fmt.Errorf("failed to query timetable period: %w", err)
+	}
+	if !out.PeriodExists {
+		return out, nil
+	}
+	query := `
+		SELECT COALESCE(ts.teacher_id, '')
+		FROM timetable_slots ts
+		INNER JOIN academic_years ay ON ay.id = ts.academic_year_id AND ay.school_id = $1
+		LEFT JOIN academic_terms at ON at.id = ts.academic_term_id AND at.school_id = $1
+		WHERE ts.school_id = $1 AND ts.period_id = $2 AND ts.class_id = $3
+		  AND (COALESCE(ts.section_id, '') = '' OR ts.section_id = $4)
+		  AND UPPER(ts.day_of_week) IN ($5, 'ALL')
+		  AND ay.is_current = TRUE
+		  AND (at.id IS NULL OR $6::date BETWEEN at.start_date AND at.end_date)
+		ORDER BY ts.id
+	`
+	day := strings.ToUpper(date.Weekday().String())
+	rows, err := r.db.Query(ctx, query, schoolID, periodID, classID, sectionID, day, date.Format("2006-01-02"))
+	if err != nil {
+		return nil, fmt.Errorf("failed to query period slots: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var slot domain.PeriodSlot
+		if err := rows.Scan(&slot.TeacherID); err != nil {
+			return nil, fmt.Errorf("failed to scan period slot: %w", err)
+		}
+		out.Slots = append(out.Slots, slot)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read period slots: %w", err)
 	}
 	return out, nil
 }

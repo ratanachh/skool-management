@@ -29,6 +29,8 @@ func teacherScopeStatus(err error, fallback int) int {
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrNotOwnTeacherRecord):
 		return fiber.StatusForbidden
+	case errors.Is(err, domain.ErrPeriodSlotQuery):
+		return fiber.StatusBadRequest
 	default:
 		return fallback
 	}
@@ -62,6 +64,39 @@ func (h *AcademicHTTPHandler) LookupTeacherScope(c *fiber.Ctx) error {
 		return response.FromError(c, teacherScopeStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, scope)
+}
+
+// LookupPeriodSlots answers assessment-service's check of who teaches a period.
+// @Summary      [Internal] Teachers of a timetable period in a class section on a date
+// @Description  Returns the teachers of the current academic year's slots of the period in the class section
+// @Description  on the date's weekday (a class-wide slot counts for every section; a slot of a term counts only
+// @Description  when the term covers the date). period_exists is false for an unknown period and for another
+// @Description  school's; empty slots means the period is free there. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        period_id query string true "Timetable period ID"
+// @Param        class_id query string true "Class ID"
+// @Param        section_id query string false "Section ID (empty for a class with no sections)"
+// @Param        date query string true "Date (YYYY-MM-DD)"
+// @Success      200 {object} response.APIResponse{data=domain.PeriodSlots}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
+// @Router       /internal/timetable/period-slots [get]
+func (h *AcademicHTTPHandler) LookupPeriodSlots(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	slots, err := h.scope.PeriodSlots(ctx, schoolID, c.Query("period_id"), c.Query("class_id"), c.Query("section_id"), c.Query("date"))
+	if err != nil {
+		return response.FromError(c, teacherScopeStatus(err, fiber.StatusInternalServerError), err)
+	}
+	return response.Success(c, slots)
 }
 
 // GetMyTeacherScope godoc

@@ -76,3 +76,50 @@ func TestTeacherScope(t *testing.T) {
 		t.Error("expected an error without a user")
 	}
 }
+
+func TestPeriodSlots(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		status     int
+		body       string
+		wantErr    bool
+		wantExists bool
+		wantSlots  int
+	}{
+		{name: "slots decoded", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":true,"slots":[{"teacher_id":"stf-1"}]}}`, wantExists: true, wantSlots: 1},
+		{name: "free period", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":true,"slots":[]}}`, wantExists: true},
+		{name: "unknown period", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":false,"slots":[]}}`},
+		{name: "a missing slot list is an error, never a free period", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":true}}`, wantErr: true},
+		{name: "a 404 is an error, never an unknown period", status: http.StatusNotFound, body: `{"success":false}`, wantErr: true},
+		{name: "500", status: http.StatusInternalServerError, body: `{"success":false}`, wantErr: true},
+		{name: "invalid JSON", status: http.StatusOK, body: `{"success":true,"data":{`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				got = r.URL.Path + "?" + r.URL.Query().Encode()
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+			client := academicclient.NewClient(srv.URL, servicetokentest.ServiceSigner(caller), academicclient.WithRetryDelays())
+			slots, err := client.PeriodSlots(context.Background(), tenant, "p&1", "c1", "s1", "2026-11-30")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if err == nil && (slots.PeriodExists != tt.wantExists || len(slots.Slots) != tt.wantSlots) {
+				t.Errorf("slots = %+v", slots)
+			}
+			if want := "/api/v1/internal/timetable/period-slots?class_id=c1&date=2026-11-30&period_id=p%261&section_id=s1"; got != want {
+				t.Errorf("request %q, want %q", got, want)
+			}
+		})
+	}
+	client := academicclient.NewClient("http://127.0.0.1:1", servicetokentest.ServiceSigner(caller))
+	if _, err := client.PeriodSlots(context.Background(), tenant, "", "c1", "s1", "2026-11-30"); err == nil {
+		t.Error("expected an error without a period")
+	}
+}

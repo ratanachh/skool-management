@@ -455,6 +455,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/subjects", h.LookupSubjects)
 	router.Get("/teachers/by-user/:userId/assignments", h.LookupTeacherScope)
+	router.Get("/timetable/period-slots", h.LookupPeriodSlots)
 }
 
 // InternalSubject is the allow-listed view of a subject sent to other services.
