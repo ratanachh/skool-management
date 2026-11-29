@@ -39,7 +39,8 @@ var clientConstructors = map[string]string{
 	modulePath + "/internal/gateway/tenantresolver.New": "TenantService",
 }
 
-// internalHTTPNew is the constructor the client packages above wrap. Nothing else may call it.
+// internalHTTPNew is the constructor the client packages above wrap. Only their
+// NewClient may call it, once, passing on its own base URL (see checkWrapping).
 const internalHTTPNew = modulePath + "/pkg/internalhttp.New"
 
 // outboundFiles are the only files that may use a raw HTTP client, dialer or
@@ -191,6 +192,14 @@ func TestComposeHostCheckRejectsUntrackedClients(t *testing.T) {
 	const cfg = `import "` + configPath + `"; `
 	const member = `import "` + modulePath + `/pkg/memberclient"; `
 
+	const (
+		memberPath    = modulePath + "/pkg/memberclient"
+		wrap          = `import "` + modulePath + `/pkg/internalhttp"; type Client struct{ http *internalhttp.Client }; `
+		newClient     = `func NewClient(baseURL string) *Client { return &Client{internalhttp.New("member-service", baseURL, nil)} }; `
+		onlyNewClient = "internalhttp.New may only be called by the NewClient"
+		passParameter = "NewClient must pass its first parameter"
+	)
+
 	tests := []struct {
 		name string
 		path string // import path the source pretends to have; a service's main when empty
@@ -219,6 +228,26 @@ func TestComposeHostCheckRejectsUntrackedClients(t *testing.T) {
 		{name: "constructor as a value", src: member + `var build = memberclient.NewClient`, want: "must be called directly"},
 		{name: "dot-imported constructor", src: `import . "` + modulePath + `/pkg/memberclient"; func f() { NewClient("x", nil) }`, want: "must be cfg.Services.MemberService.TargetURL"},
 		{name: "internalhttp outside the client packages", src: `import "` + modulePath + `/pkg/internalhttp"; func f() { internalhttp.New("member-service", "x", nil) }`, want: "internalhttp.New"},
+		{name: "wrapper passing its URL on", path: memberPath, src: wrap + `func NewClient(baseURL string, n int) *Client { _ = n; return &Client{internalhttp.New("member-service", baseURL, nil)} }`},
+		{name: "wrapper with grouped parameters", path: memberPath, src: wrap + `func NewClient(baseURL, other string) *Client { _ = other; return &Client{internalhttp.New("member-service", baseURL, nil)} }`},
+		{name: "second constructor beside NewClient", path: memberPath, src: wrap + newClient + `func NewAt(url string) *Client { return &Client{internalhttp.New("member-service", url, nil)} }`, want: onlyNewClient},
+		{name: "NewClient ignoring its parameter", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { return &Client{internalhttp.New("member-service", "http://elsewhere", nil)} }`, want: passParameter},
+		{name: "NewClient passing its second parameter", path: memberPath, src: wrap + `func NewClient(baseURL, other string) *Client { return &Client{internalhttp.New("member-service", other, nil)} }`, want: passParameter},
+		{name: "NewClient reassigning its parameter first", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { baseURL = "http://elsewhere"; return &Client{internalhttp.New("member-service", baseURL, nil)} }`, want: "may only use baseURL"},
+		{name: "NewClient changing its parameter through a pointer", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { p := &baseURL; *p = "http://elsewhere"; return &Client{internalhttp.New("member-service", baseURL, nil)} }`, want: "may only use baseURL"},
+		{name: "NewClient shadowing its parameter", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { { baseURL := "http://elsewhere"; return &Client{internalhttp.New("member-service", baseURL, nil)} } }`, want: passParameter},
+		{name: "NewClient concatenating to its parameter", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { return &Client{internalhttp.New("member-service", baseURL+".elsewhere", nil)} }`, want: passParameter},
+		{name: "NewClient wrapping its parameter", path: memberPath, src: wrap + `func other(s string) string { return "x" }; func NewClient(baseURL string) *Client { return &Client{internalhttp.New("member-service", other(baseURL), nil)} }`, want: passParameter},
+		{name: "NewClient calling internalhttp.New twice", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { c := &Client{internalhttp.New("member-service", baseURL, nil)}; c.http = internalhttp.New("member-service", "http://elsewhere", nil); return c }`, want: "exactly once, found 2"},
+		{name: "NewClient building its client elsewhere", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { return &Client{} }`, want: "exactly once, found 0"},
+		{name: "NewClient calling internalhttp.New in a function literal", path: memberPath, src: wrap + `func NewClient(baseURL string) func() *Client { return func() *Client { return &Client{internalhttp.New("member-service", baseURL, nil)} } }`, want: "directly, not pass it around"},
+		{name: "internalhttp.New as a value inside NewClient", path: memberPath, src: wrap + `func NewClient(baseURL string) *Client { build := internalhttp.New; return &Client{build("member-service", baseURL, nil)} }`, want: "directly, not pass it around"},
+		{name: "internalhttp.New as a value in a client package", path: memberPath, src: wrap + newClient + `func builder() any { return internalhttp.New }`, want: onlyNewClient},
+		{name: "internalhttp.New in a method of a client package", path: memberPath, src: wrap + newClient + `func (c *Client) At(url string) { c.http = internalhttp.New("member-service", url, nil) }`, want: onlyNewClient},
+		{name: "internalhttp.New in a method named NewClient", path: memberPath, src: wrap + newClient + `func (c *Client) NewClient(baseURL string) { c.http = internalhttp.New("member-service", baseURL, nil) }`, want: onlyNewClient},
+		{name: "internalhttp.New in a package variable of a client package", path: memberPath, src: wrap + newClient + `var c = internalhttp.New("member-service", "http://elsewhere", nil)`, want: onlyNewClient},
+		{name: "internalhttp.New dot-imported in a client package", path: memberPath, src: `import . "` + modulePath + `/pkg/internalhttp"; type W struct{ http *Client }; func NewClient(baseURL string) *W { return &W{New("member-service", baseURL, nil)} }; func NewAt(url string) *W { return &W{New("member-service", url, nil)} }`, want: onlyNewClient},
+		{name: "internalhttp.New called in pkg/internalhttp", path: modulePath + "/pkg/internalhttp", src: `func New(audience string, baseURL string) int { return 0 }; func NewAt(url string) int { return New("member-service", url) }`, want: onlyNewClient},
 		{name: "raw net/http client", src: `import "net/http"; var c = &http.Client{}`, want: "net/http.Client"},
 		{name: "http.Get", src: `import h "net/http"; func f() { _, _ = h.Get("x") }`, want: "net/http.Get"},
 		{name: "raw dial", src: `import "net"; func f() { _, _ = net.Dial("tcp", "x") }`, want: "net.Dial"},
@@ -406,16 +435,34 @@ func (m *module) parse(t *testing.T, name string, src any) *ast.File {
 //     pkg/config too;
 //   - that call, and the endpoint of the right service, as the base URL of every
 //     client constructor;
+//   - internalhttp.New only inside a listed NewClient (see checkWrapping);
 //   - raw HTTP clients, dialers and proxies only in outboundFiles;
 //   - no service address or endpoint variable spelled out.
 //
-// What it cannot see is reflection over *config.Config and calls made inside
-// third-party packages or outboundFiles; both need a reviewer.
+// This guards against misconfiguration. It is not a security boundary: code
+// written to get around it can. Known blind spots, which need a reviewer:
+//   - reflection or encoding over *config.Config, and calls made inside
+//     third-party packages;
+//   - everything in outboundFiles, which exempts whole files: a raw client or a
+//     new exported helper there, another constructor in pkg/internalhttp, or
+//     tenantresolver.New ignoring its base URL (QA-60-03);
+//   - the approved form on a zero or hand-built config.Config, a wrong default
+//     host or port passed to TargetURL, and changed bindings or defaults in
+//     pkg/config, or a TargetURL there that ignores Host (QA-60-02);
+//   - an endpoint swapped in the gateway's routing map (QA-60-02);
+//   - stdlib dialers missing from outboundSymbols, such as net/smtp,
+//     net/textproto, log/syslog, httptest and syscall (QA-60-02);
+//   - an environment variable set at run time before the config is loaded, and a
+//     main package nested below cmd/<name> (QA-60-02);
+//   - Compose settings other than those in composeService: an override file,
+//     include, entrypoint, another dockerfile, a duplicate hostname, a target's
+//     changed PORT, and ENV in a Dockerfile (QA-60-04).
 func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[string]bool, []string) {
 	t.Helper()
 	info := &types.Info{
 		Types: map[ast.Expr]types.TypeAndValue{},
 		Uses:  map[*ast.Ident]types.Object{},
+		Defs:  map[*ast.Ident]types.Object{},
 	}
 	conf := types.Config{Importer: m.importer}
 	if _, err := conf.Check(path, m.fset, files, info); err != nil {
@@ -445,6 +492,7 @@ func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[stri
 		report := func(n ast.Node, format string, args ...any) {
 			problems = append(problems, fmt.Sprintf("%s:%d: ", name, m.fset.Position(n.Pos()).Line)+fmt.Sprintf(format, args...))
 		}
+		checkWrapping(file, info, path, report)
 		ast.Inspect(file, func(n ast.Node) bool {
 			if n == nil {
 				stack = stack[:len(stack)-1]
@@ -453,7 +501,7 @@ func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[stri
 			stack = append(stack, n)
 
 			if id, ok := n.(*ast.Ident); ok {
-				m.checkIdent(id, info, path, name, parent, report)
+				m.checkIdent(id, info, name, parent, report)
 			}
 			expr, ok := n.(ast.Expr)
 			if !ok {
@@ -498,7 +546,7 @@ func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[stri
 
 // checkIdent reports the uses of client constructors and outbound packages that
 // inspect does not allow.
-func (m *module) checkIdent(id *ast.Ident, info *types.Info, path string, file string, parent func(int) ast.Node, report func(ast.Node, string, ...any)) {
+func (m *module) checkIdent(id *ast.Ident, info *types.Info, file string, parent func(int) ast.Node, report func(ast.Node, string, ...any)) {
 	obj := info.Uses[id]
 	if obj == nil || obj.Pkg() == nil || obj.Parent() != obj.Pkg().Scope() {
 		return // not a package-level name
@@ -510,9 +558,6 @@ func (m *module) checkIdent(id *ast.Ident, info *types.Info, path string, file s
 		if _, ok := outboundFiles[file]; !ok {
 			report(id, "%s makes outbound calls this test cannot follow; use a client package", full)
 		}
-	}
-	if full == internalHTTPNew && clientConstructors[path+".NewClient"] == "" && from != path {
-		report(id, "internalhttp.New may only be called by the client packages in clientConstructors")
 	}
 	endpoint, ok := clientConstructors[full]
 	if !ok {
@@ -532,6 +577,90 @@ func (m *module) checkIdent(id *ast.Ident, info *types.Info, path string, file s
 	if len(c.Args) == 0 || dialedEndpoint(info, c.Args[0]) != endpoint {
 		report(id, "the base URL of %s must be cfg.Services.%s.TargetURL(...)", full, endpoint)
 	}
+}
+
+// checkWrapping reports every use of internalhttp.New except one call per listed
+// NewClient, made directly in its body with that function's first parameter as
+// the URL. The parameter may have no other use, so it cannot be reassigned, have
+// its address taken or be captured; comparing objects rather than names rules
+// out a shadowing variable.
+func checkWrapping(file *ast.File, info *types.Info, path string, report func(ast.Node, string, ...any)) {
+	for _, decl := range file.Decls {
+		var uses []*ast.Ident
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && isInternalHTTPNew(info.Uses[id]) {
+				uses = append(uses, id)
+			}
+			return true
+		})
+
+		fn, ok := decl.(*ast.FuncDecl)
+		listed := ok && fn.Recv == nil && fn.Name.Name == "NewClient" && clientConstructors[path+".NewClient"] != ""
+		if !listed {
+			for _, id := range uses {
+				report(id, "internalhttp.New may only be called by the NewClient of a package in clientConstructors")
+			}
+			continue
+		}
+		if len(uses) != 1 {
+			report(fn, "NewClient must use internalhttp.New exactly once, found %d", len(uses))
+			continue
+		}
+
+		// Function literals are skipped: one could run any number of times, or never.
+		var call *ast.CallExpr
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.CallExpr:
+				if callee(n) == uses[0] {
+					call = n
+				}
+			}
+			return true
+		})
+		if call == nil {
+			report(uses[0], "NewClient must call internalhttp.New directly, not pass it around")
+			continue
+		}
+
+		var param types.Object
+		if params := fn.Type.Params.List; len(params) > 0 && len(params[0].Names) > 0 {
+			param = info.Defs[params[0].Names[0]]
+		}
+		var arg *ast.Ident
+		if len(call.Args) > 1 {
+			arg, _ = call.Args[1].(*ast.Ident)
+		}
+		if param == nil || arg == nil || info.Uses[arg] != param {
+			report(call, "NewClient must pass its first parameter to internalhttp.New as the URL")
+			continue
+		}
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id != arg && info.Uses[id] == param {
+				report(id, "NewClient may only use %s as the URL of internalhttp.New", id.Name)
+			}
+			return true
+		})
+	}
+}
+
+// isInternalHTTPNew reports whether obj is the function internalhttp.New.
+func isInternalHTTPNew(obj types.Object) bool {
+	return obj != nil && obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() &&
+		obj.Pkg().Path()+"."+obj.Name() == internalHTTPNew
+}
+
+// callee returns the identifier that names the function c calls, if any.
+func callee(c *ast.CallExpr) *ast.Ident {
+	switch f := c.Fun.(type) {
+	case *ast.Ident:
+		return f
+	case *ast.SelectorExpr:
+		return f.Sel
+	}
+	return nil
 }
 
 // dialedEndpoint returns the ServicesConfig field X when n is exactly the call
