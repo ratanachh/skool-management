@@ -368,3 +368,82 @@ func TestPublicPages_UseTheSchoolOfTheirOwnRequest(t *testing.T) {
 		}
 	}
 }
+
+// A school's sign-in, password reset and parent registration must reach the gateway under that
+// school's ID, however many schools share one reused connection.
+func TestPublicForms_SendTheIDOfTheSchoolTheyName(t *testing.T) {
+	const schools, rounds, requests = 60, 3, 200
+	tests := []struct {
+		name, webPath, apiPath, field string
+	}{
+		{"sign-in", "/login", "/api/v1/auth/login", "tenant"},
+		{"forgotten password", "/forgot-password", "/api/v1/auth/forgot-password", "subdomain"},
+		{"parent registration", "/register/parent", "/api/v1/auth/parent-registration", "subdomain"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			sent, otherID, otherName := 0, 0, 0
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/tenants/public/lookup" {
+					sub := r.URL.Query().Get("subdomain")
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+						"tenant_id": "id-" + sub, "subdomain": sub, "school_name": "School-" + sub, "parent_self_registration": true,
+					}})
+					return
+				}
+				var body struct{ Username, Email string }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				_, school, _ := strings.Cut(body.Username+body.Email, "@") // the school the visitor meant
+				mu.Lock()
+				if r.URL.Path == tc.apiPath {
+					sent++
+				}
+				if r.Header.Get("X-Tenant-ID") != "id-"+school {
+					otherID++
+				}
+				if r.Header.Get("X-Tenant-Subdomain") != school {
+					otherName++
+				}
+				mu.Unlock()
+				if r.URL.Path == "/api/v1/auth/login" {
+					w.WriteHeader(http.StatusUnauthorized)
+				}
+				_, _ = w.Write([]byte(`{"success":true}`))
+			}))
+			defer gateway.Close()
+
+			for range rounds { // a fresh app each round, because what collides differs from one to the next
+				app := fiber.New(fiber.Config{DisableStartupMessage: true})
+				app.Use(recover.New()) // as cmd/web does
+				handler.NewAuthHandlerWithClient(newTestConfig(gateway.URL), gateway.Client()).SetupRoutes(app)
+				ln, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				go func() { _ = app.Listener(ln) }()
+				web := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{MaxConnsPerHost: 1}}
+				for i := range requests {
+					school := fmt.Sprintf("school%02d", (i*7+i/schools)%schools)
+					resp, err := web.PostForm("http://"+ln.Addr().String()+tc.webPath, url.Values{
+						tc.field: {school}, "username": {"u@" + school}, "email": {"u@" + school}, "password": {"p"},
+						"admission_number": {"A-1"}, "date_of_birth": {"2015-01-01"},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+				}
+				web.CloseIdleConnections()
+				if err := app.Shutdown(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if want := rounds * requests; sent != want || otherID != 0 || otherName != 0 {
+				t.Errorf("of %d requests %d reached the gateway, %d with another school's ID or none, %d with another subdomain",
+					want, sent, otherID, otherName)
+			}
+		})
+	}
+}
