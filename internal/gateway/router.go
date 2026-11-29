@@ -93,7 +93,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	resilience := service.NewResilienceService(cfg.Proxy, routing.Services(), logBreakerStateChange)
 	// Tenants are loaded from the tenant database (via tenant-service) on first use, cached in
 	// memory, and reloaded from the database once the cache TTL expires.
-	resolver := tenantresolver.New(routing.TenantBaseURL(), tenantresolver.DefaultTTL)
+	resolver := tenantresolver.New(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), tenantresolver.DefaultTTL)
 
 	publicBucket := cfg.Storage.PublicBucket
 	if publicBucket == "" {
@@ -117,7 +117,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		logger.Error("Gateway identity private key is unusable: proxied requests will fail closed", zap.Error(err))
 	}
 	identitySigner := servicetoken.NewIdentitySigner(identityKey)
-	policies := service.NewPlatformPolicyService(platformclient.NewClient(routing.TenantBaseURL(), serviceSigner))
+	policies := service.NewPlatformPolicyService(platformclient.NewClient(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), serviceSigner))
 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)

@@ -124,11 +124,6 @@ func (s *RoutingService) Routes() []Route {
 	return routeTable
 }
 
-// TenantBaseURL is the tenant-service base URL (also used for tenant discovery lookups).
-func (s *RoutingService) TenantBaseURL() string {
-	return s.baseURLs[ServiceTenant]
-}
-
 // ServiceFor resolves which downstream service owns a request path matched by a route.
 func (s *RoutingService) ServiceFor(route Route, path string) ServiceName {
 	if route.Service != ServiceParentChildren {
