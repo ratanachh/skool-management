@@ -167,6 +167,13 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 		echoMockBody(w, r, "sec-new")
 	case path == "/academic/subjects" && get:
 		writeMockData(w, http.StatusOK, mockSubjects, nil)
+	case path == "/academic/subjects" && post:
+		echoMockBody(w, r, "sub-new")
+	case path == "/academic/years" && get:
+		writeMockData(w, http.StatusOK, []domain.AcademicYear{
+			{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)},
+			{ID: "year-0", Name: "2025-2026", StartDate: time.Date(2025, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 5, 29, 0, 0, 0, 0, time.UTC)},
+		}, nil)
 	case path == "/academic/years/active" && get:
 		writeMockData(w, http.StatusOK, domain.AcademicYear{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)}, nil)
 	case path == "/academic/terms" && get:
