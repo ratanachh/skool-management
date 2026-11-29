@@ -102,7 +102,6 @@ type GatewayClient struct {
 	cfg         *config.Config
 	httpClient  *http.Client
 	tenantCache sync.Map // string (subdomain) -> tenantCacheEntry
-	schoolCache sync.Map // string (tenant ID) -> schoolCacheEntry
 	profiles    profileCache
 }
 

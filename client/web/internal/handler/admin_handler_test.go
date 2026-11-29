@@ -3,6 +3,7 @@ package handler_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
+	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
@@ -614,4 +616,225 @@ func TestAdminWrites_GatewayOutageIsNotFakedByMockFallback(t *testing.T) {
 		t.Fatalf("a save during an outage looked successful (redirect %q)", resp.Header.Get("HX-Redirect"))
 	}
 	assertContains(t, body, "couldn&#39;t be saved")
+}
+
+func TestSchoolRecord_SaveShowsAtOnceToEveryAdminOfThatSchoolOnly(t *testing.T) {
+	f := newKeptDataFixture(t)
+	second, other := sessionToken("SCHOOL_ADMIN", "school-1", "second"), sessionToken("SCHOOL_ADMIN", "school-2", "x")
+	f.gw.set(func() { f.gw.accepted[second] = "school-1"; f.gw.accepted[other] = "school-2" })
+	shows := func(token string, want string) {
+		t.Helper()
+		if _, body := f.do(http.MethodGet, "/admin/settings", token, nil); !strings.Contains(body, want) {
+			t.Errorf("page does not show %q", want)
+		}
+	}
+	shows(second, "KEPT-1")
+	shows(other, "KEPT-2")
+	f.do(http.MethodPut, "/admin/settings", f.admin, url.Values{"section": {"profile"}, "name": {"Renamed School"}})
+	shows(second, "Renamed School")
+	shows(other, "KEPT-2")
+
+	// An onboarding step saves the school's name and records the step.
+	_, page := f.do(http.MethodGet, "/admin/onboarding", f.admin, nil)
+	_, after, _ := strings.Cut(page, `name="form_token" value="`)
+	formToken, _, _ := strings.Cut(after, `"`)
+	resp, _ := f.do(http.MethodPost, "/admin/onboarding/step/1", f.admin, url.Values{
+		"form_token": {formToken},
+		"name":       {"Onboarded School"}, "school_name": {"Onboarded School"}, "email": {"a@example.test"}, "phone": {"012345678"},
+		"address": {"Street"}, "country": {"KH"}, "currency": {"USD"}, "timezone": {"Asia/Phnom_Penh"}, "default_language": {"en"},
+		"primary_color": {"#112233"}, "accent_color": {"#445566"},
+	})
+	if f.gw.count(&f.gw.steps) == 0 {
+		t.Fatalf("the step was not recorded: status %d", resp.StatusCode)
+	}
+	shows(second, "Onboarded School")
+	shows(other, "KEPT-2")
+}
+
+func TestSchoolRecord_AfterSignOutRoleAndPermissionChangesAndDisabledAccount(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		change func(f *keptDataFixture) string
+		status int
+	}{
+		{"sign-out", func(f *keptDataFixture) string {
+			f.do(http.MethodPost, "/logout", f.admin, nil)
+			f.gw.set(func() { f.gw.accepted = map[string]string{} })
+			return f.admin
+		}, http.StatusFound},
+		{"permission change", func(f *keptDataFixture) string {
+			f.gw.set(func() { f.gw.denied = true })
+			return f.admin
+		}, http.StatusBadGateway},
+		{"role change", func(f *keptDataFixture) string {
+			teacher := sessionToken("TEACHER", "school-1", "ok")
+			f.gw.set(func() { f.gw.accepted[teacher] = "school-1" })
+			return teacher
+		}, http.StatusNotFound},
+		{"disabled account, next page", func(f *keptDataFixture) string {
+			f.gw.set(func() { f.gw.accepted = map[string]string{} })
+			return f.admin
+		}, http.StatusBadGateway},
+		{"disabled account, page after", func(f *keptDataFixture) string {
+			f.gw.set(func() { f.gw.accepted = map[string]string{} })
+			f.do(http.MethodGet, "/admin/students", f.admin, nil)
+			return f.admin
+		}, http.StatusFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newKeptDataFixture(t)
+			token := tt.change(f)
+			resp, body := f.do(http.MethodGet, "/admin/settings", token, nil)
+			if resp.StatusCode != tt.status || strings.Contains(body, "KEPT-") {
+				t.Errorf("status %d, want %d; record shown: %v", resp.StatusCode, tt.status, strings.Contains(body, "KEPT-"))
+			}
+		})
+	}
+}
+
+func logoUpload(t *testing.T) (string, io.Reader) {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	part, err := form.CreateFormFile("logo", "new.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("\x89PNG\r\n\x1a\n0000000000000000"))
+	_ = form.Close()
+	return form.FormDataContentType(), &body
+}
+
+func TestSchoolRecord_EveryWriteShowsAtOnceToAnotherAdminOfThatSchoolOnly(t *testing.T) {
+	w := newScriptedWeb(t)
+	second, other := sessionToken("SCHOOL_ADMIN", "school-1", "second"), sessionToken("SCHOOL_ADMIN", "school-2", "x")
+	w.gw.with(func() { w.gw.accepted[second], w.gw.accepted[other] = "school-1", "school-2" })
+	w.get("/admin/settings", second)
+	w.get("/admin/settings", other)
+	expect := func(what string, want string, gone string) {
+		t.Helper()
+		if _, body := w.get("/admin/settings", second); !strings.Contains(body, want) || gone != "" && strings.Contains(body, gone) {
+			t.Errorf("%s: the second admin does not see the change", what)
+		}
+		_, body := w.get("/admin/settings", other)
+		if !strings.Contains(body, "KEPTNAME-school-2") || !strings.Contains(body, "KEPTLOGO-school-2") || strings.Contains(body, "school-1") {
+			t.Errorf("%s: the other school's page changed", what)
+		}
+	}
+	w.post(http.MethodPut, "/admin/settings", w.admin, url.Values{"section": {"profile"}, "name": {"Renamed School"}}, nil)
+	expect("settings save", "Renamed School", "KEPTNAME-school-1")
+
+	w.gw.with(func() { w.gw.schools["school-1"]["status"] = "PENDING" })
+	contentType, upload := logoUpload(t)
+	w.send(http.MethodPost, "/admin/settings/logo", w.admin, contentType, upload, nil)
+	expect("logo upload", "NEW-LOGO.png", "KEPTLOGO-school-1")
+	w.post(http.MethodDelete, "/admin/settings/logo", w.admin, url.Values{}, nil)
+	expect("logo delete", "Renamed School", "NEW-LOGO.png")
+
+	steps := []url.Values{
+		{"name": {"Stepped School"}, "school_name": {"Stepped School"}, "email": {"a@example.test"}, "phone": {"012345678"}, "address": {"Street"}, "country": {"KH"}, "currency": {"USD"}, "timezone": {"Asia/Phnom_Penh"}, "default_language": {"en"}, "primary_color": {"#112233"}, "accent_color": {"#445566"}},
+		{"year_name": {"2026"}, "start_date": {"2026-01-01"}, "end_date": {"2026-12-31"}, "term_name[]": {"T1"}, "term_start_date[]": {"2026-01-01"}, "term_end_date[]": {"2026-06-01"}},
+		{"class_name": {"Grade 1"}, "grade_level": {"1"}, "section_name[]": {"A"}, "section_capacity[]": {"30"}},
+		{"action": {"finish"}},
+	}
+	for i, form := range steps {
+		step := i + 1
+		path := fmt.Sprintf("/admin/onboarding/step/%d", step)
+		form.Set("form_token", formtoken.Issue("user", fmt.Sprintf("onboarding.step.%d", step), "school-1"))
+		w.gw.with(func() {
+			if step == 4 {
+				w.gw.schools["school-1"]["onboarding_step"] = 3
+			}
+		})
+		resp, _ := w.post(http.MethodPost, path, w.admin, form, nil)
+		want := step
+		if step == 4 {
+			want = 5
+		}
+		got := 0
+		w.gw.with(func() { got, _ = w.gw.schools["school-1"]["onboarding_step"].(int) })
+		if got != want && (step != 4 || got < 4) {
+			t.Errorf("step %d: school is at step %d, status %d", step, got, resp.StatusCode)
+		}
+		// The second admin's wizard opens where the first one left it.
+		_, body := w.get("/admin/onboarding", second)
+		if step < 4 && !strings.Contains(body, fmt.Sprintf("/admin/onboarding/step/%d", step+1)) && !strings.Contains(body, fmt.Sprintf(`name="step" value="%d"`, step+1)) {
+			t.Errorf("step %d: the second admin's wizard did not move on", step)
+		}
+		if step == 1 {
+			expect("onboarding step 1", "Stepped School", "Renamed School")
+		}
+		_, body = w.get("/admin/onboarding", other)
+		if strings.Contains(body, "Stepped") || !strings.Contains(body, "KEPTNAME-school-2") {
+			t.Errorf("step %d: the other school's wizard changed", step)
+		}
+	}
+}
+
+// Each page asks for the record once, so a page costs one profile call at most and one record call.
+func TestSchoolRecord_IsReadOncePerPage(t *testing.T) {
+	w := newScriptedWeb(t)
+	pages, total := 0, 0
+	for _, call := range protectedRoutes(w.app) {
+		role := roleOf(call.path)
+		if role == "SUPER_ADMIN" {
+			continue
+		}
+		token := sessionToken(role, "school-1", "reader")
+		w.gw.with(func() { w.gw.accepted[token] = "school-1" })
+		w.get("/", token)
+		w.gw.with(func() { w.gw.calls = nil })
+		w.post(call.method, call.path, token, filledForm(call.method, call.path), nil)
+		all := w.gw.callsWith(func(gatewayCall) bool { return true })
+		reads := w.gw.callsWith(func(c gatewayCall) bool { return c.method == http.MethodGet && c.path == "/api/v1/tenants/me" })
+		if len(reads) > 1 {
+			t.Errorf("%s %s reads the record %d times", call.method, call.path, len(reads))
+		}
+		if len(reads) > 0 && call.method == http.MethodGet {
+			pages++
+			total += len(all)
+		}
+	}
+	t.Logf("%d pages read the record, %d gateway calls in all", pages, total)
+	if pages < 19 {
+		t.Errorf("only %d pages read the record", pages)
+	}
+}
+
+// Pages of other roles show the school's public name, kept by subdomain: a save must drop it.
+func TestPublicSchoolName_IsAskedAgainAfterASaveOrAnOnboardingStep(t *testing.T) {
+	w := newScriptedWeb(t)
+	teacher := sessionToken("TEACHER", "school-1", "teacher")
+	w.gw.with(func() { w.gw.accepted[teacher] = "school-1"; w.gw.schools["school-1"]["subdomain"] = "alpha" })
+	named := func(when string) string {
+		t.Helper()
+		_, body := w.get("/teacher", teacher)
+		_, after, ok := strings.Cut(body, "PUBLIC-")
+		if !ok {
+			t.Fatalf("%s: the teacher page does not name the school", when)
+		}
+		name, _, _ := strings.Cut(after, "<")
+		return strings.TrimSpace(name)
+	}
+	first := named("warm")
+	if named("again") != first {
+		t.Fatal("the name is not kept between pages, so this test proves nothing")
+	}
+	w.post(http.MethodPut, "/admin/settings", w.admin, url.Values{"section": {"profile"}, "name": {"Renamed School"}}, nil)
+	saved := named("after a save")
+	if saved == first {
+		t.Error("a settings save left the old public name")
+	}
+	// Step 3 writes nothing to the settings, so only the step itself can drop the kept name.
+	w.gw.with(func() {
+		w.gw.schools["school-1"]["onboarding_step"] = 2
+		w.gw.schools["school-1"]["status"] = "PENDING"
+	})
+	w.post(http.MethodPost, "/admin/onboarding/step/3", w.admin, url.Values{
+		"form_token": {formtoken.Issue("user", "onboarding.step.3", "school-1")},
+		"class_name": {"Grade 1"}, "grade_level": {"1"}, "section_name[]": {"A"}, "section_capacity[]": {"30"},
+	}, nil)
+	if named("after an onboarding step") == saved {
+		t.Error("an onboarding step left the old public name")
+	}
 }

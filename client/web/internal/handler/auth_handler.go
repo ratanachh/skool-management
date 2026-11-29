@@ -254,6 +254,7 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 // @Description Clears session and legacy cookies and redirects to /login via HX-Redirect
 // @Router /logout [post]
 func (h *AuthHandler) PostLogout(c *fiber.Ctx) error {
+	h.client.ForgetSession(c.Cookies("access_token"))
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
 		Value:    "",

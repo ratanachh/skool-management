@@ -17,6 +17,10 @@ import (
 // profileCacheTTL bounds how stale a cached profile (name, school) can be after it changes.
 const profileCacheTTL = 5 * time.Minute
 
+// profileCacheMaxEntries bounds the kept profiles. When full, new ones are not kept: no signed-in
+// user loses theirs to another.
+const profileCacheMaxEntries = 1000
+
 // profileCache maps a hash of an access token to the profile the gateway returned for it. It is
 // keyed by the token rather than the user ID inside it: that ID can be forged in an unsigned
 // cookie, while a cached entry exists only for a token the gateway itself has accepted.
@@ -53,7 +57,29 @@ func (p *profileCache) set(key string, profile domain.UserAccount, now time.Time
 			delete(p.entries, k)
 		}
 	}
+	if _, replacing := p.entries[key]; !replacing && len(p.entries) >= profileCacheMaxEntries {
+		return
+	}
 	p.entries[key] = profileCacheEntry{profile: profile, expiresAt: now.Add(profileCacheTTL)}
+}
+
+// drop forgets the profile kept for one access token.
+func (p *profileCache) drop(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.entries, key)
+}
+
+// profileKey is the key under which an access token's profile is kept.
+func profileKey(token string) string {
+	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), "Bearer "))
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// ForgetSession drops the profile kept for an access token: at sign-out, or when the gateway refuses it.
+func (c *GatewayClient) ForgetSession(token string) {
+	c.profiles.drop(profileKey(token))
 }
 
 // FetchProfile returns the signed-in user's profile via GET /api/v1/auth/me. Zitadel access tokens
@@ -64,8 +90,7 @@ func (c *GatewayClient) FetchProfile(ctx context.Context, token string) (*domain
 	if token == "" {
 		return nil, fmt.Errorf("access token is required")
 	}
-	sum := sha256.Sum256([]byte(token))
-	key := hex.EncodeToString(sum[:])
+	key := profileKey(token)
 	if profile, ok := c.profiles.get(key, time.Now()); ok {
 		return profile, nil
 	}
@@ -88,7 +113,7 @@ func (c *GatewayClient) FetchProfile(ctx context.Context, token string) (*domain
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("profile request failed with status %d", resp.StatusCode)
+		return nil, fmt.Errorf("profile request failed: %w", &APIError{Status: resp.StatusCode})
 	}
 
 	var body struct {
