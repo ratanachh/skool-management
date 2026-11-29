@@ -13,6 +13,7 @@ import (
 
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	"github.com/ratanachh/skool-management/pkg/outbox"
 )
 
 func (e *guardEnv) handInAs(ctx context.Context, student string, id string, section string) error {
@@ -176,6 +177,7 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 	defer cancel()
 	for i := range 40 {
 		id := fmt.Sprintf("mixed-%02d", i)
+		deletes := i%4 == 3
 		e.assignment(t, guardSchoolA, id, time.Now().Add(48*time.Hour))
 		if err := e.handInAs(ctx, guardStudent, id, ""); err != nil {
 			t.Fatal(err)
@@ -194,7 +196,9 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 		submit := func(student string) func() error {
 			return func() error {
 				err := e.handInAs(ctx, student, id, "")
-				if err == nil {
+				// The answer is read back after the commit, so a delete in between makes a written
+				// hand-in answer "not found". The event count below still has to match exactly.
+				if err == nil || (deletes && errors.Is(err, domain.ErrSubmissionNotFound)) {
 					accepted.Add(1)
 				}
 				return err
@@ -210,7 +214,7 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 				return err
 			},
 		}
-		if i%4 == 3 {
+		if deletes {
 			ops = append(ops, func() error { return e.repo.DeleteAssignment(ctx, guardSchoolA, id) })
 		}
 		var wg sync.WaitGroup
@@ -220,7 +224,7 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 				defer wg.Done()
 				err := op()
 				if err != nil && !errors.Is(err, domain.ErrAssignmentClosed) && !errors.Is(err, domain.ErrAssignmentNotFound) &&
-					!errors.Is(err, domain.ErrSubmissionAlreadyGraded) && !errors.Is(err, domain.ErrSubmissionNotFound) {
+					!errors.Is(err, domain.ErrSubmissionAlreadyGraded) && (!deletes || !errors.Is(err, domain.ErrSubmissionNotFound)) {
 					t.Errorf("%s: unexpected error %v", id, err)
 				}
 			}()
@@ -229,12 +233,66 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 		if n := e.submissionEvents(t, id); n != int(accepted.Load()) {
 			t.Errorf("%s: events = %d, accepted = %d", id, n, accepted.Load())
 		}
-		if i%4 != 3 {
+		if !deletes {
 			if r := e.load(t, guardSchoolA, id); r.Status != "GRADED" || r.Marks == nil || *r.Marks != 17 {
 				t.Errorf("%s: grade lost: %+v", id, r)
 			}
 		}
 	}
+
+	// The rounds above overlap by luck. These overlaps are forced, so each guard is proved every run.
+	refused := func(name string, id string, want error, handIn func() error) {
+		t.Helper()
+		graded := e.load(t, guardSchoolA, id)
+		rows, events := e.count(t, `SELECT count(*) FROM assignment_submissions WHERE assignment_id = $1`, id), e.submissionEvents(t, id)
+		if err := handIn(); !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", name, err, want)
+		}
+		if n := e.count(t, `SELECT count(*) FROM assignment_submissions WHERE assignment_id = $1`, id); n != rows {
+			t.Errorf("%s: rows = %d, want %d", name, n, rows)
+		}
+		if n := e.submissionEvents(t, id); n != events {
+			t.Errorf("%s: events = %d, want %d", name, n, events)
+		}
+		assertGradedUnchanged(t, graded, e.load(t, guardSchoolA, id))
+	}
+	graded := func(id string) string {
+		e.assignment(t, guardSchoolA, id, time.Now().Add(48*time.Hour))
+		e.submitAndGrade(t, id)
+		return id
+	}
+
+	id := graded("forced-graded")
+	refused("graded", id, domain.ErrSubmissionAlreadyGraded, func() error { return e.handInAs(ctx, guardStudent, id, "") })
+
+	id = graded("forced-closed")
+	refused("closed between the read and the write", id, domain.ErrAssignmentClosed, func() error {
+		repo := &changeAfterRead{PostgresAssessmentRepository: e.repo, change: func() {
+			e.exec(t, `UPDATE assignments SET status = 'CLOSED' WHERE id = $1`, id)
+		}}
+		portal := service.NewPortalService(service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()), nil, nil)
+		_, err := portal.SubmitStudentHomework(ctx, guardSchoolA, "std-b", guardClass, "", id, service.SubmitAssignmentDTO{SubmissionText: "late"})
+		return err
+	})
+
+	id = graded("forced-wait")
+	refused("close not committed yet", id, domain.ErrAssignmentClosed, func() error {
+		tx, err := e.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.Background()) }()
+		if _, err := tx.Exec(ctx, `UPDATE assignments SET status = 'CLOSED' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- e.handInAs(ctx, "std-b", id, "") }()
+		waitBlocked(t, e.pool, 1)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return <-done
+	})
 }
 
 // Two pupils of one class never wait for each other, and the HTTP answer to a late close is a 409
