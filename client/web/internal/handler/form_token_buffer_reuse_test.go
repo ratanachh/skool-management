@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -14,8 +15,11 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/handler"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
 // resourceForm is a form whose token is bound to an id taken from the page's path. The body of a post
@@ -36,6 +40,20 @@ type resourceForm struct {
 
 const tokenAfterAction = `(?s)hx-post="%s".*?name="form_token" value="([^"]+)"`
 
+// pooledApp reuses its gateway connections: thousands of short ones would use up the local ports.
+func pooledApp(t *testing.T, gateway http.Handler) *fiber.App {
+	t.Helper()
+	srv := httptest.NewServer(gateway)
+	t.Cleanup(srv.Close)
+	transport := &http.Transport{MaxIdleConnsPerHost: 64}
+	t.Cleanup(transport.CloseIdleConnections)
+	cfg := newTestConfig(srv.URL)
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Use(middleware.I18n())
+	handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, &http.Client{Transport: transport})).SetupRoutes(app)
+	return app
+}
+
 func resourceForms() []resourceForm {
 	exams := func(t *testing.T) *fiber.App {
 		gw := newFakeExamGateway()
@@ -48,7 +66,7 @@ func resourceForms() []resourceForm {
 				writeGatewayError(w, http.StatusConflict, "has marks")
 			}
 		}
-		return payrollApp(t, gw)
+		return pooledApp(t, gw)
 	}
 	invoices := func(t *testing.T) *fiber.App {
 		gw := newInvoiceDetailGateway()
@@ -57,7 +75,7 @@ func resourceForms() []resourceForm {
 				writeGatewayError(w, http.StatusInternalServerError, "boom")
 			}
 		}
-		return testFinanceApp(t, gw)
+		return pooledApp(t, gw)
 	}
 	homework := func(t *testing.T) *fiber.App {
 		gw := newHomeworkGateway()
@@ -69,7 +87,7 @@ func resourceForms() []resourceForm {
 		}
 		second.ID = "hw-second"
 		gw.homework = append(gw.homework, domain.PortalHomeworkItem{Assignment: &second})
-		return studentAssignmentsApp(t, gw)
+		return pooledApp(t, gw)
 	}
 	exam := func(name string, path string, accepted string) resourceForm {
 		return resourceForm{name: name, role: "school_admin", app: exams, page: "/admin/exams/%s", action: "/admin/exams/%s" + path,
