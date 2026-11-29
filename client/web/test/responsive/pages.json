@@ -66,6 +66,16 @@
       "path": "/student/assignments/asg-2"
     },
     {
+      "name": "student homework hand-in form",
+      "role": "student",
+      "path": "/student/assignments/asg-1"
+    },
+    {
+      "name": "student homework handed in",
+      "role": "student",
+      "path": "/student/assignments/asg-3"
+    },
+    {
       "name": "student courses",
       "role": "student",
       "path": "/student/courses"

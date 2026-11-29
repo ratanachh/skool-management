@@ -41,6 +41,14 @@ type SubmitAssignmentDTO struct {
 	SubmissionText    string `json:"submission_text,omitempty"`
 }
 
+// SubmitHomeworkDTO is what a student may send when handing in their own work. Who they are, their
+// school and the submission's status never come from the request.
+type SubmitHomeworkDTO struct {
+	// SubmissionFileURL is an https link to the work.
+	SubmissionFileURL string `json:"submission_file_url,omitempty"`
+	SubmissionText    string `json:"submission_text,omitempty"`
+}
+
 type GradeSubmissionDTO struct {
 	MarksObtained float64 `json:"marks_obtained"`
 	Feedback      string  `json:"feedback,omitempty"`
@@ -318,24 +326,36 @@ func (s *AssessmentService) SubmitAssignment(ctx context.Context, caller Caller,
 			return nil, err
 		}
 	}
-	sub, err := s.recordSubmission(ctx, schoolID, asgn, dto)
+	sub, err := s.recordSubmission(ctx, schoolID, asgn, dto, nil)
 	if err != nil {
 		return nil, err
 	}
 	return s.repo.GetSubmission(ctx, schoolID, sub.ID)
 }
 
+// studentEnrolment is the class and section a student is enrolled in.
+type studentEnrolment struct {
+	classID   string
+	sectionID string
+}
+
+// statusAt is the status of work handed in at now: LATE once the due date has passed.
+func statusAt(now time.Time, due time.Time) domain.SubmissionStatus {
+	if now.After(due) {
+		return domain.SubmissionStatusLate
+	}
+	return domain.SubmissionStatusSubmitted
+}
+
 // recordSubmission writes dto as a submission to an assignment the caller has already loaded and
 // authorized, together with its outbox event, in one transaction. It returns the submission it
 // wrote; the repository upserts on (school_id, assignment_id, student_id), so on a resubmission
-// the stored row keeps its original ID.
-func (s *AssessmentService) recordSubmission(ctx context.Context, schoolID string, asgn *domain.Assignment, dto SubmitAssignmentDTO) (*domain.AssignmentSubmission, error) {
+// the stored row keeps its original ID. A non-nil enrolment is the student's own hand-in: the
+// transaction first locks the assignment and re-checks that it is still open to that class and
+// section, and takes the due date from the locked row.
+func (s *AssessmentService) recordSubmission(ctx context.Context, schoolID string, asgn *domain.Assignment, dto SubmitAssignmentDTO, enrolment *studentEnrolment) (*domain.AssignmentSubmission, error) {
 	assignmentID := asgn.ID
 	now := time.Now()
-	status := domain.SubmissionStatusSubmitted
-	if now.After(asgn.DueDate) {
-		status = domain.SubmissionStatusLate
-	}
 
 	sub := &domain.AssignmentSubmission{
 		ID:                uuid.New().String(),
@@ -345,12 +365,19 @@ func (s *AssessmentService) recordSubmission(ctx context.Context, schoolID strin
 		SubmittedAt:       now,
 		SubmissionFileURL: dto.SubmissionFileURL,
 		SubmissionText:    dto.SubmissionText,
-		Status:            status,
+		Status:            statusAt(now, asgn.DueDate),
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+		if enrolment != nil {
+			due, err := txRepo.LockOpenAssignment(ctx, schoolID, assignmentID, enrolment.classID, enrolment.sectionID)
+			if err != nil {
+				return err
+			}
+			sub.Status = statusAt(now, due)
+		}
 		if err := txRepo.SubmitAssignment(ctx, sub); err != nil {
 			return err
 		}

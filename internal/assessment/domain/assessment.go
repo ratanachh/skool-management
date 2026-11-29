@@ -32,6 +32,11 @@ var (
 	// ErrSubmissionAlreadyGraded is returned when a student's submission has been GRADED: it can no
 	// longer be resubmitted, so the teacher's grade is never shown next to work they did not grade.
 	ErrSubmissionAlreadyGraded = apperr.New("this submission has already been graded and cannot be resubmitted")
+	// ErrAssignmentClosed is returned when homework a student was allowed to hand in stops being
+	// PUBLISHED, or stops being set for their class and section, before the write (409).
+	ErrAssignmentClosed = apperr.New("this homework is closed")
+	// ErrInvalidSubmissionLink is returned for a link that is not a plain https URL (400).
+	ErrInvalidSubmissionLink = apperr.New("the link must start with https://")
 	// ErrSubmissionChanged is returned when a grade carries an expected_submitted_at that no longer
 	// matches the stored submitted_at: the student resubmitted while the teacher was grading (409).
 	ErrSubmissionChanged = apperr.New("this submission changed while you were grading")

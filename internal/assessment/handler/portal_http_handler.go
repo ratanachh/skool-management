@@ -299,12 +299,12 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 
 // SubmitMyHomework godoc
 // @Summary      Submit my homework
-// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
+// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. Homework that stops being PUBLISHED, or stops being set for their class and section, while the request is handled answers 409 "this homework is closed" and writes nothing. 400 only for an invalid payload (malformed JSON, neither submission_text nor submission_file_url, or a submission_file_url that is not a plain https URL). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
 // @Tags         student-portal
 // @Accept       json
 // @Produce      json
 // @Param        assignmentId path string true "Assignment ID"
-// @Param        request body service.SubmitAssignmentDTO true "Submission payload (student_id is ignored; resolved from the caller's identity)"
+// @Param        request body service.SubmitHomeworkDTO true "Submission payload (the student is resolved from the caller's identity)"
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.PortalSubmission}
 // @Failure      400 {object} response.APIResponse
@@ -325,10 +325,12 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 		return response.FromError(c, accessErrorStatus(err), err)
 	}
 
-	var dto service.SubmitAssignmentDTO
-	if err := c.BodyParser(&dto); err != nil {
+	var body service.SubmitHomeworkDTO
+	if err := c.BodyParser(&body); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
+
+	dto := service.SubmitAssignmentDTO{SubmissionText: body.SubmissionText, SubmissionFileURL: body.SubmissionFileURL}
 
 	// Class and section come from the enrolment record, never from the request, exactly as the
 	// homework list resolves them.
@@ -342,8 +344,12 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 		switch {
 		case errors.Is(err, domain.ErrEmptySubmission):
 			return response.FromError(c, fiber.StatusBadRequest, domain.ErrEmptySubmission)
+		case errors.Is(err, domain.ErrInvalidSubmissionLink):
+			return response.FromError(c, fiber.StatusBadRequest, domain.ErrInvalidSubmissionLink)
 		case errors.Is(err, domain.ErrAssignmentNotFound):
 			return response.FromError(c, fiber.StatusNotFound, domain.ErrAssignmentNotFound)
+		case errors.Is(err, domain.ErrAssignmentClosed):
+			return response.FromError(c, fiber.StatusConflict, domain.ErrAssignmentClosed)
 		case errors.Is(err, domain.ErrSubmissionAlreadyGraded):
 			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionAlreadyGraded)
 		default:

@@ -238,10 +238,18 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 // enrolment record, never from the caller. An assignment that is missing, of another school, not
 // PUBLISHED, or not set for the student's class and section answers domain.ErrAssignmentNotFound
 // and writes nothing, so a caller cannot tell those cases apart. A payload with neither text nor a
-// file answers domain.ErrEmptySubmission before the assignment is looked up.
+// file answers domain.ErrEmptySubmission, and a link that is not https answers
+// domain.ErrInvalidSubmissionLink, before the assignment is looked up. Homework that passes
+// this first check but is no longer open to the student at the write answers
+// domain.ErrAssignmentClosed (FU-W7-3).
 func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, assignmentID string, dto SubmitAssignmentDTO) (*domain.PortalSubmission, error) {
 	if strings.TrimSpace(dto.SubmissionText) == "" && strings.TrimSpace(dto.SubmissionFileURL) == "" {
 		return nil, domain.ErrEmptySubmission
+	}
+	if strings.TrimSpace(dto.SubmissionFileURL) == "" {
+		dto.SubmissionFileURL = ""
+	} else if err := domain.ValidateSubmissionLink(dto.SubmissionFileURL); err != nil {
+		return nil, err
 	}
 	if studentID == "" || assignmentID == "" || classID == "" {
 		return nil, domain.ErrAssignmentNotFound
@@ -258,7 +266,7 @@ func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID stri
 	}
 	// The submitting student is always the resolved caller, never a student_id from the body.
 	dto.StudentID = studentID
-	if _, err := s.assessmentSvc.recordSubmission(ctx, schoolID, asgn, dto); err != nil {
+	if _, err := s.assessmentSvc.recordSubmission(ctx, schoolID, asgn, dto, &studentEnrolment{classID: classID, sectionID: sectionID}); err != nil {
 		return nil, fmt.Errorf("record submission: %w", err)
 	}
 	return s.GetStudentSubmission(ctx, schoolID, studentID, assignmentID)
