@@ -248,6 +248,11 @@ func (r *PostgresAcademicRepository) UpdateAcademicYear(ctx context.Context, yea
 // is not atomic on its own; callers that need that must go through RunInTx themselves, which the
 // service layer does.
 func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
+	// One calendar change per school at a time: two could otherwise each hold a year the other waits for.
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.calendar:' || $1, 0))`, schoolID); err != nil {
+		return fmt.Errorf("failed to lock the school calendar: %w", err)
+	}
+
 	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1`, schoolID); err != nil {
 		return fmt.Errorf("failed to clear previous active academic year: %w", err)
 	}

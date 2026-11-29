@@ -178,6 +178,10 @@ func TestExistingStaff(t *testing.T) {
 		"refused":      {status: http.StatusBadRequest, body: `{}`, fails: true},
 		"down":         {status: http.StatusInternalServerError, body: `{}`, fails: true},
 		"invalid JSON": {status: http.StatusOK, body: `{"success":true,"data":`, fails: true},
+		"no data":      {status: http.StatusOK, body: `{"success":true}`, fails: true},
+		"null data":    {status: http.StatusOK, body: `{"success":true,"data":null}`, fails: true},
+		"no list":      {status: http.StatusOK, body: `{"success":true,"data":{}}`, fails: true},
+		"null list":    {status: http.StatusOK, body: `{"success":true,"data":{"existing":null}}`, fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var request string

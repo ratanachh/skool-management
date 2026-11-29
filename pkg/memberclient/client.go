@@ -228,6 +228,9 @@ func (c *Client) ExistingStaff(ctx context.Context, schoolID string, staffIDs []
 	if err := c.post(ctx, schoolID, "/staff/exists", map[string][]string{"staff_ids": staffIDs}, &result); err != nil {
 		return nil, err
 	}
+	if result.Existing == nil {
+		return nil, fmt.Errorf("member-service staff-exists answered without a list")
+	}
 	return result.Existing, nil
 }
 
