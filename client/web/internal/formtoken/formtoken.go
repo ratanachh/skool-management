@@ -3,6 +3,7 @@ package formtoken
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"sync"
 	"time"
 )
@@ -88,10 +89,12 @@ func (s *Store) Issue(userID string, form string, resourceID string) string {
 	_, _ = rand.Read(b)
 	tok := hex.EncodeToString(b)
 
+	// The record outlives the request. Fiber's params, cookies and headers alias a buffer that the
+	// next request overwrites, so every string kept here is copied.
 	s.tokens[tok] = tokenRecord{
-		userID:     userID,
-		form:       form,
-		resourceID: resourceID,
+		userID:     strings.Clone(userID),
+		form:       strings.Clone(form),
+		resourceID: strings.Clone(resourceID),
 		expiresAt:  now.Add(s.ttl),
 	}
 
