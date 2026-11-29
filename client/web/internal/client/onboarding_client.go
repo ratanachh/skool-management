@@ -34,7 +34,7 @@ func (c *GatewayClient) CreateAcademicTerm(ctx context.Context, token string, re
 }
 
 // CompleteOnboardingStep advances or records a completed onboarding step via POST /api/v1/tenants/:id/onboarding.
-// Drops cached school data on success so changes to status and onboarding_step are visible immediately.
+// Drops the school's cached public data on success so changes to status and onboarding_step are visible immediately.
 func (c *GatewayClient) CompleteOnboardingStep(ctx context.Context, token string, tenantID string, step int) (*domain.SchoolTenant, error) {
 	var school domain.SchoolTenant
 	body := domain.CompleteOnboardingStepRequest{Step: step}
@@ -42,7 +42,6 @@ func (c *GatewayClient) CompleteOnboardingStep(ctx context.Context, token string
 	if err := c.callJSON(ctx, token, http.MethodPost, path, body, &school, nil); err != nil {
 		return nil, err
 	}
-	c.schoolCache.Delete(tenantID)
 	if school.Subdomain != "" {
 		c.tenantCache.Delete(strings.ToLower(school.Subdomain))
 	}

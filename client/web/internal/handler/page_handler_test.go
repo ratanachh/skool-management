@@ -544,6 +544,10 @@ func TestTeacherLayout_TokenClaimsExtraction(t *testing.T) {
 
 func TestPageHandler_DynamicSchoolNameResolutionFromGatewayAPI(t *testing.T) {
 	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/me" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"username": "t.sarah"}})
+			return
+		}
 		sub := r.URL.Query().Get("subdomain")
 		if sub == "gateway-school" {
 			w.Header().Set("Content-Type", "application/json")

@@ -18,12 +18,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-const (
-	// schoolCacheTTL keeps /tenants/me off every page load; saving settings invalidates it at once.
-	schoolCacheTTL = 60 * time.Second
-	// adminRequestTimeout bounds one gateway call of an admin page.
-	adminRequestTimeout = 8 * time.Second
-)
+// adminRequestTimeout bounds one gateway call of an admin page.
+const adminRequestTimeout = 8 * time.Second
 
 // APIError is a non-success gateway response. Message is the API's explanation, which is safe to
 // show to the admin: the services keep storage details out of their 4xx messages.
@@ -36,6 +32,9 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("gateway returned status %d: %s", e.Status, e.Message)
 }
 
+// StatusCode is the gateway's HTTP status, for callers that must tell a refusal from an outage.
+func (e *APIError) StatusCode() int { return e.Status }
+
 // ValidationMessage returns the API's explanation when err is a rejected request (4xx), for showing
 // next to a form.
 func ValidationMessage(err error) (string, bool) {
@@ -44,11 +43,6 @@ func ValidationMessage(err error) (string, bool) {
 		return apiErr.Message, true
 	}
 	return "", false
-}
-
-type schoolCacheEntry struct {
-	school    *domain.SchoolTenant
-	expiresAt time.Time
 }
 
 // callJSON sends a JSON request to the gateway and decodes the response envelope's data into out and
@@ -114,34 +108,28 @@ func (c *GatewayClient) sendForJSON(req *http.Request, token string, out any, me
 	return nil
 }
 
-// GetMySchool returns the signed-in admin's school via GET /api/v1/tenants/me, cached briefly per
-// tenant. The gateway decides which school from the token; tenantID only keys the cache.
-func (c *GatewayClient) GetMySchool(ctx context.Context, token string, tenantID string) (*domain.SchoolTenant, error) {
-	if tenantID != "" {
-		if val, ok := c.schoolCache.Load(tenantID); ok {
-			if entry, ok := val.(schoolCacheEntry); ok && time.Now().Before(entry.expiresAt) {
-				return entry.school, nil
-			}
-		}
-	}
+// GetMySchool returns the signed-in admin's school via GET /api/v1/tenants/me. Nothing of it is kept
+// between requests: only the gateway can say whether the session is accepted, and for which school.
+// When it refuses the session, the kept profile goes too, so the next page sends the person to sign in.
+func (c *GatewayClient) GetMySchool(ctx context.Context, token string, _ string) (*domain.SchoolTenant, error) {
 	var school domain.SchoolTenant
 	if err := c.callJSON(ctx, token, http.MethodGet, "/api/v1/tenants/me", nil, &school, nil); err != nil {
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+			c.ForgetSession(token)
+		}
 		return nil, err
-	}
-	if tenantID != "" {
-		c.schoolCache.Store(tenantID, schoolCacheEntry{school: &school, expiresAt: time.Now().Add(schoolCacheTTL)})
 	}
 	return &school, nil
 }
 
-// UpdateMySchool saves a partial settings change via PATCH /api/v1/tenants/me and drops the cached
-// copies, so the school's new name and branding show on the next page.
-func (c *GatewayClient) UpdateMySchool(ctx context.Context, token string, tenantID string, update domain.TenantSettingsUpdate) (*domain.SchoolTenant, error) {
+// UpdateMySchool saves a partial settings change via PATCH /api/v1/tenants/me and drops the
+// school's cached public branding, so its new name and look show on the next page.
+func (c *GatewayClient) UpdateMySchool(ctx context.Context, token string, _ string, update domain.TenantSettingsUpdate) (*domain.SchoolTenant, error) {
 	var school domain.SchoolTenant
 	if err := c.callJSON(ctx, token, http.MethodPatch, "/api/v1/tenants/me", update, &school, nil); err != nil {
 		return nil, err
 	}
-	c.schoolCache.Delete(tenantID)
 	if school.Subdomain != "" {
 		c.tenantCache.Delete(strings.ToLower(school.Subdomain))
 	}
