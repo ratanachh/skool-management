@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -23,24 +24,26 @@ type tenantCacheEntry struct {
 
 // LookupTenant queries GET /api/v1/tenants/public/lookup?subdomain=... with thread-safe caching.
 func (c *GatewayClient) LookupTenant(ctx context.Context, subdomain string) (*domain.TenantData, error) {
-	clean := strings.TrimSpace(strings.ToLower(subdomain))
+	// The key outlives the request, and a Fiber string aliases a buffer that the next request
+	// overwrites, so it is copied.
+	clean := strings.Clone(strings.TrimSpace(strings.ToLower(subdomain)))
 	if clean == "" {
 		return nil, fmt.Errorf("subdomain is required")
 	}
 
 	// 1. Check in-memory cache
 	if val, ok := c.tenantCache.Load(clean); ok {
-		if entry, ok := val.(tenantCacheEntry); ok && entry.data != nil && time.Now().Before(entry.expiresAt) {
+		if entry, ok := val.(tenantCacheEntry); ok && isTenantFor(entry.data, clean) && time.Now().Before(entry.expiresAt) {
 			return entry.data, nil
 		}
 		c.tenantCache.Delete(clean)
 	}
 
-	url := fmt.Sprintf("%s/api/v1/tenants/public/lookup?subdomain=%s", c.gatewayBaseURL(), clean)
+	endpoint := fmt.Sprintf("%s/api/v1/tenants/public/lookup?subdomain=%s", c.gatewayBaseURL(), url.QueryEscape(clean))
 	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create lookup request: %w", err)
 	}
@@ -62,9 +65,17 @@ func (c *GatewayClient) LookupTenant(ctx context.Context, subdomain string) (*do
 	if apiResp.Data == nil {
 		return nil, fmt.Errorf("empty tenant data received")
 	}
+	if !isTenantFor(apiResp.Data, clean) {
+		return nil, fmt.Errorf("tenant lookup answered for another subdomain")
+	}
 
 	c.tenantCache.Store(clean, tenantCacheEntry{data: apiResp.Data, expiresAt: time.Now().Add(tenantLookupTTL)})
 	return apiResp.Data, nil
+}
+
+// isTenantFor reports whether data describes the school with this normalized subdomain.
+func isTenantFor(data *domain.TenantData, subdomain string) bool {
+	return data != nil && strings.ToLower(strings.TrimSpace(data.Subdomain)) == subdomain
 }
 
 // FetchSchoolName returns the verified school name for a tenant subdomain, using cached tenant data or querying the Gateway.
