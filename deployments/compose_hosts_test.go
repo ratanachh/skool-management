@@ -102,10 +102,13 @@ type composeService struct {
 	Links       any `yaml:"links"`
 	NetworkMode any `yaml:"network_mode"`
 	Networks    any `yaml:"networks"`
+	Ports       any `yaml:"ports"`
 }
 
 type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
+	// Files pulled in could publish ports that portProblems does not see.
+	Include any `yaml:"include"`
 }
 
 type listedPackage struct {
@@ -714,6 +717,68 @@ func configType(t types.Type) string {
 		return n
 	}
 	return ""
+}
+
+// portProblems compares every published port with the ports that were decided, written as
+// [address:]published:target. A port without an address is open on every interface.
+func portProblems(compose composeFile, decided map[string][]string) []string {
+	var problems []string
+	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	if compose.Include != nil {
+		report("the file uses include, which this test cannot check")
+	}
+	for _, name := range sortedKeys(compose.Services) {
+		svc := compose.Services[name]
+		for setting, value := range map[string]any{"extends": svc.Extends, "network_mode": svc.NetworkMode} {
+			if value != nil {
+				report("%s uses %s, which can publish ports this test cannot see", name, setting)
+			}
+		}
+		entries, ok := svc.Ports.([]any)
+		if svc.Ports != nil && !ok {
+			report("%s has ports that are not a list", name)
+		}
+		var published []string
+		for _, entry := range entries {
+			port := publishedPort(entry)
+			published = append(published, port)
+			if !slices.Contains(decided[name], port) {
+				report("%s publishes %s, which was not decided", name, port)
+			}
+		}
+		for _, port := range decided[name] {
+			if !slices.Contains(published, port) {
+				report("%s does not publish %s", name, port)
+			}
+		}
+	}
+	return problems
+}
+
+// publishedPort writes a short or long syntax entry as [address:]published:target. Anything it does
+// not know stays in the text, so it equals no decided port.
+func publishedPort(entry any) string {
+	long, ok := entry.(map[string]any)
+	if !ok {
+		return strings.TrimSuffix(fmt.Sprint(entry), "/tcp")
+	}
+	for key, value := range long {
+		switch key {
+		case "target", "published", "host_ip", "name", "app_protocol":
+		case "protocol":
+			if value != "tcp" {
+				return fmt.Sprint(long)
+			}
+		default:
+			return fmt.Sprint(long)
+		}
+	}
+	port := fmt.Sprintf("%v:%v", long["published"], long["target"])
+	if ip, ok := long["host_ip"]; ok {
+		port = fmt.Sprintf("%v:%s", ip, port)
+	}
+	return port
 }
 
 func readCompose(t *testing.T, path string) composeFile {
