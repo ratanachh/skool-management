@@ -73,6 +73,9 @@ func TestComposePortCheck(t *testing.T) {
 		{"long every interface", `ports: [{target: 5432, published: "5432", host_ip: 0.0.0.0}]`, []string{"db publishes 0.0.0.0", "db does not publish"}},
 		{"long empty address", `ports: [{target: 5432, published: "5432", host_ip: ""}]`, []string{"db publishes :5432", "db does not publish"}},
 		{"long udp", `ports: [{target: 5432, published: "5432", host_ip: 127.0.0.1, protocol: udp}]`, []string{"db publishes map", "db does not publish"}},
+		{"long host mode", `ports: [{target: 5432, published: "5432", host_ip: 127.0.0.1, mode: host}]`, []string{"db publishes map", "db does not publish"}},
+		{"long other target", `ports: [{target: 5433, published: "5432", host_ip: 127.0.0.1}]`, []string{"db publishes 127.0.0.1:5432:5433", "db does not publish"}},
+		{"long other published port", `ports: [{target: 5432, published: "5433", host_ip: 127.0.0.1}]`, []string{"db publishes 127.0.0.1:5433:5432", "db does not publish"}},
 		{"same port opened twice", `ports: ["127.0.0.1:5432:5432", "5432:5432"]`, []string{"db publishes 5432:5432"}},
 		{"new loopback port", `ports: ["127.0.0.1:5432:5432", "127.0.0.1:5433:5433"]`, []string{"db publishes 127.0.0.1:5433"}},
 		{"ports missing", `image: db`, []string{"db does not publish"}},
@@ -80,6 +83,7 @@ func TestComposePortCheck(t *testing.T) {
 		{"host network", `{network_mode: host, ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses network_mode"}},
 		{"extends", `{extends: other, ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses extends"}},
 		{"new service", "ports: [\"127.0.0.1:5432:5432\"]\n  cache:\n    ports: [\"127.0.0.1:6379:6379\"]", []string{"cache publishes"}},
+		{"new service listed last", "ports: [\"127.0.0.1:5432:5432\"]\n  web:\n    ports: [\"6379:6379\"]", []string{"web publishes"}},
 		{"include", "ports: [\"127.0.0.1:5432:5432\"]\ninclude: [other.yml]", []string{"the file uses include"}},
 	}
 	for _, tt := range tests {
