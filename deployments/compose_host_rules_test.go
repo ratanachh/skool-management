@@ -3,6 +3,8 @@ package deployments_test
 import (
 	"fmt"
 	"go/ast"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,12 +86,16 @@ func TestComposePortCheck(t *testing.T) {
 		{"extends", `{extends: other, ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses extends"}},
 		{"new service", "ports: [\"127.0.0.1:5432:5432\"]\n  cache:\n    ports: [\"127.0.0.1:6379:6379\"]", []string{"cache publishes"}},
 		{"new service listed last", "ports: [\"127.0.0.1:5432:5432\"]\n  web:\n    ports: [\"6379:6379\"]", []string{"web publishes"}},
+		{"service network", `{networks: [lan], ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses networks"}},
+		{"macvlan network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {driver: macvlan}}", []string{"the file defines networks"}},
+		{"routed network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: routed}}}", []string{"the file defines networks"}},
+		{"external host network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {name: host, external: true}}", []string{"the file defines networks"}},
 		{"include", "ports: [\"127.0.0.1:5432:5432\"]\ninclude: [other.yml]", []string{"the file uses include"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var compose composeFile
-			if err := yaml.Unmarshal([]byte("services:\n  db:\n    "+tt.yaml+"\n"), &compose); err != nil {
+			compose, err := parseCompose([]byte("services:\n  db:\n    " + tt.yaml + "\n"))
+			if err != nil {
 				t.Fatal(err)
 			}
 			problems := portProblems(compose, decided)
@@ -100,6 +106,65 @@ func TestComposePortCheck(t *testing.T) {
 				if !strings.HasPrefix(problems[i], want) {
 					t.Errorf("problem %d = %q, want it to start %q", i, problems[i], want)
 				}
+			}
+		})
+	}
+}
+
+func TestComposePortCheckNeedsEveryDecidedService(t *testing.T) {
+	for _, name := range sortedKeys(decidedPorts) {
+		t.Run(name, func(t *testing.T) {
+			compose := readCompose(t, "docker-compose.yml")
+			delete(compose.Services, name)
+			want := name + " is not in the file"
+			if problems := portProblems(compose, decidedPorts); len(problems) != 1 || problems[0] != want {
+				t.Errorf("problems = %v, want exactly %q", problems, want)
+			}
+		})
+	}
+}
+
+func TestComposeFileHasOneDocument(t *testing.T) {
+	one := "services:\n  db:\n    image: db\n"
+	for name, raw := range map[string]string{
+		"second document": one + "---\nservices:\n  db:\n    ports: [\"5432:5432\"]\n",
+		"empty second":    one + "---\n",
+		"broken second":   one + "---\n{",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseCompose([]byte(raw)); err == nil {
+				t.Error("accepted, want an error")
+			}
+		})
+	}
+	if _, err := parseCompose([]byte("---\n" + one)); err != nil {
+		t.Errorf("one document: %v", err)
+	}
+}
+
+func TestComposeFileStandsAlone(t *testing.T) {
+	found, err := otherComposeFiles(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) > 0 {
+		t.Errorf("%v beside docker-compose.yml: compose may load it, and the checks do not read it", found)
+	}
+
+	for _, name := range []string{
+		"compose.yaml", "compose.yml", "docker-compose.yaml", "Docker-Compose.yml",
+		"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, file := range []string{"init.sh", "values.yml", name} {
+				if err := os.WriteFile(filepath.Join(dir, file), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			found, err := otherComposeFiles(dir)
+			if err != nil || len(found) != 1 || found[0] != name {
+				t.Errorf("found %v (%v), want [%s]", found, err, name)
 			}
 		})
 	}

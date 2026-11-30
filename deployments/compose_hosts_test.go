@@ -109,6 +109,8 @@ type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
 	// Files pulled in could publish ports that portProblems does not see.
 	Include any `yaml:"include"`
+	// A macvlan, routed or host network can make a service reachable without a published port.
+	Networks any `yaml:"networks"`
 }
 
 type listedPackage struct {
@@ -728,9 +730,17 @@ func portProblems(compose composeFile, decided map[string][]string) []string {
 	if compose.Include != nil {
 		report("the file uses include, which this test cannot check")
 	}
+	if compose.Networks != nil {
+		report("the file defines networks, which can open ports this test cannot see")
+	}
+	for _, name := range sortedKeys(decided) {
+		if _, ok := compose.Services[name]; !ok {
+			report("%s is not in the file", name)
+		}
+	}
 	for _, name := range sortedKeys(compose.Services) {
 		svc := compose.Services[name]
-		for setting, value := range map[string]any{"extends": svc.Extends, "network_mode": svc.NetworkMode} {
+		for setting, value := range map[string]any{"extends": svc.Extends, "network_mode": svc.NetworkMode, "networks": svc.Networks} {
 			if value != nil {
 				report("%s uses %s, which can publish ports this test cannot see", name, setting)
 			}
@@ -787,11 +797,43 @@ func readCompose(t *testing.T, path string) composeFile {
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	var compose composeFile
-	if err := yaml.Unmarshal(raw, &compose); err != nil {
+	compose, err := parseCompose(raw)
+	if err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	return compose
+}
+
+// parseCompose refuses a second YAML document: compose merges it, and the checks would not see it.
+func parseCompose(raw []byte) (composeFile, error) {
+	var compose composeFile
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(&compose); err != nil {
+		return composeFile{}, err
+	}
+	var second any
+	if err := decoder.Decode(&second); err != io.EOF {
+		return composeFile{}, fmt.Errorf("more than one YAML document (%v)", err)
+	}
+	return compose, nil
+}
+
+// composeFileName matches the names compose loads on its own, and other files that look like them.
+var composeFileName = regexp.MustCompile(`(?i)^(docker-)?compose.*\.ya?ml$`)
+
+// otherComposeFiles lists files in dir that compose could load with, or in place of, docker-compose.yml.
+func otherComposeFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, entry := range entries {
+		if entry.Name() != "docker-compose.yml" && composeFileName.MatchString(entry.Name()) {
+			found = append(found, entry.Name())
+		}
+	}
+	return found, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {
