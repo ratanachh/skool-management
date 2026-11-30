@@ -2,14 +2,21 @@ package tenantresolver_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 )
 
@@ -184,5 +191,205 @@ func TestResolver_ConcurrentMissesShareOneLoad(t *testing.T) {
 	wg.Wait()
 	if hits.Load() != 1 {
 		t.Errorf("database hits = %d, want 1 (singleflight)", hits.Load())
+	}
+}
+
+// echoTenantService knows every name except those starting with "no-", and counts its requests.
+func echoTenantService(t *testing.T, hits *atomic.Int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		name := strings.TrimPrefix(r.URL.Path, "/api/v1/tenants/public/")
+		if strings.HasPrefix(name, "no-") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "id-" + name, "name": name, "subdomain": name}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// serveResolver answers with the id r resolves, on a real listener whose strings are only valid during
+// their request. It returns a function asking over one reused connection.
+func serveResolver(t *testing.T, r *tenantresolver.Resolver) func(name string) string {
+	t.Helper()
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Get("/", func(c *fiber.Ctx) error {
+		id, found := r.ResolveTenantID(c.UserContext(), c.Query("name"))
+		if !found {
+			id = "not found"
+		}
+		return c.SendString(id)
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	cl := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	t.Cleanup(func() {
+		cl.CloseIdleConnections()
+		_ = app.Shutdown()
+	})
+	return func(name string) string {
+		resp, err := cl.Get("http://" + ln.Addr().String() + "/?name=" + url.QueryEscape(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return string(raw)
+	}
+}
+
+func TestResolver_KeepsItsOwnCopyOfTheName(t *testing.T) {
+	var hits atomic.Int32
+	ask := serveResolver(t, tenantresolver.New(echoTenantService(t, &hits).URL, time.Minute))
+	var names []string // enough for the cache to rearrange what it keeps
+	for i := range 60 {
+		names = append(names, fmt.Sprintf([]string{"s-%03d", "no-%02d"}[i%2], i))
+	}
+	for i := range 4 * len(names) {
+		name := names[i%len(names)]
+		want := "id-" + name
+		if strings.HasPrefix(name, "no-") {
+			want = "not found"
+		}
+		if got := ask(name); got != want {
+			t.Fatalf("request %d for %s was answered %q", i, name, got)
+		}
+	}
+	// Each name is found where it was kept, so nothing is loaded twice.
+	if hits.Load() != int32(len(names)) {
+		t.Errorf("database hits = %d, want %d", hits.Load(), len(names))
+	}
+}
+
+func TestResolver_TrafficNeverGrowsTheCachePastItsLimit(t *testing.T) {
+	var hits atomic.Int32
+	r := tenantresolver.New(echoTenantService(t, &hits).URL, 5*time.Millisecond)
+	r.SetMaxEntries(20)
+	ask := serveResolver(t, r)
+	for i := range 300 {
+		ask(fmt.Sprintf("s%05d", i))
+		if n := r.Entries(); n > 20 {
+			t.Fatalf("%d entries kept after %d names, limit 20", n, i+1)
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	r.SetMaxEntries(r.Entries()) // full, so the next store sweeps what has expired
+	ask("last00")
+	if n := r.Entries(); n != 1 {
+		t.Errorf("%d entries kept, want only the one that has not expired", n)
+	}
+}
+
+// A load keeps running after its caller has gone, and must still be about the name that was asked.
+func TestResolver_LoadUsesItsOwnCopyAfterTheCallerLeft(t *testing.T) {
+	entered, release, asked := make(chan struct{}), make(chan struct{}), make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-release
+		asked <- r.URL.Path
+		_, _ = w.Write([]byte(`{"data":{"id":"id-alpha"}}`))
+	}))
+	defer srv.Close()
+	r := tenantresolver.New(srv.URL, time.Minute)
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Get("/", func(c *fiber.Ctx) error {
+		ctx, cancel := context.WithCancel(context.Background())
+		if name := c.Query("name"); name == "alpha" {
+			go func() { <-entered; cancel() }()
+			_, _, err := r.Resolve(ctx, name)
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v", err)
+			}
+		}
+		cancel()
+		return nil
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	cl := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}}
+	for _, name := range []string{"alpha", "bravo"} {
+		resp, err := cl.Get("http://" + ln.Addr().String() + "/?name=" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+	cl.CloseIdleConnections()
+	close(release)
+	if path := <-asked; path != "/api/v1/tenants/public/alpha" {
+		t.Errorf("loaded %s", path)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for r.Entries() == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if item, fromCache, err := r.Resolve(ctx, "alpha"); err != nil || !fromCache || item.TenantID != "id-alpha" || item.Subdomain != "alpha" {
+		t.Errorf("alpha: %+v fromCache=%v err=%v", item, fromCache, err)
+	}
+}
+
+func TestResolver_ASharedAnswerAboutAnotherNameIsLoadedAgainOnce(t *testing.T) {
+	tests := []struct {
+		name   string
+		answer tenantresolver.Tenant
+		err    error
+		asked  string
+		wantID string
+	}{
+		{"another school", tenantresolver.Tenant{TenantID: "id-bravo", Subdomain: "bravo"}, nil, "alpha", "id-alpha"},
+		{"another name not found", tenantresolver.Tenant{Subdomain: "bravo", NotFound: true}, tenantresolver.ErrTenantNotFound, "alpha", "id-alpha"},
+		{"another school for a name that does not exist", tenantresolver.Tenant{TenantID: "id-bravo", Subdomain: "bravo"}, nil, "no-alpha", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var hits atomic.Int32
+			r := tenantresolver.New(echoTenantService(t, &hits).URL, time.Minute)
+			release := make(chan struct{})
+			r.ShareLoad(tt.asked, tt.answer, tt.err, release)
+			time.AfterFunc(50*time.Millisecond, func() { close(release) })
+			item, _, err := r.Resolve(context.Background(), tt.asked)
+			if item.TenantID != tt.wantID || (tt.wantID == "") != errors.Is(err, tenantresolver.ErrTenantNotFound) {
+				t.Errorf("%s: %+v, %v", tt.asked, item, err)
+			}
+			if hits.Load() != 1 {
+				t.Errorf("database hits = %d, want 1", hits.Load())
+			}
+		})
+	}
+}
+
+func TestResolver_RefusesNamesNoHostCanHaveBeforeLoadingThem(t *testing.T) {
+	var hits atomic.Int32
+	r := tenantresolver.New(echoTenantService(t, &hits).URL, time.Minute)
+	refused := []string{"", strings.Repeat("a", 254), "a\xffb", "a\x00b", "a\x7fb", "a\u0085b", "a b", "a\tb", "a\u00a0b"}
+	for _, char := range "/\\?#@%\"<>{}|^`," {
+		refused = append(refused, "a"+string(char)+"b")
+	}
+	for _, name := range refused {
+		if item, _, err := r.Resolve(context.Background(), name); !errors.Is(err, tenantresolver.ErrTenantNotFound) {
+			t.Errorf("%q: %+v, %v", name, item, err)
+		}
+	}
+	if hits.Load() != 0 || r.Entries() != 0 {
+		t.Errorf("refused names: %d loaded, %d kept", hits.Load(), r.Entries())
+	}
+
+	for _, name := range []string{"greenwood", "school.example.edu", "my_school.example.edu", "សាលា.example.edu", "school.example.edu:8443",
+		"UPPER.Example", strings.Repeat("a", 253)} {
+		if id, found := r.ResolveTenantID(context.Background(), name); !found || id != "id-"+name {
+			t.Errorf("%q resolved to %q, %v", name, id, found)
+		}
 	}
 }

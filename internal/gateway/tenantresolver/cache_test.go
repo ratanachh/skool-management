@@ -165,3 +165,13 @@ func TestCache_ConcurrentUse(t *testing.T) {
 		t.Errorf("entries = %d, want at most 50", c.Len())
 	}
 }
+
+func TestCache_AnEntryNamingAnotherSchoolIsAMiss(t *testing.T) {
+	for _, kept := range []tenantresolver.Tenant{school("bravo"), unknown("bravo")} {
+		cache, _ := newCache(10)
+		cache.StoreUnder("alpha", kept, time.Minute)
+		if got, ok := cache.Lookup("alpha"); ok {
+			t.Errorf("alpha was answered with %+v", got)
+		}
+	}
+}

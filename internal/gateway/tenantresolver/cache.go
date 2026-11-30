@@ -31,13 +31,14 @@ func newTenantCache(maxEntries int, now func() time.Time) *tenantCache {
 	return &tenantCache{items: make(map[string]cacheEntry), maxEntries: maxEntries, now: now, lastSweep: now()}
 }
 
-// lookup returns the unexpired entry for a subdomain, negative entries included.
+// lookup returns the unexpired entry for a subdomain, negative entries included. An entry that
+// names another school is a miss.
 func (c *tenantCache) lookup(subdomain string) (Tenant, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	entry, exists := c.items[subdomain]
-	if !exists || c.now().After(entry.expiresAt) {
+	if !exists || entry.tenant.Subdomain != subdomain || c.now().After(entry.expiresAt) {
 		return Tenant{}, false
 	}
 	return entry.tenant, true
