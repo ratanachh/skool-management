@@ -393,3 +393,20 @@ func TestResolver_RefusesNamesNoHostCanHaveBeforeLoadingThem(t *testing.T) {
 		}
 	}
 }
+
+// An answer without an id is an answer about the name asked, so it isn't loaded a second time.
+func TestResolver_AnAnswerWithoutAnIDIsNotFoundAfterOneLoad(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	defer srv.Close()
+	r := tenantresolver.New(srv.URL, time.Minute)
+	if item, _, err := r.Resolve(context.Background(), "alpha"); !errors.Is(err, tenantresolver.ErrTenantNotFound) || item.TenantID != "" {
+		t.Errorf("%+v, %v", item, err)
+	}
+	if hits.Load() != 1 || r.Entries() != 0 {
+		t.Errorf("%d loads, %d entries kept, want 1 and 0", hits.Load(), r.Entries())
+	}
+}

@@ -1,18 +1,29 @@
 package gateway_test
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/ratanachh/skool-management/internal/gateway"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
@@ -291,6 +302,158 @@ func TestGateway_TrafficOfManySchoolsIsNeverMixed(t *testing.T) {
 		resp.Body.Close()
 		if i%3 == 2 && !strings.Contains(string(raw), want) || i%3 != 2 && string(raw) != want {
 			t.Fatalf("request %d for %s was answered %s", i, name, raw)
+		}
+	}
+}
+
+// serveWithSignedTokens runs the real gateway with a stand-in identity provider, and returns its
+// address and an access token that provider signed for a super admin.
+func serveWithSignedTokens(t *testing.T, tenantService http.HandlerFunc, memberService http.HandlerFunc) (string, string) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := base64.StdEncoding.EncodeToString([]byte("SUPER_ADMIN"))
+	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/oauth/v2/keys":
+			_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{{"use": "sig", "kty": "RSA", "kid": "kid-1", "alg": "RS256",
+				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
+		case strings.HasPrefix(r.URL.Path, "/v2/users/"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"metadata": []map[string]string{{"key": "role", "value": role}}})
+		default:
+			_, _ = io.WriteString(w, `{"access_token":"test","expires_in":3600}`)
+		}
+	}))
+	t.Cleanup(identity.Close)
+	tenants := httptest.NewServer(tenantService)
+	t.Cleanup(tenants.Close)
+	member := httptest.NewServer(memberService)
+	t.Cleanup(member.Close)
+
+	machineKey, _ := json.Marshal(map[string]string{"type": "serviceaccount", "keyId": "kid-1", "userId": "gateway",
+		"key": string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))})
+	keyFile := filepath.Join(t.TempDir(), "key.json")
+	if err := os.WriteFile(keyFile, machineKey, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{}
+	cfg.Zitadel.URL = identity.URL
+	cfg.Zitadel.ProjectID = "project"
+	cfg.Zitadel.MachineKeyPath = keyFile
+	cfg.Services.TenantService.URL = tenants.URL
+	cfg.Services.MemberService.URL = member.URL
+	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	t.Cleanup(func() { _ = app.Shutdown() })
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": identity.URL, "aud": "project", "sub": "root", "exp": time.Now().Add(time.Hour).Unix()})
+	token.Header["kid"] = "kid-1"
+	signed, err := token.SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "http://" + ln.Addr().String(), signed
+}
+
+// A super admin acts on the school a request names, whichever other schools share the connections.
+func TestGateway_SuperAdminTrafficOfManySchoolsIsNeverMixed(t *testing.T) {
+	for _, schools := range []int{5, 40, 200} {
+		for _, by := range []string{"header", "host"} {
+			t.Run(fmt.Sprintf("by %s, %d schools", by, schools), func(t *testing.T) {
+				gatewayURL, token := serveWithSignedTokens(t, func(w http.ResponseWriter, r *http.Request) {
+					name := strings.TrimPrefix(r.URL.Path, "/api/v1/tenants/public/")
+					if !strings.HasPrefix(name, "s") {
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "id-" + name}})
+				}, func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.WriteString(w, "tenant="+r.Header.Get("X-Tenant-ID"))
+				})
+				var wg sync.WaitGroup
+				var wrong atomic.Int32
+				for connection := range 4 {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+						defer client.CloseIdleConnections()
+						for i := range 250 {
+							name := fmt.Sprintf("s%03d", (i*7+connection*3)%schools)
+							want := "tenant=id-" + name
+							if i%10 == 9 { // a name of no school
+								name, want = fmt.Sprintf("x%03d", (i+connection)%schools), "tenant="
+							}
+							req, _ := http.NewRequest(http.MethodGet, gatewayURL+"/api/v1/students", nil)
+							req.Header.Set("Authorization", "Bearer "+token)
+							if by == "host" {
+								req.Host = name + ".example.com"
+							} else {
+								req.Header.Set("X-Tenant-Subdomain", name)
+							}
+							resp, err := client.Do(req)
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							raw, _ := io.ReadAll(resp.Body)
+							resp.Body.Close()
+							if resp.StatusCode != http.StatusOK || string(raw) != want {
+								wrong.Add(1)
+							}
+						}
+					}()
+				}
+				wg.Wait()
+				if wrong.Load() != 0 {
+					t.Errorf("%d of 1000 requests were not for the school they named", wrong.Load())
+				}
+			})
+		}
+	}
+}
+
+// A name no host can have is answered as a name of no school, so the answers tell nothing apart.
+func TestGateway_ANameNoHostCanHaveIsAnsweredAsNotFound(t *testing.T) {
+	gatewayURL, token := serveWithSignedTokens(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "tenant="+r.Header.Get("X-Tenant-ID"))
+	})
+	ask := func(path string, name string, token string) string {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, gatewayURL+path, nil)
+		if name != "" {
+			req.Header.Set("X-Tenant-Subdomain", name)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return fmt.Sprintf("%d %s", resp.StatusCode, raw)
+	}
+	const lookup = "/api/v1/tenants/public/lookup?subdomain="
+	for _, name := range []string{"a b", "a/b", "a%b", "a@b", "a,b", "a\u00a0b", "a\xffb", strings.Repeat("a", 254)} {
+		if got, want := ask(lookup+url.QueryEscape(name), "", ""), ask(lookup+"nobody", "", ""); got != want {
+			t.Errorf("lookup of %q: %s, want %s", name, got, want)
+		}
+		if got, want := ask("/api/v1/admissions/public/page", name, ""), ask("/api/v1/admissions/public/page", "nobody", ""); got != want {
+			t.Errorf("anonymous, %q: %s, want %s", name, got, want)
+		}
+		if got, want := ask("/api/v1/students", name, token), ask("/api/v1/students", "nobody", token); got != want {
+			t.Errorf("super admin, %q: %s, want %s", name, got, want)
 		}
 	}
 }
