@@ -674,6 +674,12 @@ func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
+	for _, body := range []string{"", "{", `"text"`, "[]", `{"email":1}`, encode("application/json", known) + "x"} {
+		if status, answer := post("application/json", body); status != http.StatusBadRequest || !strings.Contains(answer, "Invalid request payload") {
+			t.Errorf("body %q: %d %s", body, status, answer)
+		}
+	}
+
 	// The refusal comes first, also at a school where registration is off.
 	f.policies.policies.ParentSelfRegistration = false
 	if status, _ := post("application/x-www-form-urlencoded", ""); status != http.StatusBadRequest {
@@ -681,7 +687,8 @@ func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
 	}
 	f.policies.policies.ParentSelfRegistration = true
 
-	for _, contentType := range []string{"application/json", "application/json; charset=utf-8", "Application/JSON", "application/json;charset=UTF-8"} {
+	for _, contentType := range []string{"application/json", "application/json; charset=utf-8", "Application/JSON", "application/json;charset=UTF-8",
+		"application/json; charset", "application/json;"} {
 		status, body := post(contentType, encode(contentType, known))
 		otherStatus, otherBody := post(contentType, encode(contentType, unknown))
 		if status != http.StatusAccepted || otherStatus != status || otherBody != body {

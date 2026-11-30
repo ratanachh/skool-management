@@ -194,3 +194,18 @@ func TestNewApp_RequestStringsOutliveTheirRequest(t *testing.T) {
 		t.Errorf("later requests changed what the first one read: %q, want %q", first, want)
 	}
 }
+
+func TestNewApp_ReadsTheClientAddressOnlyFromTrustedProxies(t *testing.T) {
+	for _, proxies := range []string{"", "10.0.0.1,10.0.0.2"} {
+		t.Setenv("TRUSTED_PROXIES", proxies)
+		cfg := newApp().Config()
+		trusted := proxies != ""
+		header := ""
+		if trusted {
+			header = fiber.HeaderXForwardedFor
+		}
+		if cfg.ProxyHeader != header || cfg.EnableTrustedProxyCheck != trusted || cfg.EnableIPValidation != trusted || strings.Join(cfg.TrustedProxies, ",") != proxies {
+			t.Errorf("TRUSTED_PROXIES=%q: header %q, check %v, validation %v, proxies %v", proxies, cfg.ProxyHeader, cfg.EnableTrustedProxyCheck, cfg.EnableIPValidation, cfg.TrustedProxies)
+		}
+	}
+}
