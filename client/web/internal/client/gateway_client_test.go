@@ -3,8 +3,10 @@ package client_test
 import (
 	"bytes"
 	"context"
+	"github.com/gofiber/fiber/v2"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -143,4 +145,41 @@ func TestGatewayClient_Do_TransportAndDebug(t *testing.T) {
 			t.Errorf("logs should not contain raw binary payload of response")
 		}
 	})
+}
+
+// The address sent to the gateway must not change when the visitor's connection carries its next request.
+func TestGatewayTransport_SendsItsOwnCopyOfTheClientIP(t *testing.T) {
+	kept := &keepingTransport{kept: make(chan http.Header, 8)}
+	transport := &client.GatewayTransport{Base: kept}
+	// Without Immutable, so it is the transport's own copy that is tested.
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	app.Get("/", func(c *fiber.Ctx) error {
+		req, err := http.NewRequestWithContext(client.WithClientIP(c.UserContext(), c.Get("X-Address")), http.MethodGet, "http://gateway/", nil)
+		if err != nil {
+			return err
+		}
+		_, err = transport.RoundTrip(req)
+		return err
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	visitor := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer visitor.CloseIdleConnections()
+	for _, address := range []string{"203.0.113.7", "198.51.10.8", "192.0.200.9"} {
+		req, _ := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/", nil)
+		req.Header.Set("X-Address", address)
+		resp, err := visitor.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body) // read to the end, so the connection is used again
+		resp.Body.Close()
+	}
+	if got := (<-kept.kept).Get("X-Forwarded-For"); got != "203.0.113.7" {
+		t.Errorf("the first call's address became %q", got)
+	}
 }

@@ -43,7 +43,8 @@ func (t *GatewayTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 func (t *GatewayTransport) roundTrip(req *http.Request) (*http.Response, error) {
 	if ip := clientIPFrom(req.Context()); ip != "" {
 		req = req.Clone(req.Context())
-		req.Header.Set("X-Forwarded-For", ip)
+		// A copy, as the transport can still be sending it after the visitor's request has ended.
+		req.Header.Set("X-Forwarded-For", strings.Clone(ip))
 	}
 
 	// 1. Forced Mock Mode: immediately serve through MockHandler

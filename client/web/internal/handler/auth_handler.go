@@ -185,11 +185,12 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 		return Render(c, auth.Login(h.cfg, tenantData, 2, i18n.T(lang, "authServiceUnavailable"), lang, username))
 	}
 	apiReq.Header.Set("Content-Type", "application/json")
+	// Copies, as the transport can still be sending these after this request has ended.
 	if loginReq.TenantID != "" {
-		apiReq.Header.Set("X-Tenant-ID", loginReq.TenantID)
+		apiReq.Header.Set("X-Tenant-ID", strings.Clone(loginReq.TenantID))
 	}
 	if loginReq.Subdomain != "" {
-		apiReq.Header.Set("X-Tenant-Subdomain", loginReq.Subdomain)
+		apiReq.Header.Set("X-Tenant-Subdomain", strings.Clone(loginReq.Subdomain))
 	}
 
 	resp, err := h.client.Do(apiReq)

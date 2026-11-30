@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1517,5 +1518,43 @@ func TestRequireAuth_RefusedSessionKeepsItsRefreshToken(t *testing.T) {
 	}
 	if !cleared {
 		t.Error("the access cookie stays, so /login would send the browser back")
+	}
+}
+
+// The school a sign-in names must not change when the visitor's connection carries its next request.
+func TestPostLogin_SendsItsOwnCopyOfTheSchool(t *testing.T) {
+	sent := make(chan http.Header, 8)
+	gateway := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/login" {
+			sent <- r.Header
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	cfg := newTestConfig("http://gateway")
+	cfg.MockMode = true // the gateway call is answered in-process, so its header values are kept as they are
+	// Without Immutable, so it is the handler's own copies that are tested.
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	handler.NewAuthHandler(cfg, client.NewGatewayClient(cfg, gateway)).SetupRoutes(app)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	visitor := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer visitor.CloseIdleConnections()
+	for _, school := range []string{"alpha", "bravo", "gamma"} {
+		resp, err := visitor.PostForm("http://"+ln.Addr().String()+"/login", url.Values{"tenant": {school}, "username": {"u"}, "password": {"p"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body) // read to the end, so the connection is used again
+		_ = resp.Body.Close()
+	}
+	if len(sent) != 3 {
+		t.Fatalf("%d sign-ins sent, want 3", len(sent))
+	}
+	if got := (<-sent).Get("X-Tenant-Subdomain"); got != "alpha" {
+		t.Errorf("the first sign-in's school became %q", got)
 	}
 }
