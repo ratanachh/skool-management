@@ -56,6 +56,96 @@ func (r *PostgresAcademicRepository) RunInTx(ctx context.Context, fn func(ctx co
 }
 
 // -------------------------------------------------------------
+// Parent checks
+// -------------------------------------------------------------
+
+// LockParents locks the rows FOR SHARE, so none can be deleted or changed between the check and the
+// insert that follows in the same transaction. The order (year, term, class, section, subject,
+// period, lesson plan) is fixed so that concurrent creates cannot deadlock.
+func (r *PostgresAcademicRepository) LockParents(ctx context.Context, schoolID string, refs domain.ParentRefs) error {
+	if _, ok := r.db.(pgx.Tx); !ok {
+		return errors.New("lock parents: must run inside a transaction")
+	}
+
+	if refs.AcademicYearID != "" {
+		query := `SELECT id FROM academic_years WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var id string
+		if err := r.lockParent(ctx, query, refs.AcademicYearID, schoolID, domain.ErrAcademicYearNotFound, &id); err != nil {
+			return err
+		}
+	}
+	if refs.TermID != "" {
+		query := `SELECT academic_year_id FROM academic_terms WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var yearID string
+		if err := r.lockParent(ctx, query, refs.TermID, schoolID, domain.ErrAcademicTermNotFound, &yearID); err != nil {
+			return err
+		}
+		if yearID != refs.AcademicYearID {
+			return domain.ErrTermNotInAcademicYear
+		}
+	}
+	if refs.ClassID != "" {
+		query := `SELECT id FROM classes WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var id string
+		if err := r.lockParent(ctx, query, refs.ClassID, schoolID, domain.ErrClassNotFound, &id); err != nil {
+			return err
+		}
+	}
+	if refs.SectionID != "" {
+		query := `SELECT class_id FROM sections WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var classID string
+		if err := r.lockParent(ctx, query, refs.SectionID, schoolID, domain.ErrSectionNotFound, &classID); err != nil {
+			return err
+		}
+		if refs.ClassID == "" {
+			return domain.ErrSectionWithoutClass
+		}
+		if classID != refs.ClassID {
+			return domain.ErrSectionNotInClass
+		}
+	}
+	if refs.SubjectID != "" {
+		query := `SELECT id FROM subjects WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var id string
+		if err := r.lockParent(ctx, query, refs.SubjectID, schoolID, domain.ErrSubjectNotFound, &id); err != nil {
+			return err
+		}
+	}
+	if refs.PeriodID != "" {
+		query := `SELECT id FROM timetable_periods WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var id string
+		if err := r.lockParent(ctx, query, refs.PeriodID, schoolID, domain.ErrPeriodNotFound, &id); err != nil {
+			return err
+		}
+	}
+	if refs.LessonPlanID != "" {
+		query := `SELECT class_id, subject_id FROM lesson_plans WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var classID, subjectID string
+		if err := r.lockParent(ctx, query, refs.LessonPlanID, schoolID, domain.ErrLessonPlanNotFound, &classID, &subjectID); err != nil {
+			return err
+		}
+		if (refs.ClassID != "" && classID != refs.ClassID) || (refs.SubjectID != "" && subjectID != refs.SubjectID) {
+			return domain.ErrLessonPlanMismatch
+		}
+	}
+	return nil
+}
+
+func (r *PostgresAcademicRepository) lockParent(ctx context.Context, query string, id string, schoolID string, notFound error, dest ...any) error {
+	if !domain.IsWellFormedID(id) {
+		return notFound
+	}
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(dest...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return notFound
+	}
+	if err != nil {
+		return fmt.Errorf("failed to lock parent record: %w", err)
+	}
+	return nil
+}
+
+// -------------------------------------------------------------
 // Academic Years
 // -------------------------------------------------------------
 
@@ -158,6 +248,11 @@ func (r *PostgresAcademicRepository) UpdateAcademicYear(ctx context.Context, yea
 // is not atomic on its own; callers that need that must go through RunInTx themselves, which the
 // service layer does.
 func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
+	// One calendar change per school at a time: two could otherwise each hold a year the other waits for.
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.calendar:' || $1, 0))`, schoolID); err != nil {
+		return fmt.Errorf("failed to lock the school calendar: %w", err)
+	}
+
 	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1`, schoolID); err != nil {
 		return fmt.Errorf("failed to clear previous active academic year: %w", err)
 	}

@@ -418,6 +418,77 @@
                 }
             }
         },
+        "/internal/staff/exists": {
+            "post": {
+                "description": "Returns those of the 1 to 20 given IDs that are staff members of the token's school, with any\nstatus. An ID of another school is answered like an unknown one. Not routed by the API gateway.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Check which staff IDs exist in the school",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Staff IDs",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.StaffExistsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.StaffExistsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/students/authorized": {
             "get": {
                 "description": "Service-to-service endpoint used by other microservices (assessment, academic) to\nverify which student records a caller (identified by their verified JWT user_id) may access.\nRequires an X-Service-Token from another internal service; the school comes from that token.",
@@ -3714,6 +3785,28 @@
             "properties": {
                 "staff_id": {
                     "type": "string"
+                }
+            }
+        },
+        "handler.StaffExistsRequest": {
+            "type": "object",
+            "properties": {
+                "staff_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.StaffExistsResponse": {
+            "type": "object",
+            "properties": {
+                "existing": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },

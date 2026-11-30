@@ -96,6 +96,45 @@ func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 	}
 }
 
+// A valid service token from outside must not help a caller reach the staff lookup through the gateway.
+func TestStaffExistsIsNotReachableThroughTheGateway(t *testing.T) {
+	var hits atomic.Int32
+	backend := fiber.New()
+	internal := backend.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "academic-service")))
+	internal.Post("/staff/exists", func(c *fiber.Ctx) error {
+		hits.Add(1)
+		return c.SendString("internal")
+	})
+	backendLn := listen(t, backend)
+	cfg := &config.Config{}
+	cfg.Services.MemberService.URL = "http://" + backendLn
+	cfg.Services.AcademicService.URL = "http://" + backendLn
+	routing := service.NewRoutingService(cfg)
+	gateway := fiber.New()
+	handler.RegisterProxyRoutes(gateway.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+	gatewayLn := listen(t, gateway)
+
+	token, err := servicetokentest.ServiceSigner("academic-service").Sign("member-service", "school-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "X-Service-Token: " + token + "\r\nContent-Length: 0\r\n"
+	for _, prefix := range []string{"", "academic/../", "staff/../", "students/../", "staff/%2e%2e/", "staff/..%2f", "staff/./../", "/"} {
+		for _, path := range []string{"internal/staff/exists", "INTERNAL/staff/exists", "internal/staff/exists/", "internal%2fstaff/exists"} {
+			if status := rawRequest(t, gatewayLn, "POST", "/api/v1/"+prefix+path, header); status != http.StatusNotFound {
+				t.Errorf("POST /api/v1/%s%s = %d, want 404", prefix, path, status)
+			}
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the staff lookup ran %d times for a request from outside", n)
+	}
+	// The same request sent past the gateway does reach it, so the refusals above are the gateway's.
+	if status := rawRequest(t, backendLn, "POST", "/api/v1/internal/staff/exists", header); status != http.StatusOK {
+		t.Errorf("direct request = %d, want 200", status)
+	}
+}
+
 func listen(t *testing.T, app *fiber.App) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -110,13 +149,19 @@ func listen(t *testing.T, app *fiber.App) string {
 // rawGet writes the request line as given, so neither Go's client nor curl normalises the path.
 func rawGet(t *testing.T, addr string, path string) int {
 	t.Helper()
+	return rawRequest(t, addr, "GET", path, "")
+}
+
+// rawRequest is rawGet with a method and extra header lines, each ending in CRLF.
+func rawRequest(t *testing.T, addr string, method string, path string, header string) int {
+	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: school-a.example.test\r\nConnection: close\r\n\r\n", path); err != nil {
+	if _, err := fmt.Fprintf(conn, "%s %s HTTP/1.1\r\nHost: school-a.example.test\r\nConnection: close\r\n%s\r\n", method, path, header); err != nil {
 		t.Fatal(err)
 	}
 	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)

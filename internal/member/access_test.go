@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,24 @@ func TestInternalRoutes_ThroughMemberClient(t *testing.T) {
 		}
 		if len(students) != 0 {
 			t.Errorf("students = %+v, want none", students)
+		}
+	})
+	t.Run("tells which staff ids are the tenant's", func(t *testing.T) {
+		repo.staff["exists-own"] = &domain.StaffMember{ID: "exists-own", SchoolID: testSchoolID}
+		repo.staff["exists-other"] = &domain.StaffMember{ID: "exists-other", SchoolID: "tenant-other"}
+		got, err := client.ExistingStaff(ctx, testSchoolID, []string{"exists-other", "exists-own", "nobody"})
+		if err != nil || !slices.Equal(got, []string{"exists-own"}) {
+			t.Errorf("ExistingStaff = %v, %v, want exists-own", got, err)
+		}
+		if _, err := client.ExistingStaff(ctx, testSchoolID, make([]string, 20)); err != nil {
+			t.Errorf("20 ids: %v", err)
+		}
+		if _, err := client.ExistingStaff(ctx, testSchoolID, make([]string, 21)); err == nil || !strings.Contains(err.Error(), "400") {
+			t.Errorf("21 ids: err = %v, want a 400", err)
+		}
+		bad := memberclient.NewClient(baseURL, servicetokentest.ImpostorSigner("academic-service"))
+		if _, err := bad.ExistingStaff(ctx, testSchoolID, []string{"exists-own"}); err == nil || !strings.Contains(err.Error(), "401") {
+			t.Errorf("wrong secret: err = %v, want a 401", err)
 		}
 	})
 	t.Run("client with the wrong secret is rejected", func(t *testing.T) {
@@ -334,5 +353,44 @@ func TestInternalGuardianRoutes_ThroughMemberClient(t *testing.T) {
 	}
 	if err := bad.LinkGuardianUser(ctx, testSchoolID, "kid-1", "mary@example.com", "idp-x", "A", "B"); err == nil {
 		t.Error("a link with a bad service token was accepted")
+	}
+}
+
+// The school of a staff lookup is the service token's, whatever else the request says.
+func TestStaffExists_AnswersForTheTokensSchoolOnly(t *testing.T) {
+	repo := newMockMemberRepository()
+	repo.staff["own"] = &domain.StaffMember{ID: "own", SchoolID: "school-own", FirstName: "Sokha", Email: "sokha@example.test"}
+	repo.staff["other"] = &domain.StaffMember{ID: "other", SchoolID: "school-other"}
+	app := setupMemberServiceApp(t, repo)
+	token, err := servicetokentest.ServiceSigner("finance-service").Sign("member-service", "school-own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name   string
+		body   string
+		status int
+		answer string
+	}{
+		{"own and other", `{"staff_ids":["other","own"],"school_id":"school-other","tenant_id":"school-other"}`, 200, `{"success":true,"data":{"existing":["own"]}}`},
+		{"no match is an empty list", `{"staff_ids":["other"]}`, 200, `{"success":true,"data":{"existing":[]}}`},
+		{"empty list", `{"staff_ids":[]}`, 400, `{"success":false,"error":"between 1 and 20 staff ids are required"}`},
+		{"no list", `{}`, 400, `{"success":false,"error":"between 1 and 20 staff ids are required"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/internal/staff/exists?school_id=school-other", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(servicetoken.Header, token)
+			req.Header.Set("X-Tenant-ID", "school-other")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tt.status || string(answer) != tt.answer {
+				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
+			}
+		})
 	}
 }

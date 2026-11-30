@@ -3,6 +3,7 @@ package academic_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -49,7 +50,47 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 // newAcademicServiceForTest wires an AcademicService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
 func newAcademicServiceForTest(repo domain.AcademicRepository) *service.AcademicService {
-	return service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(&mockStaffDirectory{}))
+}
+
+// mockStaffDirectory is a member-service where every staff ID exists unless exists says otherwise.
+type mockStaffDirectory struct {
+	exists func(schoolID string, staffID string) bool
+	err    error
+	// byUser answers StaffByUser; nil knows no user. byUserErr fails it.
+	byUser    func(schoolID string, userID string) string
+	byUserErr error
+	mu        sync.Mutex
+	calls     int
+}
+
+func (d *mockStaffDirectory) StaffByUser(_ context.Context, schoolID string, userID string) (string, error) {
+	d.mu.Lock()
+	d.calls++
+	d.mu.Unlock()
+	if d.byUserErr != nil {
+		return "", d.byUserErr
+	}
+	if d.byUser == nil {
+		return "", nil
+	}
+	return d.byUser(schoolID, userID), nil
+}
+
+func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	d.mu.Lock()
+	d.calls++
+	d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
+	}
+	var existing []string
+	for _, id := range staffIDs {
+		if d.exists == nil || d.exists(schoolID, id) {
+			existing = append(existing, id)
+		}
+	}
+	return existing, nil
 }
 
 type mockAcademicRepository struct {
@@ -66,6 +107,16 @@ type mockAcademicRepository struct {
 	materials map[string]*domain.StudyMaterial
 	// subjectLookups counts ListSubjectsByIDs calls.
 	subjectLookups int
+	// lockedParents records every LockParents call; lockErr, when set, is its answer.
+	lockedParents []domain.ParentRefs
+	lockErr       error
+}
+
+func (m *mockAcademicRepository) LockParents(_ context.Context, _ string, refs domain.ParentRefs) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lockedParents = append(m.lockedParents, refs)
+	return m.lockErr
 }
 
 func newMockAcademicRepository() *mockAcademicRepository {
@@ -1144,5 +1195,141 @@ func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
 	}
 	if len(dashboard.SyllabusProgress) != 1 {
 		t.Errorf("Expected 1 syllabus progress item, got %d", len(dashboard.SyllabusProgress))
+	}
+}
+
+func TestAcademicService_CreatesThatNameStaff(t *testing.T) {
+	const school = "school-1"
+	creates := map[string]func(*service.AcademicService, string) error{
+		"section": func(svc *service.AcademicService, staffID string) error {
+			_, err := svc.CreateSection(context.Background(), school, service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: staffID})
+			return err
+		},
+		"mapping": func(svc *service.AcademicService, staffID string) error {
+			_, err := svc.AssignClassSubject(context.Background(), school, service.AssignClassSubjectDTO{ClassID: "c", SubjectID: "s", TeacherID: &staffID})
+			return err
+		},
+		"slot": func(svc *service.AcademicService, staffID string) error {
+			_, err := svc.AssignSlot(context.Background(), school, service.AssignSlotDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", PeriodID: "p", TeacherID: staffID})
+			return err
+		},
+		"lesson plan": func(svc *service.AcademicService, staffID string) error {
+			_, err := svc.CreateLessonPlan(context.Background(), school, service.CreateLessonPlanDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", Title: "T", TeacherID: staffID})
+			return err
+		},
+		"material": func(svc *service.AcademicService, staffID string) error {
+			_, err := svc.CreateStudyMaterial(context.Background(), school, service.CreateStudyMaterialDTO{SubjectID: "s", Title: "T", FileURL: "https://x", TeacherID: staffID})
+			return err
+		},
+	}
+	tests := []struct {
+		name      string
+		staffID   string
+		directory service.StaffDirectory
+		lockErr   error
+		want      error
+	}{
+		{name: "known staff", staffID: "stf", directory: &mockStaffDirectory{}},
+		{name: "unknown staff", staffID: "stf", directory: &mockStaffDirectory{exists: func(string, string) bool { return false }}, want: domain.ErrStaffNotFound},
+		{name: "malformed staff", staffID: "st\x00f", directory: &mockStaffDirectory{}, want: domain.ErrStaffNotFound},
+		{name: "lookup down", staffID: "stf", directory: &mockStaffDirectory{err: errors.New("down")}, want: domain.ErrStaffLookupUnavailable},
+		{name: "no directory", staffID: "stf", want: domain.ErrStaffLookupUnavailable},
+		{name: "refused parent", staffID: "stf", directory: &mockStaffDirectory{}, lockErr: domain.ErrClassNotFound, want: domain.ErrClassNotFound},
+	}
+	for create, call := range creates {
+		for _, tt := range tests {
+			t.Run(create+"/"+tt.name, func(t *testing.T) {
+				repo := newMockAcademicRepository()
+				repo.lockErr = tt.lockErr
+				events := &mockOutboxAppender{}
+				svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(tt.directory))
+				if err := call(svc, tt.staffID); !errors.Is(err, tt.want) {
+					t.Fatalf("err = %v, want %v", err, tt.want)
+				}
+				rows := len(repo.sections) + len(repo.mappings) + len(repo.slots) + len(repo.plans) + len(repo.materials)
+				want := 0
+				if tt.want == nil {
+					want = 1
+				}
+				if rows != want || len(events.events()) != want {
+					t.Errorf("rows = %d, events = %d, want %d of each", rows, len(events.events()), want)
+				}
+			})
+		}
+	}
+
+	t.Run("a create that names nobody makes no lookup", func(t *testing.T) {
+		directory := &mockStaffDirectory{err: errors.New("down")}
+		repo := newMockAcademicRepository()
+		svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(directory))
+		for _, create := range []string{"section", "mapping", "slot"} {
+			if err := creates[create](svc, ""); err != nil {
+				t.Errorf("%s: %v", create, err)
+			}
+		}
+		if directory.calls != 0 {
+			t.Errorf("lookups = %d, want 0", directory.calls)
+		}
+	})
+}
+
+func TestAcademicService_SectionHeadTeacherMayBeNamedByUserID(t *testing.T) {
+	const school = "school-1"
+	directory := func() *mockStaffDirectory {
+		return &mockStaffDirectory{
+			exists: func(schoolID string, id string) bool { return schoolID == school && id == "stf" },
+			byUser: func(schoolID string, id string) string {
+				if schoolID == school && id == "usr" {
+					return "stf"
+				}
+				return ""
+			},
+		}
+	}
+	tests := []struct {
+		name      string
+		id        string
+		change    func(*mockStaffDirectory)
+		want      error
+		wantCalls int
+	}{
+		{name: "staff id", id: "stf", wantCalls: 1},
+		{name: "staff id does not need the user lookup", id: "stf", change: func(d *mockStaffDirectory) { d.byUserErr = errors.New("down") }, wantCalls: 1},
+		{name: "user id", id: "usr", wantCalls: 2},
+		{name: "unknown", id: "nobody", want: domain.ErrStaffNotFound, wantCalls: 2},
+		{name: "staff lookup down", id: "usr", change: func(d *mockStaffDirectory) { d.err = errors.New("down") }, want: domain.ErrStaffLookupUnavailable, wantCalls: 1},
+		{name: "user lookup down", id: "nobody", change: func(d *mockStaffDirectory) { d.byUserErr = errors.New("down") }, want: domain.ErrStaffLookupUnavailable, wantCalls: 2},
+		{name: "64 characters", id: strings.Repeat("x", 64), want: domain.ErrStaffNotFound, wantCalls: 2},
+		{name: "65 characters", id: strings.Repeat("x", 65), want: domain.ErrStaffNotFound},
+		{name: "dots", id: "..", want: domain.ErrStaffNotFound},
+		{name: "slash", id: "a/b", want: domain.ErrStaffNotFound},
+		{name: "encoded slash", id: "a%2Fb", want: domain.ErrStaffNotFound},
+		{name: "zero byte", id: "usr\x00", want: domain.ErrStaffNotFound},
+		{name: "line break", id: "usr\n", want: domain.ErrStaffNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, staff, events := newMockAcademicRepository(), directory(), &mockOutboxAppender{}
+			if tt.change != nil {
+				tt.change(staff)
+			}
+			svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(staff))
+			section, err := svc.CreateSection(context.Background(), school, service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: tt.id})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if staff.calls != tt.wantCalls {
+				t.Errorf("lookups = %d, want %d", staff.calls, tt.wantCalls)
+			}
+			if tt.want != nil {
+				if len(repo.sections) != 0 || len(events.events()) != 0 {
+					t.Errorf("sections = %d, events = %d, want none", len(repo.sections), len(events.events()))
+				}
+				return
+			}
+			if section.HeadTeacherID != tt.id || repo.sections[section.ID].HeadTeacherID != tt.id {
+				t.Errorf("stored %q, want %q as sent", repo.sections[section.ID].HeadTeacherID, tt.id)
+			}
+		})
 	}
 }

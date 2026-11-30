@@ -86,6 +86,18 @@ func (m *mockMemberRepository) CreateStaff(ctx context.Context, staff *domain.St
 	return nil
 }
 
+func (m *mockMemberRepository) ListExistingStaffIDs(_ context.Context, schoolID string, ids []string) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	existing := []string{}
+	for _, id := range ids {
+		if staff, ok := m.staff[id]; ok && staff.SchoolID == schoolID {
+			existing = append(existing, id)
+		}
+	}
+	return existing, nil
+}
+
 func (m *mockMemberRepository) GetStaff(ctx context.Context, schoolID string, id string) (*domain.StaffMember, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -79,6 +80,7 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", h.LinkGuardianUser)
 	router.Get("/staff/by-user/:userId", h.GetStaffByUser)
+	router.Post("/staff/exists", h.StaffExists)
 }
 
 // StaffByUserResponse is the allow-listed answer of the staff-by-user lookup: only the staff ID.
@@ -112,6 +114,50 @@ func (h *MemberHTTPHandler) GetStaffByUser(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, StaffByUserResponse{StaffID: staffID})
+}
+
+// StaffExistsRequest names the staff IDs to look up.
+type StaffExistsRequest struct {
+	StaffIDs []string `json:"staff_ids"`
+}
+
+// StaffExistsResponse is the allow-listed answer of the staff-exists lookup: only IDs.
+type StaffExistsResponse struct {
+	Existing []string `json:"existing"`
+}
+
+// StaffExists answers which staff IDs belong to the token's school.
+// @Summary      [Internal] Check which staff IDs exist in the school
+// @Description  Returns those of the 1 to 20 given IDs that are staff members of the token's school, with any
+// @Description  status. An ID of another school is answered like an unknown one. Not routed by the API gateway.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        request body StaffExistsRequest true "Staff IDs"
+// @Success      200 {object} response.APIResponse{data=StaffExistsResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/exists [post]
+func (h *MemberHTTPHandler) StaffExists(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var req StaffExistsRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	existing, err := h.svc.ExistingStaffIDs(ctx, schoolID, req.StaffIDs)
+	if errors.Is(err, service.ErrStaffExistsIDs) {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, StaffExistsResponse{Existing: existing})
 }
 
 // VerifyGuardianClaimRequest is what a parent signing up gives to prove they are a student's guardian.

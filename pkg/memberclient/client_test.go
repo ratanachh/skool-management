@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -162,4 +164,54 @@ func TestClient_CircuitBreaker(t *testing.T) {
 			t.Errorf("calls = %d, want the second call to reach member-service", calls.Load())
 		}
 	})
+}
+
+func TestExistingStaff(t *testing.T) {
+	for name, tt := range map[string]struct {
+		status int
+		body   string
+		want   []string
+		fails  bool
+	}{
+		"found":        {status: http.StatusOK, body: `{"success":true,"data":{"existing":["stf-1"]}}`, want: []string{"stf-1"}},
+		"none":         {status: http.StatusOK, body: `{"success":true,"data":{"existing":[]}}`},
+		"refused":      {status: http.StatusBadRequest, body: `{}`, fails: true},
+		"down":         {status: http.StatusInternalServerError, body: `{}`, fails: true},
+		"invalid JSON": {status: http.StatusOK, body: `{"success":true,"data":`, fails: true},
+		"no data":      {status: http.StatusOK, body: `{"success":true}`, fails: true},
+		"null data":    {status: http.StatusOK, body: `{"success":true,"data":null}`, fails: true},
+		"no list":      {status: http.StatusOK, body: `{"success":true,"data":{}}`, fails: true},
+		"null list":    {status: http.StatusOK, body: `{"success":true,"data":{"existing":null}}`, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var request string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				request = r.Method + " " + r.URL.Path + " " + memberclienttest.TenantID(r) + " " + string(raw)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			got, err := memberclienttest.NewClient(srv.URL).ExistingStaff(context.Background(), "school-1", []string{"stf-1", "stf-2"})
+			if (err != nil) != tt.fails || !slices.Equal(got, tt.want) {
+				t.Errorf("ExistingStaff = %v, %v, want %v (error %v)", got, err, tt.want, tt.fails)
+			}
+			if want := `POST /staff/exists school-1 {"staff_ids":["stf-1","stf-2"]}`; request != want {
+				t.Errorf("request = %s, want %s", request, want)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").ExistingStaff(context.Background(), "", []string{"stf-1"}); err == nil {
+		t.Error("expected an error without a school")
+	}
+}
+
+// An answer without a list must not make the IDs asked for look as if they exist.
+func TestExistingStaff_AnswerWithoutAListNamesNobody(t *testing.T) {
+	for _, body := range []string{`{"success":true}`, `{"success":true,"data":null}`, `{"success":true,"data":{}}`, `{"success":false,"data":{"existing":["stf-1"]}}`} {
+		srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+		got, _ := memberclienttest.NewClient(srv.URL).ExistingStaff(context.Background(), "school-1", []string{"stf-1"})
+		if len(got) != 0 {
+			t.Errorf("%s: ExistingStaff = %v, want none", body, got)
+		}
+	}
 }
