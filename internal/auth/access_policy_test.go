@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/auth/domain"
@@ -507,5 +514,191 @@ func TestAccessPolicyRoutes(t *testing.T) {
 				t.Errorf("status = %d, want %d (%v)", status, tt.want, body)
 			}
 		})
+	}
+}
+
+// heldMailer holds each registration email until its test lets it go.
+type heldMailer struct {
+	release chan struct{}
+	sent    chan [2]string
+}
+
+func (m *heldMailer) SendForTenant(_ context.Context, tenantID string, msg mailer.Message) error {
+	<-m.release
+	_, query, _ := strings.Cut(msg.TextBody, "/register/parent/confirm?")
+	query, _, _ = strings.Cut(query, "\n")
+	values, _ := url.ParseQuery(query)
+	m.sent <- [2]string{tenantID, msg.To + " " + values.Get("subdomain")}
+	return nil
+}
+
+// A registration email leaves after its request has ended. It must still go to the address, and name
+// the school, its own request was checked for, whatever is asked on the same connection meanwhile.
+// The service is called with the request's own strings, as any body format could hand them over.
+func TestParentRegistration_EmailBelongsToItsOwnRequest(t *testing.T) {
+	const address, school = "parent@example.com", "greenwood"
+	// One thread, so the email's goroutine starts only when the request has been handled.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	formats := map[string]func(c *fiber.Ctx, dto *service.RequestParentRegistrationDTO) error{
+		"JSON body": func(c *fiber.Ctx, dto *service.RequestParentRegistrationDTO) error { return c.BodyParser(dto) },
+		"form body": func(c *fiber.Ctx, dto *service.RequestParentRegistrationDTO) error {
+			*dto = service.RequestParentRegistrationDTO{AdmissionNumber: c.FormValue("admission_number"), DateOfBirth: c.FormValue("date_of_birth"), Email: c.FormValue("email")}
+			return nil
+		},
+	}
+	for name, read := range formats {
+		t.Run(name, func(t *testing.T) {
+			f := newPolicyFixture(t, tenantclient.Policies{ParentSelfRegistration: true})
+			mail := &heldMailer{release: make(chan struct{}), sent: make(chan [2]string, 64)}
+			f.svc.UseAccessPolicies(f.policies, f.guardians, mail)
+			app := fiber.New(fiber.Config{DisableStartupMessage: true})
+			app.Post("/", func(c *fiber.Ctx) error {
+				var dto service.RequestParentRegistrationDTO
+				if err := read(c, &dto); err != nil {
+					return err
+				}
+				err := f.svc.RequestParentRegistration(c.UserContext(), c.Get("X-Tenant-ID"), c.Get("X-Tenant-Subdomain"), dto)
+				// The next request is read into the same memory. Doing that before the goroutine has had
+				// its turn leaves it no luck to depend on.
+				c.Request().Header.Set("X-Tenant-ID", strings.Repeat("x", len(policyTenant)))
+				c.Request().Header.Set("X-Tenant-Subdomain", "elsewhere")
+				return err
+			})
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			go func() { _ = app.Listener(ln) }()
+			defer func() { _ = app.Shutdown() }()
+			client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}}
+			defer client.CloseIdleConnections()
+			post := func(tenantID string, subdomain string, email string, admission string) {
+				t.Helper()
+				body, contentType := url.Values{"email": {email}, "admission_number": {admission}, "date_of_birth": {"2012-05-01"}}.Encode(), "application/x-www-form-urlencoded"
+				if name == "JSON body" {
+					body, contentType = `{"email":"`+email+`","admission_number":"`+admission+`","date_of_birth":"2012-05-01"}`, "application/json"
+				}
+				req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/", strings.NewReader(body))
+				req.Header.Set("Content-Type", contentType)
+				req.Header.Set("X-Tenant-ID", tenantID)
+				req.Header.Set("X-Tenant-Subdomain", subdomain)
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, _ = io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+			}
+
+			const rounds = 25
+			for range rounds {
+				post(policyTenant, school, address, "ADM-1")
+				post(strings.Repeat("x", len(policyTenant)), "elsewhere", "somebody@else.com.", "ADM-2")
+			}
+			close(mail.release)
+			wrong := 0
+			for range rounds {
+				select {
+				case got := <-mail.sent:
+					if got != [2]string{policyTenant, address + " " + school} {
+						wrong++
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatal("an email never left")
+				}
+			}
+			if wrong != 0 {
+				t.Errorf("%d of %d emails were not for their own request", wrong, rounds)
+			}
+		})
+	}
+}
+
+func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{ParentSelfRegistration: true})
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", policyTenant)
+		return c.Next()
+	})
+	handler.NewAuthHandler(f.svc).RegisterRoutes(app.Group("/api/v1"))
+
+	post := func(contentType string, body string) (int, string) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/parent-registration", strings.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	encode := func(contentType string, email string) string {
+		fields := url.Values{"admission_number": {"ADM-1"}, "date_of_birth": {"2012-05-01"}, "email": {email}}
+		switch contentType {
+		case "application/x-www-form-urlencoded":
+			return fields.Encode()
+		case "multipart/form-data; boundary=b":
+			body := ""
+			for key := range fields {
+				body += "--b\r\nContent-Disposition: form-data; name=\"" + key + "\"\r\n\r\n" + fields.Get(key) + "\r\n"
+			}
+			return body + "--b--\r\n"
+		case "application/xml":
+			return "<r><Email>" + email + "</Email></r>"
+		}
+		return `{"admission_number":"ADM-1","date_of_birth":"2012-05-01","email":"` + email + `"}`
+	}
+
+	const known, unknown = "parent@example.com", "nobody@example.com"
+	for _, contentType := range []string{"", "application/x-www-form-urlencoded", "multipart/form-data; boundary=b", "application/xml", "text/plain",
+		"text/json", "application/problem+json", "application/jsonx", "application/x-www-form-urlencoded; x=application/json", ";", "json"} {
+		for _, email := range []string{known, unknown} {
+			status, body := post(contentType, encode(contentType, email))
+			if status != http.StatusBadRequest || !strings.Contains(body, "Invalid request payload") {
+				t.Errorf("%q for %s: %d %s", contentType, email, status, body)
+			}
+		}
+		_, forKnown := post(contentType, encode(contentType, known))
+		_, forUnknown := post(contentType, encode(contentType, unknown))
+		if forKnown != forUnknown {
+			t.Errorf("%q: the answers differ: %s / %s", contentType, forKnown, forUnknown)
+		}
+	}
+	select {
+	case msg := <-f.mail.sent:
+		t.Errorf("a refused request sent an email to %s", msg.To)
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	for _, body := range []string{"", "{", `"text"`, "[]", `{"email":1}`, encode("application/json", known) + "x"} {
+		if status, answer := post("application/json", body); status != http.StatusBadRequest || !strings.Contains(answer, "Invalid request payload") {
+			t.Errorf("body %q: %d %s", body, status, answer)
+		}
+	}
+
+	// The refusal comes first, also at a school where registration is off.
+	f.policies.policies.ParentSelfRegistration = false
+	if status, _ := post("application/x-www-form-urlencoded", ""); status != http.StatusBadRequest {
+		t.Errorf("registration off: form refused with %d, want 400", status)
+	}
+	f.policies.policies.ParentSelfRegistration = true
+
+	for _, contentType := range []string{"application/json", "application/json; charset=utf-8", "Application/JSON", "application/json;charset=UTF-8",
+		"application/json; charset", "application/json;"} {
+		status, body := post(contentType, encode(contentType, known))
+		otherStatus, otherBody := post(contentType, encode(contentType, unknown))
+		if status != http.StatusAccepted || otherStatus != status || otherBody != body {
+			t.Errorf("%q: %d %s / %d %s", contentType, status, body, otherStatus, otherBody)
+		}
+		select {
+		case <-f.mail.sent:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%q: no email left", contentType)
+		}
+		<-f.mail.tenants
 	}
 }

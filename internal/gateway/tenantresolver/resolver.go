@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sync/singleflight"
 )
@@ -65,12 +68,19 @@ func New(baseURL string, ttl time.Duration) *Resolver {
 // Resolve returns the tenant for a subdomain. fromCache reports whether the entry was served
 // from memory rather than freshly loaded from the database.
 func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item Tenant, fromCache bool, err error) {
+	if !canBeHostName(subdomain) {
+		return Tenant{}, false, ErrTenantNotFound
+	}
 	if cached, ok := r.cache.lookup(subdomain); ok {
 		if cached.NotFound {
 			return Tenant{}, true, ErrTenantNotFound
 		}
 		return cached, true, nil
 	}
+
+	// Everything below keeps the name past this request, and a name read from a request may share
+	// its memory, so it gets its own copy.
+	subdomain = strings.Clone(subdomain)
 
 	// Collapse concurrent misses for the same subdomain into one database round trip. The shared
 	// load outlives any one caller, so a caller that gives up can't fail the others waiting on it.
@@ -83,10 +93,15 @@ func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item Tenant, 
 	case <-ctx.Done():
 		return Tenant{}, false, ctx.Err()
 	case res := <-result:
+		item, _ := res.Val.(Tenant)
+		if (res.Err == nil || errors.Is(res.Err, ErrTenantNotFound)) && item.Subdomain != subdomain {
+			// A shared answer about another name is no answer. Load once for the name asked.
+			item, res.Err = r.load(context.Background(), subdomain)
+		}
 		if res.Err != nil {
 			return Tenant{}, false, res.Err
 		}
-		return res.Val.(Tenant), false, nil
+		return item, false, nil
 	}
 }
 
@@ -99,6 +114,23 @@ func (r *Resolver) ResolveTenantID(ctx context.Context, subdomain string) (strin
 	return item.TenantID, true
 }
 
+// maxHostName is the longest a DNS name can be.
+const maxHostName = 253
+
+// canBeHostName reports whether name could be a stored subdomain or custom domain. It refuses only
+// what no host name contains: custom domains aren't checked when they are stored, so anything else
+// is looked up. The cache's entry limit, not this check, bounds how many names are kept.
+func canBeHostName(name string) bool {
+	if name == "" || len(name) > maxHostName || !utf8.ValidString(name) {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(char rune) bool {
+		return unicode.IsControl(char) || unicode.IsSpace(char) || strings.ContainsRune("/\\?#@%\"<>{}|^`,", char)
+	})
+}
+
+// load asks tenant-service for a school and keeps the answer, also when there is no such school. The
+// returned Tenant names the subdomain loaded in both cases.
 func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
@@ -117,8 +149,9 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusNotFound:
-		r.cache.store(Tenant{Subdomain: subdomain, NotFound: true}, r.negativeTTL)
-		return Tenant{}, ErrTenantNotFound
+		missing := Tenant{Subdomain: subdomain, NotFound: true}
+		r.cache.store(missing, r.negativeTTL)
+		return missing, ErrTenantNotFound
 	default:
 		return Tenant{}, fmt.Errorf("tenant service returned status %d", resp.StatusCode)
 	}
@@ -140,7 +173,7 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 		return Tenant{}, fmt.Errorf("failed to decode tenant lookup response: %w", err)
 	}
 	if body.Data.ID == "" {
-		return Tenant{}, ErrTenantNotFound
+		return Tenant{Subdomain: subdomain, NotFound: true}, ErrTenantNotFound
 	}
 
 	item := Tenant{

@@ -16,6 +16,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/database"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
@@ -297,4 +299,45 @@ func get(t *testing.T, url string, headers map[string]string) (int, string) {
 		t.Error(err)
 	}
 	return resp.StatusCode, string(body)
+}
+
+// What a handler reads from a request is unchanged by the requests that follow on the connection.
+func TestNewServer_RequestStringsOutliveTheirRequest(t *testing.T) {
+	rt := &serviceapp.Runtime{Config: &config.Config{}, DB: &database.DB{}}
+	app := rt.NewServer(fiber.Config{DisableStartupMessage: true})
+	kept := make(chan []string, 8)
+	app.Post("/kept/:param", func(c *fiber.Ctx) error {
+		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.FormValue("form"), c.Hostname(), c.Path(), string(c.Body())}
+		return nil
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	var first []string
+	for _, value := range []string{"alpha", "bravo", "gamma", "delta"} {
+		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/kept/"+value+"?query="+value, strings.NewReader("form="+value))
+		req.Host = value + ".example.com"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Value", value)
+		req.Header.Set("Cookie", "cookie="+value)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		got := <-kept
+		if first == nil {
+			first = got
+		}
+	}
+	want := []string{"alpha", "alpha", "alpha", "alpha", "alpha", "alpha.example.com", "/kept/alpha", "form=alpha"}
+	if strings.Join(first, "|") != strings.Join(want, "|") {
+		t.Errorf("later requests changed what the first one read: %q, want %q", first, want)
+	}
 }

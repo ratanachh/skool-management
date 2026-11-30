@@ -2,7 +2,9 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"mime"
 	"strconv"
 	"time"
 
@@ -535,6 +537,12 @@ func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
 	return response.Success(c, fiber.Map{"message": "The user will set up a new authenticator at next sign-in."})
 }
 
+// hasJSONBody reports whether the request says its body is JSON. A request that doesn't say is refused.
+func hasJSONBody(c *fiber.Ctx) bool {
+	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
+	return (err == nil || errors.Is(err, mime.ErrInvalidMediaParameter)) && mediaType == fiber.MIMEApplicationJSON
+}
+
 // RequestParentRegistration godoc
 // @Summary      Request a parent account
 // @Description  Emails a registration link when the admission number, date of birth and guardian email match a student of the school. The answer is the same whether or not they match. Only for schools with parent self-registration on.
@@ -554,7 +562,7 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 	defer cancel()
 
 	var dto service.RequestParentRegistrationDTO
-	if err := c.BodyParser(&dto); err != nil {
+	if !hasJSONBody(c) || json.Unmarshal(c.Body(), &dto) != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 	err := h.svc.RequestParentRegistration(ctx, middleware.TenantID(c), middleware.TenantSubdomain(c), dto)

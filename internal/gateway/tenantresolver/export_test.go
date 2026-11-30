@@ -18,3 +18,21 @@ func (c *CacheForTest) Len() int {
 	defer c.cache.mu.RUnlock()
 	return len(c.cache.items)
 }
+
+// StoreUnder keeps tenant under a name it does not carry.
+func (c *CacheForTest) StoreUnder(subdomain string, tenant Tenant, ttl time.Duration) {
+	c.cache.items[subdomain] = cacheEntry{tenant: tenant, expiresAt: c.cache.now().Add(ttl)}
+}
+
+// SetMaxEntries limits the resolver's cache, and Entries counts what it holds.
+func (r *Resolver) SetMaxEntries(entries int) { r.cache.maxEntries = entries }
+
+func (r *Resolver) Entries() int { return (&CacheForTest{cache: r.cache}).Len() }
+
+// ShareLoad has callers asking for subdomain share an answer, given once release is closed.
+func (r *Resolver) ShareLoad(subdomain string, answer Tenant, err error, release <-chan struct{}) {
+	r.group.DoChan(subdomain, func() (any, error) {
+		<-release
+		return answer, err
+	})
+}

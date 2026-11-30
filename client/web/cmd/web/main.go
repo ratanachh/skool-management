@@ -56,10 +56,13 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler) fiber.Hand
 	}
 }
 
-func main() {
+// newApp builds the web server, without its middleware and routes.
+func newApp() *fiber.App {
 	fiberConfig := fiber.Config{
 		DisableStartupMessage: false,
 		AppName:               "skool-web",
+		// Strings read from a request stay valid after it, also if one is kept by mistake.
+		Immutable: true,
 	}
 	// Behind a load balancer, its address would otherwise be every user's IP.
 	if proxies := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); proxies != "" {
@@ -68,7 +71,11 @@ func main() {
 		fiberConfig.TrustedProxies = strings.Split(proxies, ",")
 		fiberConfig.EnableIPValidation = true
 	}
-	app := fiber.New(fiberConfig)
+	return fiber.New(fiberConfig)
+}
+
+func main() {
+	app := newApp()
 
 	// Middleware
 	app.Use(recover.New())

@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
@@ -150,5 +152,60 @@ func TestMockWarnings(t *testing.T) {
 				t.Fatalf("want exactly one warning starting %q, got %q", tt.wantLine, got)
 			}
 		})
+	}
+}
+
+// What a handler reads from a request is unchanged by the requests that follow on the connection.
+func TestNewApp_RequestStringsOutliveTheirRequest(t *testing.T) {
+	app := newApp()
+	kept := make(chan []string, 8)
+	app.Post("/kept/:param", func(c *fiber.Ctx) error {
+		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.FormValue("form"), c.Hostname(), c.Path(), string(c.Body())}
+		return nil
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	var first []string
+	for _, value := range []string{"alpha", "bravo", "gamma", "delta"} {
+		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/kept/"+value+"?query="+value, strings.NewReader("form="+value))
+		req.Host = value + ".example.com"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Value", value)
+		req.Header.Set("Cookie", "cookie="+value)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		got := <-kept
+		if first == nil {
+			first = got
+		}
+	}
+	want := []string{"alpha", "alpha", "alpha", "alpha", "alpha", "alpha.example.com", "/kept/alpha", "form=alpha"}
+	if strings.Join(first, "|") != strings.Join(want, "|") {
+		t.Errorf("later requests changed what the first one read: %q, want %q", first, want)
+	}
+}
+
+func TestNewApp_ReadsTheClientAddressOnlyFromTrustedProxies(t *testing.T) {
+	for _, proxies := range []string{"", "10.0.0.1,10.0.0.2"} {
+		t.Setenv("TRUSTED_PROXIES", proxies)
+		cfg := newApp().Config()
+		trusted := proxies != ""
+		header := ""
+		if trusted {
+			header = fiber.HeaderXForwardedFor
+		}
+		if cfg.ProxyHeader != header || cfg.EnableTrustedProxyCheck != trusted || cfg.EnableIPValidation != trusted || strings.Join(cfg.TrustedProxies, ",") != proxies {
+			t.Errorf("TRUSTED_PROXIES=%q: header %q, check %v, validation %v, proxies %v", proxies, cfg.ProxyHeader, cfg.EnableTrustedProxyCheck, cfg.EnableIPValidation, cfg.TrustedProxies)
+		}
 	}
 }

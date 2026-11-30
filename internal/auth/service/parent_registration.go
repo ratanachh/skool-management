@@ -124,7 +124,9 @@ func (s *AuthService) RequestParentRegistration(ctx context.Context, tenantID st
 		logger.Error("Could not create a parent registration link", zap.Error(err))
 		return nil
 	}
-	go s.sendParentRegistrationEmail(tenantID, email, subdomain, token)
+	// The email goes out after the request has ended, and what was read from the request may share its
+	// memory, so the goroutine gets its own copies.
+	go s.sendParentRegistrationEmail(strings.Clone(tenantID), strings.Clone(email), strings.Clone(subdomain), token)
 	return nil
 }
 
