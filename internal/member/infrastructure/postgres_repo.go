@@ -156,6 +156,18 @@ func (r *PostgresMemberRepository) GetStaff(ctx context.Context, schoolID string
 	return &s, nil
 }
 
+func (r *PostgresMemberRepository) ListExistingStaffIDs(ctx context.Context, schoolID string, ids []string) ([]string, error) {
+	rows, err := r.db.Query(ctx, `SELECT id FROM staff_members WHERE school_id = $1 AND id = ANY($2) ORDER BY id`, schoolID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list staff ids: %w", err)
+	}
+	existing, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("failed to list staff ids: %w", err)
+	}
+	return existing, nil
+}
+
 func (r *PostgresMemberRepository) GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*domain.StaffMember, error) {
 	query := `
 		SELECT

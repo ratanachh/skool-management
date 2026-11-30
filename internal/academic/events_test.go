@@ -19,7 +19,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	newSvc := func() (*service.AcademicService, *mockOutboxAppender) {
 		repo := newMockAcademicRepository()
 		outboxMock := &mockOutboxAppender{}
-		svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outboxMock)
+		svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outboxMock, service.WithStaffDirectory(&mockStaffDirectory{}))
 		return svc, outboxMock
 	}
 

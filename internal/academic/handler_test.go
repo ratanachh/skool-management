@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"testing"
@@ -210,6 +211,45 @@ func TestAcademicRoutes_RoleChecks(t *testing.T) {
 			}
 			if resp.StatusCode != tt.want {
 				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}
+
+func TestAcademicHandler_StaffLookupFailureIsUnavailable(t *testing.T) {
+	repo := newMockAcademicRepository()
+	staff := &mockStaffDirectory{err: errors.New("dial tcp: refused")}
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff))
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", "school-1")
+		c.Locals("user_id", "u1")
+		c.Locals("user_role", "SCHOOL_ADMIN")
+		return c.Next()
+	})
+	handler.NewAcademicHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+	for path, body := range map[string]string{
+		"/sections":            `{"class_id":"c","name":"A","head_teacher_id":"stf"}`,
+		"/curriculum/mappings": `{"class_id":"c","subject_id":"s","teacher_id":"stf"}`,
+		"/timetable/slots":     `{"academic_year_id":"y","class_id":"c","subject_id":"s","period_id":"p","day_of_week":"MONDAY","teacher_id":"stf"}`,
+		"/lesson-plans":        `{"academic_year_id":"y","class_id":"c","subject_id":"s","title":"T","teacher_id":"stf"}`,
+		"/materials":           `{"subject_id":"s","title":"T","file_url":"https://x","teacher_id":"stf"}`,
+	} {
+		t.Run(path, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/api/v1/academic"+path, bytes.NewBufferString(body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != fiber.StatusServiceUnavailable || !bytes.Contains(answer, []byte("staff records are temporarily unavailable")) || bytes.Contains(answer, []byte("refused")) {
+				t.Errorf("answer = %d %s, want 503 without the cause", resp.StatusCode, answer)
 			}
 		})
 	}

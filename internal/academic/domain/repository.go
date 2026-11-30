@@ -4,6 +4,11 @@ import "context"
 
 // AcademicRepository defines data persistence operations for academic structures
 type AcademicRepository interface {
+	// LockParents checks that every record named in refs belongs to schoolID and that they agree with
+	// each other, and keeps them unchanged until the transaction ends. Call it inside RunInTx, before
+	// the insert. An unknown, malformed or other school's ID is that record's not-found error.
+	LockParents(ctx context.Context, schoolID string, refs ParentRefs) error
+
 	// Academic Years
 	CreateAcademicYear(ctx context.Context, year *AcademicYear) error
 	GetAcademicYear(ctx context.Context, schoolID string, id string) (*AcademicYear, error)

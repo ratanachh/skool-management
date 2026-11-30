@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -101,6 +102,15 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/teachers/me/scope", teacher, h.GetMyTeacherScope)
 	academic.Get("/teachers/me/dashboard", teacher, h.GetMyTeacherDashboard)
 	academic.Get("/teachers/:teacherId/dashboard", staff, h.GetTeacherDashboard)
+}
+
+// createStatus maps the error of a create that may name a staff member: 503 when the staff lookup
+// could not answer, otherwise 400.
+func createStatus(err error) int {
+	if errors.Is(err, domain.ErrStaffLookupUnavailable) {
+		return fiber.StatusServiceUnavailable
+	}
+	return fiber.StatusBadRequest
 }
 
 // -------------------------------------------------------------
@@ -426,6 +436,7 @@ func (h *AcademicHTTPHandler) GetSection(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/sections [post]
 func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -439,7 +450,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 
 	section, err := h.svc.CreateSection(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, createStatus(err), err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, section)
@@ -624,6 +635,7 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings [post]
 func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -637,7 +649,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 
 	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, createStatus(err), err)
 	}
 	c.Status(fiber.StatusCreated)
 	return response.Success(c, mapping)
@@ -879,6 +891,7 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/timetable/slots [post]
 func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -892,7 +905,7 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 
 	slot, err := h.svc.AssignSlot(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, createStatus(err), err)
 	}
 	return response.Created(c, slot)
 }
@@ -1065,6 +1078,7 @@ func (h *AcademicHTTPHandler) GetLessonPlan(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/lesson-plans [post]
 func (h *AcademicHTTPHandler) CreateLessonPlan(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -1078,7 +1092,7 @@ func (h *AcademicHTTPHandler) CreateLessonPlan(c *fiber.Ctx) error {
 
 	plan, err := h.svc.CreateLessonPlan(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, createStatus(err), err)
 	}
 	return response.Created(c, plan)
 }
@@ -1211,6 +1225,7 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials [post]
 func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -1224,7 +1239,7 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 
 	material, err := h.svc.CreateStudyMaterial(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, createStatus(err), err)
 	}
 	return response.Created(c, material)
 }
