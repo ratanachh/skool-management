@@ -79,6 +79,8 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 		BodyLimit:    bodyLimit,
+		// Strings read from a request stay valid after it, also if one is kept by mistake.
+		Immutable: true,
 	}
 	// c.IP() reports the client's real address only for requests coming through a trusted proxy.
 	if proxies := trustedProxies(cfg.Proxy.TrustedProxies); len(proxies) > 0 {

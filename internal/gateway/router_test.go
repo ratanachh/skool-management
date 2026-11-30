@@ -2,15 +2,20 @@ package gateway_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway"
 	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func TestGatewayDocsAndOpenAPIRoutes(t *testing.T) {
@@ -197,5 +202,95 @@ func TestGatewayProbesSkipTenantResolution(t *testing.T) {
 	}
 	if hits.Load() != 0 {
 		t.Errorf("probes triggered %d tenant-service lookups, want 0", hits.Load())
+	}
+}
+
+// What a handler reads from a request is unchanged by the requests that follow on the connection.
+func TestGateway_RequestStringsOutliveTheirRequest(t *testing.T) {
+	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).App()
+	kept := make(chan []string, 8)
+	app.Post("/kept/:param", func(c *fiber.Ctx) error {
+		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.FormValue("form"), c.Hostname(), c.Path(), string(c.Body())}
+		return nil
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	var first []string
+	for _, value := range []string{"alpha", "bravo", "gamma", "delta"} {
+		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/kept/"+value+"?query="+value, strings.NewReader("form="+value))
+		req.Host = value + ".example.com"
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Value", value)
+		req.Header.Set("Cookie", "cookie="+value)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		got := <-kept
+		if first == nil {
+			first = got
+		}
+	}
+	want := []string{"alpha", "alpha", "alpha", "alpha", "alpha", "alpha.example.com", "/kept/alpha", "form=alpha"}
+	if strings.Join(first, "|") != strings.Join(want, "|") {
+		t.Errorf("later requests changed what the first one read: %q, want %q", first, want)
+	}
+}
+
+// Behind the real router, a request is for the school it names, whichever others share its connection.
+func TestGateway_TrafficOfManySchoolsIsNeverMixed(t *testing.T) {
+	tenants := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/api/v1/tenants/public/")
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": "id-" + name}})
+	}))
+	defer tenants.Close()
+	member := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, r.Header.Get("X-Tenant-ID"))
+	}))
+	defer member.Close()
+	cfg := &config.Config{}
+	cfg.Services.TenantService.URL = tenants.URL
+	cfg.Services.MemberService.URL = member.URL
+	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.Shutdown() }()
+
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}, Timeout: 10 * time.Second}
+	defer client.CloseIdleConnections()
+	for i := range 600 {
+		name := fmt.Sprintf("s%03d", i*7%40)
+		req, _ := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/api/v1/admissions/public/page", nil)
+		want := "id-" + name
+		switch i % 3 {
+		case 0:
+			req.Header.Set("X-Tenant-Subdomain", name)
+		case 1:
+			req.Host = name + ".example.com"
+		case 2:
+			req.URL.Path, req.URL.RawQuery = "/api/v1/tenants/public/lookup", "subdomain="+name
+			want = `"tenant_id":"id-` + name + `","subdomain":"` + name + `"`
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if i%3 == 2 && !strings.Contains(string(raw), want) || i%3 != 2 && string(raw) != want {
+			t.Fatalf("request %d for %s was answered %s", i, name, raw)
+		}
 	}
 }

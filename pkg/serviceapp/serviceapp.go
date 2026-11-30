@@ -135,6 +135,8 @@ func (r *Runtime) Go(fn func(ctx context.Context)) {
 // gateway, so no other origin should be able to read a response from one.
 func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 	cfg := r.Config
+	// Strings read from a request stay valid after it, also if one is kept by mistake.
+	fiberConfig.Immutable = true
 	server := fiber.New(fiberConfig)
 	server.Use(recover.New())
 	server.Use(fiberLogger.New())
