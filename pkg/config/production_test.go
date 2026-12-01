@@ -146,6 +146,9 @@ func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
 			example[name] = value
 		}
 	}
+	if example["MINIO_ACCESS_KEY"] == example["MINIO_ROOT_USER"] {
+		t.Error("the gateway's example key is the root user: the init refuses it")
+	}
 	// The root pair is checked too: the gateway falls back to it.
 	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"} {
 		value := example[name]

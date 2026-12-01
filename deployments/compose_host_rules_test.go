@@ -291,6 +291,9 @@ func TestComposeRunsTheStorageInit(t *testing.T) {
 	if got := fmt.Sprint(init.Entrypoint); got != "[/bin/sh /init-buckets.sh]" {
 		t.Errorf("entrypoint = %s, want the init script and nothing after it", got)
 	}
+	if len(init.Profiles) > 0 {
+		t.Errorf("profiles = %v: a plain `up` would skip the init", init.Profiles)
+	}
 	for _, volume := range []string{
 		"./minio/init-buckets.sh:/init-buckets.sh:ro",
 		"./minio/gateway-policy.json:/gateway-policy.json:ro",
@@ -345,6 +348,26 @@ func TestStorageInitClosesBothBucketsAndLimitsTheGateway(t *testing.T) {
 	}
 }
 
+func TestStorageInitStopsWithoutItsCredentials(t *testing.T) {
+	all := []string{"MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"}
+	for _, missing := range all {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "mc"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // must be executable
+			t.Fatal(err)
+		}
+		cmd := exec.Command("/bin/sh", "minio/init-buckets.sh")
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+		for _, name := range all {
+			if name != missing {
+				cmd.Env = append(cmd.Env, name+"=some-value")
+			}
+		}
+		if out, err := cmd.CombinedOutput(); err == nil {
+			t.Errorf("the init succeeded without %s: %s", missing, out)
+		}
+	}
+}
+
 func TestStorageInitFailsWhenAnyStepFails(t *testing.T) {
 	calls, err := runStorageInit(t, 0)
 	if err != nil {
@@ -367,14 +390,21 @@ func TestStorageGatewayPolicyReachesOnlyObjectsInItsBuckets(t *testing.T) {
 		t.Fatal(err)
 	}
 	var policy struct {
+		Version   string
 		Statement []struct {
 			Effect   string
 			Action   []string
 			Resource []string
 		}
 	}
-	if err := json.Unmarshal(raw, &policy); err != nil {
+	// Unknown fields are refused: NotAction, NotResource and Condition change what a statement grants.
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&policy); err != nil {
 		t.Fatal(err)
+	}
+	if policy.Version != "2012-10-17" {
+		t.Errorf("version %q", policy.Version)
 	}
 	granted := map[string][]string{}
 	for _, statement := range policy.Statement {

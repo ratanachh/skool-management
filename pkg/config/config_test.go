@@ -519,3 +519,18 @@ func TestLoadConfig_StorageCredentialsHaveNoDefault(t *testing.T) {
 		t.Errorf("credentials nobody set: %q, %q", cfg.Storage.AccessKey, cfg.Storage.SecretKey)
 	}
 }
+
+func TestLoadConfig_GatewayStorageKeyWinsOverTheRootPair(t *testing.T) {
+	isolateGatewayEnv(t)
+	t.Setenv("MINIO_ROOT_USER", "root-user")
+	t.Setenv("MINIO_ROOT_PASSWORD", "root-password")
+	t.Setenv("MINIO_ACCESS_KEY", "gateway-key")
+	t.Setenv("MINIO_SECRET_KEY", "gateway-secret")
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Storage.AccessKey != "gateway-key" || cfg.Storage.SecretKey != "gateway-secret" {
+		t.Errorf("gateway storage key = %q, %q, want the limited pair", cfg.Storage.AccessKey, cfg.Storage.SecretKey)
+	}
+}
