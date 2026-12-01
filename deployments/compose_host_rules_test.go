@@ -26,8 +26,8 @@ var serviceCalls = map[string][]string{
 }
 
 // decidedPorts is every port the compose file may publish, written out by hand. Adding one, or
-// opening one to the network, is the owner's decision. The infrastructure answers only on this
-// computer: it has known default passwords.
+// opening one to the network, is the owner's decision. All but the gateway answer only on
+// this computer: the file has known default passwords and keys.
 var decidedPorts = map[string][]string{
 	"postgres":    {"127.0.0.1:5432:5432"},
 	"nats":        {"127.0.0.1:4222:4222", "127.0.0.1:8222:8222"},
@@ -35,16 +35,17 @@ var decidedPorts = map[string][]string{
 	"zitadel-api": {"127.0.0.1:8090:8080"},
 	"mailpit":     {"127.0.0.1:8025:8025", "127.0.0.1:1025:1025"},
 
+	"zitadel-login":        {"127.0.0.1:5001:3000"},
+	"auth-service":         {"127.0.0.1:8081:8081"},
+	"tenant-service":       {"127.0.0.1:8082:8082"},
+	"academic-service":     {"127.0.0.1:8083:8083"},
+	"member-service":       {"127.0.0.1:8084:8084"},
+	"assessment-service":   {"127.0.0.1:8085:8085"},
+	"notification-service": {"127.0.0.1:8086:8086"},
+	"finance-service":      {"127.0.0.1:8087:8087"},
+
 	// Open on every interface.
-	"zitadel-login":        {"5001:3000"},
-	"api-gateway":          {"8000:8080"},
-	"auth-service":         {"8081:8081"},
-	"tenant-service":       {"8082:8082"},
-	"academic-service":     {"8083:8083"},
-	"member-service":       {"8084:8084"},
-	"assessment-service":   {"8085:8085"},
-	"notification-service": {"8086:8086"},
-	"finance-service":      {"8087:8087"},
+	"api-gateway": {"8000:8080"},
 }
 
 func TestComposePublishesOnlyDecidedPorts(t *testing.T) {

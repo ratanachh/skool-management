@@ -1,5 +1,5 @@
 # For local development only: never use this file on a host that others can reach (decision 012).
-# Database, messaging, storage, identity and mail ports answer only on this computer (127.0.0.1).
+# Every port answers only on this computer (127.0.0.1), except the gateway's 8000.
 services:
   # -----------------------------------------------------------
   # Core Infrastructure: Database & Messaging
@@ -135,7 +135,7 @@ services:
       # bootstrap (new PAT) would sign everyone out of the Login UI.
       ZITADEL_SESSION_COOKIE_SECRET: ${ZITADEL_SESSION_COOKIE_SECRET:-dev-only-login-cookie-secret-change-me-32+}
     ports:
-      - "5001:3000"
+      - "127.0.0.1:5001:3000"
     volumes:
       - ./zitadel-shared:/shared:ro
     depends_on:
@@ -249,7 +249,7 @@ services:
       dockerfile: build/package/Dockerfile.auth
     container_name: skool_auth_service
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
       # Zitadel, in this network, reaches the local mail catcher at this address.
@@ -303,7 +303,7 @@ services:
       dockerfile: build/package/Dockerfile.tenant
     container_name: skool_tenant_service
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       PORT: 8082
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -340,7 +340,7 @@ services:
       dockerfile: build/package/Dockerfile.academic
     container_name: skool_academic_service
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       PORT: 8083
       # Shared by the gateway and every service: signs the gateway's identity assertions and
@@ -378,7 +378,7 @@ services:
       dockerfile: build/package/Dockerfile.member
     container_name: skool_member_service
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     environment:
       PORT: 8084
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -411,7 +411,7 @@ services:
       dockerfile: build/package/Dockerfile.assessment
     container_name: skool_assessment_service
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     environment:
       PORT: 8085
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -448,7 +448,7 @@ services:
       dockerfile: build/package/Dockerfile.notification
     container_name: skool_notification_service
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     environment:
       PORT: 8086
       # Shared by the gateway and every service: signs the gateway's identity assertions and
@@ -483,7 +483,7 @@ services:
       dockerfile: build/package/Dockerfile.finance
     container_name: skool_finance_service
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     environment:
       PORT: 8087
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
