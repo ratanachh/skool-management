@@ -12,6 +12,10 @@
     "teacher": {
       "username": "sarah.teacher",
       "fullName": "Sarah Jenkins"
+    },
+    "school_admin": {
+      "username": "admin.greenwood",
+      "fullName": "Greenwood Admin"
     }
   },
   "pages": [
@@ -129,6 +133,16 @@
       "name": "teacher payslip detail",
       "role": "teacher",
       "path": "/teacher/payslips/ps-2026-10"
+    },
+    {
+      "name": "admin academic years",
+      "role": "school_admin",
+      "path": "/admin/academic"
+    },
+    {
+      "name": "admin academic subjects",
+      "role": "school_admin",
+      "path": "/admin/academic?tab=subjects"
     }
   ]
 }

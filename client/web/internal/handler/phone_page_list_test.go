@@ -121,7 +121,11 @@ func TestPhonePageList_EveryListedPathIsARegisteredRoute(t *testing.T) {
 		if !matched {
 			t.Errorf("page %q has path %s, which no route serves", p.Name, p.Path)
 		}
-		if !strings.HasPrefix(path, "/"+p.Role+"/") {
+		portal := p.Role
+		if portal == "school_admin" {
+			portal = "admin"
+		}
+		if !strings.HasPrefix(path, "/"+portal+"/") {
 			t.Errorf("page %q (%s) is outside the %s portal", p.Name, p.Path, p.Role)
 		}
 	}
