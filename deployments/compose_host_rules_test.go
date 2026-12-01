@@ -3,6 +3,8 @@ package deployments_test
 import (
 	"fmt"
 	"go/ast"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,6 +23,152 @@ var serviceCalls = map[string][]string{
 	"finance-service":      {"member"},
 	"member-service":       {},
 	"bootstrap-service":    {},
+}
+
+// decidedPorts is every port the compose file may publish, written out by hand. Adding one, or
+// opening one to the network, is the owner's decision. All but the gateway answer only on
+// this computer: the file has known default passwords and keys.
+var decidedPorts = map[string][]string{
+	"postgres":    {"127.0.0.1:5432:5432"},
+	"nats":        {"127.0.0.1:4222:4222", "127.0.0.1:8222:8222"},
+	"minio":       {"127.0.0.1:9000:9000", "127.0.0.1:9001:9001"},
+	"zitadel-api": {"127.0.0.1:8090:8080"},
+	"mailpit":     {"127.0.0.1:8025:8025", "127.0.0.1:1025:1025"},
+
+	"zitadel-login":        {"127.0.0.1:5001:3000"},
+	"auth-service":         {"127.0.0.1:8081:8081"},
+	"tenant-service":       {"127.0.0.1:8082:8082"},
+	"academic-service":     {"127.0.0.1:8083:8083"},
+	"member-service":       {"127.0.0.1:8084:8084"},
+	"assessment-service":   {"127.0.0.1:8085:8085"},
+	"notification-service": {"127.0.0.1:8086:8086"},
+	"finance-service":      {"127.0.0.1:8087:8087"},
+
+	// Open on every interface.
+	"api-gateway": {"8000:8080"},
+}
+
+func TestComposePublishesOnlyDecidedPorts(t *testing.T) {
+	for _, problem := range portProblems(readCompose(t, "docker-compose.yml"), decidedPorts) {
+		t.Error(problem)
+	}
+}
+
+func TestComposePortCheck(t *testing.T) {
+	decided := map[string][]string{"db": {"127.0.0.1:5432:5432"}}
+	tests := []struct {
+		name  string
+		yaml  string
+		wants []string // how the problems start; none means accepted
+	}{
+		{"short loopback", `ports: ["127.0.0.1:5432:5432"]`, nil},
+		{"short loopback tcp", `ports: ["127.0.0.1:5432:5432/tcp"]`, nil},
+		{"long loopback", `ports: [{target: 5432, published: "5432", host_ip: 127.0.0.1, protocol: tcp}]`, nil},
+		{"long loopback with a number", `ports: [{target: 5432, published: 5432, host_ip: 127.0.0.1}]`, nil},
+		{"short without address", `ports: ["5432:5432"]`, []string{"db publishes 5432:5432", "db does not publish"}},
+		{"short every interface", `ports: ["0.0.0.0:5432:5432"]`, []string{"db publishes 0.0.0.0", "db does not publish"}},
+		{"short every IPv6 interface", `ports: ["[::]:5432:5432"]`, []string{"db publishes [::]", "db does not publish"}},
+		{"short variable address", `ports: ["${IP:-127.0.0.1}:5432:5432"]`, []string{"db publishes ${IP", "db does not publish"}},
+		{"short port only", `ports: [5432]`, []string{"db publishes 5432", "db does not publish"}},
+		{"short udp", `ports: ["127.0.0.1:5432:5432/udp"]`, []string{"db publishes 127.0.0.1:5432:5432/udp", "db does not publish"}},
+		{"short range", `ports: ["127.0.0.1:5432-5433:5432-5433"]`, []string{"db publishes", "db does not publish"}},
+		{"long without address", `ports: [{target: 5432, published: "5432"}]`, []string{"db publishes 5432:5432", "db does not publish"}},
+		{"long every interface", `ports: [{target: 5432, published: "5432", host_ip: 0.0.0.0}]`, []string{"db publishes 0.0.0.0", "db does not publish"}},
+		{"long empty address", `ports: [{target: 5432, published: "5432", host_ip: ""}]`, []string{"db publishes :5432", "db does not publish"}},
+		{"long udp", `ports: [{target: 5432, published: "5432", host_ip: 127.0.0.1, protocol: udp}]`, []string{"db publishes map", "db does not publish"}},
+		{"long host mode", `ports: [{target: 5432, published: "5432", host_ip: 127.0.0.1, mode: host}]`, []string{"db publishes map", "db does not publish"}},
+		{"long other target", `ports: [{target: 5433, published: "5432", host_ip: 127.0.0.1}]`, []string{"db publishes 127.0.0.1:5432:5433", "db does not publish"}},
+		{"long other published port", `ports: [{target: 5432, published: "5433", host_ip: 127.0.0.1}]`, []string{"db publishes 127.0.0.1:5433:5432", "db does not publish"}},
+		{"same port opened twice", `ports: ["127.0.0.1:5432:5432", "5432:5432"]`, []string{"db publishes 5432:5432"}},
+		{"new loopback port", `ports: ["127.0.0.1:5432:5432", "127.0.0.1:5433:5433"]`, []string{"db publishes 127.0.0.1:5433"}},
+		{"ports missing", `image: db`, []string{"db does not publish"}},
+		{"ports not a list", `ports: "5432:5432"`, []string{"db has ports", "db does not publish"}},
+		{"host network", `{network_mode: host, ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses network_mode"}},
+		{"extends", `{extends: other, ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses extends"}},
+		{"new service", "ports: [\"127.0.0.1:5432:5432\"]\n  cache:\n    ports: [\"127.0.0.1:6379:6379\"]", []string{"cache publishes"}},
+		{"new service listed last", "ports: [\"127.0.0.1:5432:5432\"]\n  web:\n    ports: [\"6379:6379\"]", []string{"web publishes"}},
+		{"service network", `{networks: [lan], ports: ["127.0.0.1:5432:5432"]}`, []string{"db uses networks"}},
+		{"macvlan network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {driver: macvlan}}", []string{"the file defines networks"}},
+		{"routed network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: routed}}}", []string{"the file defines networks"}},
+		{"external host network", "ports: [\"127.0.0.1:5432:5432\"]\nnetworks: {default: {name: host, external: true}}", []string{"the file defines networks"}},
+		{"include", "ports: [\"127.0.0.1:5432:5432\"]\ninclude: [other.yml]", []string{"the file uses include"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			compose, err := parseCompose([]byte("services:\n  db:\n    " + tt.yaml + "\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			problems := portProblems(compose, decided)
+			if len(problems) != len(tt.wants) {
+				t.Fatalf("problems = %v, want %v", problems, tt.wants)
+			}
+			for i, want := range tt.wants {
+				if !strings.HasPrefix(problems[i], want) {
+					t.Errorf("problem %d = %q, want it to start %q", i, problems[i], want)
+				}
+			}
+		})
+	}
+}
+
+func TestComposePortCheckNeedsEveryDecidedService(t *testing.T) {
+	for _, name := range sortedKeys(decidedPorts) {
+		t.Run(name, func(t *testing.T) {
+			compose := readCompose(t, "docker-compose.yml")
+			delete(compose.Services, name)
+			want := name + " is not in the file"
+			if problems := portProblems(compose, decidedPorts); len(problems) != 1 || problems[0] != want {
+				t.Errorf("problems = %v, want exactly %q", problems, want)
+			}
+		})
+	}
+}
+
+func TestComposeFileHasOneDocument(t *testing.T) {
+	one := "services:\n  db:\n    image: db\n"
+	for name, raw := range map[string]string{
+		"second document": one + "---\nservices:\n  db:\n    ports: [\"5432:5432\"]\n",
+		"empty second":    one + "---\n",
+		"broken second":   one + "---\n{",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseCompose([]byte(raw)); err == nil {
+				t.Error("accepted, want an error")
+			}
+		})
+	}
+	if _, err := parseCompose([]byte("---\n" + one)); err != nil {
+		t.Errorf("one document: %v", err)
+	}
+}
+
+func TestComposeFileStandsAlone(t *testing.T) {
+	found, err := otherComposeFiles(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) > 0 {
+		t.Errorf("%v beside docker-compose.yml: compose may load it, and the checks do not read it", found)
+	}
+
+	for _, name := range []string{
+		"compose.yaml", "compose.yml", "docker-compose.yaml", "Docker-Compose.yml",
+		"compose.override.yaml", "compose.override.yml", "docker-compose.override.yaml", "docker-compose.override.yml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, file := range []string{"init.sh", "values.yml", name} {
+				if err := os.WriteFile(filepath.Join(dir, file), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			found, err := otherComposeFiles(dir)
+			if err != nil || len(found) != 1 || found[0] != name {
+				t.Errorf("found %v (%v), want [%s]", found, err, name)
+			}
+		})
+	}
 }
 
 func TestComposeGivesEveryServiceItsDownstreamHosts(t *testing.T) {

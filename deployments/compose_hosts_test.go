@@ -102,10 +102,15 @@ type composeService struct {
 	Links       any `yaml:"links"`
 	NetworkMode any `yaml:"network_mode"`
 	Networks    any `yaml:"networks"`
+	Ports       any `yaml:"ports"`
 }
 
 type composeFile struct {
 	Services map[string]composeService `yaml:"services"`
+	// Files pulled in could publish ports that portProblems does not see.
+	Include any `yaml:"include"`
+	// A macvlan, routed or host network can make a service reachable without a published port.
+	Networks any `yaml:"networks"`
 }
 
 type listedPackage struct {
@@ -716,17 +721,119 @@ func configType(t types.Type) string {
 	return ""
 }
 
+// portProblems compares every published port with the ports that were decided, written as
+// [address:]published:target. A port without an address is open on every interface.
+func portProblems(compose composeFile, decided map[string][]string) []string {
+	var problems []string
+	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
+
+	if compose.Include != nil {
+		report("the file uses include, which this test cannot check")
+	}
+	if compose.Networks != nil {
+		report("the file defines networks, which can open ports this test cannot see")
+	}
+	for _, name := range sortedKeys(decided) {
+		if _, ok := compose.Services[name]; !ok {
+			report("%s is not in the file", name)
+		}
+	}
+	for _, name := range sortedKeys(compose.Services) {
+		svc := compose.Services[name]
+		for setting, value := range map[string]any{"extends": svc.Extends, "network_mode": svc.NetworkMode, "networks": svc.Networks} {
+			if value != nil {
+				report("%s uses %s, which can publish ports this test cannot see", name, setting)
+			}
+		}
+		entries, ok := svc.Ports.([]any)
+		if svc.Ports != nil && !ok {
+			report("%s has ports that are not a list", name)
+		}
+		var published []string
+		for _, entry := range entries {
+			port := publishedPort(entry)
+			published = append(published, port)
+			if !slices.Contains(decided[name], port) {
+				report("%s publishes %s, which was not decided", name, port)
+			}
+		}
+		for _, port := range decided[name] {
+			if !slices.Contains(published, port) {
+				report("%s does not publish %s", name, port)
+			}
+		}
+	}
+	return problems
+}
+
+// publishedPort writes a short or long syntax entry as [address:]published:target. Anything it does
+// not know stays in the text, so it equals no decided port.
+func publishedPort(entry any) string {
+	long, ok := entry.(map[string]any)
+	if !ok {
+		return strings.TrimSuffix(fmt.Sprint(entry), "/tcp")
+	}
+	for key, value := range long {
+		switch key {
+		case "target", "published", "host_ip", "name", "app_protocol":
+		case "protocol":
+			if value != "tcp" {
+				return fmt.Sprint(long)
+			}
+		default:
+			return fmt.Sprint(long)
+		}
+	}
+	port := fmt.Sprintf("%v:%v", long["published"], long["target"])
+	if ip, ok := long["host_ip"]; ok {
+		port = fmt.Sprintf("%v:%s", ip, port)
+	}
+	return port
+}
+
 func readCompose(t *testing.T, path string) composeFile {
 	t.Helper()
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
-	var compose composeFile
-	if err := yaml.Unmarshal(raw, &compose); err != nil {
+	compose, err := parseCompose(raw)
+	if err != nil {
 		t.Fatalf("parse %s: %v", path, err)
 	}
 	return compose
+}
+
+// parseCompose refuses a second YAML document: compose merges it, and the checks would not see it.
+func parseCompose(raw []byte) (composeFile, error) {
+	var compose composeFile
+	decoder := yaml.NewDecoder(bytes.NewReader(raw))
+	if err := decoder.Decode(&compose); err != nil {
+		return composeFile{}, err
+	}
+	var second any
+	if err := decoder.Decode(&second); err != io.EOF {
+		return composeFile{}, fmt.Errorf("more than one YAML document (%v)", err)
+	}
+	return compose, nil
+}
+
+// composeFileName matches the names compose loads on its own, and other files that look like them.
+var composeFileName = regexp.MustCompile(`(?i)^(docker-)?compose.*\.ya?ml$`)
+
+// otherComposeFiles lists files in dir that compose could load with, or in place of, docker-compose.yml.
+func otherComposeFiles(dir string) ([]string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, entry := range entries {
+		if entry.Name() != "docker-compose.yml" && composeFileName.MatchString(entry.Name()) {
+			found = append(found, entry.Name())
+		}
+	}
+	return found, nil
 }
 
 func sortedKeys[V any](m map[string]V) []string {
