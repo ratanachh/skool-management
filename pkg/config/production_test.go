@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -66,6 +67,12 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 		{name: "dev database password", service: "finance-service", change: func(c *config.Config) { c.Database.URL = "postgres://postgres:postgrespassword@db:5432/x" }, want: "development password"},
 		{name: "default storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "minioadmin" }, want: "minioadmin"},
 		{name: "default storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "minioadmin" }, want: "minioadmin"},
+		{name: "no storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "" }, want: "MINIO_ACCESS_KEY"},
+		{name: "blank storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = " " }, want: "MINIO_ACCESS_KEY"},
+		{name: "placeholder storage key", service: "api-gateway", change: func(c *config.Config) { c.Storage.AccessKey = "change-me-gateway" }, want: "MINIO_ACCESS_KEY"},
+		{name: "no storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "" }, want: "MINIO_SECRET_KEY"},
+		{name: "blank storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = " " }, want: "MINIO_SECRET_KEY"},
+		{name: "placeholder storage secret", service: "api-gateway", change: func(c *config.Config) { c.Storage.SecretKey = "change-me-gateway" }, want: "MINIO_SECRET_KEY"},
 		{name: "no trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "" }, want: "TRUSTED_PROXIES"},
 		{name: "default trusted proxy", service: "api-gateway", change: func(c *config.Config) { c.Proxy.TrustedProxies = "127.0.0.1,::1" }, want: "TRUSTED_PROXIES"},
 		{name: "gateway on localhost", service: "api-gateway", change: func(c *config.Config) { c.Web.BaseURL = "http://localhost:3000" }, want: "WEB_BASE_URL"},
@@ -123,6 +130,40 @@ func TestValidate_TenantServiceNeedsTheSettingsKey(t *testing.T) {
 		// Other services never see it.
 		if err := cfg.Validate("academic-service"); err != nil {
 			t.Errorf("academic-service shouldn't need it: %v", err)
+		}
+	}
+}
+
+func TestValidate_ProductionRefusesTheExampleStorageCredentials(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	example := map[string]string{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok {
+			example[name] = value
+		}
+	}
+	if example["MINIO_ACCESS_KEY"] == example["MINIO_ROOT_USER"] {
+		t.Error("the gateway's example key is the root user: the init refuses it")
+	}
+	// The root pair is checked too: the gateway falls back to it.
+	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"} {
+		value := example[name]
+		if len(value) < 8 {
+			t.Errorf("%s = %q in .env.example, want a placeholder MinIO accepts", name, value)
+		}
+		for _, set := range []func(*config.Config){
+			func(c *config.Config) { c.Storage.AccessKey = value },
+			func(c *config.Config) { c.Storage.SecretKey = value },
+		} {
+			cfg := productionConfig("api-gateway")
+			set(cfg)
+			if err := cfg.Validate("api-gateway"); err == nil || !strings.Contains(err.Error(), "MINIO_ACCESS_KEY") {
+				t.Errorf("production accepts the placeholder of %s: %v", name, err)
+			}
 		}
 	}
 }

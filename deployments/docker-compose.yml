@@ -38,8 +38,8 @@ services:
       context: ./minio
     container_name: skool_minio
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
       MINIO_SERVER_URL: "http://localhost:9000"
       MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
     command: server /data --console-address ":9001"
@@ -60,15 +60,16 @@ services:
     depends_on:
       minio:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      /usr/bin/mc config host add myminio http://minio:9000 minioadmin minioadmin;
-      /usr/bin/mc mb -p myminio/skool-public;
-      /usr/bin/mc mb -p myminio/skool-private;
-      /usr/bin/mc anonymous set download myminio/skool-public;
-      /usr/bin/mc anonymous set none myminio/skool-private;
-      exit 0;
-      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
+      # The gateway's key, limited to the two buckets.
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
+    volumes:
+      - ./minio/init-buckets.sh:/init-buckets.sh:ro
+      - ./minio/gateway-policy.json:/gateway-policy.json:ro
+    entrypoint: [ "/bin/sh", "/init-buckets.sh" ]
 
   # -----------------------------------------------------------
   # Zitadel IAM (Direct Grant & OIDC Server)

@@ -378,8 +378,6 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("storage.provider", "minio")
 	v.SetDefault("storage.endpoint", "localhost:9000")
 	v.SetDefault("storage.public_endpoint", "http://localhost:9000")
-	v.SetDefault("storage.access_key", "minioadmin")
-	v.SetDefault("storage.secret_key", "minioadmin")
 	v.SetDefault("storage.use_ssl", false)
 	v.SetDefault("storage.public_bucket", "skool-public")
 	v.SetDefault("storage.private_bucket", "skool-private")
@@ -662,6 +660,11 @@ func (c *Config) usesDevServiceTokenKey() bool {
 	return false
 }
 
+// unsafeStorageCredential reports whether a storage key or secret is absent or publicly known.
+func unsafeStorageCredential(value string) bool {
+	return strings.TrimSpace(value) == "" || value == "minioadmin" || strings.Contains(value, "change-me")
+}
+
 // productionProblems lists settings that work on a developer's machine but must not reach production:
 // values that are public in this repository, and defaults that assume everything runs on localhost.
 func (c *Config) productionProblems(service string) []string {
@@ -688,8 +691,8 @@ func (c *Config) productionProblems(service string) []string {
 	}
 	switch service {
 	case "api-gateway":
-		if c.Storage.AccessKey == "minioadmin" || c.Storage.SecretKey == "minioadmin" {
-			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are still the default minioadmin")
+		if unsafeStorageCredential(c.Storage.AccessKey) || unsafeStorageCredential(c.Storage.SecretKey) {
+			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are missing, the placeholder of .env.example, or the well-known minioadmin")
 		}
 		if strings.TrimSpace(c.Proxy.TrustedProxies) == "" || c.Proxy.TrustedProxies == "127.0.0.1,::1" {
 			problems = append(problems, "proxy.trusted_proxies (TRUSTED_PROXIES) must name the web client, or all its users share one rate limit")
