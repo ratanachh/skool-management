@@ -502,3 +502,20 @@ func TestLoadConfig_ZitadelIDsPrecedence(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfig_StorageCredentialsHaveNoDefault(t *testing.T) {
+	isolateGatewayEnv(t)
+	for _, key := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Storage.AccessKey != "" || cfg.Storage.SecretKey != "" {
+		t.Errorf("credentials nobody set: %q, %q", cfg.Storage.AccessKey, cfg.Storage.SecretKey)
+	}
+}

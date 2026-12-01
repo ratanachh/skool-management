@@ -1,10 +1,14 @@
 package deployments_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/ast"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -253,5 +257,154 @@ func TestComposeHostCheckRejectsNetworkSettings(t *testing.T) {
 				t.Errorf("problems = %v, want exactly one about %s", problems, name)
 			}
 		})
+	}
+}
+
+// requiredVariable is a compose value that comes from the environment and has no default.
+var requiredVariable = regexp.MustCompile(`^\$\{([A-Z_]+):\?[^}]*\}$`)
+
+func TestComposeStorageCredentialsHaveNoDefault(t *testing.T) {
+	compose := readCompose(t, "docker-compose.yml")
+	for service, names := range map[string][]string{
+		"minio":              {"MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"},
+		"minio-init-buckets": {"MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"},
+	} {
+		for _, name := range names {
+			value := compose.Services[service].Environment[name]
+			if match := requiredVariable.FindStringSubmatch(value); match == nil || match[1] != name {
+				t.Errorf("%s: %s = %q, want ${%s:?...}", service, name, value, name)
+			}
+		}
+	}
+
+	raw, err := os.ReadFile("docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "minioadmin") {
+		t.Error("docker-compose.yml contains MinIO's well-known default credentials")
+	}
+}
+
+func TestComposeRunsTheStorageInit(t *testing.T) {
+	init := readCompose(t, "docker-compose.yml").Services["minio-init-buckets"]
+	if got := fmt.Sprint(init.Entrypoint); got != "[/bin/sh /init-buckets.sh]" {
+		t.Errorf("entrypoint = %s, want the init script and nothing after it", got)
+	}
+	for _, volume := range []string{
+		"./minio/init-buckets.sh:/init-buckets.sh:ro",
+		"./minio/gateway-policy.json:/gateway-policy.json:ro",
+	} {
+		if !slices.Contains(init.Volumes, volume) {
+			t.Errorf("volumes = %v, want %s", init.Volumes, volume)
+		}
+	}
+}
+
+// runStorageInit runs the init script with an mc that records its arguments and fails at call
+// number failAt (0: never).
+func runStorageInit(t *testing.T, failAt int) (calls []string, err error) {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	mc := fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\n[ $(wc -l < '%s') -ne %d ]\n", log, log, failAt)
+	if err := os.WriteFile(filepath.Join(dir, "mc"), []byte(mc), 0o700); err != nil { //nolint:gosec // must be executable
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", "minio/init-buckets.sh")
+	cmd.Env = []string{
+		"PATH=" + dir + ":/usr/bin:/bin",
+		"MINIO_ROOT_USER=root-user", "MINIO_ROOT_PASSWORD=root pass$word",
+		"MINIO_ACCESS_KEY=gateway-key", "MINIO_SECRET_KEY=gateway pass$word",
+	}
+	out, err := cmd.CombinedOutput()
+	raw, readErr := os.ReadFile(log)
+	if readErr != nil {
+		t.Fatalf("the script called nothing: %v\n%s", readErr, out)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n"), err
+}
+
+func TestStorageInitClosesBothBucketsAndLimitsTheGateway(t *testing.T) {
+	calls, err := runStorageInit(t, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"alias set myminio http://minio:9000 root-user root pass$word",
+		"mb --ignore-existing myminio/skool-public",
+		"mb --ignore-existing myminio/skool-private",
+		"anonymous set none myminio/skool-public",
+		"anonymous set none myminio/skool-private",
+		"admin policy create myminio skool-gateway /gateway-policy.json",
+		"admin user add myminio gateway-key gateway pass$word",
+		"admin policy attach myminio skool-gateway --user gateway-key",
+	}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestStorageInitFailsWhenAnyStepFails(t *testing.T) {
+	calls, err := runStorageInit(t, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, call := range calls {
+		done, err := runStorageInit(t, i+1)
+		if err == nil {
+			t.Errorf("%q failed and the init succeeded", call)
+		}
+		if len(done) != i+1 {
+			t.Errorf("%q failed and the init went on: %v", call, done[i+1:])
+		}
+	}
+}
+
+func TestStorageGatewayPolicyReachesOnlyObjectsInItsBuckets(t *testing.T) {
+	raw, err := os.ReadFile("minio/gateway-policy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var policy struct {
+		Statement []struct {
+			Effect   string
+			Action   []string
+			Resource []string
+		}
+	}
+	if err := json.Unmarshal(raw, &policy); err != nil {
+		t.Fatal(err)
+	}
+	granted := map[string][]string{}
+	for _, statement := range policy.Statement {
+		if statement.Effect != "Allow" {
+			t.Errorf("effect %q", statement.Effect)
+		}
+		for _, resource := range statement.Resource {
+			granted[resource] = append(granted[resource], statement.Action...)
+		}
+	}
+	want := map[string][]string{}
+	for _, bucket := range []string{"skool-public", "skool-private"} {
+		// Without ListBucket a missing object answers "denied" instead of "not found".
+		want["arn:aws:s3:::"+bucket] = []string{"s3:GetBucketLocation", "s3:ListBucket"}
+		want["arn:aws:s3:::"+bucket+"/*"] = []string{
+			"s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload",
+		}
+	}
+	if fmt.Sprint(granted) != fmt.Sprint(want) {
+		t.Errorf("policy grants %v, want %v", granted, want)
+	}
+}
+
+func TestImageBuildsLeaveOutEnvFiles(t *testing.T) {
+	raw, err := os.ReadFile("../.dockerignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ".env" alone names only the one beside .dockerignore, not deployments/.env.
+	if !slices.Contains(strings.Fields(string(raw)), "**/.env") {
+		t.Error(".dockerignore does not exclude **/.env: credentials would enter the image builds")
 	}
 }

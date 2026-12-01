@@ -95,6 +95,8 @@ var (
 type composeService struct {
 	Build       any               `yaml:"build"`
 	Environment map[string]string `yaml:"environment"`
+	Volumes     []string          `yaml:"volumes"`
+	Entrypoint  any               `yaml:"entrypoint"`
 	// The settings below can change where a host name or variable points.
 	EnvFile     any `yaml:"env_file"`
 	Extends     any `yaml:"extends"`
