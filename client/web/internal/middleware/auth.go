@@ -127,6 +127,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			return c.Redirect("/login")
 		}
 
+		accepted := false
 		if pf, ok := tr.(ProfileFetcher); ok {
 			profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken)
 			switch {
@@ -137,7 +138,12 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 				sess.TenantSubdomain = ""
 			default:
 				applyProfile(sess, profile)
+				accepted = true
 			}
+		}
+		// A large form is read only for a session the gateway accepted: the token alone proves nothing.
+		if !accepted && largeForm(c) {
+			return TooLarge(c)
 		}
 
 		c.Locals("userSession", sess)

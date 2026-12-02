@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -40,10 +41,7 @@ func NewAssetService(storageCli storage.Client, cfg AssetServiceConfig) *AssetSe
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
-	smallLimit := cfg.MaxSmallUploadSize
-	if smallLimit <= 0 {
-		smallLimit = 32 * 1024 * 1024
-	}
+	smallLimit := config.DirectUploadLimit(cfg.MaxSmallUploadSize)
 	largeLimit := cfg.MaxLargeUploadSize
 	if largeLimit <= 0 {
 		largeLimit = 5 * 1024 * 1024 * 1024

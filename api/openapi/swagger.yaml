@@ -3444,7 +3444,10 @@ info:
   contact:
     email: support@skoolsaas.com
     name: Skool Platform Support
-  description: Microservices API Gateway for Web & Mobile Clients.
+  description: Microservices API Gateway for Web & Mobile Clients. Any route can answer
+    413 when the request body is too large for its caller or route or has too many
+    values, and 415 when the body is not application/json (multipart/form-data for
+    the asset upload) or is compressed (any Content-Encoding other than identity).
   license:
     name: Apache 2.0
     url: http://www.apache.org/licenses/LICENSE-2.0.html
@@ -5398,7 +5401,8 @@ paths:
       consumes:
       - multipart/form-data
       description: Uploads an asset directly via multipart/form-data through the API
-        Gateway
+        Gateway. The limit is for the whole request body, so the file itself must
+        be slightly smaller; larger files use a pre-signed URL
       parameters:
       - description: Binary asset payload
         in: formData
@@ -5441,13 +5445,17 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Upload small asset (< 32 MB)
+      summary: Upload small asset (request body up to 10 MB)
       tags:
       - Assets (Upload)
   /assets/upload/multipart/abort:
@@ -5632,7 +5640,7 @@ paths:
       consumes:
       - application/json
       description: Generates a direct-to-MinIO pre-signed PUT URL for large files
-        (> 32 MB)
+        (for a request body over 10 MB)
       parameters:
       - description: Upload Request
         in: body

@@ -11,6 +11,8 @@ const (
 	GatewayNoticeHeader      = "X-Platform-Notice"
 	GatewayNoticeMaintenance = "maintenance"
 	GatewayNoticeParentOff   = "parent-portal-disabled"
+	// GatewayNoticeTooLarge is recorded for a gateway answer of 413, which carries no header.
+	GatewayNoticeTooLarge = "too-large"
 )
 
 // GatewayNotice remembers a notice the gateway gave while handling one page request. Gateway calls can
@@ -37,6 +39,9 @@ func WithGatewayNotice(ctx context.Context) (context.Context, *GatewayNotice) {
 
 func recordGatewayNotice(ctx context.Context, resp *http.Response) {
 	kind := resp.Header.Get(GatewayNoticeHeader)
+	if kind == "" && resp.StatusCode == http.StatusRequestEntityTooLarge {
+		kind = GatewayNoticeTooLarge
+	}
 	if kind == "" {
 		return
 	}
