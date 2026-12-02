@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"context"
 	"github.com/gofiber/fiber/v2"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +186,54 @@ func TestGatewayTransport_SendsItsOwnCopyOfTheClientIP(t *testing.T) {
 	}
 	if got := (<-kept.kept).Get("X-Forwarded-For"); got != "203.0.113.7" {
 		t.Errorf("the first call's address became %q", got)
+	}
+}
+
+// The gateway refuses a body without a type, so every request that is built with a body states one.
+func TestGatewayRequests_StateTheTypeOfTheirBody(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		source, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), name, source, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, declared := range parsed.Decls {
+			function, ok := declared.(*ast.FuncDecl)
+			if !ok || function.Body == nil {
+				continue
+			}
+			ast.Inspect(function.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				selector, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok || !strings.HasPrefix(selector.Sel.Name, "NewRequest") {
+					return true
+				}
+				if body, isName := call.Args[len(call.Args)-1].(*ast.Ident); isName && body.Name == "nil" {
+					return true
+				}
+				checked++
+				if text := string(source[function.Pos()-parsed.FileStart : function.End()-parsed.FileStart]); !strings.Contains(text, `"Content-Type"`) {
+					t.Errorf("%s: %s sends a body without a type", name, function.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	if checked < 10 {
+		t.Errorf("only %d requests were checked", checked)
 	}
 }

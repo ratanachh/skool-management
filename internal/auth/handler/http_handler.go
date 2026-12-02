@@ -553,6 +553,7 @@ func hasJSONBody(c *fiber.Ctx) bool {
 // @Success      202 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      415 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -588,6 +589,7 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      415 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
