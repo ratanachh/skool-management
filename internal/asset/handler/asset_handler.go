@@ -64,9 +64,14 @@ var assetStaffRoles = map[rbac.Role]bool{
 	rbac.RoleTeacher:     true,
 }
 
+// IsStaffRole reports whether a verified role may use the protected asset routes.
+func IsStaffRole(role rbac.Role) bool {
+	return assetStaffRoles[role]
+}
+
 // requireStaffRole refuses every caller whose verified role is not a staff role (C-09).
 func requireStaffRole(c *fiber.Ctx) error {
-	if !assetStaffRoles[middleware.UserRole(c)] {
+	if !IsStaffRole(middleware.UserRole(c)) {
 		return response.FromError(c, fiber.StatusForbidden, errAssetForbidden)
 	}
 	return c.Next()
@@ -262,8 +267,8 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 }
 
 // UploadSmallAsset godoc
-// @Summary      Upload small asset (< 32 MB)
-// @Description  Uploads an asset directly via multipart/form-data through the API Gateway
+// @Summary      Upload small asset (request body up to 10 MB)
+// @Description  Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL
 // @Tags         Assets (Upload)
 // @Accept       multipart/form-data
 // @Produce      json
@@ -276,6 +281,7 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      413 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /assets/upload [post]
 func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
@@ -292,7 +298,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Missing file in multipart form")
 	}
 
-	// Dynamic limit from config/env (default 32 MB)
+	// Dynamic limit from config/env (default and ceiling 10 MB)
 	limit := h.svc.MaxSmallUploadSize()
 	if fileHeader.Size > limit {
 		return response.Error(c, fiber.StatusBadRequest, fmt.Sprintf("File size (%d bytes) exceeds maximum small upload limit (%d bytes); use presigned upload", fileHeader.Size, limit))
@@ -340,7 +346,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 
 // PresignUpload godoc
 // @Summary      Generate pre-signed upload PUT URL
-// @Description  Generates a direct-to-MinIO pre-signed PUT URL for large files (> 32 MB)
+// @Description  Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB)
 // @Tags         Assets (Upload)
 // @Accept       json
 // @Produce      json

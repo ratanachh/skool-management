@@ -1,6 +1,9 @@
 package serviceapp_test
 
 import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"embed"
 	"fmt"
@@ -8,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"reflect"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -307,7 +312,7 @@ func TestNewServer_RequestStringsOutliveTheirRequest(t *testing.T) {
 	app := rt.NewServer(fiber.Config{DisableStartupMessage: true})
 	kept := make(chan []string, 8)
 	app.Post("/kept/:param", func(c *fiber.Ctx) error {
-		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.FormValue("form"), c.Hostname(), c.Path(), string(c.Body())}
+		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.Hostname(), c.Path(), string(c.Body())}
 		return nil
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -320,9 +325,9 @@ func TestNewServer_RequestStringsOutliveTheirRequest(t *testing.T) {
 	defer client.CloseIdleConnections()
 	var first []string
 	for _, value := range []string{"alpha", "bravo", "gamma", "delta"} {
-		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/kept/"+value+"?query="+value, strings.NewReader("form="+value))
+		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/kept/"+value+"?query="+value, strings.NewReader(`"`+value+`"`))
 		req.Host = value + ".example.com"
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Value", value)
 		req.Header.Set("Cookie", "cookie="+value)
 		resp, err := client.Do(req)
@@ -336,8 +341,169 @@ func TestNewServer_RequestStringsOutliveTheirRequest(t *testing.T) {
 			first = got
 		}
 	}
-	want := []string{"alpha", "alpha", "alpha", "alpha", "alpha", "alpha.example.com", "/kept/alpha", "form=alpha"}
+	want := []string{"alpha", "alpha", "alpha", "alpha", "alpha.example.com", "/kept/alpha", `"alpha"`}
 	if strings.Join(first, "|") != strings.Join(want, "|") {
 		t.Errorf("later requests changed what the first one read: %q, want %q", first, want)
+	}
+}
+
+// startBareServer runs a service's HTTP server without its database, with an echoing route.
+func startBareServer(t *testing.T, fiberConfig fiber.Config) (*fiber.App, string) {
+	t.Helper()
+	rt := &serviceapp.Runtime{Config: &config.Config{}, DB: &database.DB{}}
+	fiberConfig.DisableStartupMessage = true
+	app := rt.NewServer(fiberConfig)
+	app.Post("/size", func(c *fiber.Ctx) error { return c.SendString(fmt.Sprint(len(c.Body()), len(c.FormValue("a")))) })
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	t.Cleanup(func() { _ = app.ShutdownWithTimeout(time.Second) })
+	return app, ln.Addr().String()
+}
+
+// rawRequest writes a request as given and returns the first answer's status.
+func rawRequest(t *testing.T, addr string, head string, body []byte) int {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	_, _ = io.WriteString(conn, strings.ReplaceAll(head, "\n", "\r\n")+"\r\n\r\n")
+	written := make(chan struct{})
+	go func() { defer close(written); _, _ = conn.Write(body) }()
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	_ = conn.Close()
+	<-written
+	return resp.StatusCode
+}
+
+// No service can set its own larger limits.
+func TestNewServer_LimitsAreTheSameForEveryService(t *testing.T) {
+	for _, given := range []fiber.Config{{}, {BodyLimit: 50 << 20, Concurrency: 100000, StreamRequestBody: true}} {
+		app, addr := startBareServer(t, given)
+		got, server := app.Config(), app.Server()
+		if got.BodyLimit != 1<<20 || server.MaxRequestBodySize != 1<<20 {
+			t.Errorf("body limit = %d, server %d, want 1 MB", got.BodyLimit, server.MaxRequestBodySize)
+		}
+		if got.Concurrency != 1024 || server.Concurrency != 1024 {
+			t.Errorf("concurrency = %d, server %d, want 1024", got.Concurrency, server.Concurrency)
+		}
+		if got.StreamRequestBody || server.StreamRequestBody {
+			t.Error("bodies are streamed, so a body over the limit is not refused")
+		}
+		if !got.DisablePreParseMultipartForm || !server.DisablePreParseMultipartForm || got.ReadBufferSize != 4096 || server.ReadBufferSize != 4096 {
+			t.Errorf("multipart parsed early: %v, read buffer %d", !got.DisablePreParseMultipartForm, got.ReadBufferSize)
+		}
+		for size, want := range map[int]int{1 << 20: http.StatusOK, 1<<20 + 1: http.StatusRequestEntityTooLarge} {
+			if status := rawRequest(t, addr, fmt.Sprintf("POST /size HTTP/1.1\nHost: a\nContent-Type: application/json\nContent-Length: %d", size), make([]byte, size)); status != want {
+				t.Errorf("a body of %d bytes: %d, want %d", size, status, want)
+			}
+			chunked := append(fmt.Appendf(nil, "%x\r\n", size), append(make([]byte, size), "\r\n0\r\n\r\n"...)...)
+			if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: application/json\nTransfer-Encoding: chunked", chunked); status != want {
+				t.Errorf("a chunked body of %d bytes: %d, want %d", size, status, want)
+			}
+		}
+	}
+}
+
+// An encoded body is refused before it is unpacked.
+func TestNewServer_EncodedBodiesAreRefusedUnread(t *testing.T) {
+	_, addr := startBareServer(t, fiber.Config{})
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	_, _ = zw.Write(make([]byte, 16<<20))
+	_ = zw.Close()
+	for _, encoding := range []string{"gzip", "deflate", "br", "identity\nContent-Encoding: gzip", "gzip\nContent-Encoding: identity", "\nContent-Encoding: gzip", "identity, gzip"} {
+		for _, contentType := range []string{"application/json", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"} {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			body := append(fmt.Appendf(nil, "%x\r\n", packed.Len()), append(packed.Bytes(), "\r\n0\r\n\r\n"...)...)
+			status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: "+contentType+"\nContent-Encoding: "+encoding+"\nTransfer-Encoding: chunked", body)
+			runtime.ReadMemStats(&after)
+			if used := after.TotalAlloc - before.TotalAlloc; status != http.StatusUnsupportedMediaType || used > 4<<20 {
+				t.Errorf("%q %s: %d, %d bytes allocated", encoding, contentType, status, used)
+			}
+		}
+	}
+	if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: application/json\nContent-Encoding: identity\nContent-Length: 2", []byte("hi")); status != http.StatusOK {
+		t.Errorf("identity: %d", status)
+	}
+}
+
+func TestNewServer_RefusesConnectionsOverTheLimitAndRecovers(t *testing.T) {
+	app, addr := startBareServer(t, fiber.Config{})
+	var open []net.Conn
+	defer func() {
+		for _, conn := range open {
+			_ = conn.Close()
+		}
+	}()
+	for range 1024 {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Skipf("this machine does not allow 1024 connections: %v", err)
+		}
+		open = append(open, conn)
+	}
+	until := func(what string, cond func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting until %s", what)
+			}
+		}
+	}
+	until("every connection is served", func() bool { return app.Server().GetOpenConnectionsCount() >= 1024 })
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	ask := func() bool {
+		resp, err := client.Post("http://"+addr+"/size", "application/json", strings.NewReader("hi"))
+		if err != nil {
+			return false
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}
+	if ask() {
+		t.Error("a connection over the limit was served")
+	}
+	for _, conn := range open[:10] {
+		_ = conn.Close()
+	}
+	until("a free connection is served", ask)
+}
+
+// Only JSON reaches a service's routes, and not too many values of it. The checks come first.
+func TestNewServer_OnlyJSONReachesARoute(t *testing.T) {
+	app, addr := startBareServer(t, fiber.Config{})
+	var names []string
+	for _, h := range app.Stack()[0][0].Handlers {
+		name := runtime.FuncForPC(reflect.ValueOf(h).Pointer()).Name()
+		names = append(names, name[strings.LastIndex(name, "/")+1:])
+	}
+	for i, want := range []string{"New.func", "RefuseContentEncoding", "requireJSON", "logger"} {
+		if i >= len(names) || !strings.Contains(names[i], want) {
+			t.Fatalf("middleware = %v: %s is not number %d", names, want, i+1)
+		}
+	}
+	for _, contentType := range []string{"", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", "application/xml", "text/plain", "application/problem+json"} {
+		if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: "+contentType+"\nContent-Length: 2", []byte("a&")); status != http.StatusUnsupportedMediaType {
+			t.Errorf("%q: %d, want 415", contentType, status)
+		}
+	}
+	for n, want := range map[int]int{20000: http.StatusOK, 20001: http.StatusRequestEntityTooLarge} {
+		if status := rawRequest(t, addr, fmt.Sprintf("POST /size HTTP/1.1\nHost: a\nContent-Type: application/json\nContent-Length: %d", n), bytes.Repeat([]byte(","), n)); status != want {
+			t.Errorf("%d values: %d, want %d", n, status, want)
+		}
+	}
+	// A malformed form is refused by its type, so nothing has tried to read it.
+	if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: multipart/form-data; boundary=x\nContent-Length: 5", []byte("wrong")); status != http.StatusUnsupportedMediaType {
+		t.Errorf("a malformed form: %d, want 415", status)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -169,3 +170,82 @@ func TestRequireRole_UnauthorizedReturnsNotFound(t *testing.T) {
 	})
 }
 
+// fetcherFunc is a refresher that also asks the gateway for the profile.
+type fetcherFunc struct {
+	refresherOnly
+	fetch func() (*domain.UserAccount, error)
+}
+
+func (f fetcherFunc) FetchProfile(context.Context, string) (*domain.UserAccount, error) {
+	return f.fetch()
+}
+
+type gatewayStatus int
+
+func (s gatewayStatus) Error() string   { return "gateway answered" }
+func (s gatewayStatus) StatusCode() int { return int(s) }
+
+// A large form is read only for a session the gateway accepted, before anything in its group runs.
+func TestRequireAuth_LargeFormsNeedAnAcceptedSession(t *testing.T) {
+	answer := func(profile *domain.UserAccount, err error) middleware.TokenRefresher {
+		return fetcherFunc{fetch: func() (*domain.UserAccount, error) { return profile, err }}
+	}
+	refreshers := map[string][]middleware.TokenRefresher{
+		"accepted":               {answer(&domain.UserAccount{}, nil)},
+		"403":                    {answer(nil, gatewayStatus(403))},
+		"413":                    {answer(nil, gatewayStatus(413))},
+		"431":                    {answer(nil, gatewayStatus(431))},
+		"500":                    {answer(nil, gatewayStatus(500))},
+		"503":                    {answer(nil, gatewayStatus(503))},
+		"timeout":                {answer(nil, context.DeadlineExceeded)},
+		"no profile":             {answer(nil, nil)},
+		"a profile and an error": {answer(&domain.UserAccount{}, errors.New("fault"))},
+		"does not ask":           {refresherOnly{}},
+		"no refresher":           nil,
+		"nil refresher":          {nil},
+	}
+	const form = "application/x-www-form-urlencoded"
+	for name, refresher := range refreshers {
+		reached, inGroup := false, false
+		app := fiber.New(fiber.Config{DisablePreParseMultipartForm: true})
+		app.Post("/*", middleware.RequireAuth(refresher...), func(c *fiber.Ctx) error { inGroup = true; return c.Next() }, func(c *fiber.Ctx) error { reached = true; return nil })
+		for _, tt := range []struct {
+			what        string
+			contentType string
+			body        string
+			large       bool
+		}{
+			{"no body", form, "", false},
+			{"8 KB", form, strings.Repeat("text="+strings.Repeat("a", 251)+"&", 31) + "text=" + strings.Repeat("a", 220), false},
+			{"over 8 KB", form, strings.Repeat("text="+strings.Repeat("a", 251)+"&", 31) + "text=" + strings.Repeat("a", 221), true},
+			{"longest field", form, "text=" + strings.Repeat("a", 320), false},
+			{"a longer field", form, "text=" + strings.Repeat("a", 321), true},
+			{"a longer second field", form, "text=a&text=" + strings.Repeat("a", 321), true},
+			{"a longer password", form, "password=" + strings.Repeat("a", 1025), true},
+			{"a longer name", form, strings.Repeat("a", 65), true},
+			{"a longer field in the query", form, "?text=" + strings.Repeat("a", 321), true},
+			{"many pairs in the query", form, "?" + strings.Repeat("&", 100), true},
+			{"100 fields", form, strings.Repeat("a&", 99) + "a", false},
+			{"101 fields", form, strings.Repeat("a&", 100) + "a", true},
+			{"multipart", "multipart/form-data; boundary=x", "--x--", true},
+			{"multipart, case", "Multipart/Form-Data; boundary=x", "--x--", true},
+		} {
+			reached, inGroup = false, false
+			body, query := tt.body, ""
+			if strings.HasPrefix(body, "?") {
+				body, query = "", body
+			}
+			req := httptest.NewRequest(http.MethodPost, "/admin/x"+query, strings.NewReader(body))
+			req.Header.Set("Content-Type", tt.contentType)
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: tokenOf("SCHOOL_ADMIN")})
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := !tt.large || name == "accepted"
+			if reached != want || inGroup != want || (resp.StatusCode == http.StatusRequestEntityTooLarge) == want {
+				t.Errorf("%s, %s: %d, reached %v, in the group %v, want %v", name, tt.what, resp.StatusCode, reached, inGroup, want)
+			}
+		}
+	}
+}

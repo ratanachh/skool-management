@@ -41,7 +41,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	router.Get("/", authMw, h.GetDashboard)
 
 	// Admin Subpages
-	h.setupAdminRoutes(router.Group("/admin", authMw, middleware.RequireRole("admin", "school_admin")))
+	h.setupAdminRoutes(router.Group("/admin", authMw, middleware.RequireRole(middleware.SchoolAdminRoles...)))
 
 	// Teacher Subpages
 	teacherGroup := router.Group("/teacher", authMw, middleware.RequireRole("teacher"))

@@ -587,6 +587,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -630,6 +634,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -671,6 +679,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "401":
           description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":

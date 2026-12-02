@@ -55,6 +55,8 @@ func (g *fakeSchoolGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(out + `}`))
 	}
 	switch key {
+	case "GET /api/v1/auth/me":
+		data(`{"id":"u"}`)
 	case "GET /api/v1/tenants/me", "PATCH /api/v1/tenants/me":
 		data(`{"id":"t-1","name":"Riverside Academy","subdomain":"riverside","email":"office@riverside.edu","status":"ACTIVE","plan_id":"growth",
 			"quota":{"max_students":500,"max_teachers":40,"max_storage_mb":1000},

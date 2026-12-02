@@ -603,5 +603,8 @@
 	"superadmin.subscriptions.planChanged": "Subscription plan updated",
 	"superadmin.subscriptions.cancelled": "Subscription cancelled",
 	"common.loading": "Loading...",
-	"common.retry": "Retry"
+	"common.retry": "Retry",
+	"request.tooLarge": "This is too large to send or has too many fields, so nothing was saved. Make it shorter or use a smaller file. If it is not long, open this site in another tab, wait a moment, then try again here.",
+	"request.compressed": "Compressed requests are not supported.",
+	"request.unsupported": "This kind of request is not supported."
 }
