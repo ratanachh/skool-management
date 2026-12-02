@@ -19,12 +19,16 @@ import (
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/health"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
+
+// maxConnections is how many connections the gateway serves at once. Over it, one is answered 503.
+const maxConnections = 2048
 
 // GatewayServer wires the gateway's services and handlers into a Fiber application. All routing,
 // authentication, documentation, and tenant-lookup logic lives in the service and handler packages.
@@ -68,9 +72,8 @@ func NewGatewayServer(cfg *config.Config) *GatewayServer {
 }
 
 func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) *GatewayServer {
-	bodyLimit := int(cfg.Storage.MaxSmallUploadSize)
-	if bodyLimit <= 0 {
-		bodyLimit = 32 * 1024 * 1024
+	if cfg.Storage.MaxSmallUploadSize > config.MaxDirectUploadSize {
+		logger.Warn("storage.max_small_upload_size is above the largest allowed value and was lowered to it")
 	}
 
 	fiberConfig := fiber.Config{
@@ -78,7 +81,15 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		ServerHeader: "Skool-Gateway/1.0",
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
-		BodyLimit:    bodyLimit,
+		// What no token unlocks, so a missing body-limit hook (set below) refuses rather than allows.
+		BodyLimit: handler.UnverifiedBodyLimit,
+		// Open connections, idle ones included.
+		Concurrency: maxConnections,
+		// Must stay off: with it on, fasthttp hands out a larger body as a stream instead of refusing it.
+		StreamRequestBody: false,
+		// A multipart body would otherwise be parsed before the first handler could refuse it.
+		DisablePreParseMultipartForm: true,
+		ErrorHandler:                 handler.ErrorHandler,
 		// Strings read from a request stay valid after it, also if one is kept by mistake.
 		Immutable: true,
 	}
@@ -137,13 +148,15 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	}
 
 	tokens := newTokenValidator(cfg)
+	auth := service.NewAuthService(tokens)
+	app.Server().HeaderReceived = handler.NewBodyLimit(auth, cfg.Storage.MaxSmallUploadSize)
 	return &GatewayServer{
 		web:          cfg.Web,
 		app:          app,
 		routing:      routing,
 		resilience:   resilience,
 		docs:         service.NewDocsService(),
-		auth:         service.NewAuthService(tokens),
+		auth:         auth,
 		tokens:       tokens,
 		tenantLookup: tenantLookup,
 		tenantIDs:    resolver,
@@ -197,6 +210,8 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(recover.New())
 	// Every request gets an X-Request-ID before auth, which the proxy forwards downstream (C-08).
 	s.app.Use(handler.NewRequestIDMiddleware())
+	s.app.Use(middleware.RefuseContentEncoding)
+	s.app.Use(middleware.RequireGatewayJSON(handler.IsAssetUpload))
 	s.app.Use(fiberLogger.New(fiberLogger.Config{
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))

@@ -75,6 +75,8 @@ func (g *fakeExamGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	switch {
+	case key == "GET /api/v1/auth/me":
+		send(http.StatusOK, domain.UserAccount{ID: "u"})
 	case key == "GET /api/v1/tenants/me":
 		send(http.StatusOK, domain.SchoolTenant{ID: "t-1", Name: "Riverside Academy", Regional: domain.TenantRegional{Currency: "USD", DefaultLanguage: "en"}})
 	case key == "GET /api/v1/academic/years":

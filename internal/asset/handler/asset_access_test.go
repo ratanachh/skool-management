@@ -15,6 +15,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/asset/handler"
 	"github.com/ratanachh/skool-management/internal/asset/service"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -299,6 +300,14 @@ func TestProtectedAssetRoutes_TenantIsolation(t *testing.T) {
 					t.Errorf("body = %s, want Forbidden message", body)
 				}
 			})
+		}
+	}
+}
+
+func TestIsStaffRole(t *testing.T) {
+	for role, want := range map[rbac.Role]bool{rbac.RoleSuperAdmin: true, rbac.RoleSchoolAdmin: true, rbac.RoleTeacher: true, rbac.RoleStudent: false, rbac.RoleParent: false, "": false, "teacher": false} {
+		if handler.IsStaffRole(role) != want {
+			t.Errorf("IsStaffRole(%q) = %v", role, !want)
 		}
 	}
 }

@@ -15,7 +15,7 @@ import (
 
 // @title           Skool Management API
 // @version         1.0.0
-// @description     Microservices API Gateway for Web & Mobile Clients.
+// @description     Microservices API Gateway for Web & Mobile Clients. Any route can answer 413 when the request body is too large for its caller or route or has too many values, and 415 when the body is not application/json (multipart/form-data for the asset upload) or is compressed (any Content-Encoding other than identity).
 // @termsOfService  https://skoolsaas.com/terms
 
 // @contact.name    Skool Platform Support

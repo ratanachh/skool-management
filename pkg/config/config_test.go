@@ -534,3 +534,31 @@ func TestLoadConfig_GatewayStorageKeyWinsOverTheRootPair(t *testing.T) {
 		t.Errorf("gateway storage key = %q, %q, want the limited pair", cfg.Storage.AccessKey, cfg.Storage.SecretKey)
 	}
 }
+
+func TestLoadConfig_DirectUploadSettingDefaultsToTheCeiling(t *testing.T) {
+	isolateGatewayEnv(t)
+	for _, key := range []string{"STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Storage.MaxSmallUploadSize != 10<<20 {
+		t.Errorf("default = %d, want 10 MB", cfg.Storage.MaxSmallUploadSize)
+	}
+	if cfg.Storage.MaxLargeUploadSize != 5<<30 {
+		t.Errorf("pre-signed uploads: %d, want 5 GB as before", cfg.Storage.MaxLargeUploadSize)
+	}
+}
+
+func TestDirectUploadLimit(t *testing.T) {
+	for configured, want := range map[int64]int64{32 << 20: 10 << 20, 10<<20 + 1: 10 << 20, 10 << 20: 10 << 20, 1: 1, 0: 10 << 20, -1: 10 << 20} {
+		if got := config.DirectUploadLimit(configured); got != want {
+			t.Errorf("DirectUploadLimit(%d) = %d, want %d", configured, got, want)
+		}
+	}
+}

@@ -31,6 +31,12 @@ import (
 const (
 	setupTimeout    = 10 * time.Second
 	shutdownTimeout = 10 * time.Second
+
+	// bodyLimit is the largest request body a service reads. No service takes a file: uploads are
+	// handled by the API gateway or go straight to storage.
+	bodyLimit = 1 << 20
+	// maxConnections is how many connections a service serves at once.
+	maxConnections = 1024
 )
 
 // Stream is a JetStream stream the service publishes to.
@@ -137,8 +143,17 @@ func (r *Runtime) NewServer(fiberConfig fiber.Config) *fiber.App {
 	cfg := r.Config
 	// Strings read from a request stay valid after it, also if one is kept by mistake.
 	fiberConfig.Immutable = true
+	// The same for every service, whatever its own config says.
+	fiberConfig.BodyLimit = bodyLimit
+	fiberConfig.Concurrency = maxConnections
+	// Must stay off: with it on, fasthttp hands out a larger body as a stream instead of refusing it.
+	fiberConfig.StreamRequestBody = false
+	// A multipart body would otherwise be parsed before the first handler could refuse it.
+	fiberConfig.DisablePreParseMultipartForm = true
 	server := fiber.New(fiberConfig)
 	server.Use(recover.New())
+	server.Use(middleware.RefuseContentEncoding)
+	server.Use(middleware.RequireJSON(nil))
 	server.Use(fiberLogger.New())
 	server.Use(middleware.UserIdentityMiddleware(
 		zitadel.NewTokenVerifier(cfg.Zitadel.URL, cfg.Zitadel.Issuer, cfg.Zitadel.ProjectID, cfg.Zitadel.HostHeader),

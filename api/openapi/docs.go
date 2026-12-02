@@ -3123,7 +3123,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Uploads an asset directly via multipart/form-data through the API Gateway",
+                "description": "Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -3133,7 +3133,7 @@ const docTemplate = `{
                 "tags": [
                     "Assets (Upload)"
                 ],
-                "summary": "Upload small asset (\u003c 32 MB)",
+                "summary": "Upload small asset (request body up to 10 MB)",
                 "parameters": [
                     {
                         "type": "file",
@@ -3194,6 +3194,12 @@ const docTemplate = `{
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3505,7 +3511,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates a direct-to-MinIO pre-signed PUT URL for large files (\u003e 32 MB)",
+                "description": "Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB)",
                 "consumes": [
                     "application/json"
                 ],
@@ -20458,7 +20464,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api/v1",
 	Schemes:          []string{"http", "https"},
 	Title:            "Skool Management API",
-	Description:      "Microservices API Gateway for Web & Mobile Clients.",
+	Description:      "Microservices API Gateway for Web & Mobile Clients. Any route can answer 413 when the request body is too large for its caller or route or has too many values, and 415 when the body is not application/json (multipart/form-data for the asset upload) or is compressed (any Content-Encoding other than identity).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",
