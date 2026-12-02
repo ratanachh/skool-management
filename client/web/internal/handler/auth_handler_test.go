@@ -1558,3 +1558,22 @@ func TestPostLogin_SendsItsOwnCopyOfTheSchool(t *testing.T) {
 		t.Errorf("the first sign-in's school became %q", got)
 	}
 }
+
+func TestPostRefresh_LimitedKeepsTheSession(t *testing.T) {
+	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer gatewayServer.Close()
+	app := fiber.New()
+	cfg := newTestConfig(gatewayServer.URL)
+	handler.NewAuthHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+	req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "refresh"})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusUnauthorized || len(resp.Cookies()) != 0 {
+		t.Errorf("%d, cookies %v, want 401 and no cookie changed", resp.StatusCode, resp.Cookies())
+	}
+}

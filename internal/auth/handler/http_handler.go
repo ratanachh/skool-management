@@ -104,6 +104,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
