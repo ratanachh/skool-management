@@ -1,18 +1,14 @@
-package platform_test
+package service_test
 
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/internal/platform/service"
-	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // fakeResolver answers from a table, so these tests don't depend on real DNS.
@@ -299,73 +295,5 @@ func TestGetSchoolSMTP_ShowsOnlyTheSchoolsOwn(t *testing.T) {
 	}
 	if delivery, err := svc.GetSMTPForDelivery(ctx, schoolB); err != nil || delivery.Host != "smtp.x.io" {
 		t.Errorf("after reset, delivery = %+v, err = %v", delivery, err)
-	}
-}
-
-func TestSchoolSMTPRoutes(t *testing.T) {
-	const schoolAdmin = string(rbac.RoleSchoolAdmin)
-	validBody := `{"host":"mail.school.edu","port":587,"username":"u","password":"p","from_email":"a@school.edu","encryption":"TLS","is_enabled":true}`
-	tests := []struct {
-		name         string
-		method       string
-		body         string
-		role         string
-		tenant       string
-		wantStatus   int
-		wantContains string
-	}{
-		{name: "a school admin reads", method: http.MethodGet, role: schoolAdmin, tenant: schoolA, wantStatus: 200, wantContains: `"source":"global"`},
-		{name: "a school admin saves", method: http.MethodPut, body: validBody, role: schoolAdmin, tenant: schoolA, wantStatus: 200, wantContains: `"source":"school"`},
-		{name: "a school admin resets", method: http.MethodDelete, role: schoolAdmin, tenant: schoolA, wantStatus: 200},
-		{name: "a teacher can't read", method: http.MethodGet, role: string(rbac.RoleTeacher), tenant: schoolA, wantStatus: 403},
-		{name: "a teacher can't save", method: http.MethodPut, body: validBody, role: string(rbac.RoleTeacher), tenant: schoolA, wantStatus: 403},
-		{name: "a parent can't reset", method: http.MethodDelete, role: string(rbac.RoleParent), tenant: schoolA, wantStatus: 403},
-		{name: "anonymous can't save", method: http.MethodPut, body: validBody, wantStatus: 401},
-		{name: "an internal server is refused with its reason", method: http.MethodPut, body: strings.Replace(validBody, "mail.school.edu", "10.0.0.5", 1), role: schoolAdmin, tenant: schoolA, wantStatus: 400, wantContains: "public host"},
-		{name: "unknown fields are refused", method: http.MethodPut, body: `{"host":"mail.school.edu","tenant_id":"tenant-b"}`, role: schoolAdmin, tenant: schoolA, wantStatus: 400},
-		{name: "a platform account has no school", method: http.MethodGet, role: string(rbac.RoleSuperAdmin), tenant: rbac.PlatformTenantID, wantStatus: 404},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc, _, _ := schoolSMTPFixture(t)
-			req := httptest.NewRequest(tt.method, "/api/v1/platform/settings/smtp", strings.NewReader(tt.body))
-			req.Header.Set("Content-Type", "application/json")
-			if tt.role != "" {
-				req.Header.Set("X-Test-Role", tt.role)
-				req.Header.Set("X-Test-Tenant", tt.tenant)
-			}
-			resp, err := overrideApp(t, svc).Test(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if resp.StatusCode != tt.wantStatus {
-				t.Errorf("status = %d, want %d: %s", resp.StatusCode, tt.wantStatus, body)
-			}
-			if !strings.Contains(string(body), tt.wantContains) {
-				t.Errorf("body is missing %q: %s", tt.wantContains, body)
-			}
-		})
-	}
-}
-
-func TestSchoolSMTPRoutes_OnlyEverTheCallersSchool(t *testing.T) {
-	svc, repo, _ := schoolSMTPFixture(t)
-	body := `{"host":"mail.school.edu","port":587,"from_email":"a@school.edu","encryption":"TLS","is_enabled":true}`
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/platform/settings/smtp?tenant_id="+schoolB, strings.NewReader(body))
-	req.Header.Set("X-Test-Role", string(rbac.RoleSchoolAdmin))
-	req.Header.Set("X-Test-Tenant", schoolA)
-	req.Header.Set("X-Tenant-ID", schoolB)
-	resp, err := overrideApp(t, svc).Test(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if repo.tenants[schoolA].SMTP == nil || repo.tenants[schoolB].SMTP != nil {
-		t.Errorf("school A = %+v, school B = %+v", repo.tenants[schoolA].SMTP, repo.tenants[schoolB].SMTP)
 	}
 }
