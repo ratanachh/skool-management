@@ -1,22 +1,59 @@
 package infrastructure
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 // SendFunc sends one request to Zitadel with token as its bearer token and returns the response's
-// status and body. It returns an error only when no response came back. cmd/bootstrap-service
-// supplies it, as the only place allowed to make raw HTTP calls (deployments/compose_hosts_test.go).
+// status and body. It returns an error only when no full response came back. NewHTTPSend is the
+// one used outside tests.
 type SendFunc func(ctx context.Context, method string, url string, token string, body []byte) (status int, respBody []byte, err error)
+
+// sendTimeout bounds one Zitadel call, body included, so a stalled connection cannot hold the
+// one-shot bootstrap until its overall deadline. Admin API calls answer in well under a second;
+// 30s leaves room for a Zitadel that is still warming up. The caller's ctx still applies.
+const sendTimeout = 30 * time.Second
+
+// NewHTTPSend returns the SendFunc that calls Zitadel over HTTP with a JSON body and token as
+// bearer token. A non-empty hostHeader replaces the request's Host, for a Zitadel reached by an
+// address other than its external domain. Any status is returned with its body; an error means
+// the call failed or the body could not be read.
+func NewHTTPSend(hostHeader string) SendFunc {
+	client := &http.Client{Timeout: sendTimeout}
+	return func(ctx context.Context, method string, url string, token string, body []byte) (int, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+		if err != nil {
+			return 0, nil, fmt.Errorf("failed to build request: %w", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
+		if hostHeader != "" {
+			req.Host = hostHeader
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			return 0, nil, fmt.Errorf("failed to send request: %w", err)
+		}
+		defer resp.Body.Close()
+		respBody, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return 0, nil, fmt.Errorf("failed to read response body: %w", err)
+		}
+		return resp.StatusCode, respBody, nil
+	}
+}
 
 // ZitadelAdmin sets up the Zitadel instance through its admin and management APIs.
 type ZitadelAdmin struct {

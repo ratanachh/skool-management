@@ -5,11 +5,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"io"
 	"log"
-	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -47,7 +44,7 @@ func main() {
 	deps := service.Deps{
 		Tokens:        zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader),
 		ServiceUserID: func() (string, error) { return zitadelClient.MachineKeyUserID(machineKeyPath) },
-		Zitadel:       infrastructure.NewZitadelAdmin(baseURL, sendToZitadel(hostHeader)),
+		Zitadel:       infrastructure.NewZitadelAdmin(baseURL, infrastructure.NewHTTPSend(hostHeader)),
 		Users: func(projectID string) domain.UserEnsurer {
 			tokens := zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader)
 			return zitadelClient.NewClient(baseURL, "", projectID, "", "", tokens, hostHeader)
@@ -57,29 +54,6 @@ func main() {
 	}
 	if err := service.Run(ctx, cfg, deps); err != nil {
 		log.Fatalf("bootstrap-service: %v", err)
-	}
-}
-
-// sendToZitadel makes the HTTP calls of infrastructure.ZitadelAdmin. It lives here because
-// deployments/compose_hosts_test.go allows raw HTTP clients only in this file.
-func sendToZitadel(hostHeader string) infrastructure.SendFunc {
-	return func(ctx context.Context, method string, url string, token string, body []byte) (int, []byte, error) {
-		req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
-		if err != nil {
-			return 0, nil, err
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+token)
-		if hostHeader != "" {
-			req.Host = hostHeader
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return 0, nil, err
-		}
-		defer resp.Body.Close()
-		respBody, _ := io.ReadAll(resp.Body)
-		return resp.StatusCode, respBody, nil
 	}
 }
 
