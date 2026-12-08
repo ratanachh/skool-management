@@ -194,4 +194,3 @@ func RequireRole(allowedRoles ...string) fiber.Handler {
 		return errorPages.NotFound(lang, schoolName).Render(c.UserContext(), c.Response().BodyWriter())
 	}
 }
-

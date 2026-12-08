@@ -631,5 +631,3 @@ func (h *MockHandler) handleGetPlatformActivities(w http.ResponseWriter, r *http
 		},
 	})
 }
-
-

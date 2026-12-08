@@ -52,6 +52,10 @@ jobs:
           cache-dependency-path: client/web/go.sum
       - name: Build
         run: go build ./...
+      - name: gofmt (generated *_templ.go excluded)
+        run: |
+          out="$(find . -name node_modules -prune -o -name '*.go' ! -name '*_templ.go' -print | xargs gofmt -l)"
+          if [ -n "$out" ]; then echo "gofmt needed in client/web (run gofmt -w on these):"; echo "$out"; exit 1; fi
       - name: Lint with the root rules
         # Same golangci-lint version as the root `make lint` job, read from the Makefile so the two never drift.
         run: |

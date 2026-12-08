@@ -93,4 +93,3 @@ func (c *GatewayClient) FetchSchoolName(ctx context.Context, subdomain string) s
 
 	return session.FormatSchoolName(clean)
 }
-

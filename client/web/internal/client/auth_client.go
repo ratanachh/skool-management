@@ -57,4 +57,3 @@ func (c *GatewayClient) RefreshToken(ctx context.Context, refreshToken string) (
 
 	return &authResp, nil
 }
-
