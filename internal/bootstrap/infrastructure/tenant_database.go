@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
+	platform "github.com/ratanachh/skool-management/internal/platform/defaults"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"

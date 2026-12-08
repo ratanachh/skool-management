@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
+	platform "github.com/ratanachh/skool-management/internal/platform/defaults"
 	"github.com/ratanachh/skool-management/internal/platform/domain"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/logger"
