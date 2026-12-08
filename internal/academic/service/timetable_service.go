@@ -1,0 +1,320 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/pkg/apperr"
+)
+
+// -------------------------------------------------------------
+// Timetable Periods (Bell Schedule)
+// -------------------------------------------------------------
+
+type CreatePeriodDTO struct {
+	Name         string            `json:"name"`
+	PeriodNumber int               `json:"period_number"`
+	StartTime    string            `json:"start_time"`
+	EndTime      string            `json:"end_time"`
+	Type         domain.PeriodType `json:"type"`
+	DayOfWeek    domain.DayOfWeek  `json:"day_of_week"`
+}
+
+type UpdatePeriodDTO struct {
+	Name         string            `json:"name"`
+	PeriodNumber int               `json:"period_number"`
+	StartTime    string            `json:"start_time"`
+	EndTime      string            `json:"end_time"`
+	Type         domain.PeriodType `json:"type"`
+	DayOfWeek    domain.DayOfWeek  `json:"day_of_week"`
+}
+
+type AssignSlotDTO struct {
+	AcademicYearID string           `json:"academic_year_id"`
+	AcademicTermID string           `json:"academic_term_id,omitempty"`
+	ClassID        string           `json:"class_id"`
+	SectionID      string           `json:"section_id,omitempty"`
+	SubjectID      string           `json:"subject_id"`
+	TeacherID      string           `json:"teacher_id,omitempty"`
+	PeriodID       string           `json:"period_id"`
+	DayOfWeek      domain.DayOfWeek `json:"day_of_week"`
+	RoomNumber     string           `json:"room_number,omitempty"`
+}
+
+func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, dto CreatePeriodDTO) (*domain.TimetablePeriod, error) {
+	if dto.Type == "" {
+		dto.Type = domain.PeriodTypeLesson
+	}
+	if dto.DayOfWeek == "" {
+		dto.DayOfWeek = domain.DayAll
+	}
+
+	period := &domain.TimetablePeriod{
+		ID:           uuid.New().String(),
+		SchoolID:     schoolID,
+		Name:         dto.Name,
+		PeriodNumber: dto.PeriodNumber,
+		StartTime:    dto.StartTime,
+		EndTime:      dto.EndTime,
+		Type:         dto.Type,
+		DayOfWeek:    dto.DayOfWeek,
+		CreatedAt:    time.Now(),
+		UpdatedAt:    time.Now(),
+	}
+
+	if err := period.Validate(); err != nil {
+		return nil, err
+	}
+
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.CreatePeriod(ctx, period); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventPeriodCreated, schoolID, domain.PeriodChangedPayload{
+			PeriodID: period.ID, SchoolID: schoolID, Name: period.Name,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return period, nil
+}
+
+func (s *AcademicService) GetPeriod(ctx context.Context, schoolID string, id string) (*domain.TimetablePeriod, error) {
+	return s.repo.GetPeriod(ctx, schoolID, id)
+}
+
+func (s *AcademicService) ListPeriods(ctx context.Context, schoolID string, dayOfWeek string) ([]*domain.TimetablePeriod, error) {
+	return s.repo.ListPeriods(ctx, schoolID, dayOfWeek)
+}
+
+func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id string, dto UpdatePeriodDTO) (*domain.TimetablePeriod, error) {
+	existing, err := s.repo.GetPeriod(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if dto.Name != "" {
+		existing.Name = dto.Name
+	}
+	if dto.PeriodNumber > 0 {
+		existing.PeriodNumber = dto.PeriodNumber
+	}
+	if dto.StartTime != "" {
+		existing.StartTime = dto.StartTime
+	}
+	if dto.EndTime != "" {
+		existing.EndTime = dto.EndTime
+	}
+	if dto.Type != "" {
+		existing.Type = dto.Type
+	}
+	if dto.DayOfWeek != "" {
+		existing.DayOfWeek = dto.DayOfWeek
+	}
+	existing.UpdatedAt = time.Now()
+
+	if err := existing.Validate(); err != nil {
+		return nil, err
+	}
+
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.UpdatePeriod(ctx, existing); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventPeriodUpdated, schoolID, domain.PeriodChangedPayload{
+			PeriodID: existing.ID, SchoolID: schoolID, Name: existing.Name,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return existing, nil
+}
+
+func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id string) error {
+	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.DeletePeriod(ctx, schoolID, id); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventPeriodDeleted, schoolID, domain.PeriodChangedPayload{
+			PeriodID: id, SchoolID: schoolID,
+		})
+	})
+}
+
+// -------------------------------------------------------------
+// Timetable Slots & Conflict Resolution
+// -------------------------------------------------------------
+
+func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot *domain.TimetableSlot) error {
+	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, "")
+	if err != nil {
+		return fmt.Errorf("failed checking schedule conflicts: %w", err)
+	}
+	if conflict == nil || !conflict.HasConflict {
+		return nil
+	}
+	switch conflict.ConflictType {
+	case "TEACHER":
+		return apperr.WithDetail(domain.ErrTeacherConflict, conflict.Message)
+	case "ROOM":
+		return apperr.WithDetail(domain.ErrRoomConflict, conflict.Message)
+	case "CLASS":
+		return apperr.WithDetail(domain.ErrClassSlotConflict, conflict.Message)
+	default:
+		return apperr.Newf("scheduling conflict detected: %s", conflict.Message)
+	}
+}
+
+func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto AssignSlotDTO) (*domain.TimetableSlot, error) {
+	if dto.DayOfWeek == "" {
+		dto.DayOfWeek = domain.DayMonday
+	}
+
+	slot := &domain.TimetableSlot{
+		ID:             uuid.New().String(),
+		SchoolID:       schoolID,
+		AcademicYearID: dto.AcademicYearID,
+		AcademicTermID: dto.AcademicTermID,
+		ClassID:        dto.ClassID,
+		SectionID:      dto.SectionID,
+		SubjectID:      dto.SubjectID,
+		TeacherID:      dto.TeacherID,
+		PeriodID:       dto.PeriodID,
+		DayOfWeek:      dto.DayOfWeek,
+		RoomNumber:     dto.RoomNumber,
+		CreatedAt:      time.Now(),
+		UpdatedAt:      time.Now(),
+	}
+
+	if err := slot.Validate(); err != nil {
+		return nil, err
+	}
+
+	if err := s.checkStaff(ctx, schoolID, slot.TeacherID); err != nil {
+		return nil, err
+	}
+
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
+			AcademicYearID: slot.AcademicYearID, TermID: slot.AcademicTermID, ClassID: slot.ClassID,
+			SectionID: slot.SectionID, SubjectID: slot.SubjectID, PeriodID: slot.PeriodID,
+		}); err != nil {
+			return err
+		}
+		// The conflict check reads only records the parent check has already accepted.
+		if err := checkSlotConflict(ctx, txRepo, slot); err != nil {
+			return err
+		}
+		if err := txRepo.CreateSlot(ctx, slot); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventSlotAssigned, schoolID, domain.SlotChangedPayload{
+			SlotID: slot.ID, SchoolID: schoolID, ClassID: slot.ClassID, SubjectID: slot.SubjectID, TeacherID: slot.TeacherID,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	// Return populated slot
+	populated, err := s.repo.GetSlot(ctx, schoolID, slot.ID)
+	if err == nil {
+		return populated, nil
+	}
+	return slot, nil
+}
+
+func (s *AcademicService) GetSlot(ctx context.Context, schoolID string, id string) (*domain.TimetableSlot, error) {
+	return s.repo.GetSlot(ctx, schoolID, id)
+}
+
+func (s *AcademicService) ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*domain.TimetableSlot, error) {
+	return s.repo.ListSlots(ctx, schoolID, classID, sectionID, teacherID, dayOfWeek)
+}
+
+func (s *AcademicService) DeleteSlot(ctx context.Context, schoolID string, id string) error {
+	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := txRepo.DeleteSlot(ctx, schoolID, id); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventSlotDeleted, schoolID, domain.SlotChangedPayload{
+			SlotID: id, SchoolID: schoolID,
+		})
+	})
+}
+
+// -------------------------------------------------------------
+// Schedule Aggregations & Grid Views
+// -------------------------------------------------------------
+
+func (s *AcademicService) GetClassTimetableGrid(ctx context.Context, schoolID string, classID string, sectionID string) (*domain.TimetableGrid, error) {
+	class, err := s.repo.GetClass(ctx, schoolID, classID)
+	if err != nil {
+		return nil, fmt.Errorf("class not found: %w", err)
+	}
+
+	var sectionName string
+	if sectionID != "" {
+		sec, secErr := s.repo.GetSection(ctx, schoolID, sectionID)
+		if secErr == nil && sec != nil {
+			sectionName = sec.Name
+		}
+	}
+
+	periods, err := s.repo.ListPeriods(ctx, schoolID, "")
+	if err != nil {
+		return nil, fmt.Errorf("failed fetching periods: %w", err)
+	}
+
+	slots, err := s.repo.ListSlots(ctx, schoolID, classID, sectionID, "", "")
+	if err != nil {
+		return nil, fmt.Errorf("failed fetching timetable slots: %w", err)
+	}
+
+	days := []domain.DayOfWeek{
+		domain.DayMonday,
+		domain.DayTuesday,
+		domain.DayWednesday,
+		domain.DayThursday,
+		domain.DayFriday,
+		domain.DaySaturday,
+	}
+
+	schedule := make(map[domain.DayOfWeek][]*domain.TimetableSlot)
+	for _, d := range days {
+		schedule[d] = make([]*domain.TimetableSlot, 0)
+	}
+
+	for _, slot := range slots {
+		schedule[slot.DayOfWeek] = append(schedule[slot.DayOfWeek], slot)
+	}
+
+	return &domain.TimetableGrid{
+		ClassID:     classID,
+		ClassName:   class.Name,
+		SectionID:   sectionID,
+		SectionName: sectionName,
+		Periods:     periods,
+		Days:        days,
+		Schedule:    schedule,
+	}, nil
+}
+
+func (s *AcademicService) GetTeacherSchedule(ctx context.Context, schoolID string, teacherID string) (*domain.TeacherSchedule, error) {
+	slots, err := s.repo.ListSlots(ctx, schoolID, "", "", teacherID, "")
+	if err != nil {
+		return nil, fmt.Errorf("failed fetching teacher timetable slots: %w", err)
+	}
+
+	return &domain.TeacherSchedule{
+		TeacherID:    teacherID,
+		TotalPeriods: len(slots),
+		Slots:        slots,
+	}, nil
+}
