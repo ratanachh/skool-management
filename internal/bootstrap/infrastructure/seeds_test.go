@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
+	platform "github.com/ratanachh/skool-management/internal/platform/defaults"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 )
 
@@ -14,7 +14,7 @@ func TestSeedFilesIntegrity(t *testing.T) {
 	// 1. Verify Platform Settings Seeds
 	var platformSettings platformDomain.PlatformSettings
 	if err := json.Unmarshal(platform.DefaultSettingsJSON, &platformSettings); err != nil {
-		t.Fatalf("failed to parse cmd/bootstrap-service/platform/seeds/settings.json: %v", err)
+		t.Fatalf("failed to parse internal/platform/defaults/seeds/settings.json: %v", err)
 	}
 	if platformSettings.General.PlatformName == "" {
 		t.Errorf("platform settings missing platform_name")
