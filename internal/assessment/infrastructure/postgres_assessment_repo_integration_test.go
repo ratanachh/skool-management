@@ -1,19 +1,184 @@
-package assessment_test
+package infrastructure_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v2"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
+	"github.com/ratanachh/skool-management/internal/assessment/handler"
 	"github.com/ratanachh/skool-management/internal/assessment/infrastructure"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
+
+// INC2-02 integration tests against real PostgreSQL with the assessment migrations applied.
+
+const (
+	submissionSchoolA = "tenant-submission-a"
+	submissionSchoolB = "tenant-submission-b"
+)
+
+type submissionEnv struct {
+	pool      *pgxpool.Pool
+	repo      *infrastructure.PostgresAssessmentRepository
+	assessSvc *service.AssessmentService
+	portalSvc *service.PortalService
+	app       *fiber.App
+}
+
+func newSubmissionEnv(t *testing.T) *submissionEnv {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	t.Cleanup(cleanup)
+	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attRepo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxStore := outbox.NewStore()
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", c.Get("X-Tenant-ID"))
+		c.Locals("user_id", "usr-admin")
+		c.Locals("user_role", "SCHOOL_ADMIN")
+		return c.Next()
+	})
+	handler.NewAssessmentHTTPHandler(assessSvc).RegisterRoutes(app.Group("/api/v1"))
+	return &submissionEnv{pool: pool, repo: repo, assessSvc: assessSvc, portalSvc: portalSvc, app: app}
+}
+
+func (e *submissionEnv) assignment(t *testing.T, school string, id string, due time.Time) {
+	t.Helper()
+	a := &domain.Assignment{
+		ID: id, SchoolID: school, ClassID: "cls-1", SubjectID: "sub-math", TeacherID: "stf-1",
+		Title: "Title " + id, DueDate: due, MaxMarks: 20, Status: domain.AssignmentStatusPublished,
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	if err := e.repo.CreateAssignment(context.Background(), a); err != nil {
+		t.Fatalf("CreateAssignment(%s): %v", id, err)
+	}
+}
+
+// submission inserts a submission row directly; marks are set on every row so a non-GRADED row
+// carries stale grade data, which no view may show.
+func (e *submissionEnv) submission(t *testing.T, school string, id string, assignmentID string, student string, status domain.SubmissionStatus) {
+	t.Helper()
+	_, err := e.pool.Exec(context.Background(), `
+		INSERT INTO assignment_submissions (id, school_id, assignment_id, student_id, submission_text, status,
+			marks_obtained, feedback, graded_by, graded_at)
+		VALUES ($1, $2, $3, $4, 'work', $5, 12, 'stale', 'stf-1', NOW())`,
+		id, school, assignmentID, student, string(status))
+	if err != nil {
+		t.Fatalf("insert submission %s: %v", id, err)
+	}
+}
+
+func (e *submissionEnv) call(t *testing.T, school string, method string, path string, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", school)
+	resp, err := e.app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("%s %s: decode %q: %v", method, path, raw, err)
+	}
+	return resp.StatusCode, out
+}
+
+// TestAssignmentCountsAreSchoolScoped covers FU-W7-2 and AC6: GetAssignment and
+// ListAssignments count submissions by status only within the assignment's own school, even when
+// another school holds a submission row with the same assignment ID.
+func TestAssignmentCountsAreSchoolScoped(t *testing.T) {
+	e := newSubmissionEnv(t)
+	ctx := context.Background()
+	e.assignment(t, submissionSchoolA, "asg-count", time.Now().Add(48*time.Hour))
+	e.submission(t, submissionSchoolA, "sb-a1", "asg-count", "std-1", domain.SubmissionStatusSubmitted)
+	e.submission(t, submissionSchoolA, "sb-a2", "asg-count", "std-2", domain.SubmissionStatusLate)
+	e.submission(t, submissionSchoolA, "sb-a3", "asg-count", "std-3", domain.SubmissionStatusGraded)
+	e.submission(t, submissionSchoolA, "sb-a4", "asg-count", "std-4", domain.SubmissionStatusSubmitted)
+	// Same-ID-shaped rows in school B: the same assignment ID, student IDs and statuses.
+	e.submission(t, submissionSchoolB, "sb-b1", "asg-count", "std-1", domain.SubmissionStatusSubmitted)
+	e.submission(t, submissionSchoolB, "sb-b2", "asg-count", "std-2", domain.SubmissionStatusLate)
+	e.submission(t, submissionSchoolB, "sb-b3", "asg-count", "std-3", domain.SubmissionStatusGraded)
+
+	want := [4]int{4, 2, 1, 1} // total, submitted, late, graded
+	counts := func(a *domain.Assignment) [4]int {
+		return [4]int{a.SubmissionCount, a.SubmittedCount, a.LateCount, a.GradedCount}
+	}
+
+	got, err := e.repo.GetAssignment(ctx, submissionSchoolA, "asg-count")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts(got) != want {
+		t.Errorf("GetAssignment counts = %v, want %v", counts(got), want)
+	}
+	list, err := e.repo.ListAssignments(ctx, submissionSchoolA, "", "", "", "")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListAssignments = %d items, %v", len(list), err)
+	}
+	if counts(list[0]) != want {
+		t.Errorf("ListAssignments counts = %v, want %v", counts(list[0]), want)
+	}
+
+	// Through the HTTP route: every item carries the three counts.
+	status, out := e.call(t, submissionSchoolA, http.MethodGet, "/api/v1/assignments", "")
+	items, _ := out["data"].([]any)
+	if status != http.StatusOK || len(items) != 1 {
+		t.Fatalf("GET /assignments = %d %v", status, out)
+	}
+	item := items[0].(map[string]any)
+	for key, n := range map[string]float64{"submitted_count": 2, "late_count": 1, "graded_count": 1} {
+		if item[key] != n {
+			t.Errorf("GET /assignments %s = %v, want %v", key, item[key], n)
+		}
+	}
+
+	// School B sees nothing of school A's assignment.
+	if _, err := e.repo.GetAssignment(ctx, submissionSchoolB, "asg-count"); !errors.Is(err, domain.ErrAssignmentNotFound) {
+		t.Errorf("GetAssignment from school B = %v, want not found", err)
+	}
+	if list, err := e.repo.ListAssignments(ctx, submissionSchoolB, "", "", "", ""); err != nil || len(list) != 0 {
+		t.Errorf("ListAssignments from school B = %d items, %v; want none", len(list), err)
+	}
+
+	// An assignment with no submissions shows zero counts (keys present, not omitted).
+	e.assignment(t, submissionSchoolA, "asg-empty", time.Now().Add(72*time.Hour))
+	_, out = e.call(t, submissionSchoolA, http.MethodGet, "/api/v1/assignments/asg-empty", "")
+	data, _ := out["data"].(map[string]any)
+	for _, key := range []string{"submitted_count", "late_count", "graded_count"} {
+		if v, ok := data[key]; !ok || v != float64(0) {
+			t.Errorf("empty assignment %s = %v (present %v), want 0", key, v, ok)
+		}
+	}
+}
 
 // TestPortalExamQueries_Integration runs the portal exam join query and the schedule check against
 // PostgreSQL with migrations applied, with rows of two schools that share class and exam IDs.

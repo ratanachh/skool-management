@@ -1,8 +1,10 @@
-package assessment_test
+package service_test
 
 import (
 	"context"
 	"errors"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,8 +12,380 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
+
+// adminCaller is a SCHOOL_ADMIN of schoolID: the scope check is bypassed, tenant scoping is not.
+func adminCaller(schoolID string) service.Caller {
+	return service.Caller{SchoolID: schoolID, UserID: "usr-admin-" + schoolID, Role: rbac.RoleSchoolAdmin}
+}
+
+// INC2-02 unit tests: GRADED-only marks (FU-W7-8), the grade precondition expected_submitted_at
+// (I2-C11 change 4) and the staff resubmission read-back (FU-W7-4 part 1).
+
+const unitSchool = "tenant-submission-unit"
+
+// gradedLeftovers builds a submission that still carries marks, feedback and a grade date, as a
+// row could before FU-W7-1, in the given status.
+func gradedLeftovers(status domain.SubmissionStatus) *domain.AssignmentSubmission {
+	marks := 17.0
+	gradedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	return &domain.AssignmentSubmission{
+		ID: "sub-1", SchoolID: unitSchool, AssignmentID: "asg-1", StudentID: "std-1",
+		SubmittedAt: time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC), SubmissionText: "my work",
+		Status: status, MarksObtained: &marks, MaxMarks: 20, Feedback: "Good", GradedBy: "stf-1", GradedAt: &gradedAt,
+	}
+}
+
+// gradeErrRepo fails the guarded grade write, to show a repository error reaches the caller.
+type gradeErrRepo struct{ *mockAssessmentRepository }
+
+var errGradeWrite = errors.New("connection reset")
+
+func (r gradeErrRepo) GradeSubmissionIfUnchanged(context.Context, string, string, float64, string, string, time.Time) error {
+	return errGradeWrite
+}
+
+func TestGradeSubmissionPrecondition(t *testing.T) {
+	t.Parallel()
+	submittedAt := time.Date(2026, 12, 2, 10, 0, 0, 123456000, time.UTC)
+	other := submittedAt.Add(time.Minute)
+	ptr := func(t time.Time) *time.Time { return &t }
+
+	tests := []struct {
+		name       string
+		status     domain.SubmissionStatus
+		id         string
+		marks      float64
+		expected   *time.Time
+		failRepo   bool
+		wantErr    error
+		wantGraded bool
+	}{
+		{name: "no precondition grades", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 15, wantGraded: true},
+		{name: "matching expected_submitted_at grades", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 15, expected: ptr(submittedAt), wantGraded: true},
+		{name: "same instant in another zone grades", status: domain.SubmissionStatusLate, id: "sub-1", marks: 15, expected: ptr(submittedAt.In(time.FixedZone("ICT", 7*3600))), wantGraded: true},
+		{name: "resubmitted meanwhile is 409", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 15, expected: ptr(other), wantErr: domain.ErrSubmissionChanged},
+		{name: "re-grading a GRADED submission is allowed", status: domain.SubmissionStatusGraded, id: "sub-1", marks: 19, expected: ptr(submittedAt), wantGraded: true},
+		{name: "unknown submission", status: domain.SubmissionStatusSubmitted, id: "sub-404", marks: 15, expected: ptr(submittedAt), wantErr: domain.ErrSubmissionNotFound},
+		{name: "negative marks", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: -1, expected: ptr(submittedAt), wantErr: domain.ErrInvalidMarks},
+		{name: "marks equal to max_marks grade", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 20, wantGraded: true},
+		{name: "marks above max_marks", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 20.5, wantErr: domain.ErrMarksAboveMax},
+		{name: "marks above max_marks with precondition", status: domain.SubmissionStatusGraded, id: "sub-1", marks: 21, expected: ptr(submittedAt), wantErr: domain.ErrMarksAboveMax},
+		{name: "unknown submission with marks above max is not found", status: domain.SubmissionStatusSubmitted, id: "sub-404", marks: 500, wantErr: domain.ErrSubmissionNotFound},
+		{name: "repository error", status: domain.SubmissionStatusSubmitted, id: "sub-1", marks: 15, expected: ptr(submittedAt), failRepo: true, wantErr: errGradeWrite},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mock := newMockAssessmentRepository()
+			sub := gradedLeftovers(tt.status)
+			sub.SubmittedAt = submittedAt
+			if tt.status != domain.SubmissionStatusGraded {
+				sub.MarksObtained, sub.Feedback, sub.GradedAt, sub.GradedBy = nil, "", nil, ""
+			}
+			mock.submissions[sub.ID] = sub
+			var repo domain.AssessmentRepository = mock
+			if tt.failRepo {
+				repo = gradeErrRepo{mock}
+			}
+			svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
+
+			got, err := svc.GradeSubmission(context.Background(), adminCaller(unitSchool), tt.id, service.GradeSubmissionDTO{
+				MarksObtained: tt.marks, Feedback: "ok", GradedBy: "stf-1", ExpectedSubmittedAt: tt.expected,
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("GradeSubmission() error = %v, want %v", err, tt.wantErr)
+			}
+			stored := mock.submissions["sub-1"]
+			if tt.wantGraded {
+				if got == nil || got.Status != domain.SubmissionStatusGraded || got.MarksObtained == nil || *got.MarksObtained != tt.marks {
+					t.Fatalf("GradeSubmission() = %+v, want GRADED with %v marks", got, tt.marks)
+				}
+				return
+			}
+			if stored.Status != tt.status {
+				t.Errorf("status after a refused grade = %s, want %s (nothing written)", stored.Status, tt.status)
+			}
+			if tt.status != domain.SubmissionStatusGraded && stored.MarksObtained != nil {
+				t.Errorf("marks written on a refused grade: %v", *stored.MarksObtained)
+			}
+		})
+	}
+}
+
+func TestStaffResubmissionReturnsStoredSubmission(t *testing.T) {
+	t.Parallel()
+	repo := newMockAssessmentRepository()
+	repo.assignments["asg-1"] = &domain.Assignment{
+		ID: "asg-1", SchoolID: unitSchool, ClassID: "cls-1", SubjectID: "sub-math", TeacherID: "stf-1",
+		Title: "Fractions", DueDate: time.Now().Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished,
+	}
+	svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
+	ctx := context.Background()
+
+	first, err := svc.SubmitAssignment(ctx, adminCaller(unitSchool), "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v1"})
+	if err != nil {
+		t.Fatalf("first SubmitAssignment() = %v", err)
+	}
+	second, err := svc.SubmitAssignment(ctx, adminCaller(unitSchool), "asg-1", service.SubmitAssignmentDTO{StudentID: "std-1", SubmissionText: "v2"})
+	if err != nil {
+		t.Fatalf("resubmission SubmitAssignment() = %v, want the stored submission", err)
+	}
+	if second.ID != first.ID || second.SubmissionText != "v2" {
+		t.Errorf("resubmission = {id %s, text %q}, want {id %s, text v2}", second.ID, second.SubmissionText, first.ID)
+	}
+}
+
+const examSetupSchool = "sch-exam"
+
+func seedSetupExam(t *testing.T, repo *mockAssessmentRepository, schoolID string, id string) {
+	t.Helper()
+	if err := repo.CreateExam(context.Background(), &domain.Exam{
+		ID: id, SchoolID: schoolID, AcademicYearID: "yr-1", TermID: "tm-1", Name: "Mid",
+		ExamType: domain.ExamTypeMidTerm, StartDate: "2026-12-01", EndDate: "2026-12-05", Status: domain.ExamStatusScheduled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateExamYearTermAndScale(t *testing.T) {
+	tests := []struct {
+		name      string
+		dto       service.CreateExamDTO
+		wantErr   error
+		wantYear  string
+		wantTerm  string
+		wantScale string
+	}{
+		{name: "new year and term are stored", dto: service.CreateExamDTO{AcademicYearID: "yr-2", TermID: "tm-2"}, wantYear: "yr-2", wantTerm: "tm-2"},
+		{name: "another year without a term drops the old year's term", dto: service.CreateExamDTO{AcademicYearID: "yr-2"}, wantYear: "yr-2", wantTerm: ""},
+		{name: "same year with a new term keeps the year", dto: service.CreateExamDTO{AcademicYearID: "yr-1", TermID: "tm-2"}, wantYear: "yr-1", wantTerm: "tm-2"},
+		{name: "empty year and term keep both", dto: service.CreateExamDTO{Name: "Renamed"}, wantYear: "yr-1", wantTerm: "tm-1"},
+		{name: "the school's own scale is stored", dto: service.CreateExamDTO{GradingScaleID: "gs-own"}, wantYear: "yr-1", wantTerm: "tm-1", wantScale: "gs-own"},
+		{name: "another school's scale is refused", dto: service.CreateExamDTO{GradingScaleID: "gs-foreign"}, wantErr: domain.ErrGradingScaleNotFound},
+		{name: "an unknown scale is refused", dto: service.CreateExamDTO{GradingScaleID: "gs-missing"}, wantErr: domain.ErrGradingScaleNotFound},
+		{name: "a name over 150 characters is refused", dto: service.CreateExamDTO{Name: strings.Repeat("a", 151)}, wantErr: domain.ErrExamNameTooLong},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAssessmentRepository()
+			repo.scales["gs-own"] = &domain.GradingScale{ID: "gs-own", SchoolID: examSetupSchool}
+			repo.scales["gs-foreign"] = &domain.GradingScale{ID: "gs-foreign", SchoolID: "sch-other"}
+			seedSetupExam(t, repo, examSetupSchool, "ex-1")
+			svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
+
+			got, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-1", tc.dto)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErr)
+				}
+				stored, _ := repo.GetExam(context.Background(), examSetupSchool, "ex-1")
+				if stored.GradingScaleID != "" || stored.Name != "Mid" {
+					t.Errorf("a refused update changed the exam: %+v", stored)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("UpdateExam: %v", err)
+			}
+			if got.AcademicYearID != tc.wantYear || got.TermID != tc.wantTerm || got.GradingScaleID != tc.wantScale {
+				t.Errorf("year %q term %q scale %q, want %q %q %q", got.AcademicYearID, got.TermID, got.GradingScaleID, tc.wantYear, tc.wantTerm, tc.wantScale)
+			}
+		})
+	}
+}
+
+func TestExamSetupWritesTreatForeignExamAsUnknown(t *testing.T) {
+	repo := newMockAssessmentRepository()
+	seedSetupExam(t, repo, "sch-other", "ex-foreign")
+	svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
+	ctx := context.Background()
+
+	for _, examID := range []string{"ex-foreign", "ex-missing"} {
+		if _, err := svc.UpdateExam(ctx, examSetupSchool, examID, service.CreateExamDTO{Name: "x"}); !errors.Is(err, domain.ErrExamNotFound) {
+			t.Errorf("UpdateExam(%s) err = %v, want ErrExamNotFound", examID, err)
+		}
+		if _, err := svc.CreateExamSchedule(ctx, examSetupSchool, examID, service.CreateExamScheduleDTO{ClassID: "c", SubjectID: "s", ExamDate: "2026-12-02"}); !errors.Is(err, domain.ErrExamNotFound) {
+			t.Errorf("CreateExamSchedule(%s) err = %v, want ErrExamNotFound", examID, err)
+		}
+		if err := svc.DeleteExamSchedule(ctx, examSetupSchool, examID, "sc-1"); !errors.Is(err, domain.ErrExamNotFound) {
+			t.Errorf("DeleteExamSchedule(%s) err = %v, want ErrExamNotFound", examID, err)
+		}
+	}
+	if n := len(repo.schedules); n != 0 {
+		t.Errorf("%d schedule(s) stored for a foreign or unknown exam", n)
+	}
+}
+
+func TestDeleteExamSchedule(t *testing.T) {
+	tests := []struct {
+		name       string
+		examID     string
+		scheduleID string
+		withMarks  bool
+		wantErr    error
+		wantKept   bool
+	}{
+		{name: "removes the school's paper", examID: "ex-1", scheduleID: "sc-1"},
+		{name: "a paper with marks is kept", examID: "ex-1", scheduleID: "sc-1", withMarks: true, wantErr: domain.ErrExamScheduleHasMarks, wantKept: true},
+		{name: "a paper of another exam is not found", examID: "ex-2", scheduleID: "sc-1", wantErr: domain.ErrExamScheduleNotFound, wantKept: true},
+		{name: "another school's paper is not found", examID: "ex-1", scheduleID: "sc-foreign", wantErr: domain.ErrExamScheduleNotFound, wantKept: true},
+		{name: "an unknown paper is not found", examID: "ex-1", scheduleID: "sc-missing", wantErr: domain.ErrExamScheduleNotFound, wantKept: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newMockAssessmentRepository()
+			seedSetupExam(t, repo, examSetupSchool, "ex-1")
+			seedSetupExam(t, repo, examSetupSchool, "ex-2")
+			repo.schedules["sc-1"] = &domain.ExamSchedule{ID: "sc-1", SchoolID: examSetupSchool, ExamID: "ex-1"}
+			repo.schedules["sc-foreign"] = &domain.ExamSchedule{ID: "sc-foreign", SchoolID: "sch-other", ExamID: "ex-1"}
+			if tc.withMarks {
+				repo.results["r-1"] = &domain.ExamResult{ID: "r-1", SchoolID: examSetupSchool, ExamID: "ex-1", ExamScheduleID: "sc-1"}
+			}
+			svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository())
+
+			err := svc.DeleteExamSchedule(context.Background(), examSetupSchool, tc.examID, tc.scheduleID)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			_, kept := repo.schedules["sc-1"]
+			if kept != tc.wantKept {
+				t.Errorf("sc-1 kept = %v, want %v", kept, tc.wantKept)
+			}
+			if _, ok := repo.schedules["sc-foreign"]; !ok {
+				t.Error("another school's paper was removed")
+			}
+		})
+	}
+}
+
+// -------------------------------------------------------------
+// Mock repository: portal exam queries (INC1-05)
+// -------------------------------------------------------------
+
+func (m *mockAssessmentRepository) ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*domain.Exam, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	list := make([]*domain.Exam, 0)
+	for _, e := range m.exams {
+		if e.SchoolID != schoolID || e.Status != domain.ExamStatusPublished {
+			continue
+		}
+		if m.scheduledLocked(schoolID, e.ID, classID) {
+			copyE := *e
+			list = append(list, &copyE)
+		}
+	}
+	sort.Slice(list, func(i int, j int) bool {
+		if list[i].StartDate != list[j].StartDate {
+			return list[i].StartDate > list[j].StartDate
+		}
+		return list[i].ID < list[j].ID
+	})
+	return list, nil
+}
+
+func (m *mockAssessmentRepository) IsExamScheduledForClass(ctx context.Context, schoolID string, examID string, classID string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.scheduledLocked(schoolID, examID, classID), nil
+}
+
+func (m *mockAssessmentRepository) scheduledLocked(schoolID string, examID string, classID string) bool {
+	for _, s := range m.schedules {
+		if s.SchoolID == schoolID && s.ExamID == examID && s.ClassID == classID {
+			return true
+		}
+	}
+	return false
+}
+
+// -------------------------------------------------------------
+// Fixtures
+// -------------------------------------------------------------
+
+const (
+	examSchoolA = testAssessmentSchoolID
+	examSchoolB = "tenant-oakridge-uuid-002"
+	classMine   = "cls-g10"
+	classOther  = "cls-g11"
+
+	examPublished      = "exam-published"
+	examPublishedOld   = "exam-published-old"
+	examScheduled      = "exam-scheduled"
+	examOngoing        = "exam-ongoing"
+	examCompleted      = "exam-completed"
+	examOtherClass     = "exam-other-class"
+	examOtherSchool    = "exam-other-school"
+	examNoSchedule     = "exam-no-schedule"
+	studentMine        = "std-mine"
+	studentOtherFamily = "std-other-family"
+)
+
+// -------------------------------------------------------------
+// Mock repository: portal homework query (FU-W4-10)
+// -------------------------------------------------------------
+
+func (m *mockAssessmentRepository) ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*domain.Assignment, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	list := make([]*domain.Assignment, 0)
+	for _, a := range m.assignments {
+		if a.SchoolID != schoolID || a.ClassID != classID || a.Status != domain.AssignmentStatusPublished {
+			continue
+		}
+		if a.SectionID != "" && a.SectionID != sectionID {
+			continue
+		}
+		if subjectID != "" && a.SubjectID != subjectID {
+			continue
+		}
+		copyA := *a
+		list = append(list, &copyA)
+	}
+	sort.Slice(list, func(i int, j int) bool {
+		if !list[i].DueDate.Equal(list[j].DueDate) {
+			return list[i].DueDate.Before(list[j].DueDate)
+		}
+		return list[i].ID < list[j].ID
+	})
+	return list, nil
+}
+
+// -------------------------------------------------------------
+// Mock Repository Extensions: Student Portal Submission Lookups
+// -------------------------------------------------------------
+
+func (m *mockAssessmentRepository) ListSubmissionsByStudent(ctx context.Context, schoolID string, studentID string) ([]*domain.AssignmentSubmission, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var list []*domain.AssignmentSubmission
+	for _, s := range m.submissions {
+		if (schoolID == "" || s.SchoolID == schoolID) && s.StudentID == studentID {
+			copyS := *s
+			list = append(list, &copyS)
+		}
+	}
+	return list, nil
+}
+
+func (m *mockAssessmentRepository) GetSubmissionByStudent(ctx context.Context, schoolID string, assignmentID string, studentID string) (*domain.AssignmentSubmission, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, s := range m.submissions {
+		if (schoolID == "" || s.SchoolID == schoolID) && s.AssignmentID == assignmentID && s.StudentID == studentID {
+			copyS := *s
+			return &copyS, nil
+		}
+	}
+	return nil, domain.ErrSubmissionNotFound
+}
+
+const testAssessmentSchoolID = "tenant-greenwood-uuid-001"
 
 // mockAttendanceTxRunner / mockAssessmentTxRunner run fn directly against the wrapped mock repo
 // with a nil pgx.Tx — the mocks have no real transaction, and mockOutboxAppender below never
@@ -591,126 +965,6 @@ func (m *mockAssessmentRepository) GetClassExamResults(ctx context.Context, scho
 	return list, nil
 }
 
-// -------------------------------------------------------------
-// Test Cases
-// -------------------------------------------------------------
-
-func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
-	repo := newMockAttendanceRepository()
-	svc := newAttendanceServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	dto := service.RecordBatchAttendanceDTO{
-		ClassID:        "cls-10",
-		SectionID:      "sec-10a",
-		Date:           "2026-08-31",
-		AttendanceMode: domain.ModeDaily,
-		Records: []service.BatchStudentStatusDTO{
-			{StudentID: "std-01", Status: domain.StatusPresent},
-			{StudentID: "std-02", Status: domain.StatusLate, ArrivalTime: "08:15", Remarks: "Bus delay"},
-			{StudentID: "std-03", Status: domain.StatusAbsent, Remarks: "Unexcused absence"},
-			{StudentID: "std-04", Status: domain.StatusExcused, ExcuseReason: "Dental surgery"},
-		},
-	}
-
-	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
-	if err != nil {
-		t.Fatalf("RecordBatchAttendance() failed: %v", err)
-	}
-
-	if result.TotalProcessed != 4 {
-		t.Errorf("Expected 4 processed records, got %d", result.TotalProcessed)
-	}
-	if result.PresentCount != 1 || result.LateCount != 1 || result.AbsentCount != 1 || result.ExcusedCount != 1 {
-		t.Errorf("Unexpected count distribution: %+v", result)
-	}
-	if result.ParentAlertsQueued != 1 {
-		t.Errorf("Expected 1 parent absence alert queued, got %d", result.ParentAlertsQueued)
-	}
-
-	summary, err := svc.GetSectionAttendanceSummary(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31")
-	if err != nil {
-		t.Fatalf("GetSectionAttendanceSummary() failed: %v", err)
-	}
-	if summary.TotalStudents != 4 {
-		t.Errorf("Expected 4 total students in summary, got %d", summary.TotalStudents)
-	}
-	if summary.AttendancePercentage != 50.0 {
-		t.Errorf("Expected 50.0%% attendance rate, got %f", summary.AttendancePercentage)
-	}
-}
-
-func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
-	repo := newMockAttendanceRepository()
-	svc := newAttendanceServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	dto := service.RecordBatchAttendanceDTO{
-		ClassID:          "cls-10",
-		SectionID:        "sec-10a",
-		Date:             "2026-08-31",
-		AttendanceMode:   domain.ModePeriod,
-		PeriodID:         "period-02",
-		SubjectID:        "subj-physics",
-		TakenByTeacherID: "staff-einstein",
-		Records: []service.BatchStudentStatusDTO{
-			{StudentID: "std-01", Status: domain.StatusPresent},
-			{StudentID: "std-02", Status: domain.StatusPresent},
-		},
-	}
-
-	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
-	if err != nil {
-		t.Fatalf("Period RecordBatchAttendance() failed: %v", err)
-	}
-	if result.AttendanceRate != 100.0 {
-		t.Errorf("Expected 100%% attendance rate for period 2, got %f", result.AttendanceRate)
-	}
-
-	records, err := svc.ListAttendanceRecords(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31", "period-02")
-	if err != nil || len(records) != 2 {
-		t.Fatalf("Expected 2 records for period 2, got %d (err: %v)", len(records), err)
-	}
-}
-
-func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
-	repo := newMockAttendanceRepository()
-	svc := newAttendanceServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	dates := []string{"2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28", "2026-08-29"}
-	statuses := []domain.AttendanceStatus{domain.StatusPresent, domain.StatusAbsent, domain.StatusAbsent, domain.StatusPresent, domain.StatusAbsent}
-
-	for i, d := range dates {
-		_, _ = svc.RecordBatchAttendance(ctx, adminCaller(schoolID), service.RecordBatchAttendanceDTO{
-			ClassID:        "cls-11",
-			SectionID:      "sec-11b",
-			Date:           d,
-			AttendanceMode: domain.ModeDaily,
-			Records: []service.BatchStudentStatusDTO{
-				{StudentID: "std-chronic-absent", Status: statuses[i]},
-			},
-		})
-	}
-
-	stats, err := svc.GetStudentAttendanceStats(ctx, schoolID, "std-chronic-absent", "2026-08-01", "2026-08-31")
-	if err != nil {
-		t.Fatalf("GetStudentAttendanceStats() failed: %v", err)
-	}
-	if stats.TotalDaysRecorded != 5 || stats.AbsentDays != 3 {
-		t.Errorf("Expected 5 total days and 3 absent days, got %+v", stats)
-	}
-	if stats.AttendancePercentage != 40.0 {
-		t.Errorf("Expected 40.0%% attendance rate, got %f", stats.AttendancePercentage)
-	}
-	if !stats.IsHighRisk {
-		t.Errorf("Expected student to be flagged as High Risk (< 75%%)")
-	}
-}
-
 func TestAssessmentService_AssignmentsAndSubmissions(t *testing.T) {
 	repo := newMockAssessmentRepository()
 	attRepo := newMockAttendanceRepository()
@@ -928,4 +1182,49 @@ func TestAssessmentService_SubmitAssignment_GradedGuard(t *testing.T) {
 			}
 		})
 	}
+}
+
+// fakeScopeSource counts lookups and answers with scope or err, after delay.
+type fakeScopeSource struct {
+	scope *academicclient.TeacherScope
+	err   error
+	delay time.Duration
+	calls int
+
+	slots      *academicclient.PeriodSlots
+	slotsErr   error
+	slotsCalls int
+}
+
+func (f *fakeScopeSource) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*academicclient.PeriodSlots, error) {
+	f.slotsCalls++
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return f.slots, f.slotsErr
+}
+
+func (f *fakeScopeSource) TeacherScope(ctx context.Context, schoolID string, userID string) (*academicclient.TeacherScope, error) {
+	f.calls++
+	if f.delay > 0 {
+		select {
+		case <-time.After(f.delay):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return f.scope, f.err
+}
+
+type fakeStudents struct {
+	students []memberclient.Student
+	err      error
+}
+
+func (f fakeStudents) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]memberclient.Student, error) {
+	return f.students, f.err
 }

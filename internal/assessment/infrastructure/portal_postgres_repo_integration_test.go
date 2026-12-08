@@ -1,4 +1,4 @@
-package assessment_test
+package infrastructure_test
 
 import (
 	"context"
@@ -149,4 +149,24 @@ func TestPortalHomework_Integration(t *testing.T) {
 			t.Errorf("no enrolment: items = %v, err = %v, want empty non-nil list", empty, err)
 		}
 	})
+}
+
+func homeworkIDs(items []domain.PortalHomeworkItem) []string {
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.Assignment.ID)
+	}
+	return ids
+}
+
+func equalIDs(got []string, want []string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
 }
