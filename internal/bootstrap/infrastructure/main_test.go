@@ -1,4 +1,4 @@
-package main
+package infrastructure_test
 
 import (
 	"testing"

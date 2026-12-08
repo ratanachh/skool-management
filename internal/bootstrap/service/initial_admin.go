@@ -1,4 +1,4 @@
-package main
+package service
 
 import (
 	"context"
@@ -6,15 +6,16 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // platformSubdomain is the subdomain platform-level users are recorded under, as they belong to no school.
 const platformSubdomain = "admin"
 
-// initialAdmin describes the first super admin a real deployment needs, since the demo users aren't
+// InitialAdmin describes the first super admin a real deployment needs, since the demo users aren't
 // created there. Everything else, schools and their admins included, can be created by this user.
-type initialAdmin struct {
+type InitialAdmin struct {
 	Username  string
 	Email     string
 	Password  string
@@ -22,10 +23,10 @@ type initialAdmin struct {
 	LastName  string
 }
 
-// initialAdminFromEnv reads the INITIAL_ADMIN_* settings through getenv. It returns nil when none of the
+// InitialAdminFromEnv reads the INITIAL_ADMIN_* settings through getenv. It returns nil when none of the
 // required ones is set, and an error when only some are, so a typo can't silently create no admin.
-func initialAdminFromEnv(getenv func(string) string) (*initialAdmin, error) {
-	admin := &initialAdmin{
+func InitialAdminFromEnv(getenv func(key string) string) (*InitialAdmin, error) {
+	admin := &InitialAdmin{
 		Username:  strings.TrimSpace(getenv("INITIAL_ADMIN_USERNAME")),
 		Email:     strings.TrimSpace(getenv("INITIAL_ADMIN_EMAIL")),
 		Password:  getenv("INITIAL_ADMIN_PASSWORD"),
@@ -47,14 +48,9 @@ func initialAdminFromEnv(getenv func(string) string) (*initialAdmin, error) {
 	return admin, nil
 }
 
-// userEnsurer creates a user in the IdP if they don't exist yet. Satisfied by *zitadel.Client.
-type userEnsurer interface {
-	EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error)
-}
-
-// ensureInitialAdmin creates the first super admin. It's safe to run on every start: a user who already
+// EnsureInitialAdmin creates the first super admin. It's safe to run on every start: a user who already
 // exists keeps their password, so changing it after signing in isn't undone by the next run.
-func ensureInitialAdmin(ctx context.Context, users userEnsurer, admin initialAdmin) error {
+func EnsureInitialAdmin(ctx context.Context, users domain.UserEnsurer, admin InitialAdmin) error {
 	attributes := map[string]any{"tenant_id": rbac.PlatformTenantID, "tenant_subdomain": platformSubdomain, "role": string(rbac.RoleSuperAdmin)}
 	if _, err := users.EnsureUser(ctx, admin.Username, admin.Email, admin.FirstName, admin.LastName, admin.Password, string(rbac.RoleSuperAdmin), attributes); err != nil {
 		return fmt.Errorf("failed to ensure initial admin %s: %w", admin.Username, err)

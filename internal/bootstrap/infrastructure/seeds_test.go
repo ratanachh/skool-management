@@ -1,4 +1,4 @@
-package main
+package infrastructure_test
 
 import (
 	"encoding/json"
@@ -6,8 +6,7 @@ import (
 	"testing"
 
 	"github.com/ratanachh/skool-management/cmd/bootstrap-service/platform"
-	"github.com/ratanachh/skool-management/cmd/bootstrap-service/tenants"
-	"github.com/ratanachh/skool-management/cmd/bootstrap-service/zitadel"
+	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 )
 
@@ -15,7 +14,7 @@ func TestSeedFilesIntegrity(t *testing.T) {
 	// 1. Verify Platform Settings Seeds
 	var platformSettings platformDomain.PlatformSettings
 	if err := json.Unmarshal(platform.DefaultSettingsJSON, &platformSettings); err != nil {
-		t.Fatalf("failed to parse platform/seeds/settings.json: %v", err)
+		t.Fatalf("failed to parse cmd/bootstrap-service/platform/seeds/settings.json: %v", err)
 	}
 	if platformSettings.General.PlatformName == "" {
 		t.Errorf("platform settings missing platform_name")
@@ -25,15 +24,15 @@ func TestSeedFilesIntegrity(t *testing.T) {
 	}
 
 	// 2. Verify Tenants Seeds
-	var tenantRecords []tenants.SeedTenantRecord
-	if err := json.Unmarshal(tenants.SeedTenantsJSON, &tenantRecords); err != nil {
-		t.Fatalf("failed to parse tenants/seeds/tenants.json: %v", err)
+	var tenantRecords []infrastructure.SeedTenantRecord
+	if err := json.Unmarshal(infrastructure.SeedTenantsJSON, &tenantRecords); err != nil {
+		t.Fatalf("failed to parse seeds/tenants.json: %v", err)
 	}
 	if len(tenantRecords) == 0 {
-		t.Fatal("tenants/seeds/tenants.json must not be empty")
+		t.Fatal("seeds/tenants.json must not be empty")
 	}
 
-	tenantMap := make(map[string]tenants.SeedTenantRecord)
+	tenantMap := make(map[string]infrastructure.SeedTenantRecord)
 	for _, tenant := range tenantRecords {
 		if tenant.ID == "" {
 			t.Errorf("tenant missing id: %+v", tenant)
@@ -57,12 +56,12 @@ func TestSeedFilesIntegrity(t *testing.T) {
 	}
 
 	// 3. Verify Users Seeds
-	var users []zitadel.SeedUserRecord
-	if err := json.Unmarshal(zitadel.SeedUsersJSON, &users); err != nil {
-		t.Fatalf("failed to parse zitadel/seeds/users.json: %v", err)
+	var users []infrastructure.SeedUserRecord
+	if err := json.Unmarshal(infrastructure.SeedUsersJSON, &users); err != nil {
+		t.Fatalf("failed to parse seeds/users.json: %v", err)
 	}
 	if len(users) == 0 {
-		t.Fatal("zitadel/seeds/users.json must not be empty")
+		t.Fatal("seeds/users.json must not be empty")
 	}
 
 	rolesSeen := make(map[string]int)
