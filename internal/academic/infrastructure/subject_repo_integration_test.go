@@ -1,4 +1,4 @@
-package academic_test
+package infrastructure_test
 
 import (
 	"context"
