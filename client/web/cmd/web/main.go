@@ -101,6 +101,9 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	app.Use(middleware.ClientIP())
 	app.Use(middleware.ValidateOrigin())
 
+	// Before static files, gateway, auth and every page: no session, tenant, rate limit or cache.
+	handler.SetupHealthRoute(app)
+
 	// Static assets
 	app.Static("/static", "./static")
 
@@ -145,6 +148,11 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 }
 
 func main() {
+	addr, err := handler.ListenAddr(os.Getenv("PORT"))
+	if err != nil {
+		log.Fatalf("Invalid PORT: %v", err)
+	}
+
 	app := newApp()
 
 	// Load Config
@@ -159,8 +167,8 @@ func main() {
 	go platforminfo.Keep(context.Background(), gatewayClient)
 
 	// Start server
-	log.Println("Starting web client on port 3000...")
-	if err := app.Listen(":3000"); err != nil {
+	log.Printf("Starting web client on %s...", addr)
+	if err := app.Listen(addr); err != nil {
 		log.Fatalf("Failed to start server: %v", err)
 	}
 }
