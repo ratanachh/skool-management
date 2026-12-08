@@ -1,4 +1,4 @@
-package platform_test
+package handler_test
 
 import (
 	"context"

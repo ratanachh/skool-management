@@ -1,12 +1,10 @@
-package platform_test
+package domain_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/platform/domain"
-	"github.com/ratanachh/skool-management/internal/platform/service"
 )
 
 func TestLocalizationConfig_Validate(t *testing.T) {
@@ -39,33 +37,25 @@ func TestLocalizationConfig_Validate(t *testing.T) {
 	}
 }
 
-func TestUpdateSettings_LocalizationTab(t *testing.T) {
-	ctx := context.Background()
-	repo := newMockPlatformRepository()
-	svc := newPlatformServiceForTest(repo)
-	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
-		t.Fatal(err)
+func TestSecurityPolicy_Validate(t *testing.T) {
+	tests := []struct {
+		name   string
+		policy domain.SecurityPolicyConfig
+		want   error
+	}{
+		{name: "valid", policy: domain.SecurityPolicyConfig{MinPasswordLength: 8, MFAEnforcement: "REQUIRED_FOR_ALL"}},
+		{name: "unset values", policy: domain.SecurityPolicyConfig{}},
+		{name: "short minimum", policy: domain.SecurityPolicyConfig{MinPasswordLength: 4}, want: domain.ErrInvalidSecurityPolicy},
+		{name: "unknown MFA level", policy: domain.SecurityPolicyConfig{MFAEnforcement: "SOMETIMES"}, want: domain.ErrInvalidMFAEnforcement},
+		{name: "negative attempts", policy: domain.SecurityPolicyConfig{MaxLoginAttempts: -1}, want: domain.ErrInvalidSecurityLimits},
+		{name: "negative lockout", policy: domain.SecurityPolicyConfig{LockoutDurationMins: -1}, want: domain.ErrInvalidSecurityLimits},
+		{name: "negative session", policy: domain.SecurityPolicyConfig{SessionTimeoutMins: -1}, want: domain.ErrInvalidSecurityLimits},
 	}
-	before := storedSettings(t, repo)
-
-	loc := &domain.LocalizationConfig{DefaultTimezone: "Asia/Bangkok", DefaultCurrency: "THB", DateFormat: "DD/MM/YYYY", DefaultLanguage: "km", SupportedLanguages: []string{"km", "en"}}
-	if _, err := svc.UpdateSettings(ctx, service.UpdatePlatformSettingsDTO{Localization: loc}, "admin", "Admin"); err != nil {
-		t.Fatalf("UpdateSettings: %v", err)
-	}
-	after := storedSettings(t, repo)
-	if after.Localization.DefaultTimezone != "Asia/Bangkok" || after.Localization.DefaultCurrency != "THB" || after.Localization.DefaultLanguage != "km" {
-		t.Errorf("localization = %+v", after.Localization)
-	}
-	if after.General != before.General {
-		t.Error("general changed")
-	}
-
-	bad := *loc
-	bad.DefaultTimezone = "Not/AZone"
-	if _, err := svc.UpdateSettings(ctx, service.UpdatePlatformSettingsDTO{Localization: &bad}, "admin", "Admin"); !errors.Is(err, domain.ErrInvalidTimezone) {
-		t.Fatalf("err = %v, want ErrInvalidTimezone", err)
-	}
-	if got := storedSettings(t, repo).Localization.DefaultTimezone; got != "Asia/Bangkok" {
-		t.Errorf("rejected update was saved: timezone = %s", got)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.policy.Validate(); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }

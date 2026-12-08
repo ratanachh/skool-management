@@ -1,7 +1,8 @@
-package platform_test
+package service_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/platform/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -196,4 +198,115 @@ func TestPostgresPlatformIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	time.Sleep(10 * time.Millisecond)
+}
+
+func TestUpdateSettings_PartialUpdateOnPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore(), mustSecrets(t))
+	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := storedSettings(t, repo)
+
+	// Exactly what the web client's General Branding tab sends.
+	dto := service.UpdatePlatformSettingsDTO{General: &domain.GeneralConfig{
+		PlatformName: "Skool Cloud", PlatformTagline: "Run your school", SupportEmail: "support@skool.example",
+	}}
+	if _, err := svc.UpdateSettings(ctx, dto, "usr-super-admin-001", "Super Administrator"); err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+
+	after := storedSettings(t, repo)
+	if after.General.PlatformName != "Skool Cloud" || after.General.PlatformTagline != "Run your school" {
+		t.Errorf("general = %+v", after.General)
+	}
+	if after.Localization.DefaultTimezone != before.Localization.DefaultTimezone || after.Localization.DefaultCurrency != before.Localization.DefaultCurrency {
+		t.Errorf("localization = %+v, want %+v", after.Localization, before.Localization)
+	}
+	if after.Security != before.Security || after.BackupSchedule != before.BackupSchedule {
+		t.Error("other sections changed")
+	}
+}
+
+func TestStorageSecret_RealColumn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore(), mustSecrets(t))
+	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	storage := domain.StorageConfig{Provider: "S3", SecretKey: "storage-s3cret", MaxUploadSizeMB: 10}
+	if _, err := svc.UpdateSettings(ctx, service.UpdatePlatformSettingsDTO{Storage: &storage}, "u1", "Root"); err != nil {
+		t.Fatal(err)
+	}
+	var column string
+	if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings WHERE tenant_id IS NULL AND section = 'storage' AND field_name = 'secret_key'`).Scan(&column); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(column, "storage-s3cret") || !strings.HasPrefix(column, "enc:v1:") {
+		t.Errorf("stored key = %s", column)
+	}
+}
+
+// Against real Postgres: what's in the column, not just what the service returns.
+func TestSMTPPassword_RealColumnHasNoReadablePassword(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secretbox.New(testSecretsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewPlatformService(repo, repo, outbox.NewStore(), box)
+	if err := svc.SyncInitialPlatformSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateSettings(ctx, smtpDTO(smtpTestPassword), "u1", "Root"); err != nil {
+		t.Fatal(err)
+	}
+
+	var column string
+	if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings WHERE tenant_id IS NULL AND section = 'smtp' AND field_name = 'password'`).Scan(&column); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(column, smtpTestPassword) || !strings.Contains(column, "enc:v1:") {
+		t.Errorf("stored password = %s", column)
+	}
+	smtp, err := svc.GetSMTPForDelivery(ctx, "")
+	if err != nil || smtp.Password != smtpTestPassword {
+		t.Errorf("password = %+v, err = %v", smtp, err)
+	}
+
+	wrongKey, err := secretbox.New("a-completely-different-key-0123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := service.NewPlatformService(repo, repo, outbox.NewStore(), wrongKey)
+	if _, err := other.GetSMTPForDelivery(ctx, ""); err == nil {
+		t.Error("a wrong key must be an error rather than a garbled password")
+	}
 }
