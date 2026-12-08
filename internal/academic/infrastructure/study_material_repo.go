@@ -1,0 +1,181 @@
+package infrastructure
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
+)
+
+// -------------------------------------------------------------
+// Study Materials & Digital Content
+// -------------------------------------------------------------
+
+func (r *PostgresAcademicRepository) CreateStudyMaterial(ctx context.Context, material *domain.StudyMaterial) error {
+	query := `
+		INSERT INTO study_materials (
+			id, school_id, teacher_id, class_id, section_id, subject_id,
+			lesson_plan_id, title, description, material_type, file_url,
+			file_size_bytes, mime_type, unit_chapter, topic, status,
+			publish_at, download_count, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+	`
+	var classID, sectionID, lessonPlanID *string
+	if material.ClassID != "" {
+		classID = &material.ClassID
+	}
+	if material.SectionID != "" {
+		sectionID = &material.SectionID
+	}
+	if material.LessonPlanID != "" {
+		lessonPlanID = &material.LessonPlanID
+	}
+
+	_, err := r.db.Exec(ctx, query,
+		material.ID, material.SchoolID, material.TeacherID, classID, sectionID, material.SubjectID,
+		lessonPlanID, material.Title, material.Description, string(material.MaterialType), material.FileURL,
+		material.FileSizeBytes, material.MimeType, material.UnitChapter, material.Topic, string(material.Status),
+		material.PublishAt, material.DownloadCount, material.CreatedAt, material.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert study material: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+	query := `
+		SELECT 
+			sm.id, sm.school_id, sm.teacher_id, COALESCE(sm.class_id, ''),
+			COALESCE(c.name, ''), COALESCE(sm.section_id, ''), COALESCE(sec.name, ''),
+			sm.subject_id, sub.name, COALESCE(sm.lesson_plan_id, ''),
+			sm.title, COALESCE(sm.description, ''), sm.material_type, sm.file_url,
+			sm.file_size_bytes, COALESCE(sm.mime_type, ''), COALESCE(sm.unit_chapter, ''),
+			COALESCE(sm.topic, ''), sm.status, sm.publish_at, sm.download_count,
+			sm.created_at, sm.updated_at
+		FROM study_materials sm
+		LEFT JOIN classes c ON sm.class_id = c.id
+		LEFT JOIN sections sec ON sm.section_id = sec.id
+		INNER JOIN subjects sub ON sm.subject_id = sub.id
+		WHERE sm.id = $1 AND sm.school_id = $2
+	`
+	var sm domain.StudyMaterial
+	var matTypeStr, statusStr string
+
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&sm.ID, &sm.SchoolID, &sm.TeacherID, &sm.ClassID,
+		&sm.ClassName, &sm.SectionID, &sm.SectionName,
+		&sm.SubjectID, &sm.SubjectName, &sm.LessonPlanID,
+		&sm.Title, &sm.Description, &matTypeStr, &sm.FileURL,
+		&sm.FileSizeBytes, &sm.MimeType, &sm.UnitChapter,
+		&sm.Topic, &statusStr, &sm.PublishAt, &sm.DownloadCount,
+		&sm.CreatedAt, &sm.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrMaterialNotFound
+		}
+		return nil, fmt.Errorf("failed to get study material: %w", err)
+	}
+	sm.MaterialType = domain.MaterialType(matTypeStr)
+	sm.Status = domain.MaterialStatus(statusStr)
+	return &sm, nil
+}
+
+func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
+	query := `
+		SELECT 
+			sm.id, sm.school_id, sm.teacher_id, COALESCE(sm.class_id, ''),
+			COALESCE(c.name, ''), COALESCE(sm.section_id, ''), COALESCE(sec.name, ''),
+			sm.subject_id, sub.name, COALESCE(sm.lesson_plan_id, ''),
+			sm.title, COALESCE(sm.description, ''), sm.material_type, sm.file_url,
+			sm.file_size_bytes, COALESCE(sm.mime_type, ''), COALESCE(sm.unit_chapter, ''),
+			COALESCE(sm.topic, ''), sm.status, sm.publish_at, sm.download_count,
+			sm.created_at, sm.updated_at
+		FROM study_materials sm
+		LEFT JOIN classes c ON sm.class_id = c.id
+		LEFT JOIN sections sec ON sm.section_id = sec.id
+		INNER JOIN subjects sub ON sm.subject_id = sub.id
+		WHERE sm.school_id = $1
+		  AND (sm.teacher_id = $2 OR $2 = '')
+		  AND (sm.class_id = $3 OR $3 = '' OR sm.class_id IS NULL)
+		  AND (sm.subject_id = $4 OR $4 = '')
+		  AND (sm.status = $5 OR $5 = '')
+		ORDER BY sm.created_at DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, teacherID, classID, subjectID, status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query study materials: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.StudyMaterial
+	for rows.Next() {
+		var sm domain.StudyMaterial
+		var matTypeStr, statusStr string
+		if err := rows.Scan(
+			&sm.ID, &sm.SchoolID, &sm.TeacherID, &sm.ClassID,
+			&sm.ClassName, &sm.SectionID, &sm.SectionName,
+			&sm.SubjectID, &sm.SubjectName, &sm.LessonPlanID,
+			&sm.Title, &sm.Description, &matTypeStr, &sm.FileURL,
+			&sm.FileSizeBytes, &sm.MimeType, &sm.UnitChapter,
+			&sm.Topic, &statusStr, &sm.PublishAt, &sm.DownloadCount,
+			&sm.CreatedAt, &sm.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		sm.MaterialType = domain.MaterialType(matTypeStr)
+		sm.Status = domain.MaterialStatus(statusStr)
+		list = append(list, &sm)
+	}
+	return list, nil
+}
+
+func (r *PostgresAcademicRepository) UpdateStudyMaterial(ctx context.Context, material *domain.StudyMaterial) error {
+	query := `
+		UPDATE study_materials
+		SET title = $2, description = $3, material_type = $4, file_url = $5,
+		    file_size_bytes = $6, mime_type = $7, unit_chapter = $8, topic = $9,
+		    status = $10, publish_at = $11, updated_at = NOW()
+		WHERE id = $1 AND school_id = $12
+	`
+	tag, err := r.db.Exec(ctx, query,
+		material.ID, material.Title, material.Description, string(material.MaterialType), material.FileURL,
+		material.FileSizeBytes, material.MimeType, material.UnitChapter, material.Topic,
+		string(material.Status), material.PublishAt, material.SchoolID,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update study material: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrMaterialNotFound
+	}
+	return nil
+}
+
+func (r *PostgresAcademicRepository) DeleteStudyMaterial(ctx context.Context, schoolID string, id string) error {
+	tag, err := r.db.Exec(ctx, `DELETE FROM study_materials WHERE id = $1 AND school_id = $2`, id, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to delete study material: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrMaterialNotFound
+	}
+	return nil
+}
+
+func (r *PostgresAcademicRepository) IncrementMaterialDownloadCount(ctx context.Context, schoolID string, id string) error {
+	query := `
+		UPDATE study_materials
+		SET download_count = download_count + 1, updated_at = NOW()
+		WHERE id = $1 AND school_id = $2
+	`
+	_, err := r.db.Exec(ctx, query, id, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to increment download count: %w", err)
+	}
+	return nil
+}
