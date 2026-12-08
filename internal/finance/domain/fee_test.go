@@ -167,3 +167,26 @@ func TestStudentDiscount_Validate(t *testing.T) {
 		})
 	}
 }
+
+// FU-W4-8 / SEC-INC1-10-01: a class-specific fee structure only bills its own class.
+
+func TestFeeStructure_AppliesToClass(t *testing.T) {
+	tests := []struct {
+		name      string
+		structure domain.FeeStructure
+		classID   string
+		want      bool
+	}{
+		{name: "school-wide structure applies to any class", structure: domain.FeeStructure{}, classID: "cls-g10", want: true},
+		{name: "class-specific structure applies to its own class", structure: domain.FeeStructure{ClassID: "cls-g9"}, classID: "cls-g9", want: true},
+		{name: "class-specific structure rejects another class", structure: domain.FeeStructure{ClassID: "cls-g9"}, classID: "cls-g10", want: false},
+		{name: "class-specific structure rejects an empty class", structure: domain.FeeStructure{ClassID: "cls-g9"}, classID: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.structure.AppliesToClass(tt.classID); got != tt.want {
+				t.Errorf("AppliesToClass(%q) = %v, want %v", tt.classID, got, tt.want)
+			}
+		})
+	}
+}

@@ -27,8 +27,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
-
 var portalInvoiceKeys = []string{
 	"amount_due", "amount_paid", "discount_total", "due_date", "id", "issue_date",
 	"late_fine_total", "line_items", "period_label", "status", "sub_total", "total_amount",
