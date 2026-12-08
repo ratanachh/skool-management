@@ -82,6 +82,9 @@ jobs:
           cache-dependency-path: client/web/go.sum
       - name: Install the web dev tools
         run: yarn install --frozen-lockfile --ignore-scripts
+      - name: Build the Tailwind CSS (output.css is not tracked)
+        # Same target `make generate` runs; uses the @tailwindcss/cli installed above.
+        run: make tailwind
       - name: Tests of the checker (a page wider than 390 px must fail)
         env:
           CHROME_PATH: /usr/bin/google-chrome
