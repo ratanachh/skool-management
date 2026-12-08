@@ -1,8 +1,9 @@
-package finance_test
+package service_test
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -414,10 +415,248 @@ func newFakeMemberService(t *testing.T, students []memberclient.Student) *httpte
 }
 
 const testSchoolID = "tenant-greenwood-uuid-001"
+
 const testAcademicYearID = "year-2026"
 
 func newTestInvoiceService(t *testing.T, repo *mockFinanceRepository, students []memberclient.Student) *service.InvoiceService {
 	memberSrv := newFakeMemberService(t, students)
 	memberClient := memberclienttest.NewClient(memberSrv.URL)
 	return service.NewInvoiceService(repo, memberClient, newTxRunner(repo), newOutboxAppender())
+}
+
+func seedFeeStructure(t *testing.T, repo *mockFinanceRepository, fs *domain.FeeStructure) *domain.FeeStructure {
+	t.Helper()
+	if fs.ID == "" {
+		fs.ID = "fs-" + fs.Name
+	}
+	fs.SchoolID = testSchoolID
+	if fs.AcademicYearID == "" {
+		fs.AcademicYearID = testAcademicYearID
+	}
+	now := time.Now()
+	fs.CreatedAt, fs.UpdatedAt = now, now
+	if err := fs.Validate(); err != nil {
+		t.Fatalf("invalid seeded fee structure: %v", err)
+	}
+	if err := repo.CreateFeeStructure(context.Background(), fs); err != nil {
+		t.Fatalf("failed to seed fee structure: %v", err)
+	}
+	return fs
+}
+
+func TestInvoiceService_GenerateBatchInvoices(t *testing.T) {
+	t.Run("happy - generates one invoice per student with correct totals", func(t *testing.T) {
+		repo := newMockFinanceRepository()
+		tuition := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 500, Cycle: domain.FeeCycleTermly, DueDayOffset: 14})
+
+		students := []memberclient.Student{
+			{ID: "std-1", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g10", ClassName: "Grade 10", GuardianPhone: "+1-555-0100"},
+			{ID: "std-2", FirstName: "Jamie", LastName: "Lee", ClassID: "cls-g10", ClassName: "Grade 10", GuardianEmail: "jamie.parent@example.com"},
+		}
+		svc := newTestInvoiceService(t, repo, students)
+
+		result, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+			AcademicYearID:  testAcademicYearID,
+			ClassID:         "cls-g10",
+			FeeStructureIDs: []string{tuition.ID},
+			PeriodLabel:     "Term 1 2026-27",
+		})
+		if err != nil {
+			t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+		}
+		if len(result.Created) != 2 {
+			t.Fatalf("expected 2 invoices created, got %d", len(result.Created))
+		}
+		for _, inv := range result.Created {
+			if inv.TotalAmount != 500 || inv.AmountDue != 500 {
+				t.Errorf("expected invoice total/due of 500, got total=%v due=%v", inv.TotalAmount, inv.AmountDue)
+			}
+			if inv.Status != domain.InvoiceStatusPending {
+				t.Errorf("expected new invoice to be PENDING, got %s", inv.Status)
+			}
+		}
+	})
+
+	t.Run("happy - skips a student who already has an invoice for the period", func(t *testing.T) {
+		repo := newMockFinanceRepository()
+		tuition := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 500})
+
+		existing := &domain.Invoice{
+			ID: "inv-existing", SchoolID: testSchoolID, StudentID: "std-1", AcademicYearID: testAcademicYearID,
+			PeriodLabel: "Term 1 2026-27", IssueDate: time.Now(), DueDate: time.Now().AddDate(0, 0, 14),
+			LineItems: []domain.InvoiceLineItem{{Amount: 500, NetAmount: 500}}, Status: domain.InvoiceStatusPending,
+		}
+		if err := repo.CreateInvoice(context.Background(), existing); err != nil {
+			t.Fatalf("failed to seed existing invoice: %v", err)
+		}
+
+		students := []memberclient.Student{{ID: "std-1", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g10"}}
+		svc := newTestInvoiceService(t, repo, students)
+
+		result, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+			AcademicYearID:  testAcademicYearID,
+			ClassID:         "cls-g10",
+			FeeStructureIDs: []string{tuition.ID},
+			PeriodLabel:     "Term 1 2026-27",
+		})
+		if err != nil {
+			t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+		}
+		if len(result.Created) != 0 || result.SkippedCount != 1 {
+			t.Errorf("expected 0 created / 1 skipped, got %d created / %d skipped", len(result.Created), result.SkippedCount)
+		}
+	})
+
+	t.Run("happy - applies student discount and early-bird discount together", func(t *testing.T) {
+		repo := newMockFinanceRepository()
+		tuition := seedFeeStructure(t, repo, &domain.FeeStructure{
+			Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 1000,
+			EarlyBirdDiscountPercentage: 10, EarlyBirdDiscountDeadlineDays: 30,
+		})
+
+		discount := &domain.StudentDiscount{
+			ID: "disc-1", SchoolID: testSchoolID, StudentID: "std-1", Type: domain.DiscountTypePercentage,
+			Value: 20, Reason: domain.DiscountReasonMerit, IsActive: true,
+		}
+		if err := repo.CreateStudentDiscount(context.Background(), discount); err != nil {
+			t.Fatalf("failed to seed discount: %v", err)
+		}
+
+		students := []memberclient.Student{{ID: "std-1", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g10"}}
+		svc := newTestInvoiceService(t, repo, students)
+
+		result, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+			AcademicYearID:  testAcademicYearID,
+			ClassID:         "cls-g10",
+			FeeStructureIDs: []string{tuition.ID},
+			PeriodLabel:     "Term 1 2026-27",
+			IssueDate:       time.Now(), // within the 30-day early-bird window
+		})
+		if err != nil {
+			t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+		}
+		if len(result.Created) != 1 {
+			t.Fatalf("expected 1 invoice created, got %d", len(result.Created))
+		}
+		inv := result.Created[0]
+		// 1000 - 10% early-bird (100) = 900 remaining, then -20% merit discount on the 900 = 180.
+		// Total discount = 100 + 180 = 280. Net = 720.
+		wantDiscount := 280.0
+		wantNet := 720.0
+		if inv.DiscountTotal != wantDiscount {
+			t.Errorf("expected combined discount of %v, got %v", wantDiscount, inv.DiscountTotal)
+		}
+		if inv.TotalAmount != wantNet {
+			t.Errorf("expected net total of %v, got %v", wantNet, inv.TotalAmount)
+		}
+	})
+
+	t.Run("unhappy - rejects a request with no fee structures", func(t *testing.T) {
+		repo := newMockFinanceRepository()
+		svc := newTestInvoiceService(t, repo, nil)
+
+		_, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+			AcademicYearID: testAcademicYearID,
+			ClassID:        "cls-g10",
+			PeriodLabel:    "Term 1 2026-27",
+		})
+		if err == nil {
+			t.Error("expected an error when no fee_structure_ids are given")
+		}
+	})
+}
+
+func TestInvoiceService_CancelInvoice(t *testing.T) {
+	repo := newMockFinanceRepository()
+	svc := newTestInvoiceService(t, repo, nil)
+	ctx := context.Background()
+
+	unpaid := &domain.Invoice{
+		ID: "inv-unpaid", SchoolID: testSchoolID, StudentID: "std-1", AcademicYearID: testAcademicYearID,
+		PeriodLabel: "Term 1", IssueDate: time.Now(), DueDate: time.Now().AddDate(0, 0, 14),
+		LineItems: []domain.InvoiceLineItem{{Amount: 500, NetAmount: 500}}, Status: domain.InvoiceStatusPending,
+		TotalAmount: 500, AmountDue: 500,
+	}
+	if err := repo.CreateInvoice(ctx, unpaid); err != nil {
+		t.Fatalf("failed to seed unpaid invoice: %v", err)
+	}
+
+	t.Run("happy - cancels an unpaid invoice", func(t *testing.T) {
+		cancelled, err := svc.CancelInvoice(ctx, testSchoolID, "inv-unpaid", service.CancelInvoiceDTO{Reason: "Duplicate billing"})
+		if err != nil {
+			t.Fatalf("CancelInvoice() failed: %v", err)
+		}
+		if cancelled.Status != domain.InvoiceStatusCancelled {
+			t.Errorf("expected CANCELLED status, got %s", cancelled.Status)
+		}
+	})
+
+	t.Run("unhappy - cannot cancel an invoice with a payment applied", func(t *testing.T) {
+		paid := &domain.Invoice{
+			ID: "inv-paid", SchoolID: testSchoolID, StudentID: "std-2", AcademicYearID: testAcademicYearID,
+			PeriodLabel: "Term 1", IssueDate: time.Now(), DueDate: time.Now().AddDate(0, 0, 14),
+			LineItems: []domain.InvoiceLineItem{{Amount: 500, NetAmount: 500}}, Status: domain.InvoiceStatusPartiallyPaid,
+			TotalAmount: 500, AmountPaid: 100, AmountDue: 400,
+		}
+		if err := repo.CreateInvoice(ctx, paid); err != nil {
+			t.Fatalf("failed to seed partially-paid invoice: %v", err)
+		}
+		if _, err := svc.CancelInvoice(ctx, testSchoolID, "inv-paid", service.CancelInvoiceDTO{Reason: "test"}); err != domain.ErrInvalidInvoiceCancel {
+			t.Errorf("expected ErrInvalidInvoiceCancel, got %v", err)
+		}
+	})
+}
+
+func TestInvoiceService_GenerateBatchInvoices_FeeStructureClass(t *testing.T) {
+	students := []memberclient.Student{
+		{ID: "std-1", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g9", ClassName: "Grade 9", SectionID: "sec-9a"},
+	}
+	tests := []struct {
+		name        string
+		feeClassID  string
+		schoolID    string
+		targetClass string
+		section     string
+		wantErr     error
+		wantCreated int
+	}{
+		{name: "matching class is billed", feeClassID: "cls-g9", schoolID: testSchoolID, targetClass: "cls-g9", wantCreated: 1},
+		{name: "matching class section is billed", feeClassID: "cls-g9", schoolID: testSchoolID, targetClass: "cls-g9", section: "sec-9a", wantCreated: 1},
+		{name: "other class is rejected", feeClassID: "cls-g9", schoolID: testSchoolID, targetClass: "cls-g10", wantErr: domain.ErrFeeStructureClassMismatch},
+		{name: "other class section is rejected", feeClassID: "cls-g9", schoolID: testSchoolID, targetClass: "cls-g10", section: "sec-10a", wantErr: domain.ErrFeeStructureClassMismatch},
+		{name: "school-wide structure bills any class", feeClassID: "", schoolID: testSchoolID, targetClass: "cls-g10", wantCreated: 1},
+		{name: "other tenant's structure is not found", feeClassID: "cls-g9", schoolID: "tenant-other", targetClass: "cls-g9", wantErr: domain.ErrFeeStructureNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockFinanceRepository()
+			fs := seedFeeStructure(t, repo, &domain.FeeStructure{
+				Name: "Tuition", ClassID: tt.feeClassID, FeeHeadType: domain.FeeHeadTuition, Amount: 500, Cycle: domain.FeeCycleTermly,
+			})
+			svc := newTestInvoiceService(t, repo, students)
+
+			result, err := svc.GenerateBatchInvoices(context.Background(), tt.schoolID, service.GenerateBatchInvoicesDTO{
+				AcademicYearID:  testAcademicYearID,
+				ClassID:         tt.targetClass,
+				SectionID:       tt.section,
+				FeeStructureIDs: []string{fs.ID},
+				PeriodLabel:     "Term 1 2026-27",
+			})
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("GenerateBatchInvoices() error = %v, want %v", err, tt.wantErr)
+				}
+				if invoices, _ := repo.ListInvoices(context.Background(), testSchoolID, "", "", ""); len(invoices) != 0 {
+					t.Errorf("expected no invoices after a rejected batch, got %d", len(invoices))
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+			}
+			if len(result.Created) != tt.wantCreated {
+				t.Errorf("expected %d invoices, got %d", tt.wantCreated, len(result.Created))
+			}
+		})
+	}
 }

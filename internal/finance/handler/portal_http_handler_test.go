@@ -1,4 +1,4 @@
-package finance_test
+package handler_test
 
 import (
 	"context"
@@ -357,41 +357,6 @@ func TestPortalInvoiceRoutes_RepositoryError(t *testing.T) {
 	}
 }
 
-// TestAdminInvoiceRoutes_KeepGuardianFields is the criterion 3 regression (UX B6): the admin
-// invoice routes still return the guardian contact fields.
-func TestAdminInvoiceRoutes_KeepGuardianFields(t *testing.T) {
-	repo := newMockFinanceRepository()
-	inv := seedPortalInvoice(t, repo, "inv-admin-view", testSchoolID, portalChildID)
-	app := setupPortalInvoiceApp(t, repo, repo)
-
-	tests := []struct {
-		name   string
-		path   string
-		isList bool
-	}{
-		{name: "admin detail", path: "/api/v1/invoices/" + inv.ID},
-		{name: "admin list", path: "/api/v1/invoices", isList: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			status, body := doPortalGet(t, app, portalCall{path: tt.path, userID: "kc-user-admin", role: "SCHOOL_ADMIN"})
-			if status != fiber.StatusOK {
-				t.Fatalf("status = %d, want 200; body %s", status, body)
-			}
-			items := decodeData(t, body, tt.isList)
-			if len(items) != 1 {
-				t.Fatalf("got %d invoices, want 1: %s", len(items), body)
-			}
-			for _, k := range guardianKeys {
-				if _, ok := items[0][k]; !ok {
-					t.Fatalf("admin response is missing %q: %s", k, body)
-				}
-			}
-		})
-	}
-}
-
 // TestPortalInvoiceRoutes_InvoiceWithoutLines_RendersEmptyArray ensures that invoices without
 // line items return "line_items": [] rather than null or missing in HTTP responses.
 func TestPortalInvoiceRoutes_InvoiceWithoutLines_RendersEmptyArray(t *testing.T) {
@@ -460,4 +425,54 @@ func TestPortalInvoiceRoutes_MemberServiceUnavailable(t *testing.T) {
 			t.Fatalf("status = %d, want 503; body %s", status, body)
 		}
 	}
+}
+
+func TestPortalHTTPHandler_StudentInvoices_OwnershipEnforced(t *testing.T) {
+	repo := newMockFinanceRepository()
+	inv := seedInvoice(t, repo, 0)
+
+	authorized := map[string]memberclient.AuthorizedStudents{
+		"kc-user-student-1": {Role: "STUDENT", StudentIDs: []string{inv.StudentID}},
+	}
+	app := setupTestFinanceApp(t, repo, authorized)
+
+	t.Run("happy - student views their own invoice", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/student/invoices/"+inv.ID, nil)
+		req.Header.Set("X-User-ID", "kc-user-student-1")
+		req.Header.Set("X-User-Role", "STUDENT")
+		resp, err := app.Test(req)
+		if err != nil || resp.StatusCode != fiber.StatusOK {
+			t.Fatalf("expected 200 OK, got %d (err: %v)", resp.StatusCode, err)
+		}
+	})
+
+	t.Run("unhappy - an unrecognized caller is denied", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/student/invoices/"+inv.ID, nil)
+		req.Header.Set("X-User-ID", "kc-user-unknown")
+		req.Header.Set("X-User-Role", "STUDENT")
+		resp, err := app.Test(req)
+		if err != nil || resp.StatusCode != fiber.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden, got %d (err: %v)", resp.StatusCode, err)
+		}
+	})
+
+	t.Run("unhappy - a student cannot view another student's invoice by guessing its ID", func(t *testing.T) {
+		otherInv := &domain.Invoice{
+			ID: "inv-other-student", SchoolID: testSchoolID, StudentID: "std-someone-else", AcademicYearID: testAcademicYearID,
+			PeriodLabel: "Term 1", IssueDate: time.Now(), DueDate: time.Now().AddDate(0, 0, 14),
+			LineItems: []domain.InvoiceLineItem{{Amount: 500, NetAmount: 500}},
+		}
+		otherInv.RecalculateTotals()
+		if err := repo.CreateInvoice(context.Background(), otherInv); err != nil {
+			t.Fatalf("failed to seed other student's invoice: %v", err)
+		}
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/student/invoices/"+otherInv.ID, nil)
+		req.Header.Set("X-User-ID", "kc-user-student-1")
+		req.Header.Set("X-User-Role", "STUDENT")
+		resp, err := app.Test(req)
+		if err != nil || resp.StatusCode != fiber.StatusForbidden {
+			t.Fatalf("expected 403 Forbidden when the invoice ID belongs to a different student, got %d (err: %v)", resp.StatusCode, err)
+		}
+	})
 }

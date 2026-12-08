@@ -1,8 +1,9 @@
-package finance_test
+package service_test
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -175,5 +176,97 @@ func TestPostgresFinanceIntegration_WithTestcontainers(t *testing.T) {
 	jamiePayments, err := paymentSvc.ListPayments(ctx, schoolID, "std-jamie", "", "")
 	if err != nil || len(jamiePayments) != 1 {
 		t.Fatalf("expected 1 payment for Jamie in real postgres, got %d (err: %v)", len(jamiePayments), err)
+	}
+}
+
+// TestFeeStructureClassBatch_Integration_WithTestcontainers checks the class rule against the real
+// tenant-scoped repository: a class-specific structure bills its class, refuses another class and is
+// not found for another school.
+func TestFeeStructureClassBatch_Integration_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, financeMigrations.MigrationFiles)
+	defer cleanup()
+
+	repo, err := infrastructure.NewPostgresFinanceRepository(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresFinanceRepository() failed: %v", err)
+	}
+
+	schoolID := "tenant-feeclass-001"
+	students := []memberclient.Student{
+		{ID: "std-g9", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g9", ClassName: "Grade 9"},
+	}
+	memberSrv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/students" || memberclienttest.TenantID(r) != schoolID {
+			http.Error(w, "unexpected member-service call", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": students})
+	})
+	outboxStore := outbox.NewStore()
+	feeSvc := service.NewFeeService(repo, repo, outboxStore)
+	invoiceSvc := service.NewInvoiceService(repo, memberclienttest.NewClient(memberSrv.URL), repo, outboxStore)
+
+	classFee, err := feeSvc.CreateFeeStructure(ctx, schoolID, service.CreateFeeStructureDTO{
+		AcademicYearID: "year-2026", ClassID: "cls-g9", Name: "Grade 9 Lab", FeeHeadType: domain.FeeHeadTuition,
+		Amount: 200, Cycle: domain.FeeCycleTermly,
+	})
+	if err != nil {
+		t.Fatalf("CreateFeeStructure(class) failed: %v", err)
+	}
+	schoolFee, err := feeSvc.CreateFeeStructure(ctx, schoolID, service.CreateFeeStructureDTO{
+		AcademicYearID: "year-2026", Name: "Library", FeeHeadType: domain.FeeHeadTuition, Amount: 50, Cycle: domain.FeeCycleTermly,
+	})
+	if err != nil {
+		t.Fatalf("CreateFeeStructure(school-wide) failed: %v", err)
+	}
+
+	tests := []struct {
+		name        string
+		schoolID    string
+		classID     string
+		period      string
+		feeIDs      []string
+		wantErr     error
+		wantCreated int
+	}{
+		{name: "other class is rejected", schoolID: schoolID, classID: "cls-g10", period: "P-other", feeIDs: []string{classFee.ID}, wantErr: domain.ErrFeeStructureClassMismatch},
+		{name: "mixed request with a mismatched structure is rejected", schoolID: schoolID, classID: "cls-g10", period: "P-mixed", feeIDs: []string{schoolFee.ID, classFee.ID}, wantErr: domain.ErrFeeStructureClassMismatch},
+		{name: "other tenant's structure is not found", schoolID: "tenant-feeclass-002", classID: "cls-g9", period: "P-tenant", feeIDs: []string{classFee.ID}, wantErr: domain.ErrFeeStructureNotFound},
+		{name: "matching class is billed", schoolID: schoolID, classID: "cls-g9", period: "P-match", feeIDs: []string{classFee.ID}, wantCreated: 1},
+		{name: "school-wide structure bills any class", schoolID: schoolID, classID: "cls-g10", period: "P-school", feeIDs: []string{schoolFee.ID}, wantCreated: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := invoiceSvc.GenerateBatchInvoices(ctx, tt.schoolID, service.GenerateBatchInvoicesDTO{
+				AcademicYearID: "year-2026", ClassID: tt.classID, FeeStructureIDs: tt.feeIDs, PeriodLabel: tt.period,
+			})
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("GenerateBatchInvoices() error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+			}
+			if len(result.Created) != tt.wantCreated {
+				t.Errorf("expected %d invoices, got %d", tt.wantCreated, len(result.Created))
+			}
+		})
+	}
+
+	// Only the two accepted batches wrote invoices.
+	invoices, err := repo.ListInvoices(ctx, schoolID, "", "", "")
+	if err != nil {
+		t.Fatalf("ListInvoices() failed: %v", err)
+	}
+	if len(invoices) != 2 {
+		t.Errorf("expected 2 invoices in real postgres, got %d", len(invoices))
 	}
 }
