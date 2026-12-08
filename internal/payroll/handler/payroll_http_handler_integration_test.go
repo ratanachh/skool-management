@@ -25,8 +25,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
-
 func payrollCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, role string) (int, []byte) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, nil)
