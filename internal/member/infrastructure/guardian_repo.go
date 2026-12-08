@@ -1,0 +1,192 @@
+package infrastructure
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/ratanachh/skool-management/internal/member/domain"
+)
+
+// -------------------------------------------------------------
+// Guardians & Sibling Associations
+// -------------------------------------------------------------
+
+func (r *PostgresMemberRepository) CreateGuardian(ctx context.Context, guardian *domain.Guardian) error {
+	query := `
+		INSERT INTO guardians (
+			id, school_id, user_id, first_name, last_name, relationship,
+			email, phone, occupation, address, is_primary, emergency_contact,
+			created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	`
+	var userID *string
+	if guardian.UserID != "" {
+		userID = &guardian.UserID
+	}
+
+	_, err := r.db.Exec(ctx, query,
+		guardian.ID, guardian.SchoolID, userID, guardian.FirstName, guardian.LastName,
+		guardian.Relationship, guardian.Email, guardian.Phone, guardian.Occupation,
+		guardian.Address, guardian.IsPrimary, guardian.EmergencyContact,
+		guardian.CreatedAt, guardian.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to insert guardian: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresMemberRepository) GetGuardian(ctx context.Context, schoolID string, id string) (*domain.Guardian, error) {
+	query := `
+		SELECT 
+			id, school_id, COALESCE(user_id, ''), first_name, last_name, relationship,
+			COALESCE(email, ''), COALESCE(phone, ''), COALESCE(occupation, ''), COALESCE(address, ''),
+			is_primary, emergency_contact, created_at, updated_at
+		FROM guardians
+		WHERE id = $1 AND school_id = $2
+	`
+	var g domain.Guardian
+	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+		&g.ID, &g.SchoolID, &g.UserID, &g.FirstName, &g.LastName, &g.Relationship,
+		&g.Email, &g.Phone, &g.Occupation, &g.Address,
+		&g.IsPrimary, &g.EmergencyContact, &g.CreatedAt, &g.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrGuardianNotFound
+		}
+		return nil, fmt.Errorf("failed to get guardian: %w", err)
+	}
+	return &g, nil
+}
+
+func (r *PostgresMemberRepository) ListGuardians(ctx context.Context, schoolID string, search string) ([]*domain.Guardian, error) {
+	query := `
+		SELECT 
+			id, school_id, COALESCE(user_id, ''), first_name, last_name, relationship,
+			COALESCE(email, ''), COALESCE(phone, ''), COALESCE(occupation, ''), COALESCE(address, ''),
+			is_primary, emergency_contact, created_at, updated_at
+		FROM guardians
+		WHERE school_id = $1
+		  AND ($2 = '' OR first_name ILIKE '%' || $2 || '%' OR last_name ILIKE '%' || $2 || '%' OR email ILIKE '%' || $2 || '%' OR phone ILIKE '%' || $2 || '%')
+		ORDER BY first_name ASC, last_name ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, search)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list guardians: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Guardian
+	for rows.Next() {
+		var g domain.Guardian
+		if err := rows.Scan(
+			&g.ID, &g.SchoolID, &g.UserID, &g.FirstName, &g.LastName, &g.Relationship,
+			&g.Email, &g.Phone, &g.Occupation, &g.Address,
+			&g.IsPrimary, &g.EmergencyContact, &g.CreatedAt, &g.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, &g)
+	}
+	return list, nil
+}
+
+func (r *PostgresMemberRepository) LinkStudentGuardian(ctx context.Context, mapping *domain.StudentGuardian) error {
+	query := `
+		INSERT INTO student_guardians (id, school_id, student_id, guardian_id, relationship, is_primary, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (student_id, guardian_id) DO UPDATE
+		SET relationship = EXCLUDED.relationship, is_primary = EXCLUDED.is_primary, updated_at = NOW()
+	`
+	_, err := r.db.Exec(ctx, query,
+		mapping.ID, mapping.SchoolID, mapping.StudentID, mapping.GuardianID,
+		mapping.Relationship, mapping.IsPrimary, mapping.CreatedAt, mapping.UpdatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to link student to guardian: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
+	query := `
+		SELECT 
+			g.id, g.school_id, COALESCE(g.user_id, ''), g.first_name, g.last_name, sg.relationship,
+			COALESCE(g.email, ''), COALESCE(g.phone, ''), COALESCE(g.occupation, ''), COALESCE(g.address, ''),
+			sg.is_primary, g.emergency_contact, g.created_at, g.updated_at
+		FROM guardians g
+		INNER JOIN student_guardians sg ON g.id = sg.guardian_id
+		WHERE sg.student_id = $1 AND g.school_id = $2
+		ORDER BY sg.is_primary DESC, g.first_name ASC
+	`
+	rows, err := r.db.Query(ctx, query, studentID, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list student guardians: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Guardian
+	for rows.Next() {
+		var g domain.Guardian
+		if err := rows.Scan(
+			&g.ID, &g.SchoolID, &g.UserID, &g.FirstName, &g.LastName, &g.Relationship,
+			&g.Email, &g.Phone, &g.Occupation, &g.Address,
+			&g.IsPrimary, &g.EmergencyContact, &g.CreatedAt, &g.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, &g)
+	}
+	return list, nil
+}
+
+func (r *PostgresMemberRepository) ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*domain.Student, error) {
+	query := `
+		SELECT 
+			s.id, s.school_id, COALESCE(s.user_id, ''), s.admission_number, COALESCE(s.academic_year_id, ''), s.enrollment_date,
+			s.first_name, s.last_name, s.gender, s.date_of_birth, COALESCE(s.blood_group, ''), COALESCE(s.nationality, ''),
+			COALESCE(s.native_language, ''), COALESCE(s.photo_url, ''), COALESCE(s.class_id, ''), COALESCE(s.section_id, ''),
+			COALESCE(s.roll_number, 0), COALESCE(s.address, ''), COALESCE(s.medical_notes, ''), COALESCE(s.previous_school, ''),
+			COALESCE(s.kyc_documents, '[]'::jsonb), COALESCE(s.guardian_name, ''), COALESCE(s.guardian_email, ''),
+			COALESCE(s.guardian_phone, ''), COALESCE(s.guardian_relation, ''), COALESCE(s.transfer_certificate_no, ''),
+			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at
+		FROM students s
+		INNER JOIN student_guardians sg ON s.id = sg.student_id
+		WHERE sg.guardian_id = $1 AND s.school_id = $2
+		ORDER BY s.date_of_birth ASC
+	`
+	rows, err := r.db.Query(ctx, query, guardianID, schoolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query guardian students: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Student
+	for rows.Next() {
+		var std domain.Student
+		var statusStr string
+		var kycBytes []byte
+
+		if err := rows.Scan(
+			&std.ID, &std.SchoolID, &std.UserID, &std.AdmissionNumber, &std.AcademicYearID, &std.EnrollmentDate,
+			&std.FirstName, &std.LastName, &std.Gender, &std.DateOfBirth, &std.BloodGroup, &std.Nationality,
+			&std.NativeLanguage, &std.PhotoURL, &std.ClassID, &std.SectionID,
+			&std.RollNumber, &std.Address, &std.MedicalNotes, &std.PreviousSchool,
+			&kycBytes, &std.GuardianName, &std.GuardianEmail,
+			&std.GuardianPhone, &std.GuardianRelation, &std.TransferCertificateNo,
+			&std.WithdrawalReason, &std.WithdrawnAt, &statusStr, &std.CreatedAt, &std.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		std.Status = domain.StudentStatus(statusStr)
+		_ = json.Unmarshal(kycBytes, &std.KYCDocuments)
+		list = append(list, &std)
+	}
+	return list, nil
+}
