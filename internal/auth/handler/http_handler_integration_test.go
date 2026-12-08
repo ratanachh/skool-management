@@ -156,7 +156,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 		return resp.StatusCode, string(raw)
 	}
 
-	t.Run("C-13 wrong admission, birth date, or email produces identical response and sends no email", func(t *testing.T) {
+	t.Run("wrong admission, birth date, or email produces identical response and sends no email", func(t *testing.T) {
 		// Valid claim sends one email.
 		validStatus, validBody := postReg("school-a-sec30", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`)
 		if validStatus != http.StatusAccepted {
@@ -210,7 +210,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 		}
 	})
 
-	t.Run("C-01 cross-tenant audit logs and permission grants are isolated in real Postgres", func(t *testing.T) {
+	t.Run("cross-tenant audit logs and permission grants are isolated in real Postgres", func(t *testing.T) {
 		now := time.Now().UTC()
 		uA := &domain.UserAccount{
 			ID: "u-auth-a1", ExternalID: "ext-a1", TenantID: "school-a-sec30", Subdomain: "alpha",

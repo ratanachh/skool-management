@@ -123,7 +123,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	seedExam(schoolA, "ex-a-pub-c11", class11, domain.ExamStatusPublished, stdA2, 91)
 	seedExam(schoolB, "ex-b-pub-c10", class10, domain.ExamStatusPublished, stdB1, 95)
 
-	t.Run("C-01 cross-tenant isolation on portal and staff routes", func(t *testing.T) {
+	t.Run("portal and staff assessment routes are isolated across tenants", func(t *testing.T) {
 		// School B parent / student / teacher cannot read School A's exam or assignment.
 		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/exams", schoolB, "usr-std-b1", "STUDENT", ""); st != http.StatusOK || strings.Contains(string(raw), "ex-a-pub-c10") {
 			t.Errorf("student B /student/exams leaked A: %d %s", st, raw)
@@ -142,7 +142,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-02 cross-family matrix across all portal assessment routes", func(t *testing.T) {
+	t.Run("portal assessment routes deny other families, other schools, guessed ids and unlinked users", func(t *testing.T) {
 		matrix := []struct {
 			name     string
 			method   string
@@ -185,8 +185,8 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 			{name: "d/student-results", method: http.MethodGet, path: "/api/v1/student/exams/ex-a-pub-c10/results", tenantID: schoolA, userID: "usr-orphan", role: "STUDENT"},
 			{name: "d/student-report-card", method: http.MethodGet, path: "/api/v1/student/report-cards/ex-a-pub-c10", tenantID: schoolA, userID: "usr-orphan", role: "STUDENT"},
 			// FU-13: SUPER_ADMIN with no student/guardian record cannot read child data
-			{name: "fu13/superadmin-parent-exams", method: http.MethodGet, path: "/api/v1/parent/children/" + stdA1 + "/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
-			{name: "fu13/superadmin-student-exams", method: http.MethodGet, path: "/api/v1/student/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
+			{name: "superadmin-without-record/parent-exams", method: http.MethodGet, path: "/api/v1/parent/children/" + stdA1 + "/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
+			{name: "superadmin-without-record/student-exams", method: http.MethodGet, path: "/api/v1/student/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
 		}
 		for _, tc := range matrix {
 			t.Run(tc.name, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-05 unpublished exam and other-class exam return 404 and are unlisted", func(t *testing.T) {
+	t.Run("unpublished exam and other-class exam return 404 and are unlisted", func(t *testing.T) {
 		for _, call := range []struct {
 			path, userID, role string
 		}{
@@ -244,7 +244,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-03 unlinking guardian in directory revokes assessment portal access immediately", func(t *testing.T) {
+	t.Run("unlinking guardian in directory revokes assessment portal access immediately", func(t *testing.T) {
 		if st, _ := assessmentCall(t, app, http.MethodGet, "/api/v1/parent/children/"+stdA1+"/exams", schoolA, "usr-par-a1", "PARENT", ""); st != http.StatusOK {
 			t.Fatalf("pre-unlink status = %d, want 200", st)
 		}

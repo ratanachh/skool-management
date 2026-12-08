@@ -169,7 +169,7 @@ func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(
 	_, slipsPaidA := makeRunWithStatus(schoolA, "2026-05 Paid", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC), domain.PayrollRunStatusPaid)
 	_, slipsApprovedB := makeRunWithStatus(schoolB, "2026-04 Approved B", time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), domain.PayrollRunStatusApproved)
 
-	t.Run("C-05 GET /staff/payslips lists only APPROVED and PAID runs for caller", func(t *testing.T) {
+	t.Run("GET /staff/payslips lists only APPROVED and PAID runs for caller", func(t *testing.T) {
 		st, raw := payrollCall(t, app, http.MethodGet, "/api/v1/staff/payslips", schoolA, staffA1.UserID, "TEACHER")
 		if st != http.StatusOK {
 			t.Fatalf("status = %d (%s)", st, raw)
@@ -192,7 +192,7 @@ func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(
 		}
 	})
 
-	t.Run("C-05 GET /staff/payslips/:id returns 404 for DRAFT, PENDING_APPROVAL, CANCELLED, colleague, and cross-tenant", func(t *testing.T) {
+	t.Run("GET /staff/payslips/:id returns 404 for DRAFT, PENDING_APPROVAL, CANCELLED, colleague, and cross-tenant", func(t *testing.T) {
 		cases := []struct {
 			name, tenantID, userID, slipID string
 			want                           int
@@ -216,7 +216,7 @@ func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(
 		}
 	})
 
-	t.Run("C-01 cross-tenant admin payroll and salary routes return 404 or empty", func(t *testing.T) {
+	t.Run("cross-tenant admin payroll and salary routes return 404 or empty", func(t *testing.T) {
 		for _, p := range []string{
 			"/api/v1/payroll-runs/" + runDraftA.ID,
 			"/api/v1/payroll-runs/" + runApprovedA.ID,
