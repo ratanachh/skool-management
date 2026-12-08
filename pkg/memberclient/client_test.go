@@ -143,24 +143,51 @@ func TestClient_CircuitBreaker(t *testing.T) {
 	})
 
 	t.Run("a cancelled caller does not trip it", func(t *testing.T) {
-		url, calls := fakeMember(t, 500)
-		client := newClient(url, memberclient.WithRetryDelays(time.Hour), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		start := time.Now()
-		if _, err := client.ListStudents(ctx, tenant, "", "", ""); err == nil {
+		// Every call gets a 500, then waits an hour to retry. The caller cancels only once
+		// member-service has answered, so each call is attempted and fails before the caller gives
+		// up, however slow the machine is.
+		var calls atomic.Int32
+		answered := make(chan struct{}, 2)
+		srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Content-Length", "0")
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = http.NewResponseController(w).Flush() // the whole answer is on the wire before the caller cancels
+			answered <- struct{}{}
+		})
+		client := newClient(srv.URL, memberclient.WithRetryDelays(time.Hour), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
+		callThenCancel := func() error {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancelledAt := make(chan time.Time, 1)
+			go func() {
+				defer close(cancelledAt)
+				select {
+				case <-answered:
+					// Give the client a moment to read the 500 and start its retry wait, so the
+					// cancel usually lands there. Where it lands never decides the result.
+					time.Sleep(20 * time.Millisecond)
+					cancelledAt <- time.Now()
+					cancel()
+				case <-ctx.Done(): // the call ended without reaching member-service
+				}
+			}()
+			_, err := client.ListStudents(ctx, tenant, "", "", "")
+			cancel()
+			// The client's own 10 s budget would end the hour-long wait too, so the caller's cancel
+			// must end it well before that.
+			if at, ok := <-cancelledAt; ok && time.Since(at) > 5*time.Second {
+				t.Errorf("call returned %v after the caller cancelled: the retry wait ignored the caller's context", time.Since(at))
+			}
+			return err
+		}
+
+		if err := callThenCancel(); err == nil {
 			t.Fatal("want an error")
 		}
-		if time.Since(start) > 2*time.Second {
-			t.Error("the retry wait ignored the caller's context")
-		}
-		// Also cancelled during its (hour-long) retry wait; what matters is that it was attempted.
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel2()
-		if _, err := client.ListStudents(ctx2, tenant, "", "", ""); errors.Is(err, circuitbreaker.ErrOpen) {
+		if err := callThenCancel(); errors.Is(err, circuitbreaker.ErrOpen) {
 			t.Error("breaker opened because the caller gave up")
 		}
-		if calls.Load() < 2 {
+		if calls.Load() != 2 {
 			t.Errorf("calls = %d, want the second call to reach member-service", calls.Load())
 		}
 	})
