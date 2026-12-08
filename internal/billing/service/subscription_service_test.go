@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -64,6 +65,32 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 	defer o.mu.Unlock()
 	o.appended = append(o.appended, evt)
 	return nil
+}
+
+// eventTypes returns the types of every event appended so far, in order.
+func (o *mockOutboxAppender) eventTypes() []string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	types := make([]string, 0, len(o.appended))
+	for _, evt := range o.appended {
+		types = append(types, evt.Type)
+	}
+	return types
+}
+
+// sameCents compares two money amounts to the cent, the precision the database stores.
+func sameCents(a float64, b float64) bool {
+	return math.Round(a*100) == math.Round(b*100)
+}
+
+// failingOutboxAppender rejects every append, to prove a service's write is rolled back when its
+// event cannot be stored in the same transaction.
+type failingOutboxAppender struct{}
+
+var errSimulatedOutboxFailure = &simulatedError{"simulated outbox failure"}
+
+func (failingOutboxAppender) Append(_ context.Context, _ pgx.Tx, _ eventbus.Event) error {
+	return errSimulatedOutboxFailure
 }
 
 // -------------------------------------------------------------
