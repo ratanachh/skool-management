@@ -1,6 +1,6 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint identity-keys service-keys openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev generate check verify
 
 GOLANGCI_LINT_VERSION = v2.15.0
 
@@ -184,3 +184,33 @@ test-bench:
 
 clean:
 	@rm -rf bin/
+
+# ---------------------------------------------------------------------------
+# AI factory gates (.factory/). Mirror the CI jobs in .github/workflows/ci.yml.
+# generate: templ views + Tailwind CSS for client/web.
+# check:    generate + gofmt + go vet + golangci-lint + race unit tests (-short), both Go modules.
+# verify:   check + the full race suite with integration tests required (needs Docker).
+# ---------------------------------------------------------------------------
+GOLANGCI_LINT = go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+generate:
+	$(MAKE) -C client/web vendor templ tailwind
+
+check: generate
+	@echo "==> gofmt"
+	@out="$$(gofmt -l pkg internal cmd)"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
+	@# client/web is not gofmt-gated yet (same as CI); see .factory/AUDIT_REPORT.md.
+	@echo "==> go vet"
+	go vet ./...
+	cd client/web && go vet ./...
+	@echo "==> golangci-lint"
+	$(GOLANGCI_LINT) run ./...
+	cd client/web && $(GOLANGCI_LINT) run --config ../../.golangci.yml ./...
+	@echo "==> go test -race -short"
+	go test -race -short -count=1 ./...
+	cd client/web && go test -race -short -count=1 ./...
+
+verify: check
+	@echo "==> go test -race (integration required)"
+	REQUIRE_INTEGRATION_TESTS=true go test -race -count=1 -timeout 15m ./...
+	cd client/web && go test -race -count=1 -timeout 10m ./...

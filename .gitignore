@@ -23,3 +23,10 @@ bin/
 .team-state/
 .env.*
 !.env.example
+
+# AI Factory runtime & QA artifacts
+.factory/.qa-server.*
+.factory/reports/screenshots/
+
+# Built Tailwind CSS (regenerated via `make generate` to prevent parallel merge conflicts)
+client/web/static/css/output.css
