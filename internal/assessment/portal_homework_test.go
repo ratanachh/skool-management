@@ -102,7 +102,8 @@ func seedAssignment(t *testing.T, repo *mockAssessmentRepository, schoolID strin
 func newHomeworkFixtureRepo(t *testing.T) *mockAssessmentRepository {
 	t.Helper()
 	repo := newMockAssessmentRepository()
-	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	// Due dates stay in the future so submitting stays allowed whenever the test runs.
+	base := time.Now().UTC().Truncate(time.Hour).Add(24 * time.Hour)
 	pub := domain.AssignmentStatusPublished
 	seedAssignment(t, repo, examSchoolA, hwClassWide, classMine, "", "sub-math", pub, base)
 	seedAssignment(t, repo, examSchoolA, hwOwnSection, classMine, hwSection, "sub-math", pub, base.Add(24*time.Hour))
