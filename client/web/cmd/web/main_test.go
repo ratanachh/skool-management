@@ -1218,4 +1218,3 @@ func TestGatewayProxy_SlowReadersOfARefusalHoldNoConnection(t *testing.T) {
 		t.Errorf("private after slow readers of a 401: %d %q, want 200", resp.StatusCode, body)
 	}
 }
-
