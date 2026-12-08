@@ -660,3 +660,235 @@ func TestInvoiceService_GenerateBatchInvoices_FeeStructureClass(t *testing.T) {
 		})
 	}
 }
+
+// seedOverdueInvoice stores an invoice for schoolID whose single line item, billed from
+// feeStructureID, fell due dueDaysAgo days ago.
+func seedOverdueInvoice(t *testing.T, repo *mockFinanceRepository, id string, schoolID string, feeStructureID string, dueDaysAgo int, amount float64, discount float64, amountPaid float64) {
+	t.Helper()
+	due := time.Now().AddDate(0, 0, -dueDaysAgo)
+	inv := &domain.Invoice{
+		ID: id, SchoolID: schoolID, StudentID: "std-1", AcademicYearID: testAcademicYearID, PeriodLabel: "Term 1",
+		IssueDate: due.AddDate(0, 0, -14), DueDate: due, Status: domain.InvoiceStatusPending, AmountPaid: amountPaid,
+		LineItems: []domain.InvoiceLineItem{{FeeStructureID: feeStructureID, FeeHeadType: domain.FeeHeadTuition, Amount: amount, DiscountAmount: discount}},
+	}
+	inv.RecalculateTotals()
+	if err := repo.CreateInvoice(context.Background(), inv); err != nil {
+		t.Fatalf("failed to seed invoice: %v", err)
+	}
+}
+
+func newRefreshTestService(t *testing.T, repo *mockFinanceRepository) (*service.InvoiceService, *mockOutboxAppender) {
+	t.Helper()
+	ob := newOutboxAppender()
+	memberClient := memberclienttest.NewClient(newFakeMemberService(t, nil).URL)
+	return service.NewInvoiceService(repo, memberClient, newTxRunner(repo), ob), ob
+}
+
+func TestInvoiceService_RefreshOverdueInvoices(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		fineType      domain.LateFineType
+		fineValue     float64
+		deleteFS      bool
+		dueDaysAgo    int
+		amount        float64
+		discount      float64
+		paid          float64
+		wantRefreshed int
+		wantStatus    domain.InvoiceStatus
+		wantLateFine  float64
+		wantTotal     float64
+		wantDue       float64
+	}{
+		{
+			name: "flat late fine accrues after the grace period", fineType: domain.LateFineTypeFlat, fineValue: 25,
+			dueDaysAgo: 10, amount: 1000, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 25, wantTotal: 1025, wantDue: 1025,
+		},
+		{
+			name: "no late fine inside the grace period but the invoice is overdue", fineType: domain.LateFineTypeFlat, fineValue: 25,
+			dueDaysAgo: 2, amount: 1000, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 0, wantTotal: 1000, wantDue: 1000,
+		},
+		{
+			name: "percentage late fine is charged on the discounted line amount", fineType: domain.LateFineTypePercentage, fineValue: 5,
+			dueDaysAgo: 10, amount: 1000, discount: 100, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 45, wantTotal: 945, wantDue: 945,
+		},
+		{
+			name: "partial payment stays credited when the late fine is added", fineType: domain.LateFineTypeFlat, fineValue: 25,
+			dueDaysAgo: 10, amount: 1000, paid: 400.5, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 25, wantTotal: 1025, wantDue: 624.5,
+		},
+		{
+			name: "a deleted fee structure adds no late fine", fineType: domain.LateFineTypeFlat, fineValue: 25, deleteFS: true,
+			dueDaysAgo: 10, amount: 1000, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 0, wantTotal: 1000, wantDue: 1000,
+		},
+		{
+			name: "an invoice not yet due is left alone", fineType: domain.LateFineTypeFlat, fineValue: 25,
+			dueDaysAgo: -5, amount: 1000, wantRefreshed: 0, wantStatus: domain.InvoiceStatusPending,
+			wantLateFine: 0, wantTotal: 1000, wantDue: 1000,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			repo := newMockFinanceRepository()
+			svc, ob := newRefreshTestService(t, repo)
+			fs := seedFeeStructure(t, repo, &domain.FeeStructure{
+				Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: tt.amount,
+				LateFineType: tt.fineType, LateFineValue: tt.fineValue, LateFineGraceDays: 3,
+			})
+			seedOverdueInvoice(t, repo, "inv-1", testSchoolID, fs.ID, tt.dueDaysAgo, tt.amount, tt.discount, tt.paid)
+			if tt.deleteFS {
+				if err := repo.DeleteFeeStructure(ctx, testSchoolID, fs.ID); err != nil {
+					t.Fatalf("DeleteFeeStructure() error: %v", err)
+				}
+			}
+
+			refreshed, err := svc.RefreshOverdueInvoices(ctx, testSchoolID)
+			if err != nil {
+				t.Fatalf("RefreshOverdueInvoices() error: %v", err)
+			}
+			if refreshed != tt.wantRefreshed {
+				t.Errorf("refreshed = %d, want %d", refreshed, tt.wantRefreshed)
+			}
+			got, _ := repo.GetInvoice(ctx, testSchoolID, "inv-1")
+			if got.Status != tt.wantStatus || got.LateFineTotal != tt.wantLateFine || got.TotalAmount != tt.wantTotal || got.AmountDue != tt.wantDue || got.AmountPaid != tt.paid {
+				t.Errorf("stored invoice status=%s fine=%v total=%v due=%v paid=%v; want %s %v %v %v %v",
+					got.Status, got.LateFineTotal, got.TotalAmount, got.AmountDue, got.AmountPaid,
+					tt.wantStatus, tt.wantLateFine, tt.wantTotal, tt.wantDue, tt.paid)
+			}
+			if events := eventTypes(ob); len(events) != 1 || events[0] != domain.EventInvoicesOverdueRefreshed {
+				t.Errorf("events = %v, want one %s", events, domain.EventInvoicesOverdueRefreshed)
+			}
+
+			again, err := svc.RefreshOverdueInvoices(ctx, testSchoolID)
+			if err != nil || again != 0 {
+				t.Errorf("second RefreshOverdueInvoices() = %d, %v; want 0 changes (late fines must not stack)", again, err)
+			}
+			if after, _ := repo.GetInvoice(ctx, testSchoolID, "inv-1"); after.LateFineTotal != tt.wantLateFine {
+				t.Errorf("late fine after a second refresh = %v, want %v", after.LateFineTotal, tt.wantLateFine)
+			}
+		})
+	}
+}
+
+func TestInvoiceService_RefreshOverdueInvoices_LeavesOtherSchoolsAndSettledInvoicesAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc, _ := newRefreshTestService(t, repo)
+	fs := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", Amount: 1000, LateFineType: domain.LateFineTypeFlat, LateFineValue: 25})
+
+	seedOverdueInvoice(t, repo, "inv-other-school", otherSchoolID, fs.ID, 10, 1000, 0, 0)
+	seedOverdueInvoice(t, repo, "inv-paid", testSchoolID, fs.ID, 10, 1000, 0, 1000)
+
+	refreshed, err := svc.RefreshOverdueInvoices(ctx, testSchoolID)
+	if err != nil {
+		t.Fatalf("RefreshOverdueInvoices() error: %v", err)
+	}
+	if refreshed != 0 {
+		t.Errorf("refreshed = %d, want 0", refreshed)
+	}
+	other, _ := repo.GetInvoice(ctx, otherSchoolID, "inv-other-school")
+	if other.Status != domain.InvoiceStatusPending || other.LateFineTotal != 0 {
+		t.Errorf("another school's invoice was changed: status=%s fine=%v", other.Status, other.LateFineTotal)
+	}
+	paid, _ := repo.GetInvoice(ctx, testSchoolID, "inv-paid")
+	if paid.Status != domain.InvoiceStatusPaid || paid.LateFineTotal != 0 {
+		t.Errorf("a paid invoice was changed: status=%s fine=%v", paid.Status, paid.LateFineTotal)
+	}
+}
+
+func TestInvoiceService_RefreshOverdueInvoices_RollsBackWhenTheEventCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	memberClient := memberclienttest.NewClient(newFakeMemberService(t, nil).URL)
+	svc := service.NewInvoiceService(repo, memberClient, newTxRunner(repo), failingOutboxAppender{})
+	fs := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", Amount: 1000, LateFineType: domain.LateFineTypeFlat, LateFineValue: 25})
+	seedOverdueInvoice(t, repo, "inv-1", testSchoolID, fs.ID, 10, 1000, 0, 0)
+
+	if _, err := svc.RefreshOverdueInvoices(ctx, testSchoolID); err == nil {
+		t.Fatal("RefreshOverdueInvoices() succeeded although the outbox write failed")
+	}
+	if got, _ := repo.GetInvoice(ctx, testSchoolID, "inv-1"); got.Status != domain.InvoiceStatusPending || got.LateFineTotal != 0 {
+		t.Errorf("invoice kept status=%s fine=%v after a rolled-back refresh", got.Status, got.LateFineTotal)
+	}
+}
+
+func TestInvoiceService_GetInvoice(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		schoolID     string
+		id           string
+		wantErr      error
+		wantStatus   domain.InvoiceStatus
+		wantLateFine float64
+	}{
+		{name: "viewing an overdue invoice accrues its late fine", schoolID: testSchoolID, id: "inv-1", wantStatus: domain.InvoiceStatusOverdue, wantLateFine: 25},
+		{name: "another school cannot see it", schoolID: otherSchoolID, id: "inv-1", wantErr: domain.ErrInvoiceNotFound},
+		{name: "an unknown id is not found", schoolID: testSchoolID, id: "inv-missing", wantErr: domain.ErrInvoiceNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			repo := newMockFinanceRepository()
+			svc, _ := newRefreshTestService(t, repo)
+			fs := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", Amount: 1000, LateFineType: domain.LateFineTypeFlat, LateFineValue: 25})
+			seedOverdueInvoice(t, repo, "inv-1", testSchoolID, fs.ID, 10, 1000, 0, 0)
+
+			got, err := svc.GetInvoice(ctx, tt.schoolID, tt.id)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("GetInvoice() error = %v, want %v", err, tt.wantErr)
+				}
+				if stored, _ := repo.GetInvoice(ctx, testSchoolID, "inv-1"); stored.Status != domain.InvoiceStatusPending {
+					t.Errorf("a failed read changed the invoice to %s", stored.Status)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("GetInvoice() error: %v", err)
+			}
+			if got.Status != tt.wantStatus || got.LateFineTotal != tt.wantLateFine || got.AmountDue != 1000+tt.wantLateFine {
+				t.Errorf("GetInvoice() status=%s fine=%v due=%v; want %s %v %v", got.Status, got.LateFineTotal, got.AmountDue, tt.wantStatus, tt.wantLateFine, 1000+tt.wantLateFine)
+			}
+			if stored, _ := repo.GetInvoice(ctx, testSchoolID, "inv-1"); stored.LateFineTotal != tt.wantLateFine {
+				t.Errorf("stored late fine = %v, want the refresh persisted (%v)", stored.LateFineTotal, tt.wantLateFine)
+			}
+		})
+	}
+}
+
+func TestInvoiceService_ListInvoices_RefreshesOnlyTheSchoolsOwnInvoices(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc, _ := newRefreshTestService(t, repo)
+	fs := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", Amount: 1000, LateFineType: domain.LateFineTypeFlat, LateFineValue: 25})
+	seedOverdueInvoice(t, repo, "inv-own", testSchoolID, fs.ID, 10, 1000, 0, 0)
+	seedOverdueInvoice(t, repo, "inv-other", otherSchoolID, fs.ID, 10, 1000, 0, 0)
+
+	list, err := svc.ListInvoices(ctx, testSchoolID, "", "", "")
+	if err != nil {
+		t.Fatalf("ListInvoices() error: %v", err)
+	}
+	if len(list) != 1 || list[0].ID != "inv-own" {
+		t.Fatalf("ListInvoices() returned %d rows, want only inv-own", len(list))
+	}
+	if list[0].Status != domain.InvoiceStatusOverdue || list[0].LateFineTotal != 25 {
+		t.Errorf("listed invoice status=%s fine=%v, want OVERDUE with 25 late fine", list[0].Status, list[0].LateFineTotal)
+	}
+	if other, _ := repo.GetInvoice(ctx, otherSchoolID, "inv-other"); other.Status != domain.InvoiceStatusPending {
+		t.Errorf("another school's invoice was refreshed to %s", other.Status)
+	}
+}

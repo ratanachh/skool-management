@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/finance/domain"
@@ -188,5 +189,131 @@ func TestFeeStructure_AppliesToClass(t *testing.T) {
 				t.Errorf("AppliesToClass(%q) = %v, want %v", tt.classID, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFeeStructure_Validate(t *testing.T) {
+	t.Parallel()
+
+	valid := func() domain.FeeStructure {
+		return domain.FeeStructure{
+			SchoolID: "s1", AcademicYearID: "y1", Name: "Tuition", Amount: 100,
+			FeeHeadType: domain.FeeHeadTuition, Cycle: domain.FeeCycleMonthly,
+		}
+	}
+	tests := []struct {
+		name    string
+		mutate  func(f *domain.FeeStructure)
+		wantErr error
+		wantMsg string
+	}{
+		{name: "valid structure passes", mutate: func(f *domain.FeeStructure) {}},
+		{name: "smallest cent amount passes", mutate: func(f *domain.FeeStructure) { f.Amount = 0.01 }},
+		{name: "missing school_id", mutate: func(f *domain.FeeStructure) { f.SchoolID = "" }, wantErr: domain.ErrInvalidFeeStructure},
+		{name: "blank academic_year_id", mutate: func(f *domain.FeeStructure) { f.AcademicYearID = "  " }, wantErr: domain.ErrInvalidFeeStructure},
+		{name: "blank name", mutate: func(f *domain.FeeStructure) { f.Name = " " }, wantErr: domain.ErrInvalidFeeStructure},
+		{name: "zero amount", mutate: func(f *domain.FeeStructure) { f.Amount = 0 }, wantErr: domain.ErrInvalidFeeAmount},
+		{name: "negative amount", mutate: func(f *domain.FeeStructure) { f.Amount = -0.01 }, wantErr: domain.ErrInvalidFeeAmount},
+		{name: "unknown fee head", mutate: func(f *domain.FeeStructure) { f.FeeHeadType = "CANTEEN" }, wantMsg: "invalid fee_head_type"},
+		{name: "unknown cycle", mutate: func(f *domain.FeeStructure) { f.Cycle = "WEEKLY" }, wantErr: domain.ErrInvalidFeeCycle},
+		{name: "unknown late fine type", mutate: func(f *domain.FeeStructure) { f.LateFineType = "DAILY" }, wantErr: domain.ErrInvalidLateFineType},
+		{name: "negative due day offset", mutate: func(f *domain.FeeStructure) { f.DueDayOffset = -1 }, wantMsg: "due_day_offset cannot be negative"},
+		{name: "negative grace days", mutate: func(f *domain.FeeStructure) { f.LateFineGraceDays = -1 }, wantMsg: "grace/deadline day offsets cannot be negative"},
+		{name: "negative early bird deadline", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountDeadlineDays = -1 }, wantMsg: "grace/deadline day offsets cannot be negative"},
+		{name: "negative early bird percentage", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = -1 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
+		{name: "early bird percentage over 100", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100.01 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
+		{name: "early bird percentage of exactly 100 passes", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := valid()
+			tt.mutate(&f)
+			err := f.Validate()
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("Validate() error = %v, want %v", err, tt.wantErr)
+				}
+			case tt.wantMsg != "":
+				if err == nil || err.Error() != tt.wantMsg {
+					t.Fatalf("Validate() error = %v, want %q", err, tt.wantMsg)
+				}
+			default:
+				if err != nil {
+					t.Fatalf("Validate() unexpected error: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func TestFeeStructure_Validate_DefaultsHeadAndCycle(t *testing.T) {
+	t.Parallel()
+	f := domain.FeeStructure{SchoolID: "s1", AcademicYearID: "y1", Name: "Misc", Amount: 5}
+	if err := f.Validate(); err != nil {
+		t.Fatalf("Validate() unexpected error: %v", err)
+	}
+	if f.FeeHeadType != domain.FeeHeadOther {
+		t.Errorf("FeeHeadType = %q, want %q", f.FeeHeadType, domain.FeeHeadOther)
+	}
+	if f.Cycle != domain.FeeCycleTermly {
+		t.Errorf("Cycle = %q, want %q", f.Cycle, domain.FeeCycleTermly)
+	}
+}
+
+func TestStudentDiscount_Validate_Bounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		d       domain.StudentDiscount
+		wantErr bool
+	}{
+		{name: "percentage of exactly 100 is allowed", d: domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypePercentage, Value: 100}},
+		{name: "flat discount above 100 is allowed", d: domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 250}},
+		{name: "negative flat discount is rejected", d: domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: -5}, wantErr: true},
+		{name: "missing student_id is rejected", d: domain.StudentDiscount{SchoolID: "s1", Type: domain.DiscountTypeFlat, Value: 5}, wantErr: true},
+		{name: "unknown applicable fee head is rejected", d: domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 5, ApplicableFeeHeadType: "CANTEEN"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			d := tt.d
+			if err := d.Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestFeeEnumValidators(t *testing.T) {
+	t.Parallel()
+
+	for _, h := range []domain.FeeHeadType{domain.FeeHeadTuition, domain.FeeHeadAdmission, domain.FeeHeadExam, domain.FeeHeadLab, domain.FeeHeadSports, domain.FeeHeadTransport, domain.FeeHeadLibrary, domain.FeeHeadOther} {
+		if !domain.IsValidFeeHeadType(h) {
+			t.Errorf("IsValidFeeHeadType(%q) = false, want true", h)
+		}
+	}
+	for _, h := range []domain.FeeHeadType{"", "tuition", "CANTEEN"} {
+		if domain.IsValidFeeHeadType(h) {
+			t.Errorf("IsValidFeeHeadType(%q) = true, want false", h)
+		}
+	}
+	for _, c := range []domain.FeeCycle{domain.FeeCycleMonthly, domain.FeeCycleTermly, domain.FeeCycleAnnual, domain.FeeCycleOneTime} {
+		if !domain.IsValidFeeCycle(c) {
+			t.Errorf("IsValidFeeCycle(%q) = false, want true", c)
+		}
+	}
+	if domain.IsValidFeeCycle("WEEKLY") || domain.IsValidFeeCycle("") {
+		t.Error("IsValidFeeCycle accepted an unknown or empty cycle")
+	}
+	for _, lt := range []domain.LateFineType{domain.LateFineTypeFlat, domain.LateFineTypePercentage, ""} {
+		if !domain.IsValidLateFineType(lt) {
+			t.Errorf("IsValidLateFineType(%q) = false, want true (empty means no late fine)", lt)
+		}
+	}
+	if domain.IsValidLateFineType("DAILY") {
+		t.Error("IsValidLateFineType accepted DAILY")
 	}
 }
