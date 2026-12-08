@@ -36,6 +36,10 @@ import (
 //go:embed testdata/broken
 var brokenFiles embed.FS
 
+// containerStartup bounds starting a container. A -race run of the whole repository starts containers
+// from many packages at once, and a busy Docker then takes far longer than 30 s to start PostgreSQL.
+const containerStartup = 3 * time.Minute
+
 type infra struct {
 	databaseURL string
 	natsURL     string
@@ -49,7 +53,12 @@ func startInfra(t *testing.T) infra {
 	ctx := context.Background()
 	pg, err := tcpostgres.Run(ctx, "postgres:16-alpine",
 		tcpostgres.WithDatabase("app"), tcpostgres.WithUsername("u"), tcpostgres.WithPassword("p"),
-		testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(30*time.Second)),
+		// The log line appears twice: once for the init script's server, once for the real one. Waiting
+		// for the mapped port too means ConnectionString can't race Docker publishing it.
+		testcontainers.WithWaitStrategy(wait.ForAll(
+			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
+			wait.ForListeningPort("5432/tcp"),
+		).WithStartupTimeoutDefault(containerStartup).WithDeadline(containerStartup)),
 	)
 	if err != nil {
 		testutil.DockerUnavailable(t, err)
@@ -59,7 +68,8 @@ func startInfra(t *testing.T) infra {
 	if err != nil {
 		t.Fatal(err)
 	}
-	broker, err := tcnats.Run(ctx, "nats:2.10-alpine")
+	broker, err := tcnats.Run(ctx, "nats:2.10-alpine", testcontainers.WithWaitStrategy(
+		wait.ForListeningPort("4222/tcp").WithStartupTimeout(containerStartup)))
 	if err != nil {
 		testutil.DockerUnavailable(t, err)
 	}
