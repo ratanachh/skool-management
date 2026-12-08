@@ -291,3 +291,39 @@ func TestRequireTenant(t *testing.T) {
 		})
 	}
 }
+
+func TestHasPermission(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       string
+		custom     []string
+		permission string
+		want       bool
+	}{
+		{name: "from the role", role: "TEACHER", permission: rbac.PermGradesWrite, want: true},
+		{name: "not held", role: "TEACHER", permission: rbac.PermAuditRead},
+		{name: "from a custom grant", role: "TEACHER", custom: []string{rbac.PermAuditRead}, permission: rbac.PermAuditRead, want: true},
+		{name: "super admin holds everything", role: "SUPER_ADMIN", permission: "anything:at-all", want: true},
+		{name: "no role", permission: rbac.PermGradesRead},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			var got bool
+			app.Get("/", func(c *fiber.Ctx) error {
+				c.Locals("user_role", tt.role)
+				c.Locals("custom_permissions", tt.custom)
+				got = middleware.HasPermission(c, tt.permission)
+				return nil
+			})
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if got != tt.want {
+				t.Errorf("HasPermission = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
