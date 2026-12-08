@@ -55,7 +55,8 @@ func TestPaymentService_ConcurrentConfirmsNeverOverCollect(t *testing.T) {
 
 			// pgxpool opens connections lazily: without warming it, the first confirm finishes on
 			// the one idle connection while the others are still connecting, and they never race.
-			warm := make([]*pgxpool.Conn, concurrentConfirms)
+			// Hold no more than the pool's MaxConns (max(4, NumCPU) by default) or Acquire blocks.
+			warm := make([]*pgxpool.Conn, min(concurrentConfirms, int(pool.Config().MaxConns)))
 			for i := range warm {
 				c, err := pool.Acquire(ctx)
 				if err != nil {
