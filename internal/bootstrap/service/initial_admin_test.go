@@ -1,4 +1,4 @@
-package main
+package service_test
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ratanachh/skool-management/internal/bootstrap/service"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
@@ -37,7 +38,7 @@ func TestInitialAdminFromEnv(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			admin, err := initialAdminFromEnv(func(key string) string { return tt.env[key] })
+			admin, err := service.InitialAdminFromEnv(func(key string) string { return tt.env[key] })
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
@@ -67,12 +68,12 @@ func (r *recordingEnsurer) EnsureUser(_ context.Context, username, _, _, _, pass
 
 func TestEnsureInitialAdmin(t *testing.T) {
 	t.Parallel()
-	admin := initialAdmin{Username: "root", Email: "root@x.io", Password: "S3cret!pass", FirstName: "P", LastName: "A"}
+	admin := service.InitialAdmin{Username: "root", Email: "root@x.io", Password: "S3cret!pass", FirstName: "P", LastName: "A"}
 
 	t.Run("a super admin outside any school", func(t *testing.T) {
 		t.Parallel()
 		users := &recordingEnsurer{}
-		if err := ensureInitialAdmin(context.Background(), users, admin); err != nil {
+		if err := service.EnsureInitialAdmin(context.Background(), users, admin); err != nil {
 			t.Fatal(err)
 		}
 		if users.role != "SUPER_ADMIN" || users.username != "root" || users.password != admin.Password {
@@ -85,7 +86,7 @@ func TestEnsureInitialAdmin(t *testing.T) {
 	})
 	t.Run("a failure is reported without the password", func(t *testing.T) {
 		t.Parallel()
-		err := ensureInitialAdmin(context.Background(), &recordingEnsurer{err: errors.New("zitadel down")}, admin)
+		err := service.EnsureInitialAdmin(context.Background(), &recordingEnsurer{err: errors.New("zitadel down")}, admin)
 		if err == nil || strings.Contains(err.Error(), admin.Password) {
 			t.Errorf("err = %v", err)
 		}

@@ -1,4 +1,4 @@
-package main
+package infrastructure_test
 
 import (
 	"context"
@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
@@ -16,15 +17,6 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
-
-func TestDemoDataEnabled(t *testing.T) {
-	t.Parallel()
-	for value, want := range map[string]bool{"true": true, "": false, "false": false, "TRUE": false, "1": false, "yes": false} {
-		if got := demoDataEnabled(value); got != want {
-			t.Errorf("demoDataEnabled(%q) = %v, want %v", value, got, want)
-		}
-	}
-}
 
 func TestEnsureDemoSchoolData(t *testing.T) {
 	if testing.Short() {
@@ -67,7 +59,7 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		}
 		defer pool.Close()
 		var n int
-		if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s WHERE school_id = $1", table), demoTenantID).Scan(&n); err != nil {
+		if err := pool.QueryRow(ctx, fmt.Sprintf("SELECT count(*) FROM %s WHERE school_id = $1", table), infrastructure.DemoTenantID).Scan(&n); err != nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
 		return n
@@ -75,12 +67,12 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 	academicURL, memberURL := newDB("academic"), newDB("member")
 
 	t.Run("empty URLs are skipped", func(t *testing.T) {
-		if err := ensureDemoSchoolData(ctx, "", ""); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("seeds empty databases, migrating them first", func(t *testing.T) {
-		if err := ensureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
 			t.Fatal(err)
 		}
 		if count(academicURL, "classes") == 0 {
@@ -92,7 +84,7 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 	})
 	t.Run("running it again changes nothing", func(t *testing.T) {
 		classes, staff, students := count(academicURL, "classes"), count(memberURL, "staff_members"), count(memberURL, "students")
-		if err := ensureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
 			t.Fatal(err)
 		}
 		if count(academicURL, "classes") != classes || count(memberURL, "staff_members") != staff || count(memberURL, "students") != students {
@@ -100,7 +92,7 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		}
 	})
 	t.Run("an unreachable database is reported", func(t *testing.T) {
-		if err := ensureDemoSchoolData(ctx, "postgres://u:p@127.0.0.1:1/x?sslmode=disable", ""); err == nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "postgres://u:p@127.0.0.1:1/x?sslmode=disable", ""); err == nil {
 			t.Error("expected an error")
 		}
 	})
@@ -146,7 +138,7 @@ func TestEnsureDemoSMTP(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			save(t, tt.smtp)
-			if err := ensureDemoSMTP(ctx, url); err != nil {
+			if err := infrastructure.EnsureDemoSMTP(ctx, url); err != nil {
 				t.Fatal(err)
 			}
 			if got := host(t); got != tt.want {
