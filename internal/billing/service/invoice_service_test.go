@@ -20,7 +20,7 @@ func seedInvoice(t *testing.T, repo *mockBillingRepository, tenantID string, tot
 	inv := &domain.PlatformInvoice{
 		ID: uuid.New().String(), TenantID: tenantID, SubscriptionID: "sub-" + tenantID, PeriodLabel: "September 2026",
 		IssueDate: now.Add(dueIn).AddDate(0, 0, -14), DueDate: now.Add(dueIn),
-		LineItems: []domain.PlatformInvoiceLineItem{{Description: "Monthly subscription", Amount: total}},
+		LineItems:  []domain.PlatformInvoiceLineItem{{Description: "Monthly subscription", Amount: total}},
 		AmountPaid: paid, CreatedAt: now, UpdatedAt: now,
 	}
 	inv.RecalculateTotals()
