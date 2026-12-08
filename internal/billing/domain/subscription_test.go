@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -188,6 +189,154 @@ func TestSubscriptionPlan_Validate(t *testing.T) {
 			t.Error("expected error for negative flat price, got nil")
 		}
 	})
+}
+
+func TestSubscriptionPlan_ValidateRules(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		plan    domain.SubscriptionPlan
+		wantErr error
+		check   func(t *testing.T, p *domain.SubscriptionPlan)
+	}{
+		{
+			name: "missing tier, pricing model, cycle and features get their defaults",
+			plan: domain.SubscriptionPlan{Name: "Basic", FlatPrice: 50},
+			check: func(t *testing.T, p *domain.SubscriptionPlan) {
+				if p.Tier != domain.PlanTierCustom || p.PricingModel != domain.PricingModelFlatFee || p.BillingCycle != domain.BillingCycleMonthly {
+					t.Errorf("defaults = tier %s, model %s, cycle %s; want CUSTOM, FLAT_FEE, MONTHLY", p.Tier, p.PricingModel, p.BillingCycle)
+				}
+				if p.Features == nil || len(p.Features) != 0 {
+					t.Errorf("Features = %#v, want an empty non-nil slice", p.Features)
+				}
+			},
+		},
+		{
+			name: "a free plan discards any price it was given",
+			plan: domain.SubscriptionPlan{Name: "Community", PricingModel: domain.PricingModelFree, FlatPrice: 99, PricePerStudent: 3},
+			check: func(t *testing.T, p *domain.SubscriptionPlan) {
+				if p.FlatPrice != 0 || p.PricePerStudent != 0 {
+					t.Errorf("prices = flat %v, per-student %v; want both 0", p.FlatPrice, p.PricePerStudent)
+				}
+			},
+		},
+		{name: "a yearly per-student plan with a fractional price is valid", plan: domain.SubscriptionPlan{Name: "Growth", PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.25, BillingCycle: domain.BillingCycleYearly}},
+		{name: "a blank name is rejected", plan: domain.SubscriptionPlan{Name: "   ", FlatPrice: 10}, wantErr: domain.ErrInvalidPlan},
+		{name: "an unknown pricing model is rejected", plan: domain.SubscriptionPlan{Name: "X", PricingModel: "PER_TEACHER"}, wantErr: domain.ErrInvalidPricingModel},
+		{name: "an unknown billing cycle is rejected", plan: domain.SubscriptionPlan{Name: "X", FlatPrice: 10, BillingCycle: "WEEKLY"}, wantErr: domain.ErrInvalidBillingCycle},
+		{name: "a per-student plan priced at zero is rejected", plan: domain.SubscriptionPlan{Name: "X", PricingModel: domain.PricingModelPerStudent}, wantErr: domain.ErrInvalidPlanPrice},
+		{name: "a per-student plan with a negative price is rejected", plan: domain.SubscriptionPlan{Name: "X", PricingModel: domain.PricingModelPerStudent, PricePerStudent: -1}, wantErr: domain.ErrInvalidPlanPrice},
+		{name: "a flat-fee plan with a negative price is rejected", plan: domain.SubscriptionPlan{Name: "X", PricingModel: domain.PricingModelFlatFee, FlatPrice: -0.01}, wantErr: domain.ErrInvalidPlanPrice},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := tt.plan
+			err := p.Validate()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Validate() = %v, want %v", err, tt.wantErr)
+			}
+			if tt.check != nil {
+				tt.check(t, &p)
+			}
+		})
+	}
+}
+
+func TestSubscriptionPlan_ComputePriceEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		plan     domain.SubscriptionPlan
+		students int
+		want     float64
+	}{
+		{"per-student plan with no students costs nothing", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 5}, 0, 0},
+		{"per-student plan with a fractional price", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 2.5}, 3, 7.5},
+		{"free plan ignores a stored price", domain.SubscriptionPlan{PricingModel: domain.PricingModelFree, FlatPrice: 100, PricePerStudent: 5}, 40, 0},
+		{"flat plan with no students still costs the flat price", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 120, PricePerStudent: 5}, 0, 120},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.plan.ComputePrice(tt.students); got != tt.want {
+				t.Errorf("ComputePrice(%d) = %v, want %v", tt.students, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBillingCycle_DaysInCycle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		cycle domain.BillingCycle
+		want  int
+	}{
+		{domain.BillingCycleMonthly, 30},
+		{domain.BillingCycleYearly, 365},
+	}
+	for _, tt := range tests {
+		if got := tt.cycle.DaysInCycle(); got != tt.want {
+			t.Errorf("%s.DaysInCycle() = %d, want %d", tt.cycle, got, tt.want)
+		}
+	}
+}
+
+func TestTenantSubscription_Validate(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	valid := func() *domain.TenantSubscription {
+		return &domain.TenantSubscription{
+			TenantID: "tenant-a", PlanID: "plan-a", BillingCycle: domain.BillingCycleMonthly,
+			CurrentPeriodStart: start, CurrentPeriodEnd: start.AddDate(0, 1, 0),
+		}
+	}
+
+	tests := []struct {
+		name       string
+		mutate     func(s *domain.TenantSubscription)
+		wantErr    error
+		wantAnyErr bool
+		wantStatus domain.SubscriptionStatus
+	}{
+		{name: "a complete subscription defaults to TRIALING", mutate: func(*domain.TenantSubscription) {}, wantStatus: domain.SubscriptionStatusTrialing},
+		{name: "an explicit status is kept", mutate: func(s *domain.TenantSubscription) { s.Status = domain.SubscriptionStatusActive }, wantStatus: domain.SubscriptionStatusActive},
+		{name: "a blank tenant is rejected", mutate: func(s *domain.TenantSubscription) { s.TenantID = " " }, wantErr: domain.ErrInvalidSubscription},
+		{name: "a blank plan is rejected", mutate: func(s *domain.TenantSubscription) { s.PlanID = "" }, wantErr: domain.ErrInvalidSubscription},
+		{name: "an unknown billing cycle is rejected", mutate: func(s *domain.TenantSubscription) { s.BillingCycle = "DAILY" }, wantErr: domain.ErrInvalidBillingCycle},
+		{name: "a period ending before it starts is rejected", mutate: func(s *domain.TenantSubscription) { s.CurrentPeriodEnd = start.Add(-time.Second) }, wantAnyErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := valid()
+			tt.mutate(s)
+			err := s.Validate()
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("Validate() = %v, want %v", err, tt.wantErr)
+				}
+			case tt.wantAnyErr:
+				if err == nil {
+					t.Fatal("Validate() = nil, want an error")
+				}
+			default:
+				if err != nil {
+					t.Fatalf("Validate() = %v, want nil", err)
+				}
+				if s.Status != tt.wantStatus {
+					t.Errorf("Status = %v, want %v", s.Status, tt.wantStatus)
+				}
+			}
+		})
+	}
 }
 
 func TestSubscriptionPlan_HasFeature(t *testing.T) {
