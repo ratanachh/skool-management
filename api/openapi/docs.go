@@ -2946,7 +2946,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates a time-limited pre-signed GET URL for direct browser download",
+                "description": "Generates a time-limited pre-signed GET URL for direct browser download. The URL carries signed response-content-disposition=attachment and response-content-type=application/octet-stream, so storage answers it as a download",
                 "consumes": [
                     "application/json"
                 ],
@@ -3021,7 +3021,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Streams a tenant-isolated private asset with Range request support",
+                "description": "Streams a tenant-isolated private asset with Range request support. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store",
                 "produces": [
                     "application/octet-stream"
                 ],
@@ -3071,7 +3071,7 @@ const docTemplate = `{
         },
         "/assets/public/{filepath}": {
             "get": {
-                "description": "Retrieves public school branding, logos, and avatars with caching headers",
+                "description": "Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly",
                 "produces": [
                     "application/octet-stream"
                 ],
@@ -3094,6 +3094,9 @@ const docTemplate = `{
                         "schema": {
                             "type": "file"
                         }
+                    },
+                    "304": {
+                        "description": "Not modified: the If-None-Match validator is current"
                     },
                     "400": {
                         "description": "Bad Request",
@@ -3123,7 +3126,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL",
+                "description": "Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL. Files a browser could run (HTML, XML, JavaScript, CSS and similar, by sniffed type or name) are refused with 400 \"this file type is not allowed\"",
                 "consumes": [
                     "multipart/form-data"
                 ],
@@ -3358,7 +3361,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Starts a resumable chunked multipart upload session",
+                "description": "Starts a resumable chunked multipart upload session. Files a browser could run (HTML, XML, JavaScript, CSS and similar, by declared type or name) are refused with 400 \"this file type is not allowed\"",
                 "consumes": [
                     "application/json"
                 ],
@@ -3511,7 +3514,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB)",
+                "description": "Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB). Files a browser could run (HTML, XML, JavaScript, CSS and similar, by declared type or name) are refused with 400 \"this file type is not allowed\"",
                 "consumes": [
                     "application/json"
                 ],

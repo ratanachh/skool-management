@@ -141,8 +141,8 @@ func TestGetPublicAsset(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
 	}
-	if resp.Header.Get("ETag") != "sample-etag" {
-		t.Errorf("expected ETag sample-etag, got %s", resp.Header.Get("ETag"))
+	if resp.Header.Get("ETag") != `"v2-sample-etag"` {
+		t.Errorf("expected ETag \"v2-sample-etag\", got %s", resp.Header.Get("ETag"))
 	}
 }
 
@@ -151,7 +151,7 @@ func TestGetPublicAsset_NotModified(t *testing.T) {
 	app := setupTestApp(mockCli, "")
 
 	req := httptest.NewRequest("GET", "/api/v1/assets/public/sch_greenwood_101/branding/logo.svg", nil)
-	req.Header.Set("If-None-Match", "sample-etag")
+	req.Header.Set("If-None-Match", `"v2-sample-etag"`)
 
 	resp, err := app.Test(req)
 	if err != nil {
@@ -419,6 +419,53 @@ func TestUpload_FollowsPlatformRules(t *testing.T) {
 			got, _ := io.ReadAll(resp.Body)
 			if resp.StatusCode != tt.want || !strings.Contains(string(got), tt.wantBody) {
 				t.Errorf("status = %d, body = %s, want %d with %q", resp.StatusCode, got, tt.want, tt.wantBody)
+			}
+		})
+	}
+}
+
+// A direct upload is judged by what its bytes are, so a page under a picture's name is refused with
+// the type message and never stored, while an SVG with an XML prolog is still accepted.
+func TestUploadSmallAsset_RefusesPagesByTheirBytes(t *testing.T) {
+	tests := []struct {
+		name     string
+		filename string
+		content  string
+		want     int
+	}{
+		{name: "page named as a picture", filename: "logo.png", content: "<!DOCTYPE html><html><script>alert(1)</script></html>", want: http.StatusBadRequest},
+		{name: "xml named as a picture", filename: "logo.png", content: `<?xml version="1.0"?><x/>`, want: http.StatusBadRequest},
+		{name: "svg with xml prolog", filename: "logo.svg", content: `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"/>`, want: http.StatusCreated},
+		{name: "png", filename: "logo.png", content: "\x89PNG\r\n\x1a\n picture", want: http.StatusCreated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stored := 0
+			app := setupTestApp(&mockStorageClient{
+				uploadStreamFunc: func(_ context.Context, bucket string, objectKey string, _ io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {
+					stored++
+					return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
+				},
+			}, "tenant_abc")
+			body := &bytes.Buffer{}
+			writer := multipart.NewWriter(body)
+			part, _ := writer.CreateFormFile("file", tt.filename)
+			_, _ = part.Write([]byte(tt.content))
+			_ = writer.Close()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/assets/upload", body)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			got, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d, want %d (%s)", resp.StatusCode, tt.want, got)
+			}
+			if tt.want == http.StatusBadRequest && (stored != 0 || !strings.Contains(string(got), storage.ErrFileTypeNotAllowed.Error())) {
+				t.Errorf("stored %d times, body %s; want refused with the type message", stored, got)
 			}
 		})
 	}

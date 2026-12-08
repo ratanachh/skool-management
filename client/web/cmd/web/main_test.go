@@ -59,6 +59,69 @@ func TestGatewayProxyKeepsOriginalPathAndQuery(t *testing.T) {
 	}
 }
 
+// The proxy passes the gateway's delivery headers through unchanged, so a stored file is treated the
+// same through the web as from the gateway; the web adds no policy of its own.
+func TestGatewayProxyKeepsTheGatewaysFileHeaders(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		headers map[string]string
+	}{
+		{name: "page as a download", status: http.StatusOK, headers: map[string]string{
+			"Content-Type": "application/octet-stream", "Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff",
+			"Content-Security-Policy": "default-src 'none'; sandbox", "Etag": `"v2-e"`, "Cache-Control": "private, no-store",
+		}},
+		{name: "picture in place", status: http.StatusOK, headers: map[string]string{
+			"Content-Type": "image/png", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+			"Etag": `"v2-e"`, "Cache-Control": "public, max-age=86400, stale-while-revalidate=3600",
+		}},
+		{name: "not modified", status: http.StatusNotModified, headers: map[string]string{
+			"Content-Type": "image/svg+xml", "Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff",
+			"Content-Security-Policy": "default-src 'none'; sandbox", "Etag": `"v2-e"`,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The gateway is a fasthttp server, which, unlike net/http, keeps a 304's Content-Type.
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				_ = fasthttp.Serve(ln, func(ctx *fasthttp.RequestCtx) {
+					for name, value := range tt.headers {
+						ctx.Response.Header.Set(name, value)
+					}
+					ctx.SetStatusCode(tt.status)
+					if tt.status == http.StatusOK {
+						ctx.SetBodyString("<html><script>alert(1)</script></html>")
+					}
+				})
+			}()
+			app := fiber.New()
+			app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + ln.Addr().String()}, nil))
+
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/assets/private/t1/docs/page.html", nil), 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.status)
+			}
+			for name, value := range tt.headers {
+				if got := resp.Header.Get(name); got != value {
+					t.Errorf("%s = %q, want %q", name, got, value)
+				}
+			}
+			if _, set := tt.headers["Content-Disposition"]; !set && resp.Header.Get("Content-Disposition") != "" {
+				t.Errorf("Content-Disposition = %q added by the proxy", resp.Header.Get("Content-Disposition"))
+			}
+		})
+	}
+}
+
 func TestGatewayProxyFallsBackToMockWhenOffline(t *testing.T) {
 	app := fiber.New()
 	cfg := &config.Config{

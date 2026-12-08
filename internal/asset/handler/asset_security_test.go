@@ -41,7 +41,7 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 }
 
 // TestAssetSecurity_PrivateFileAccessAndHeaders re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
-// SVG asset delivery), and C-01 (cross-tenant private asset key isolation) against develop.
+// every file delivery; SVG opens as a download), and C-01 (cross-tenant private asset key isolation) against develop.
 func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 	t.Run("C-09 PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
 		for _, role := range []string{"PARENT", "STUDENT"} {
@@ -61,7 +61,7 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 		}
 	})
 
-	t.Run("C-15 SVG asset delivery carries CSP default-src none and nosniff", func(t *testing.T) {
+	t.Run("C-15 SVG asset delivery is a sandboxed download with nosniff", func(t *testing.T) {
 		svgStorage := &mockStorageClient{
 			getObjectFunc: func(_ context.Context, bucket, key string, _, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
 				return io.NopCloser(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)),
@@ -81,8 +81,11 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("%s status = %d, want 200", path, resp.StatusCode)
 			}
-			if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'" {
-				t.Errorf("%s CSP = %q, want \"default-src 'none'\"", path, got)
+			if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+				t.Errorf("%s CSP = %q, want \"default-src 'none'; sandbox\"", path, got)
+			}
+			if got := resp.Header.Get("Content-Disposition"); got != "attachment" {
+				t.Errorf("%s Content-Disposition = %q, want attachment", path, got)
 			}
 			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
 				t.Errorf("%s X-Content-Type-Options = %q, want nosniff", path, got)

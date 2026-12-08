@@ -343,3 +343,90 @@ func TestAssetService_PlatformSettingCanOnlyLowerTheLimit(t *testing.T) {
 		}
 	}
 }
+
+// allowEverything is a platform setting that allows any type, text/html included.
+type allowEverything struct{}
+
+func (allowEverything) CheckUpload(_ string, _ int64) error { return nil }
+
+// A file a browser could run is refused by its type or its name on every upload route, whatever the
+// platform settings allow, and nothing reaches storage. Pictures, SVG and documents still upload.
+func TestAssetService_RefusesActiveUploadsOnEveryRoute(t *testing.T) {
+	const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	tests := []struct {
+		name        string
+		filename    string
+		contentType string
+		refused     bool
+	}{
+		{name: "html type", filename: "page.png", contentType: "text/html; charset=utf-8", refused: true},
+		{name: "html name", filename: "page.html", contentType: "image/png", refused: true},
+		{name: "upper case name", filename: "page.HTML", contentType: "application/octet-stream", refused: true},
+		{name: "name with a space", filename: "page.ht ml", contentType: "application/octet-stream", refused: true},
+		{name: "name with trailing dots", filename: "page.html..", contentType: "application/octet-stream", refused: true},
+		{name: "xhtml", filename: "page.bin", contentType: "application/xhtml+xml", refused: true},
+		{name: "xml type", filename: "data.bin", contentType: "application/xml", refused: true},
+		{name: "xml name", filename: "data.xml", contentType: "text/plain", refused: true},
+		{name: "other xml family", filename: "feed.bin", contentType: "application/rss+xml", refused: true},
+		{name: "versioned javascript", filename: "a.bin", contentType: "text/javascript1.5", refused: true},
+		{name: "javascript name", filename: "a.mjs", contentType: "text/plain", refused: true},
+		{name: "css", filename: "a.bin", contentType: "text/css", refused: true},
+		{name: "web archive", filename: "a.mht", contentType: "application/octet-stream", refused: true},
+		{name: "second value", filename: "a.png", contentType: "image/png, text/html", refused: true},
+		{name: "compressed svg", filename: "logo.svgz", contentType: "image/svg+xml", refused: true},
+		{name: "xml sniffed for a non-svg", filename: "logo.png", contentType: "text/xml; charset=utf-8", refused: true},
+		{name: "svg", filename: "logo.svg", contentType: "image/svg+xml"},
+		{name: "svg with xml prolog", filename: "logo.svg", contentType: "text/xml; charset=utf-8"},
+		{name: "svg without prolog", filename: "logo.svg", contentType: "text/plain; charset=utf-8"},
+		{name: "png", filename: "logo.png", contentType: "image/png"},
+		{name: "pdf", filename: "report.pdf", contentType: "application/pdf"},
+		{name: "csv", filename: "marks.csv", contentType: "text/csv"},
+		{name: "docx", filename: "letter.docx", contentType: docx},
+	}
+	settings := map[string]service.UploadRules{"no platform setting": nil, "setting allows everything": allowEverything{}}
+	for settingName, rules := range settings {
+		for _, tt := range tests {
+			t.Run(settingName+"/"+tt.name, func(t *testing.T) {
+				calls := 0
+				mockCli := &mockStorageClient{
+					uploadStreamFunc: func(_ context.Context, bucket string, objectKey string, _ io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {
+						calls++
+						return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
+					},
+					presignPutURLFunc: func(_ context.Context, _ string, _ string, _ string, _ time.Duration) (string, error) {
+						calls++
+						return "http://storage/put", nil
+					},
+					initiateMultipartFunc: func(_ context.Context, _ string, _ string, _ string) (string, error) {
+						calls++
+						return "upload-1", nil
+					},
+				}
+				cfg := defaultTestAssetConfig()
+				cfg.UploadRules = rules
+				svc := service.NewAssetService(mockCli, cfg)
+				ctx := context.Background()
+
+				_, directErr := svc.UploadSmallAsset(ctx, service.UploadSmallAssetDTO{TenantID: "t1", Filename: tt.filename, ContentType: tt.contentType, Size: 4, Body: strings.NewReader("data")})
+				_, presignErr := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t1", FileName: tt.filename, ContentType: tt.contentType, FileSize: 4})
+				_, multipartErr := svc.InitiateMultipart(ctx, service.InitiateMultipartDTO{TenantID: "t1", FileName: tt.filename, ContentType: tt.contentType})
+
+				for route, err := range map[string]error{"direct": directErr, "presign": presignErr, "multipart": multipartErr} {
+					if tt.refused && !errors.Is(err, storage.ErrFileTypeNotAllowed) {
+						t.Errorf("%s: err = %v, want ErrFileTypeNotAllowed", route, err)
+					}
+					if !tt.refused && err != nil {
+						t.Errorf("%s: err = %v, want accepted", route, err)
+					}
+				}
+				wantCalls := 3
+				if tt.refused {
+					wantCalls = 0
+				}
+				if calls != wantCalls {
+					t.Errorf("storage calls = %d, want %d", calls, wantCalls)
+				}
+			})
+		}
+	}
+}

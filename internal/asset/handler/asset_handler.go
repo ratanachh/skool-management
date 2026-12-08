@@ -72,39 +72,130 @@ func IsStaffRole(role rbac.Role) bool {
 // requireStaffRole refuses every caller whose verified role is not a staff role (C-09).
 func requireStaffRole(c *fiber.Ctx) error {
 	if !IsStaffRole(middleware.UserRole(c)) {
+		setFailureHeaders(c)
 		return response.FromError(c, fiber.StatusForbidden, errAssetForbidden)
 	}
 	return c.Next()
 }
 
-// setDeliveryHeaders sets the headers every asset delivery carries. nosniff stops a browser from
-// reading a file as a type other than the one stated; an SVG can carry script, so it also gets a
-// CSP that forbids running or loading anything when it is opened directly (C-15, DR-8).
-func setDeliveryHeaders(c *fiber.Ctx, contentType string, objectKey string) {
-	c.Set("Content-Type", contentType)
-	c.Set("X-Content-Type-Options", "nosniff")
-	if isSVG(contentType, objectKey) {
-		c.Set("Content-Security-Policy", "default-src 'none'")
+// Client-safe answers of the delivery routes.
+var (
+	errAssetPathRequired   = apperr.New("asset path is required")
+	errAssetPathInvalid    = apperr.New("invalid asset path")
+	errAssetNotFound       = apperr.New("Asset not found")
+	errPrivateNotFound     = apperr.New("Private asset not found")
+	errMissingTenant       = apperr.New("Missing tenant identification")
+	errOtherTenantsAsset   = apperr.New("Forbidden: asset belongs to another tenant")
+	errPublicStreamFailed  = apperr.New("Failed to stream public asset")
+	errPrivateStreamFailed = apperr.New("Failed to stream private asset")
+)
+
+// deliveryCSP is sent with every file and every 304: nothing in a delivered file may run, load or
+// be shown as part of the site, also when it is opened directly or framed.
+const deliveryCSP = "default-src 'none'; sandbox"
+
+// shownInline lists the only stored types a browser may show in place, with the type sent for each.
+// Every other stored type, SVG included, is a download.
+var shownInline = map[string]string{
+	"image/png":   "image/png",
+	"image/x-png": "image/png",
+	"image/jpeg":  "image/jpeg",
+	"image/jpg":   "image/jpeg",
+	"image/pjpeg": "image/jpeg",
+	"image/webp":  "image/webp",
+	"image/gif":   "image/gif",
+}
+
+// deliveredType decides from a stored type what a browser is sent: the type and whether the file
+// is shown in place. Only a stored value that is exactly one known media type, with or without
+// parameters, keeps a type; anything else, including two values or control and non-ASCII bytes,
+// is sent as a download of unknown type. The file's bytes and name are never consulted.
+func deliveredType(stored string) (contentType string, inline bool) {
+	for i := 0; i < len(stored); i++ {
+		if b := stored[i]; b < 0x20 || b >= 0x7f || b == ',' {
+			return "application/octet-stream", false
+		}
+	}
+	mediaType, _, _ := strings.Cut(stored, ";")
+	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+	if sent, ok := shownInline[mediaType]; ok {
+		return sent, true
+	}
+	if mediaType == "image/svg+xml" {
+		// An <img> needs the type to draw it; opened directly it is a download.
+		return mediaType, false
+	}
+	return "application/octet-stream", false
+}
+
+// setDeliveryHeaders sets the four headers that decide how a browser treats a delivered file. It
+// is called last on every file answer and every 304, so nothing set earlier can override it.
+func setDeliveryHeaders(c *fiber.Ctx, storedType string) {
+	contentType, inline := deliveredType(storedType)
+	c.Set(fiber.HeaderContentType, contentType)
+	c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
+	c.Set(fiber.HeaderContentSecurityPolicy, deliveryCSP)
+	if inline {
+		c.Response().Header.Del(fiber.HeaderContentDisposition)
+	} else {
+		// No file name: the browser takes the last part of the URL, and a key never enters a header.
+		c.Set(fiber.HeaderContentDisposition, "attachment")
 	}
 }
 
-// isSVG reports whether a delivery is SVG by its stored type or, when that is missing or generic,
-// by its extension.
-func isSVG(contentType string, objectKey string) bool {
-	mediaType, _, _ := strings.Cut(contentType, ";")
-	if strings.EqualFold(strings.TrimSpace(mediaType), "image/svg+xml") {
-		return true
+// deliveryETag is the validator of a stored object. Its prefix makes every validator issued before
+// the delivery rules invalid, so a cached answer with old headers is fetched again in full.
+func deliveryETag(storageETag string) string {
+	return `"v2-` + strings.Trim(storageETag, `"`) + `"`
+}
+
+// etagMatches compares an If-None-Match value weakly against etag: it accepts a list, W/ and *.
+func etagMatches(ifNoneMatch string, etag string) bool {
+	for candidate := range strings.SplitSeq(ifNoneMatch, ",") {
+		candidate = strings.TrimSpace(candidate)
+		if candidate == "*" || strings.TrimPrefix(candidate, "W/") == etag {
+			return true
+		}
 	}
-	return strings.EqualFold(filepath.Ext(objectKey), ".svg")
+	return false
+}
+
+// setFailureHeaders makes a failure of an asset route carry nothing of a file: no validator,
+// disposition or shared caching, so one refusal is never kept in place of the file.
+func setFailureHeaders(c *fiber.Ctx) {
+	header := &c.Response().Header
+	for _, name := range []string{fiber.HeaderETag, fiber.HeaderContentDisposition, fiber.HeaderContentSecurityPolicy,
+		fiber.HeaderAcceptRanges, fiber.HeaderContentRange, fiber.HeaderCrossOriginResourcePolicy} {
+		header.Del(name)
+	}
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderXContentTypeOptions, "nosniff")
+}
+
+// deliveryFailure answers a failed delivery with err and the failure headers.
+func deliveryFailure(c *fiber.Ctx, status int, err error) error {
+	c.Response().ResetBody()
+	setFailureHeaders(c)
+	return response.FromError(c, status, err)
+}
+
+// sendDelivery copies a stored object into the answer. A failed copy answers as a failure, never
+// as a short file under the file's headers.
+func sendDelivery(c *fiber.Ctx, reader io.Reader, failed error) error {
+	if _, err := io.Copy(c.Response().BodyWriter(), reader); err != nil {
+		return deliveryFailure(c, fiber.StatusInternalServerError, fmt.Errorf("%w: %w", failed, err))
+	}
+	return nil
 }
 
 // GetPublicAsset godoc
 // @Summary      Stream public asset
-// @Description  Retrieves public school branding, logos, and avatars with caching headers
+// @Description  Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly
 // @Tags         Assets (Public)
 // @Produce      octet-stream
 // @Param        filepath path string true "Tenant ID and file path (e.g. tenant-x/branding/logo.png), or a single shared root file name (e.g. school-logo.png)"
 // @Success      200 {file} binary
+// @Success      304 "Not modified: the If-None-Match validator is current"
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -115,7 +206,7 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 
 	relativePath := strings.TrimPrefix(c.Params("*"), "/")
 	if relativePath == "" {
-		return response.Error(c, fiber.StatusBadRequest, "asset path is required")
+		return deliveryFailure(c, fiber.StatusBadRequest, errAssetPathRequired)
 	}
 
 	var reader io.ReadCloser
@@ -129,33 +220,31 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 	}
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectNotFound) {
-			return response.Error(c, fiber.StatusNotFound, "Asset not found")
+			return deliveryFailure(c, fiber.StatusNotFound, errAssetNotFound)
 		}
 		if errors.Is(err, storage.ErrInvalidObjectKey) {
-			return response.Error(c, fiber.StatusBadRequest, "invalid asset path")
+			return deliveryFailure(c, fiber.StatusBadRequest, errAssetPathInvalid)
 		}
 		logger.Error("Failed to fetch public asset", zap.String("path", relativePath), zap.Error(err))
-		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream public asset")
+		return deliveryFailure(c, fiber.StatusInternalServerError, errPublicStreamFailed)
 	}
+	defer reader.Close()
 
-	setDeliveryHeaders(c, info.ContentType, relativePath)
-	c.Set("Content-Length", strconv.FormatInt(info.Size, 10))
-	c.Set("ETag", info.ETag)
-	c.Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=3600")
+	etag := deliveryETag(info.ETag)
+	c.Set(fiber.HeaderContentLength, strconv.FormatInt(info.Size, 10))
+	c.Set(fiber.HeaderETag, etag)
+	c.Set(fiber.HeaderCacheControl, "public, max-age=86400, stale-while-revalidate=3600")
+	setDeliveryHeaders(c, info.ContentType)
 
-	if match := c.Get("If-None-Match"); match != "" && match == info.ETag {
-		_ = reader.Close()
+	if etagMatches(c.Get(fiber.HeaderIfNoneMatch), etag) {
 		return c.SendStatus(fiber.StatusNotModified)
 	}
-
-	defer reader.Close()
-	_, copyErr := io.Copy(c.Response().BodyWriter(), reader)
-	return copyErr
+	return sendDelivery(c, reader, errPublicStreamFailed)
 }
 
 // GetPrivateAsset godoc
 // @Summary      Stream private asset
-// @Description  Streams a tenant-isolated private asset with Range request support
+// @Description  Streams a tenant-isolated private asset with Range request support. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store
 // @Tags         Assets (Private)
 // @Produce      octet-stream
 // @Security     BearerAuth
@@ -172,7 +261,7 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 
 	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
-		return response.Error(c, fiber.StatusUnauthorized, "Missing tenant identification")
+		return deliveryFailure(c, fiber.StatusUnauthorized, errMissingTenant)
 	}
 
 	rawPath := c.Params("*")
@@ -196,30 +285,32 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 	reader, info, err := h.svc.GetPrivateAssetStream(ctx, tenantID, objectKey, start, end)
 	if err != nil {
 		if errors.Is(err, storage.ErrTenantMismatch) {
-			return response.Error(c, fiber.StatusForbidden, "Forbidden: asset belongs to another tenant")
+			return deliveryFailure(c, fiber.StatusForbidden, errOtherTenantsAsset)
 		}
 		if errors.Is(err, storage.ErrObjectNotFound) {
-			return response.Error(c, fiber.StatusNotFound, "Private asset not found")
+			return deliveryFailure(c, fiber.StatusNotFound, errPrivateNotFound)
 		}
 		logger.Error("Failed to fetch private asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
-		return response.Error(c, fiber.StatusInternalServerError, "Failed to stream private asset")
+		return deliveryFailure(c, fiber.StatusInternalServerError, errPrivateStreamFailed)
 	}
+	defer reader.Close()
 
-	setDeliveryHeaders(c, info.ContentType, objectKey)
-	c.Set("ETag", info.ETag)
-	c.Set("Accept-Ranges", "bytes")
+	c.Set(fiber.HeaderETag, deliveryETag(info.ETag))
+	c.Set(fiber.HeaderAcceptRanges, "bytes")
+	// The web proxy turns the session cookie into a token, so a cache in front never sees who asked.
+	c.Set(fiber.HeaderCacheControl, "private, no-store")
+	c.Set(fiber.HeaderCrossOriginResourcePolicy, "same-origin")
 
 	if rangeHeader != "" && end > start {
 		c.Status(fiber.StatusPartialContent)
-		c.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, info.Size))
-		c.Set("Content-Length", strconv.FormatInt(end-start+1, 10))
+		c.Set(fiber.HeaderContentRange, fmt.Sprintf("bytes %d-%d/%d", start, end, info.Size))
+		c.Set(fiber.HeaderContentLength, strconv.FormatInt(end-start+1, 10))
 	} else {
-		c.Set("Content-Length", strconv.FormatInt(info.Size, 10))
+		c.Set(fiber.HeaderContentLength, strconv.FormatInt(info.Size, 10))
 	}
+	setDeliveryHeaders(c, info.ContentType)
 
-	defer reader.Close()
-	_, copyErr := io.Copy(c.Response().BodyWriter(), reader)
-	return copyErr
+	return sendDelivery(c, reader, errPrivateStreamFailed)
 }
 
 type presignDownloadRequest struct {
@@ -228,7 +319,7 @@ type presignDownloadRequest struct {
 
 // PresignDownload godoc
 // @Summary      Generate pre-signed download URL
-// @Description  Generates a time-limited pre-signed GET URL for direct browser download
+// @Description  Generates a time-limited pre-signed GET URL for direct browser download. The URL carries signed response-content-disposition=attachment and response-content-type=application/octet-stream, so storage answers it as a download
 // @Tags         Assets (Private)
 // @Accept       json
 // @Produce      json
@@ -268,7 +359,7 @@ func (h *AssetHandler) PresignDownload(c *fiber.Ctx) error {
 
 // UploadSmallAsset godoc
 // @Summary      Upload small asset (request body up to 10 MB)
-// @Description  Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL
+// @Description  Uploads an asset directly via multipart/form-data through the API Gateway. The limit is for the whole request body, so the file itself must be slightly smaller; larger files use a pre-signed URL. Files a browser could run (HTML, XML, JavaScript, CSS and similar, by sniffed type or name) are refused with 400 "this file type is not allowed"
 // @Tags         Assets (Upload)
 // @Accept       multipart/form-data
 // @Produce      json
@@ -346,7 +437,7 @@ func (h *AssetHandler) UploadSmallAsset(c *fiber.Ctx) error {
 
 // PresignUpload godoc
 // @Summary      Generate pre-signed upload PUT URL
-// @Description  Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB)
+// @Description  Generates a direct-to-MinIO pre-signed PUT URL for large files (for a request body over 10 MB). Files a browser could run (HTML, XML, JavaScript, CSS and similar, by declared type or name) are refused with 400 "this file type is not allowed"
 // @Tags         Assets (Upload)
 // @Accept       json
 // @Produce      json
@@ -405,7 +496,7 @@ type initiateMultipartRequest struct {
 
 // InitiateMultipart godoc
 // @Summary      Initiate S3 chunked multipart upload
-// @Description  Starts a resumable chunked multipart upload session
+// @Description  Starts a resumable chunked multipart upload session. Files a browser could run (HTML, XML, JavaScript, CSS and similar, by declared type or name) are refused with 400 "this file type is not allowed"
 // @Tags         Assets (Multipart)
 // @Accept       json
 // @Produce      json
