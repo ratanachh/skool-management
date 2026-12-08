@@ -40,7 +40,7 @@ Then execute in exact order:
 - Whenever pausing or hitting quota limits, save `.factory/checkpoints/<id>.md` and commit `wip(<id>): checkpoint` on the feature branch so failover/auto-resume never repeats work.
 
 ## Repo Integration (skool-management)
-- `.factory/` is a thin layer (decision 013): `team/WORKFLOW.md`, `team/roles/`, `docs/ops/*`, `docs/product/backlog.md` and `docs/security/findings.md` stay the source of truth; role mapping in `.factory/ARCHITECTURE.md` §0. Keep `docs/ops/coordinator-handover.md` current as before.
+- Roles and sources of truth: `.factory/ARCHITECTURE.md` §0 (decision 014: `team/` retired). `docs/ops/*`, `docs/product/backlog.md` and `docs/security/findings.md` stay the source of truth. Keep `docs/ops/coordinator-handover.md` current; gates go to the human owner.
 - Commits carry no Co-Authored-By / "generated with" trailers.
 - Every merge goes through a GitHub PR (CI is the gate); never push to `develop` or `main`.
 - Notifications go through `./scripts/notify.sh "<msg>"`.
