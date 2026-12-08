@@ -1,4 +1,4 @@
-package auth_test
+package service_test
 
 import (
 	"context"
@@ -167,31 +167,4 @@ func TestResolveLoginHint(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
-}
-
-func TestLoginHintHandler(t *testing.T) {
-	app, f := newPasswordApp(t)
-	hint := loginHintFromReset(t, f)
-	tenant := map[string]string{"X-Tenant-ID": greenwoodTenant}
-
-	status, body := getJSON(t, app, "/api/v1/auth/login-hint?token="+hint, tenant)
-	if status != 200 {
-		t.Fatalf("status = %d (%v)", status, body)
-	}
-	data, _ := body["data"].(map[string]any)
-	if data["email"] != "alex.morgan@student.greenwood.edu" {
-		t.Errorf("data = %v", data)
-	}
-	if len(data) != 1 {
-		t.Errorf("response exposes more than the email: %v", data)
-	}
-
-	for _, target := range []string{"/api/v1/auth/login-hint?token=bogus", "/api/v1/auth/login-hint"} {
-		if status, _ := getJSON(t, app, target, tenant); status != 404 {
-			t.Errorf("%s: status = %d, want 404", target, status)
-		}
-	}
-	if status, _ := getJSON(t, app, "/api/v1/auth/login-hint?token="+hint, map[string]string{"X-Tenant-ID": "tenant-oakridge-uuid-002"}); status != 404 {
-		t.Errorf("other school's site resolved the hint: %d", status)
-	}
 }
