@@ -47,15 +47,15 @@ const internalHTTPNew = modulePath + "/pkg/internalhttp.New"
 // proxy. A new entry needs a reason: these calls are invisible to this test
 // unless the base URL comes through one of clientConstructors.
 var outboundFiles = map[string]string{
-	"cmd/bootstrap-service/main.go":               "calls Zitadel",
-	"internal/gateway/handler/proxy_handler.go":   "proxies to the URLs of RoutingService, built from cfg.Services",
-	"internal/gateway/tenantresolver/resolver.go": "a listed client constructor",
-	"pkg/internalhttp/client.go":                  "transport of the client packages",
-	"pkg/mailer/mailer.go":                        "dials the SMTP server",
-	"pkg/zitadel/client.go":                       "calls Zitadel",
-	"pkg/zitadel/serviceaccount.go":               "calls Zitadel",
-	"pkg/zitadel/transport.go":                    "calls Zitadel",
-	"pkg/zitadel/verifier.go":                     "calls Zitadel",
+	"internal/bootstrap/infrastructure/zitadel_admin.go": "calls Zitadel",
+	"internal/gateway/handler/proxy_handler.go":          "proxies to the URLs of RoutingService, built from cfg.Services",
+	"internal/gateway/tenantresolver/resolver.go":        "a listed client constructor",
+	"pkg/internalhttp/client.go":                         "transport of the client packages",
+	"pkg/mailer/mailer.go":                               "dials the SMTP server",
+	"pkg/zitadel/client.go":                              "calls Zitadel",
+	"pkg/zitadel/serviceaccount.go":                      "calls Zitadel",
+	"pkg/zitadel/transport.go":                           "calls Zitadel",
+	"pkg/zitadel/verifier.go":                            "calls Zitadel",
 }
 
 // outboundSymbols matches, per package, the names that make an outbound call.
