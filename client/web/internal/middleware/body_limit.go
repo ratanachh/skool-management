@@ -45,7 +45,46 @@ const (
 
 	logoReadTimeout = 60 * time.Second
 	logoPath        = "/admin/settings/logo"
+
+	// AssetWriteTimeout is how long one file answer may take to send through this server. It is a
+	// hard end, not an idle time: 2 MB needs about 280 kbit/s.
+	AssetWriteTimeout = 60 * time.Second
 )
+
+// AssetKind says which stored files a request reads, if any.
+type AssetKind int
+
+const (
+	// NotAsset is every other request, the event stream included.
+	NotAsset AssetKind = iota
+	// PublicAsset is a GET or HEAD under /api/v1/assets/public/.
+	PublicAsset
+	// PrivateAsset is a GET or HEAD under /api/v1/assets/private/.
+	PrivateAsset
+)
+
+// AssetDownload says which stored files a request reads. The path is decoded, cleaned and
+// lower-cased first, as the router and the gateway match it in any case, so no way of writing
+// it falls outside. The body-limit hook and the gateway proxy both use it.
+func AssetDownload(method string, requestURI string) AssetKind {
+	if method != fiber.MethodGet && method != fiber.MethodHead {
+		return NotAsset
+	}
+	uri := fasthttp.AcquireURI()
+	defer fasthttp.ReleaseURI(uri)
+	// With a host, as the server parses it: a path starting "//" is a path, not a host.
+	if err := uri.Parse([]byte("localhost"), []byte(requestURI)); err != nil {
+		return NotAsset
+	}
+	path := utils.ToLower(string(uri.Path()))
+	switch {
+	case strings.HasPrefix(path, "/api/v1/assets/public/"):
+		return PublicAsset
+	case strings.HasPrefix(path, "/api/v1/assets/private/"):
+		return PrivateAsset
+	}
+	return NotAsset
+}
 
 // SchoolAdminRoles are the roles that may use the school admin's pages.
 var SchoolAdminRoles = []string{"admin", "school_admin"}
@@ -70,6 +109,11 @@ func NewBodyLimit(profiles ProfileFetcher, mocked bool) func(*fasthttp.RequestHe
 				log.Printf("[web] deciding a request's body limit panicked: %T", r)
 			}
 		}()
+		// Before any return, and kept by the panic path: this server has no write limit otherwise.
+		if AssetDownload(string(header.Method()), string(header.RequestURI())) != NotAsset {
+			unverified.WriteTimeout = AssetWriteTimeout
+			granted = unverified
+		}
 
 		path, _, _ := strings.Cut(string(header.RequestURI()), "?")
 		if !behindSignIn(path) && !isAPI(path) {

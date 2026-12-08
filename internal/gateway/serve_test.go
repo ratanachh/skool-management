@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -19,6 +20,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -174,6 +176,9 @@ type keptFiles struct {
 	storage.Client
 	stored atomic.Int64
 	bytes  atomic.Int64
+	// File bodies opened and closed.
+	opened atomic.Int64
+	closed atomic.Int64
 }
 
 func (k *keptFiles) UploadStream(_ context.Context, bucket string, key string, r io.Reader, _ int64, contentType string) (storage.ObjectInfo, error) {
@@ -181,6 +186,62 @@ func (k *keptFiles) UploadStream(_ context.Context, bucket string, key string, r
 	k.stored.Add(1)
 	k.bytes.Add(n)
 	return storage.ObjectInfo{Bucket: bucket, Key: key, Size: n, ContentType: contentType}, err
+}
+
+// File keys keptFiles serves: generated bodies of a given size, where byte i is byte(i % 251).
+const (
+	smallFileKey  = "school-1/branding/small.png"
+	largeFileKey  = "school-1/branding/large.png"
+	brokenFileKey = "school-1/branding/broken.png"
+	fileSize      = 10 << 20
+)
+
+func (k *keptFiles) StatObject(_ context.Context, bucket string, key string) (storage.ObjectInfo, error) {
+	switch key {
+	case smallFileKey:
+		return storage.ObjectInfo{Bucket: bucket, Key: key, Size: 4096, ContentType: "image/png", ETag: "e1"}, nil
+	case largeFileKey, brokenFileKey:
+		return storage.ObjectInfo{Bucket: bucket, Key: key, Size: fileSize, ContentType: "image/png", ETag: "e1"}, nil
+	}
+	return storage.ObjectInfo{}, storage.ErrObjectNotFound
+}
+
+func (k *keptFiles) GetObject(_ context.Context, _ string, key string, _ int64, _ int64, _ string) (io.ReadCloser, error) {
+	k.opened.Add(1)
+	size := int64(fileSize)
+	if key == smallFileKey {
+		size = 4096
+	}
+	var body io.Reader = io.LimitReader(&generated{}, size)
+	if key == brokenFileKey {
+		body = io.MultiReader(io.LimitReader(&generated{}, 1<<20), errorReader{})
+	}
+	return &closeCounter{Reader: body, closed: &k.closed}, nil
+}
+
+// generated is an endless body where byte i is byte(i % 251).
+type generated struct{ at int64 }
+
+func (g *generated) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte((g.at + int64(i)) % 251)
+	}
+	g.at += int64(len(p))
+	return len(p), nil
+}
+
+type errorReader struct{}
+
+func (errorReader) Read([]byte) (int, error) { return 0, errors.New("storage connection reset") }
+
+type closeCounter struct {
+	io.Reader
+	closed *atomic.Int64
+}
+
+func (c *closeCounter) Close() error {
+	c.closed.Add(1)
+	return nil
 }
 
 // limitedGateway is the real gateway on a real listener, behind a stand-in identity provider.
@@ -658,4 +719,108 @@ func TestServe_ConcurrentLargeRequestsGetTheirOwnLimit(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// fileURL is the address of a public file on the gateway.
+func (g *limitedGateway) fileURL(key string) string {
+	return "http://" + g.addr + "/api/v1/assets/public/" + key
+}
+
+// waitClosed waits until every opened file body was closed.
+func (g *limitedGateway) waitClosed(t *testing.T) {
+	t.Helper()
+	waitFor(t, "every file body closed", func() bool { return g.files.opened.Load() == g.files.closed.Load() })
+}
+
+// heapInUse is the live heap after a collection.
+func heapInUse() uint64 {
+	runtime.GC()
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return m.HeapInuse
+}
+
+// Clients that read nothing of a 10 MB file hold no copy of it: the gateway's heap stays within a
+// small bound of idle, the clients over an address's share are told to come back, and when they go
+// every body is closed and their slots serve the next clients.
+func TestServe_FileAnswersAreStreamedToClientsThatReadNothing(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	const readers = 32 // one address's share
+	idle := heapInUse()
+
+	conns := make([]net.Conn, 0, readers)
+	for range readers {
+		conn, err := net.Dial("tcp", g.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+		if _, err := io.WriteString(conn, "GET /api/v1/assets/public/"+largeFileKey+" HTTP/1.1\r\nHost: x\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, "every file opened", func() bool { return g.files.opened.Load() == readers })
+	time.Sleep(200 * time.Millisecond) // let the writes fill the socket buffers
+	if grown := int64(heapInUse()) - int64(idle); grown > 32<<20 {
+		t.Errorf("heap grew by %d MB with %d readers of a 10 MB file, want at most 32 MB", grown>>20, readers)
+	}
+
+	resp, err := http.Get(g.fileURL(smallFileKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "5" {
+		t.Errorf("a reader over the share: %d, Retry-After %q; want 503 and 5", resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+
+	for _, conn := range conns {
+		_ = conn.Close()
+	}
+	g.waitClosed(t)
+	waitFor(t, "slots given back", func() bool {
+		resp, err := http.Get(g.fileURL(smallFileKey))
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, resp.Body)
+		return resp.StatusCode == http.StatusOK
+	})
+}
+
+// A 10 MB file arrives whole and byte-identical over a real connection, long after its handler
+// returned.
+func TestServe_AFileArrivesWhole(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	resp, err := http.Get(g.fileURL(largeFileKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := io.ReadAll(io.LimitReader(&generated{}, fileSize))
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(got, want) {
+		t.Fatalf("status %d, %d bytes; want 200 and the %d stored bytes", resp.StatusCode, len(got), fileSize)
+	}
+	g.waitClosed(t)
+}
+
+// Storage failing after the headers cuts the connection: the client sees an error, never a short
+// file that looks complete.
+func TestServe_AFileCutByStorageIsNeverComplete(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	resp, err := http.Get(g.fileURL(brokenFileKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	n, err := io.Copy(io.Discard, resp.Body)
+	if err == nil {
+		t.Fatalf("a cut file read as complete: %d of %d bytes", n, fileSize)
+	}
+	g.waitClosed(t)
 }

@@ -310,54 +310,69 @@ func (s *AssetService) GeneratePresignedDownloadURL(ctx context.Context, tenantI
 	}, nil
 }
 
-// GetPublicAssetStream streams a public asset without authentication.
-func (s *AssetService) GetPublicAssetStream(ctx context.Context, tenantID string, relativePath string) (io.ReadCloser, storage.ObjectInfo, error) {
+// StoredAsset is a stored object the service has located and checked for the caller. Only the
+// service makes one, so a body can only be opened for an object that passed its checks.
+type StoredAsset struct {
+	bucket string
+	key    string
+	// Info is the object's metadata as storage reported it.
+	Info storage.ObjectInfo
+}
+
+// Key is the object's key in its bucket, for logs.
+func (a StoredAsset) Key() string {
+	return a.key
+}
+
+func (s *AssetService) statAsset(ctx context.Context, bucket string, objectKey string) (StoredAsset, error) {
+	info, err := s.storage.StatObject(ctx, bucket, objectKey)
+	if err != nil {
+		return StoredAsset{}, fmt.Errorf("failed to stat asset [%s]: %w", objectKey, err)
+	}
+	return StoredAsset{bucket: bucket, key: objectKey, Info: info}, nil
+}
+
+// StatPublicAsset locates a tenant's public asset without authentication. Its body is not opened.
+func (s *AssetService) StatPublicAsset(ctx context.Context, tenantID string, relativePath string) (StoredAsset, error) {
 	cleanPath := strings.TrimPrefix(relativePath, "/")
 	cleanPath = strings.TrimPrefix(cleanPath, "public/")
 	cleanPath = strings.TrimPrefix(cleanPath, tenantID+"/")
-	objectKey := fmt.Sprintf("%s/%s", tenantID, cleanPath)
-
-	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, objectKey, 0, 0)
-	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve public asset [%s]: %w", objectKey, err)
-	}
-
-	return reader, info, nil
+	return s.statAsset(ctx, s.publicBucket, fmt.Sprintf("%s/%s", tenantID, cleanPath))
 }
 
-// GetSharedPublicAssetStream streams a shared object stored at the root of the public bucket (for
-// example the platform fallback logo). Only a single file name is accepted, so it cannot address
-// a tenant prefix or traverse into one.
-func (s *AssetService) GetSharedPublicAssetStream(ctx context.Context, fileName string) (io.ReadCloser, storage.ObjectInfo, error) {
+// StatSharedPublicAsset locates a shared object stored at the root of the public bucket (for example
+// the platform fallback logo). Only a single file name is accepted, so it cannot address a tenant
+// prefix or traverse into one.
+func (s *AssetService) StatSharedPublicAsset(ctx context.Context, fileName string) (StoredAsset, error) {
 	if fileName == "" || strings.Contains(fileName, "/") || strings.Contains(fileName, "..") {
-		return nil, storage.ObjectInfo{}, storage.ErrInvalidObjectKey
+		return StoredAsset{}, storage.ErrInvalidObjectKey
 	}
-	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, fileName, 0, 0)
-	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve shared public asset [%s]: %w", fileName, err)
-	}
-	return reader, info, nil
+	return s.statAsset(ctx, s.publicBucket, fileName)
 }
 
-// GetPrivateAssetStream streams a private asset enforcing tenant isolation and byte range.
-func (s *AssetService) GetPrivateAssetStream(ctx context.Context, tenantID string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+// StatPrivateAsset locates a private asset of the caller's tenant. The tenant is checked before
+// storage is asked anything.
+func (s *AssetService) StatPrivateAsset(ctx context.Context, tenantID string, objectKey string) (StoredAsset, error) {
 	cleanKey := strings.TrimPrefix(objectKey, "/")
 	cleanKey = strings.TrimPrefix(cleanKey, "private/")
 	extractedTenant, err := storage.ExtractTenantFromKey(cleanKey)
 	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("invalid private object key: %w", err)
+		return StoredAsset{}, fmt.Errorf("invalid private object key: %w", err)
 	}
-
 	if extractedTenant != tenantID {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("%w: access forbidden to tenant %s", storage.ErrTenantMismatch, extractedTenant)
+		return StoredAsset{}, fmt.Errorf("%w: access forbidden to tenant %s", storage.ErrTenantMismatch, extractedTenant)
 	}
+	return s.statAsset(ctx, s.privateBucket, cleanKey)
+}
 
-	reader, info, err := s.storage.GetObject(ctx, s.privateBucket, cleanKey, start, end)
+// OpenAsset opens the body of a located asset from byte start to byte end, both included (0,0: all).
+// It is the object that was located: a replaced object fails on the first read.
+func (s *AssetService) OpenAsset(ctx context.Context, asset StoredAsset, start int64, end int64) (io.ReadCloser, error) {
+	body, err := s.storage.GetObject(ctx, asset.bucket, asset.key, start, end, asset.Info.ETag)
 	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve private asset [%s]: %w", cleanKey, err)
+		return nil, fmt.Errorf("failed to open asset [%s]: %w", asset.key, err)
 	}
-
-	return reader, info, nil
+	return body, nil
 }
 
 // InitiateMultipartDTO input for initiating a chunked upload.

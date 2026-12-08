@@ -27,6 +27,7 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/valyala/fasthttp"
 )
@@ -44,7 +45,7 @@ func TestGatewayProxyKeepsOriginalPathAndQuery(t *testing.T) {
 		GatewayURL:   gateway.URL,
 		MockFallback: false,
 	}
-	app.Use("/api/v1", gatewayProxy(cfg, nil))
+	app.Use("/api/v1", gatewayProxy(cfg, nil, newAssetClients()))
 
 	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/assets/public/t1/branding/logo.png?v=2", nil), 5000)
 	if err != nil {
@@ -100,7 +101,7 @@ func TestGatewayProxyKeepsTheGatewaysFileHeaders(t *testing.T) {
 				})
 			}()
 			app := fiber.New()
-			app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + ln.Addr().String()}, nil))
+			app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + ln.Addr().String()}, nil, newAssetClients()))
 
 			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/assets/private/t1/docs/page.html", nil), 5000)
 			if err != nil {
@@ -133,7 +134,7 @@ func TestGatewayProxyFallsBackToMockWhenOffline(t *testing.T) {
 	}
 	mockHandler := mock.NewHandler(cfg)
 	mockFiber := adaptor.HTTPHandler(mockHandler)
-	app.Use("/api/v1", gatewayProxy(cfg, mockFiber))
+	app.Use("/api/v1", gatewayProxy(cfg, mockFiber, newAssetClients()))
 
 	// Test mock tenant lookup fallback
 	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/v1/tenants/public/lookup?subdomain=greenwood", nil), 5000)
@@ -161,7 +162,7 @@ func TestGatewayProxy_OverwritesAClaimedClientIP(t *testing.T) {
 	defer gateway.Close()
 
 	app := fiber.New()
-	app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: gateway.URL}, nil))
+	app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: gateway.URL}, nil, newAssetClients()))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", nil)
 	req.Header.Set("X-Forwarded-For", "198.51.100.77")
@@ -188,7 +189,7 @@ func TestGatewayProxy_WritesNeverFallBackToMock(t *testing.T) {
 			}
 			app := fiber.New()
 			cfg := &config.Config{GatewayURL: "http://127.0.0.1:59999", MockFallback: true}
-			app.Use("/api/v1", gatewayProxy(cfg, mockFiber))
+			app.Use("/api/v1", gatewayProxy(cfg, mockFiber, newAssetClients()))
 
 			resp, err := app.Test(httptest.NewRequest(method, "/api/v1/tenants/t1/subscription", nil), 5000)
 			if err != nil {
@@ -958,3 +959,263 @@ func TestWebServer_FormsBeforeSignInHaveBoundedFields(t *testing.T) {
 		}
 	}
 }
+
+// The stored-file clients: their own connections per kind, never retried, idle connections given up
+// before the gateway closes them (its idle limit is 15 s), and a read limit beyond the gateway's
+// 60 s write limit.
+func TestAssetClients_Settings(t *testing.T) {
+	assets := newAssetClients()
+	for name, tt := range map[string]struct {
+		client *fasthttp.Client
+		conns  int
+	}{"public": {assets.public, 96}, "private": {assets.private, 32}} {
+		c := tt.client
+		if c.MaxConnsPerHost != tt.conns || !c.StreamResponseBody || c.MaxIdemponentCallAttempts != 1 {
+			t.Errorf("%s: %d connections, streaming %v, %d attempts; want %d, true, 1", name, c.MaxConnsPerHost, c.StreamResponseBody, c.MaxIdemponentCallAttempts, tt.conns)
+		}
+		if c.MaxIdleConnDuration >= 15*time.Second || c.ReadTimeout <= 60*time.Second {
+			t.Errorf("%s: idle %v, read %v; want under 15 s and over 60 s", name, c.MaxIdleConnDuration, c.ReadTimeout)
+		}
+		if !c.DisablePathNormalizing || !c.NoDefaultUserAgentHeader {
+			t.Errorf("%s: path normalizing or user agent differ from fiber's proxy client", name)
+		}
+	}
+	if assets.client(middleware.AssetDownload("GET", "/superadmin/events")) != nil || assets.client(middleware.AssetDownload("GET", "/api/v1/students")) != nil {
+		t.Error("the event stream or a JSON route would use a stored-file client")
+	}
+}
+
+// countingServer is a fasthttp server that counts its connections and requests.
+func countingServer(t *testing.T, handle func(ctx *fasthttp.RequestCtx)) (addr string, conns *atomic.Int32, requests *atomic.Int32) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns, requests = &atomic.Int32{}, &atomic.Int32{}
+	server := &fasthttp.Server{
+		Handler: func(ctx *fasthttp.RequestCtx) {
+			requests.Add(1)
+			handle(ctx)
+		},
+		ConnState: func(_ net.Conn, state fasthttp.ConnState) {
+			if state == fasthttp.StateNew {
+				conns.Add(1)
+			}
+		},
+	}
+	go func() { _ = server.Serve(ln) }()
+	t.Cleanup(func() { _ = server.Shutdown() })
+	return ln.Addr().String(), conns, requests
+}
+
+// A body closed before it was read never leaves its connection for the next request, which would
+// then read the rest of another answer as its own.
+func TestAssetClients_AnUnreadBodyNeverServesTheNextRequest(t *testing.T) {
+	for _, size := range []int{300, 200 << 10} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			addr, conns, _ := countingServer(t, func(ctx *fasthttp.RequestCtx) {
+				if string(ctx.Path()) == "/first" {
+					ctx.SetBody(bytes.Repeat([]byte("a"), size))
+					return
+				}
+				ctx.SetBodyString("second")
+			})
+			client := newAssetClient(1)
+			for _, path := range []string{"/first", "/second"} {
+				req, resp := fasthttp.AcquireRequest(), fasthttp.AcquireResponse()
+				req.SetRequestURI("http://" + addr + path)
+				if err := client.Do(req, resp); err != nil {
+					t.Fatalf("%s: %v", path, err)
+				}
+				if path == "/second" && string(resp.Body()) != "second" {
+					t.Errorf("the next request read %d bytes of another answer", len(resp.Body()))
+				}
+				_ = resp.CloseBodyStream()
+				fasthttp.ReleaseRequest(req)
+				fasthttp.ReleaseResponse(resp)
+			}
+			if got := conns.Load(); got != 2 {
+				t.Errorf("connections = %d, want 2: the unread one is not used again", got)
+			}
+		})
+	}
+}
+
+// rawGateway accepts connections, reads one request head from each, and lets answer write to the
+// connection before closing it. It counts the requests.
+func rawGateway(t *testing.T, answer func(conn net.Conn)) (addr string, requests *atomic.Int32) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	requests = &atomic.Int32{}
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				if _, err := http.ReadRequest(bufio.NewReader(conn)); err != nil {
+					return
+				}
+				requests.Add(1)
+				answer(conn)
+			}()
+		}
+	}()
+	return ln.Addr().String(), requests
+}
+
+// A stored-file request is never sent twice: each try would be another gateway slot and storage call.
+func TestAssetClients_NeverRetry(t *testing.T) {
+	addr, requests := rawGateway(t, func(net.Conn) {})
+	req, resp := fasthttp.AcquireRequest(), fasthttp.AcquireResponse()
+	defer fasthttp.ReleaseRequest(req)
+	defer fasthttp.ReleaseResponse(resp)
+	req.SetRequestURI("http://" + addr + "/api/v1/assets/public/x")
+	if err := newAssetClient(4).Do(req, resp); err == nil {
+		t.Fatal("a dropped request succeeded")
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("the gateway was asked %d times, want 1", got)
+	}
+}
+
+// A file cut by the gateway after its first bytes is cut for the visitor too: never completed by a
+// mock, retried, or passed on as a whole file.
+func TestGatewayProxy_AFileCutUpstreamIsCutDownstream(t *testing.T) {
+	gateway, requests := rawGateway(t, func(conn net.Conn) {
+		_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 100000\r\n\r\n")
+		_, _ = conn.Write(make([]byte, 1000))
+	})
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	mockFiber := func(c *fiber.Ctx) error { return c.SendString("mock") }
+	app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + gateway, MockFallback: true}, mockFiber, newAssetClients()))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	defer func() { _ = app.ShutdownWithTimeout(time.Second) }()
+
+	// The cut may come before or after the headers; either way the visitor sees an error.
+	resp, err := http.Get("http://" + ln.Addr().String() + "/api/v1/assets/public/school-1/logo.png")
+	if err == nil {
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if readErr == nil {
+			t.Errorf("a cut file read as complete: %d %d bytes, %q", resp.StatusCode, len(body), body[:min(len(body), 8)])
+		}
+	}
+	if got := requests.Load(); got != 1 {
+		t.Errorf("the gateway was asked %d times, want 1", got)
+	}
+}
+
+// assetWeb is the web proxy with small stored-file clients in front of a stand-in gateway. A public
+// "slow" file sends its headers and holds the connection until release is closed; a private
+// "denied" file is a 4 MB 401.
+func assetWeb(t *testing.T, conns int, mockFallback bool) (addr string, release chan struct{}) {
+	t.Helper()
+	release = make(chan struct{})
+	gateway, _, _ := countingServer(t, func(ctx *fasthttp.RequestCtx) {
+		path := string(ctx.Path())
+		switch {
+		case strings.HasSuffix(path, "/slow"):
+			ctx.SetBodyStreamWriter(func(w *bufio.Writer) {
+				_, _ = w.WriteString("first bytes")
+				_ = w.Flush()
+				<-release
+			})
+		case strings.HasSuffix(path, "/denied"):
+			ctx.SetStatusCode(http.StatusUnauthorized)
+			ctx.SetBody(bytes.Repeat([]byte(" "), 4<<20))
+		default:
+			ctx.SetBodyString("ok")
+		}
+	})
+	app := fiber.New(fiber.Config{DisableStartupMessage: true})
+	mockFiber := func(c *fiber.Ctx) error { return c.SendString("mock") }
+	assets := &assetClients{public: newAssetClient(conns), private: newAssetClient(conns)}
+	app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + gateway, MockFallback: mockFallback}, mockFiber, assets))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		_ = app.ShutdownWithTimeout(time.Second)
+	})
+	return ln.Addr().String(), release
+}
+
+// holdOpen asks the web for path and reads nothing.
+func holdOpen(t *testing.T, addr string, path string) {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func getStatus(t *testing.T, url string) (*http.Response, string) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+// Public files that take all their connections leave private files and JSON routes working, and
+// the next public file is told to come back, never answered by a mock or buffered.
+func TestGatewayProxy_FullPublicFilesLeaveTheRestWorking(t *testing.T) {
+	const conns = 2
+	addr, _ := assetWeb(t, conns, true)
+	for range conns {
+		holdOpen(t, addr, "/api/v1/assets/public/school-1/slow")
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	resp, body := getStatus(t, "http://"+addr+"/api/v1/assets/public/school-1/logo.png")
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "5" || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("public over its connections: %d %q, Retry-After %q, Cache-Control %q; want 503, 5, no-store", resp.StatusCode, body, resp.Header.Get("Retry-After"), resp.Header.Get("Cache-Control"))
+	}
+	if resp, body := getStatus(t, "http://"+addr+"/api/v1/assets/private/school-1/docs/a.pdf"); resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Errorf("private while public is full: %d %q, want 200", resp.StatusCode, body)
+	}
+	if resp, body := getStatus(t, "http://"+addr+"/api/v1/students"); resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Errorf("JSON route while public is full: %d %q, want 200", resp.StatusCode, body)
+	}
+}
+
+// A failure answer gives its gateway connection back at once, so clients that read nothing of a
+// refusal, which needs no token, cannot hold the private connections.
+func TestGatewayProxy_SlowReadersOfARefusalHoldNoConnection(t *testing.T) {
+	const conns = 2
+	addr, _ := assetWeb(t, conns, false)
+	for range conns + 2 {
+		holdOpen(t, addr, "/api/v1/assets/private/school-1/denied")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if resp, body := getStatus(t, "http://"+addr+"/api/v1/assets/private/school-1/docs/a.pdf"); resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Errorf("private after slow readers of a 401: %d %q, want 200", resp.StatusCode, body)
+	}
+}
+

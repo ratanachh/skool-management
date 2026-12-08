@@ -16,6 +16,7 @@ import (
 type mockStorageClient struct {
 	uploadStreamFunc      func(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (storage.ObjectInfo, error)
 	getObjectFunc         func(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error)
+	openObjectFunc        func(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error)
 	deleteObjectFunc      func(ctx context.Context, bucket string, objectKey string) error
 	presignGetURLFunc     func(ctx context.Context, bucket string, objectKey string, expires time.Duration) (string, error)
 	presignPutURLFunc     func(ctx context.Context, bucket string, objectKey string, contentType string, expires time.Duration) (string, error)
@@ -32,9 +33,26 @@ func (m *mockStorageClient) UploadStream(ctx context.Context, bucket string, obj
 	return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
 }
 
-func (m *mockStorageClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+func (m *mockStorageClient) StatObject(ctx context.Context, bucket string, objectKey string) (storage.ObjectInfo, error) {
+	body, info, err := m.GetObjectWhole(ctx, bucket, objectKey)
+	if body != nil {
+		_ = body.Close()
+	}
+	return info, err
+}
+
+func (m *mockStorageClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error) {
+	if m.openObjectFunc != nil {
+		return m.openObjectFunc(ctx, bucket, objectKey, start, end, matchETag)
+	}
+	body, _, err := m.GetObjectWhole(ctx, bucket, objectKey)
+	return body, err
+}
+
+// GetObjectWhole is the stored object: its whole body and its info.
+func (m *mockStorageClient) GetObjectWhole(ctx context.Context, bucket string, objectKey string) (io.ReadCloser, storage.ObjectInfo, error) {
 	if m.getObjectFunc != nil {
-		return m.getObjectFunc(ctx, bucket, objectKey, start, end)
+		return m.getObjectFunc(ctx, bucket, objectKey, 0, 0)
 	}
 	return io.NopCloser(bytes.NewReader([]byte("sample content"))), storage.ObjectInfo{Key: objectKey, Size: 14}, nil
 }
@@ -255,15 +273,80 @@ func TestAssetService_TenantIsolationOnDownload(t *testing.T) {
 }
 
 func TestAssetService_PrivateStreamTenantMismatch(t *testing.T) {
-	mockCli := &mockStorageClient{}
+	var calls int
+	mockCli := &mockStorageClient{getObjectFunc: func(_ context.Context, _ string, _ string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+		calls++
+		return nil, storage.ObjectInfo{}, nil
+	}}
 	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
 
-	_, _, err := svc.GetPrivateAssetStream(context.Background(), "tenant_attacker", "private/tenant_victim/docs/secret.pdf", 0, 0)
+	_, err := svc.StatPrivateAsset(context.Background(), "tenant_attacker", "private/tenant_victim/docs/secret.pdf")
 	if err == nil {
 		t.Fatal("expected tenant mismatch error on streaming, got nil")
 	}
 	if !errors.Is(err, storage.ErrTenantMismatch) {
 		t.Errorf("expected ErrTenantMismatch, got %v", err)
+	}
+	if calls != 0 {
+		t.Errorf("storage was asked %d times for another tenant's file, want 0", calls)
+	}
+}
+
+// A located file's body is opened in the bucket and under the key that were checked, and only while
+// it still has the storage ETag the stat reported: a replaced file fails instead of mixing versions.
+func TestAssetService_OpensTheLocatedObjectOnlyWhileItIsUnchanged(t *testing.T) {
+	stored := func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+		return io.NopCloser(strings.NewReader("x")), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 1, ETag: "storage-etag-1"}, nil
+	}
+	tests := []struct {
+		name       string
+		locate     func(svc *service.AssetService) (service.StoredAsset, error)
+		wantBucket string
+		wantKey    string
+	}{
+		{name: "public", wantBucket: "skool-public", wantKey: "tenant_a/branding/logo.png",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatPublicAsset(context.Background(), "tenant_a", "branding/logo.png")
+			}},
+		{name: "shared root", wantBucket: "skool-public", wantKey: "school-logo.png",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatSharedPublicAsset(context.Background(), "school-logo.png")
+			}},
+		{name: "private", wantBucket: "skool-private", wantKey: "tenant_a/docs/x/report.pdf",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatPrivateAsset(context.Background(), "tenant_a", "private/tenant_a/docs/x/report.pdf")
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var bucket, key, etag string
+			var start, end int64
+			cli := &mockStorageClient{getObjectFunc: stored,
+				openObjectFunc: func(_ context.Context, b string, k string, s int64, e int64, matchETag string) (io.ReadCloser, error) {
+					bucket, key, start, end, etag = b, k, s, e, matchETag
+					return io.NopCloser(strings.NewReader("x")), nil
+				}}
+			cfg := defaultTestAssetConfig()
+			svc := service.NewAssetService(cli, cfg)
+			asset, err := tt.locate(svc)
+			if err != nil {
+				t.Fatalf("locate: %v", err)
+			}
+			if asset.Info.ETag != "storage-etag-1" || asset.Key() != tt.wantKey {
+				t.Fatalf("located %q with ETag %q", asset.Key(), asset.Info.ETag)
+			}
+			body, err := svc.OpenAsset(context.Background(), asset, 2, 5)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			_ = body.Close()
+			if bucket != tt.wantBucket || key != tt.wantKey || start != 2 || end != 5 {
+				t.Errorf("opened %s/%s bytes %d-%d, want %s/%s bytes 2-5", bucket, key, start, end, tt.wantBucket, tt.wantKey)
+			}
+			if etag != "storage-etag-1" {
+				t.Errorf("match ETag = %q, want the storage ETag of the stat", etag)
+			}
+		})
 	}
 }
 

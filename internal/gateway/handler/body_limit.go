@@ -30,7 +30,14 @@ const (
 	bodyVerificationTimeout = 3 * time.Second
 	uploadReadTimeout       = 60 * time.Second
 	uploadPath              = "/api/v1/assets/upload"
+
+	// AssetWriteTimeout is how long one file answer may take to send. It is a hard end, not an idle
+	// time: 2 MB needs about 280 kbit/s.
+	AssetWriteTimeout = 60 * time.Second
 )
+
+// assetWriteTimeout is AssetWriteTimeout; tests shorten it.
+var assetWriteTimeout = AssetWriteTimeout
 
 // NewBodyLimit decides how much of a request's body is read, once its headers have arrived and before
 // its body has (fasthttp's HeaderReceived). It grants a size and nothing else: the auth middleware
@@ -50,6 +57,11 @@ func NewBodyLimit(auth *service.AuthService, uploadLimit int64) func(*fasthttp.R
 				logger.Error("Deciding a request's body limit panicked", zap.String("type", fmt.Sprintf("%T", r)))
 			}
 		}()
+		// Before any return, and kept by the panic path: a file answer may take longer to send.
+		if IsAssetDownload(header.Method(), header.RequestURI()) {
+			unverified.WriteTimeout = assetWriteTimeout
+			granted = unverified
+		}
 
 		// -1 is a chunked body; -2 is no body at all.
 		if length := header.ContentLength(); length != -1 && length <= UnverifiedBodyLimit {
@@ -86,6 +98,23 @@ func NewBodyLimit(auth *service.AuthService, uploadLimit int64) func(*fasthttp.R
 // the router: the path in any case, with or without an ending slash, and nothing below it.
 func IsAssetUpload(c *fiber.Ctx) bool {
 	return c.Method() == fiber.MethodPost && strings.TrimRight(utils.ToLower(c.Path()), "/") == uploadPath
+}
+
+// IsAssetDownload reports whether a request reads a stored file: GET or HEAD under the public or
+// private asset prefix. The path is decoded, cleaned and lower-cased first, as the router matches
+// it in any case, so no way of writing it falls outside.
+func IsAssetDownload(method []byte, requestURI []byte) bool {
+	if string(method) != fiber.MethodGet && string(method) != fiber.MethodHead {
+		return false
+	}
+	uri := fasthttp.AcquireURI()
+	defer fasthttp.ReleaseURI(uri)
+	// With a host, as the server parses it: a path starting "//" is a path, not a host.
+	if err := uri.Parse([]byte("localhost"), requestURI); err != nil {
+		return false
+	}
+	path := utils.ToLower(string(uri.Path()))
+	return strings.HasPrefix(path, "/api/v1/assets/public/") || strings.HasPrefix(path, "/api/v1/assets/private/")
 }
 
 // ErrorHandler answers a request over its body limit, and leaves every other error to fiber. It
