@@ -333,7 +333,7 @@ func TestPortalHTTPHandler_NoMutationAndStudentRouteIsolation(t *testing.T) {
 		return leaves, ptms, fl + fp
 	}
 
-	t.Run("SEC-INC1-30-01 rejected POSTs write no rows", func(t *testing.T) {
+	t.Run("rejected parent leave and PTM POSTs write no rows", func(t *testing.T) {
 		beforeL, beforeP, _ := countRows(t)
 		if beforeL != 1 || beforeP != 1 {
 			t.Fatalf("baseline leaves=%d ptm=%d, want 1/1", beforeL, beforeP)

@@ -171,7 +171,7 @@ func TestTenantSecurity_TenantIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-10 DB outage returns generic 500 without SQL text", func(t *testing.T) {
+	t.Run("DB outage returns generic 500 without SQL text", func(t *testing.T) {
 		// Closing a separate pool isn't possible on shared testutil pool without affecting other subtests,
 		// so close the pool at the very end of this test.
 		pool.Close()

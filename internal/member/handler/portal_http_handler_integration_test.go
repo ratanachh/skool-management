@@ -211,7 +211,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		t.Fatalf("seed PTM A1: %d (%s)", st, raw)
 	}
 
-	t.Run("C-01 cross-tenant admin and portal isolation", func(t *testing.T) {
+	t.Run("admin and portal member routes are isolated across tenants", func(t *testing.T) {
 		// School B admin cannot read School A student.
 		st, raw := memberCall(t, app, http.MethodGet, "/api/v1/students/"+f.childA1.ID, f.schoolB, "usr-admin-b", "SCHOOL_ADMIN", "")
 		if st != http.StatusNotFound && st != http.StatusForbidden {
@@ -238,7 +238,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-02 cross-family matrix for parent and student member routes", func(t *testing.T) {
+	t.Run("parent and student member routes deny other families, other schools and unlinked users", func(t *testing.T) {
 		matrix := []struct {
 			name     string
 			method   string
@@ -293,7 +293,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-02 FU-13 SUPER_ADMIN portal row", func(t *testing.T) {
+	t.Run("SUPER_ADMIN without a guardian record gets no child data on the parent portal", func(t *testing.T) {
 		// Documented in backlog FU-13: pkg/middleware.RequireRole always admits SUPER_ADMIN.
 		// Even so, without a linked guardian/student record for that SUPER_ADMIN user, the service
 		// rejects with 403/404 and leaks zero child data.
@@ -306,7 +306,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-02 admin sibling and guardian routes return 403 for PARENT and STUDENT", func(t *testing.T) {
+	t.Run("admin sibling and guardian routes return 403 for PARENT and STUDENT", func(t *testing.T) {
 		adminPaths := []struct {
 			method, path string
 		}{
@@ -331,7 +331,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-03 unlinking guardian revokes access on the very next request (fails if cached)", func(t *testing.T) {
+	t.Run("unlinking guardian revokes access on the very next request (fails if cached)", func(t *testing.T) {
 		// Start real HTTP listener so pkg/memberclient exercises the live HTTP path without mocks.
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -395,7 +395,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 		}
 	})
 
-	t.Run("C-04 portal student profile allow-list in real Postgres", func(t *testing.T) {
+	t.Run("portal student profile returns only allow-listed fields in real Postgres", func(t *testing.T) {
 		paths := []struct {
 			path, userID, role string
 			isList             bool

@@ -154,7 +154,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		})
 	})
 
-	t.Run("C-05 COMPLETED and ONGOING exams are unlisted and 404 on both portals", func(t *testing.T) {
+	t.Run("COMPLETED and ONGOING exams are unlisted and 404 on both portals", func(t *testing.T) {
 		lists := []struct{ path, userID, role string }{
 			{"/api/v1/student/exams", "usr-std-a1", "STUDENT"},
 			{"/api/v1/parent/children/" + stdA1 + "/exams", "usr-par-a1", "PARENT"},

@@ -192,7 +192,7 @@ func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t
 	}
 	invB1 := resB.Created[0]
 
-	t.Run("C-01 cross-tenant isolation on admin and portal finance routes", func(t *testing.T) {
+	t.Run("admin and portal finance routes are isolated across tenants", func(t *testing.T) {
 		if st, raw := financeCall(t, app, http.MethodGet, "/api/v1/invoices/"+invA1.ID, schoolB, "usr-admin-b", "SCHOOL_ADMIN"); st != http.StatusNotFound {
 			t.Errorf("admin B GET invoice A1 status = %d, want 404 (%s)", st, raw)
 		}
@@ -210,7 +210,7 @@ func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t
 		}
 	})
 
-	t.Run("C-02 cross-family matrix for portal invoice routes", func(t *testing.T) {
+	t.Run("portal invoice routes deny other families, other schools, guessed ids and unlinked users", func(t *testing.T) {
 		matrix := []struct {
 			name, path, tenantID, userID, role string
 		}{
@@ -231,8 +231,8 @@ func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t
 			{"d/student-list", "/api/v1/student/invoices", schoolA, "usr-orphan", "STUDENT"},
 			{"d/student-detail", "/api/v1/student/invoices/" + invA1.ID, schoolA, "usr-orphan", "STUDENT"},
 			// FU-13 SUPER_ADMIN row
-			{"fu13/superadmin-parent-list", "/api/v1/parent/children/" + stdA1 + "/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
-			{"fu13/superadmin-student-list", "/api/v1/student/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
+			{"superadmin-without-record/parent-list", "/api/v1/parent/children/" + stdA1 + "/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
+			{"superadmin-without-record/student-list", "/api/v1/student/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
 		}
 		for _, tc := range matrix {
 			t.Run(tc.name, func(t *testing.T) {
@@ -249,7 +249,7 @@ func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t
 		}
 	})
 
-	t.Run("C-14 portal invoice allow-list omits guardian contact fields in real Postgres", func(t *testing.T) {
+	t.Run("portal invoice allow-list omits guardian contact fields in real Postgres", func(t *testing.T) {
 		calls := []struct {
 			path, userID, role string
 			isList             bool

@@ -43,7 +43,7 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 // TestAssetSecurity_PrivateFileAccessAndHeaders re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
 // every file delivery; SVG opens as a download), and C-01 (cross-tenant private asset key isolation) against develop.
 func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
-	t.Run("C-09 PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
+	t.Run("PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
 		for _, role := range []string{"PARENT", "STUDENT"} {
 			for _, route := range protectedRoutes() {
 				t.Run(role+"/"+route.name, func(t *testing.T) {
@@ -61,7 +61,7 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 		}
 	})
 
-	t.Run("C-15 SVG asset delivery is a sandboxed download with nosniff", func(t *testing.T) {
+	t.Run("SVG asset delivery is a sandboxed download with nosniff", func(t *testing.T) {
 		svgStorage := &mockStorageClient{
 			getObjectFunc: func(_ context.Context, bucket, key string, _, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
 				const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
@@ -94,7 +94,7 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 		}
 	})
 
-	t.Run("C-01 cross-tenant private asset key is rejected", func(t *testing.T) {
+	t.Run("cross-tenant private asset key is rejected", func(t *testing.T) {
 		var calls atomic.Int32
 		app := newAssetSecurityApp(countingStorage(&calls), "tenant_other", "SCHOOL_ADMIN")
 		for _, r := range []assetRoute{
