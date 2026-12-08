@@ -590,3 +590,71 @@ func TestCheckForm_ShowsNothingOfALongField(t *testing.T) {
 		}
 	}
 }
+
+// Every way of writing a stored file's path is one, as the router and the gateway match it in any
+// case; nothing else is, the event stream included.
+func TestAssetDownload(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+		uri    string
+		want   middleware.AssetKind
+	}{
+		{name: "public", method: "GET", uri: "/api/v1/assets/public/school-1/branding/logo.png", want: middleware.PublicAsset},
+		{name: "shared root", method: "GET", uri: "/api/v1/assets/public/school-logo.png", want: middleware.PublicAsset},
+		{name: "private", method: "GET", uri: "/api/v1/assets/private/school-1/docs/a.pdf", want: middleware.PrivateAsset},
+		{name: "HEAD", method: "HEAD", uri: "/api/v1/assets/private/x", want: middleware.PrivateAsset},
+		{name: "another case", method: "GET", uri: "/API/V1/Assets/Public/x", want: middleware.PublicAsset},
+		{name: "encoded letter", method: "GET", uri: "/api/v1/%61ssets/private/x", want: middleware.PrivateAsset},
+		{name: "encoded slash", method: "GET", uri: "/api/v1/assets%2Fpublic/x", want: middleware.PublicAsset},
+		{name: "doubled slashes", method: "GET", uri: "//api/v1//assets/public/x", want: middleware.PublicAsset},
+		{name: "dot segments", method: "GET", uri: "/api/v1/x/../assets/private/x", want: middleware.PrivateAsset},
+		{name: "absolute form", method: "GET", uri: "http://web/api/v1/assets/public/x", want: middleware.PublicAsset},
+		{name: "with a query", method: "GET", uri: "/api/v1/assets/public/x?v=1", want: middleware.PublicAsset},
+		{name: "upload", method: "POST", uri: "/api/v1/assets/upload", want: middleware.NotAsset},
+		{name: "presign download", method: "POST", uri: "/api/v1/assets/private/presign-download", want: middleware.NotAsset},
+		{name: "delete", method: "DELETE", uri: "/api/v1/assets/private/x", want: middleware.NotAsset},
+		{name: "prefix only", method: "GET", uri: "/api/v1/assets/publicity", want: middleware.NotAsset},
+		{name: "event stream", method: "GET", uri: "/superadmin/events", want: middleware.NotAsset},
+		{name: "JSON route", method: "GET", uri: "/api/v1/students", want: middleware.NotAsset},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := middleware.AssetDownload(tt.method, tt.uri); got != tt.want {
+				t.Errorf("AssetDownload = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// A stored file may take AssetWriteTimeout to send, also when deciding its body limit panics; nothing
+// else gets a write limit, so the event stream is never cut.
+func TestBodyLimit_FileAnswersGetAWriteLimit(t *testing.T) {
+	panicking := profileFunc(func(context.Context, string) (*domain.UserAccount, error) { panic("fault") })
+	tests := []struct {
+		name     string
+		profiles profileFunc
+		method   string
+		uri      string
+		length   int
+		token    string
+		want     time.Duration
+	}{
+		{name: "public file", profiles: accepted, method: "GET", uri: "/api/v1/assets/public/x", want: middleware.AssetWriteTimeout},
+		{name: "private file", profiles: accepted, method: "GET", uri: "/api/v1/assets/private/x", want: middleware.AssetWriteTimeout},
+		{name: "unusual path", profiles: accepted, method: "GET", uri: "/API/v1/%61ssets/public/x", want: middleware.AssetWriteTimeout},
+		{name: "signed in", profiles: accepted, method: "GET", uri: "/api/v1/assets/private/x", length: 1 << 20, token: tokenOf("admin"), want: middleware.AssetWriteTimeout},
+		{name: "panic while verifying", profiles: panicking, method: "GET", uri: "/api/v1/assets/private/x", length: 1 << 20, token: tokenOf("admin"), want: middleware.AssetWriteTimeout},
+		{name: "event stream", profiles: accepted, method: "GET", uri: "/superadmin/events", want: 0},
+		{name: "page", profiles: accepted, method: "GET", uri: "/admin/dashboard", want: 0},
+		{name: "upload", profiles: accepted, method: "POST", uri: "/api/v1/assets/upload", want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := middleware.NewBodyLimit(tt.profiles, false)(headersOf(tt.method, tt.uri, tt.length, tt.token))
+			if got.WriteTimeout != tt.want {
+				t.Errorf("WriteTimeout = %v, want %v", got.WriteTimeout, tt.want)
+			}
+		})
+	}
+}

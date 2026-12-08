@@ -91,33 +91,18 @@ func (m *minioClient) UploadStream(ctx context.Context, bucket string, objectKey
 	}, nil
 }
 
-func (m *minioClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, ObjectInfo, error) {
-	opts := minio.GetObjectOptions{}
-	if end > 0 && end >= start {
-		if err := opts.SetRange(start, end); err != nil {
-			return nil, ObjectInfo{}, fmt.Errorf("invalid byte range: %w", err)
-		}
-	}
-
-	obj, err := m.client.GetObject(ctx, bucket, objectKey, opts)
+func (m *minioClient) StatObject(ctx context.Context, bucket string, objectKey string) (ObjectInfo, error) {
+	stat, err := m.client.StatObject(ctx, bucket, objectKey, minio.StatObjectOptions{})
 	if err != nil {
-		return nil, ObjectInfo{}, fmt.Errorf("minio GetObject failed for [%s]: %w", objectKey, err)
-	}
-
-	stat, err := obj.Stat()
-	if err != nil {
-		_ = obj.Close()
-		errResp := minio.ToErrorResponse(err)
-		if errResp.Code == "NoSuchKey" {
-			return nil, ObjectInfo{}, fmt.Errorf("%w: %s", ErrObjectNotFound, objectKey)
+		switch minio.ToErrorResponse(err).Code {
+		case "NoSuchKey":
+			return ObjectInfo{}, fmt.Errorf("%w: %s", ErrObjectNotFound, objectKey)
+		case "NoSuchBucket":
+			return ObjectInfo{}, fmt.Errorf("%w: %s", ErrBucketNotFound, bucket)
 		}
-		if errResp.Code == "NoSuchBucket" {
-			return nil, ObjectInfo{}, fmt.Errorf("%w: %s", ErrBucketNotFound, bucket)
-		}
-		return nil, ObjectInfo{}, fmt.Errorf("failed to stat object [%s]: %w", objectKey, err)
+		return ObjectInfo{}, fmt.Errorf("failed to stat object [%s]: %w", objectKey, err)
 	}
-
-	return obj, ObjectInfo{
+	return ObjectInfo{
 		Key:          objectKey,
 		Bucket:       bucket,
 		Size:         stat.Size,
@@ -125,6 +110,27 @@ func (m *minioClient) GetObject(ctx context.Context, bucket string, objectKey st
 		ETag:         stat.ETag,
 		LastModified: stat.LastModified,
 	}, nil
+}
+
+func (m *minioClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error) {
+	opts := minio.GetObjectOptions{}
+	if end > 0 && end >= start {
+		if err := opts.SetRange(start, end); err != nil {
+			return nil, fmt.Errorf("invalid byte range: %w", err)
+		}
+	}
+	if matchETag != "" {
+		if err := opts.SetMatchETag(matchETag); err != nil {
+			return nil, fmt.Errorf("invalid etag to match: %w", err)
+		}
+	}
+
+	// Lazy: the request is made by the first Read, which also reports a missing or replaced object.
+	obj, err := m.client.GetObject(ctx, bucket, objectKey, opts)
+	if err != nil {
+		return nil, fmt.Errorf("minio GetObject failed for [%s]: %w", objectKey, err)
+	}
+	return obj, nil
 }
 
 func (m *minioClient) DeleteObject(ctx context.Context, bucket string, objectKey string) error {

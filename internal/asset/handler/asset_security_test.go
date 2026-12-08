@@ -64,8 +64,9 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 	t.Run("C-15 SVG asset delivery is a sandboxed download with nosniff", func(t *testing.T) {
 		svgStorage := &mockStorageClient{
 			getObjectFunc: func(_ context.Context, bucket, key string, _, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
-				return io.NopCloser(strings.NewReader(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)),
-					storage.ObjectInfo{Key: key, Bucket: bucket, Size: 74, ContentType: "image/svg+xml"}, nil
+				const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
+				return io.NopCloser(strings.NewReader(svg)),
+					storage.ObjectInfo{Key: key, Bucket: bucket, Size: int64(len(svg)), ContentType: "image/svg+xml"}, nil
 			},
 		}
 		for _, path := range []string{

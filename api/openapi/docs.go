@@ -3021,7 +3021,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Streams a tenant-isolated private asset with Range request support. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store",
+                "description": "Streams a tenant-isolated private asset. One byte range is supported (a-b, a- or -n); several ranges, other units and bad syntax are ignored, and If-Range other than the current ETag ignores Range. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store. More than 10 MB to send is answered 422. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After",
                 "produces": [
                     "application/octet-stream"
                 ],
@@ -3029,6 +3029,21 @@ const docTemplate = `{
                     "Assets (Private)"
                 ],
                 "summary": "Stream private asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Object key: tenant ID, category, entity and file",
+                        "name": "filepath",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "One byte range, e.g. bytes=0-1023",
+                        "name": "Range",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3060,8 +3075,112 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "head": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Streams a tenant-isolated private asset. One byte range is supported (a-b, a- or -n); several ranges, other units and bad syntax are ignored, and If-Range other than the current ETag ignores Range. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store. More than 10 MB to send is answered 422. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Assets (Private)"
+                ],
+                "summary": "Stream private asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Object key: tenant ID, category, entity and file",
+                        "name": "filepath",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "One byte range, e.g. bytes=0-1023",
+                        "name": "Range",
+                        "in": "header"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "Partial Content",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "416": {
+                        "description": "Requested Range Not Satisfiable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3071,7 +3190,7 @@ const docTemplate = `{
         },
         "/assets/public/{filepath}": {
             "get": {
-                "description": "Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly",
+                "description": "Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly. A file above 10 MB is answered 404. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After",
                 "produces": [
                     "application/octet-stream"
                 ],
@@ -3112,6 +3231,66 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "head": {
+                "description": "Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly. A file above 10 MB is answered 404. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After",
+                "produces": [
+                    "application/octet-stream"
+                ],
+                "tags": [
+                    "Assets (Public)"
+                ],
+                "summary": "Stream public asset",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tenant ID and file path (e.g. tenant-x/branding/logo.png), or a single shared root file name (e.g. school-logo.png)",
+                        "name": "filepath",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "304": {
+                        "description": "Not modified: the If-None-Match validator is current"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/pkg/apperr"
+	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -25,10 +27,19 @@ import (
 // AssetHandler handles asset uploads, downloads, and presigned ticket requests.
 type AssetHandler struct {
 	svc *service.AssetService
+	// Files being sent at once: public by client address, private by user.
+	public  *slotPool
+	private *slotPool
+	// tooLarge keeps logged too-large public keys, so each is logged once an hour at most.
+	tooLarge tooLargeLog
 }
 
 func NewAssetHandler(svc *service.AssetService) *AssetHandler {
-	return &AssetHandler{svc: svc}
+	return &AssetHandler{
+		svc:     svc,
+		public:  newSlotPool(publicSlots, publicSlotsPerAddr),
+		private: newSlotPool(privateSlots, privateSlotsPerUser),
+	}
 }
 
 // RegisterRoutes mounts asset endpoints on the fiber router.
@@ -88,6 +99,9 @@ var (
 	errOtherTenantsAsset   = apperr.New("Forbidden: asset belongs to another tenant")
 	errPublicStreamFailed  = apperr.New("Failed to stream public asset")
 	errPrivateStreamFailed = apperr.New("Failed to stream private asset")
+	errAssetBusy           = apperr.New("Too many files are being sent; try again shortly")
+	errAssetTooLarge       = apperr.New("This file is too large to open here.")
+	errRangeNotSatisfiable = apperr.New("Requested range not satisfiable")
 )
 
 // deliveryCSP is sent with every file and every 304: nothing in a delivered file may run, load or
@@ -179,18 +193,72 @@ func deliveryFailure(c *fiber.Ctx, status int, err error) error {
 	return response.FromError(c, status, err)
 }
 
-// sendDelivery copies a stored object into the answer. A failed copy answers as a failure, never
-// as a short file under the file's headers.
-func sendDelivery(c *fiber.Ctx, reader io.Reader, failed error) error {
-	if _, err := io.Copy(c.Response().BodyWriter(), reader); err != nil {
-		return deliveryFailure(c, fiber.StatusInternalServerError, fmt.Errorf("%w: %w", failed, err))
+// deliveryBusy answers a request that found no free slot.
+func deliveryBusy(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderRetryAfter, "5")
+	return deliveryFailure(c, fiber.StatusServiceUnavailable, errAssetBusy)
+}
+
+// delivery is one file answer in progress. Until its body is handed to the server, done gives back
+// its slot and ends its body's context; it runs deferred, so a panic gives them back too.
+type delivery struct {
+	release  func()
+	cancel   context.CancelFunc
+	handedOn bool
+}
+
+func (d *delivery) done() {
+	if d.handedOn {
+		return
 	}
+	d.release()
+	if d.cancel != nil {
+		d.cancel()
+	}
+}
+
+// send opens bytes start to end (0,0: all) of a located file and hands them to the server, which
+// writes them after the handler has returned and then closes the body. The body has its own
+// context: the request's ends when the handler returns. A failed or short read cuts the connection,
+// never padding a short file.
+func (h *AssetHandler) send(c *fiber.Ctx, d *delivery, asset service.StoredAsset, start int64, end int64, length int64, failed error) error {
+	// The one allowed exception to "defer cancel()": the body's Close cancels it, after the last byte.
+	ctx, cancel := context.WithTimeout(context.Background(), bodyTimeout)
+	d.cancel = cancel
+	object, err := h.svc.OpenAsset(ctx, asset, start, end)
+	if err != nil {
+		logger.Error("Failed to open asset", zap.String("key", asset.Key()), zap.Error(err))
+		return deliveryFailure(c, fiber.StatusInternalServerError, failed)
+	}
+	c.Response().SetBodyStream(newAssetBody(object, length, cancel, d.release), int(length))
+	d.handedOn = true
 	return nil
+}
+
+// tooLargeLog logs a too-large public key once an hour at most, so a burst of requests for one file
+// does not become a burst of log lines.
+type tooLargeLog struct {
+	mu     sync.Mutex
+	logged map[string]time.Time
+}
+
+func (l *tooLargeLog) log(key string, size int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if last, ok := l.logged[key]; ok && now.Sub(last) < time.Hour {
+		return
+	}
+	if l.logged == nil || len(l.logged) >= 1024 {
+		l.logged = make(map[string]time.Time)
+	}
+	l.logged[key] = now
+	logger.Warn("Public asset is above the delivery limit", zap.String("key", key), zap.Int64("size", size))
 }
 
 // GetPublicAsset godoc
 // @Summary      Stream public asset
-// @Description  Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly
+// @Description  Retrieves public school branding, logos, and avatars with caching headers. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly. A file above 10 MB is answered 404. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After
 // @Tags         Assets (Public)
 // @Produce      octet-stream
 // @Param        filepath path string true "Tenant ID and file path (e.g. tenant-x/branding/logo.png), or a single shared root file name (e.g. school-logo.png)"
@@ -199,24 +267,32 @@ func sendDelivery(c *fiber.Ctx, reader io.Reader, failed error) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /assets/public/{filepath} [get]
+// @Router       /assets/public/{filepath} [head]
 func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
-	defer cancel()
-
 	relativePath := strings.TrimPrefix(c.Params("*"), "/")
 	if relativePath == "" {
 		return deliveryFailure(c, fiber.StatusBadRequest, errAssetPathRequired)
 	}
 
-	var reader io.ReadCloser
-	var info storage.ObjectInfo
+	release, ok := h.public.acquire(addressKey(c.IP()))
+	if !ok {
+		return deliveryBusy(c)
+	}
+	d := &delivery{release: release}
+	defer d.done()
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), statTimeout)
+	defer cancel()
+
+	var asset service.StoredAsset
 	var err error
 	tenantID, tenantPath, scoped := strings.Cut(relativePath, "/")
 	if scoped {
-		reader, info, err = h.svc.GetPublicAssetStream(ctx, tenantID, tenantPath)
+		asset, err = h.svc.StatPublicAsset(ctx, tenantID, tenantPath)
 	} else {
-		reader, info, err = h.svc.GetSharedPublicAssetStream(ctx, relativePath)
+		asset, err = h.svc.StatSharedPublicAsset(ctx, relativePath)
 	}
 	if err != nil {
 		if errors.Is(err, storage.ErrObjectNotFound) {
@@ -228,7 +304,12 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 		logger.Error("Failed to fetch public asset", zap.String("path", relativePath), zap.Error(err))
 		return deliveryFailure(c, fiber.StatusInternalServerError, errPublicStreamFailed)
 	}
-	defer reader.Close()
+	info := asset.Info
+	// The constant, not the configured upload limit: lowering uploads must not hide existing files.
+	if info.Size > config.MaxDirectUploadSize {
+		h.tooLarge.log(asset.Key(), info.Size)
+		return deliveryFailure(c, fiber.StatusNotFound, errAssetNotFound)
+	}
 
 	etag := deliveryETag(info.ETag)
 	c.Set(fiber.HeaderContentLength, strconv.FormatInt(info.Size, 10))
@@ -239,50 +320,49 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 	if etagMatches(c.Get(fiber.HeaderIfNoneMatch), etag) {
 		return c.SendStatus(fiber.StatusNotModified)
 	}
-	return sendDelivery(c, reader, errPublicStreamFailed)
+	if c.Method() == fiber.MethodHead {
+		return nil
+	}
+	return h.send(c, d, asset, 0, 0, info.Size, errPublicStreamFailed)
 }
 
 // GetPrivateAsset godoc
 // @Summary      Stream private asset
-// @Description  Streams a tenant-isolated private asset with Range request support. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store
+// @Description  Streams a tenant-isolated private asset. One byte range is supported (a-b, a- or -n); several ranges, other units and bad syntax are ignored, and If-Range other than the current ETag ignores Range. Only png, jpeg, webp and gif are shown in place; every other stored type is sent as an attachment, as application/octet-stream except SVG, which keeps image/svg+xml. Answers carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private, no-store. More than 10 MB to send is answered 422. HEAD answers the headers only. When too many files are being sent at once the answer is 503 with Retry-After
 // @Tags         Assets (Private)
 // @Produce      octet-stream
 // @Security     BearerAuth
+// @Param        filepath path string true "Object key: tenant ID, category, entity and file"
+// @Param        Range header string false "One byte range, e.g. bytes=0-1023"
 // @Success      200 {file} binary
 // @Success      206 {file} binary
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      416 {object} response.APIResponse
+// @Failure      422 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /assets/private/{filepath} [get]
+// @Router       /assets/private/{filepath} [head]
 func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
-	defer cancel()
-
 	tenantID := middleware.TenantID(c)
 	if tenantID == "" {
 		return deliveryFailure(c, fiber.StatusUnauthorized, errMissingTenant)
 	}
 
-	rawPath := c.Params("*")
-	objectKey := strings.TrimPrefix(strings.TrimPrefix(rawPath, "/"), "private/")
-
-	// Parse Range header if present
-	var start, end int64
-	rangeHeader := c.Get("Range")
-	if after, ok0 := strings.CutPrefix(rangeHeader, "bytes="); ok0 {
-		parts := strings.Split(after, "-")
-		if len(parts) == 2 {
-			if s, err := strconv.ParseInt(parts[0], 10, 64); err == nil {
-				start = s
-			}
-			if e, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
-				end = e
-			}
-		}
+	release, ok := h.private.acquire(middleware.UserID(c))
+	if !ok {
+		return deliveryBusy(c)
 	}
+	d := &delivery{release: release}
+	defer d.done()
 
-	reader, info, err := h.svc.GetPrivateAssetStream(ctx, tenantID, objectKey, start, end)
+	ctx, cancel := context.WithTimeout(c.UserContext(), statTimeout)
+	defer cancel()
+
+	objectKey := strings.TrimPrefix(strings.TrimPrefix(c.Params("*"), "/"), "private/")
+	asset, err := h.svc.StatPrivateAsset(ctx, tenantID, objectKey)
 	if err != nil {
 		if errors.Is(err, storage.ErrTenantMismatch) {
 			return deliveryFailure(c, fiber.StatusForbidden, errOtherTenantsAsset)
@@ -293,24 +373,46 @@ func (h *AssetHandler) GetPrivateAsset(c *fiber.Ctx) error {
 		logger.Error("Failed to fetch private asset", zap.String("tenant_id", tenantID), zap.String("key", objectKey), zap.Error(err))
 		return deliveryFailure(c, fiber.StatusInternalServerError, errPrivateStreamFailed)
 	}
-	defer reader.Close()
+	info := asset.Info
+	etag := deliveryETag(info.ETag)
 
-	c.Set(fiber.HeaderETag, deliveryETag(info.ETag))
+	var first, end int64
+	outcome := rangeIgnored
+	if c.Method() != fiber.MethodHead {
+		if ifRange := c.Get(fiber.HeaderIfRange); ifRange == "" || ifRange == etag {
+			first, end, outcome = byteRange(c.Get(fiber.HeaderRange), info.Size)
+		}
+	}
+	if outcome == rangeUnsatisfiable {
+		setFailureHeaders(c)
+		c.Set(fiber.HeaderContentRange, "bytes */"+strconv.FormatInt(info.Size, 10))
+		c.Response().ResetBody()
+		return response.FromError(c, fiber.StatusRequestedRangeNotSatisfiable, errRangeNotSatisfiable)
+	}
+	length := info.Size
+	if outcome == rangePartial {
+		length = end - first + 1
+	}
+	if length > config.MaxDirectUploadSize {
+		return deliveryFailure(c, fiber.StatusUnprocessableEntity, errAssetTooLarge)
+	}
+
+	c.Set(fiber.HeaderETag, etag)
 	c.Set(fiber.HeaderAcceptRanges, "bytes")
 	// The web proxy turns the session cookie into a token, so a cache in front never sees who asked.
 	c.Set(fiber.HeaderCacheControl, "private, no-store")
 	c.Set(fiber.HeaderCrossOriginResourcePolicy, "same-origin")
-
-	if rangeHeader != "" && end > start {
+	if outcome == rangePartial {
 		c.Status(fiber.StatusPartialContent)
-		c.Set(fiber.HeaderContentRange, fmt.Sprintf("bytes %d-%d/%d", start, end, info.Size))
-		c.Set(fiber.HeaderContentLength, strconv.FormatInt(end-start+1, 10))
-	} else {
-		c.Set(fiber.HeaderContentLength, strconv.FormatInt(info.Size, 10))
+		c.Set(fiber.HeaderContentRange, fmt.Sprintf("bytes %d-%d/%d", first, end, info.Size))
 	}
+	c.Set(fiber.HeaderContentLength, strconv.FormatInt(length, 10))
 	setDeliveryHeaders(c, info.ContentType)
 
-	return sendDelivery(c, reader, errPrivateStreamFailed)
+	if c.Method() == fiber.MethodHead {
+		return nil
+	}
+	return h.send(c, d, asset, first, end, length, errPrivateStreamFailed)
 }
 
 type presignDownloadRequest struct {

@@ -43,8 +43,14 @@ type Client interface {
 	// UploadStream streams an object into the target bucket.
 	UploadStream(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (ObjectInfo, error)
 
-	// GetObject retrieves an object stream from the bucket. A start/end of 0,0 retrieves the entire object.
-	GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, ObjectInfo, error)
+	// StatObject reads an object's metadata without opening its body.
+	StatObject(ctx context.Context, bucket string, objectKey string) (ObjectInfo, error)
+
+	// GetObject opens an object's body from byte start to byte end, both included; a start/end of 0,0
+	// opens the entire object. A non-empty matchETag is the storage ETag the object must still have.
+	// Nothing is fetched until the first Read, so a missing or replaced object is an error of that
+	// Read, not of this call.
+	GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error)
 
 	// DeleteObject removes an object from the bucket.
 	DeleteObject(ctx context.Context, bucket string, objectKey string) error

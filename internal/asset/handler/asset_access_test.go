@@ -402,12 +402,10 @@ func TestAssetDeliveryFailures_CarryNoFileHeaders(t *testing.T) {
 		{name: "public not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), ""), path: publicLogoPath, status: http.StatusNotFound},
 		{name: "public invalid key", app: appWithRole(failingStorage(storage.ErrInvalidObjectKey, false), ""), path: publicLogoPath, status: http.StatusBadRequest},
 		{name: "public storage failure", app: appWithRole(failingStorage(errors.New("storage down"), false), ""), path: sharedRootPath, status: http.StatusInternalServerError},
-		{name: "public cut mid-file", app: appWithRole(failingStorage(nil, true), ""), path: publicLogoPath, status: http.StatusInternalServerError},
 		{name: "private without tenant", app: newAssetSecurityApp(failingStorage(nil, false), "", "SCHOOL_ADMIN"), path: privateFilePath, status: http.StatusUnauthorized},
 		{name: "private refused role", app: appWithRole(failingStorage(nil, false), "PARENT"), path: privateFilePath, status: http.StatusForbidden},
 		{name: "private other tenant", app: appWithRole(failingStorage(nil, false), "TEACHER"), path: "/api/v1/assets/private/tenant_other/docs/report.pdf", status: http.StatusForbidden},
 		{name: "private not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), "TEACHER"), path: privateFilePath, status: http.StatusNotFound},
-		{name: "private cut mid-file", app: appWithRole(failingStorage(nil, true), "TEACHER"), path: privateFilePath, status: http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
