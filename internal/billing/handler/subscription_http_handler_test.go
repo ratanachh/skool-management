@@ -48,7 +48,9 @@ func TestSubscriptionHTTPHandler_CreateSubscription(t *testing.T) {
 	}{
 		{name: "a tenant is subscribed to a plan", body: func(id string) any { return billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: id} }, wantStatus: fiber.StatusCreated},
 		{name: "malformed JSON is a bad request", body: func(string) any { return "{bad" }, wantStatus: fiber.StatusBadRequest, wantError: "Invalid request payload"},
-		{name: "an unknown plan is a bad request", body: func(string) any { return billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: "missing"} }, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrPlanNotFound.Error()},
+		{name: "an unknown plan is a bad request", body: func(string) any {
+			return billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: "missing"}
+		}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrPlanNotFound.Error()},
 		{name: "a missing tenant id is a bad request", body: func(id string) any { return billingService.CreateSubscriptionDTO{PlanID: id} }, wantStatus: fiber.StatusBadRequest},
 		{name: "an unknown coupon is a bad request", body: func(id string) any {
 			return billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: id, CouponCode: "NOPE"}
