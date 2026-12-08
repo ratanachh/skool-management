@@ -1,9 +1,11 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,6 +20,61 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
+
+type validator struct {
+	claims *iamclaims.TokenClaims
+	err    error
+}
+
+func (v validator) ValidateToken(context.Context, string) (*iamclaims.TokenClaims, error) {
+	return v.claims, v.err
+}
+
+func TestAuthMiddleware(t *testing.T) {
+	newApp := func(v validator) *fiber.App {
+		app := fiber.New()
+		app.Use(handler.NewAuthMiddleware(service.NewAuthService(v)))
+		app.Get("/api/v1/secure", func(c *fiber.Ctx) error {
+			return c.SendString(c.Locals("user_id").(string) + "|" + c.Get("X-Tenant-ID") + "|" + c.Get("X-User-ID"))
+		})
+		app.Get("/api/v1/auth/login", func(c *fiber.Ctx) error { return c.SendString("public") })
+		return app
+	}
+	do := func(app *fiber.App, path, auth string) (int, string) {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := app.Test(req, 2000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	ok := newApp(validator{claims: &iamclaims.TokenClaims{UserID: "u1", TenantID: "t1", Roles: []string{"TEACHER"}}})
+	if code, body := do(ok, "/api/v1/secure", "Bearer x"); code != 200 || body != "u1|t1|u1" {
+		t.Errorf("authenticated: %d %q", code, body)
+	}
+	if code, _ := do(ok, "/api/v1/secure", ""); code != 401 {
+		t.Errorf("missing token: %d", code)
+	}
+	if code, body := do(ok, "/api/v1/auth/login", ""); code != 200 || body != "public" {
+		t.Errorf("public route must bypass auth: %d %q", code, body)
+	}
+	if code, _ := do(newApp(validator{err: errors.New("expired")}), "/api/v1/secure", "Bearer x"); code != 401 {
+		t.Errorf("invalid token: %d", code)
+	}
+
+	noRole := newApp(validator{claims: &iamclaims.TokenClaims{UserID: "u2", TenantID: "t1"}})
+	if code, _ := do(noRole, "/api/v1/secure", "Bearer x"); code != 403 {
+		t.Errorf("valid token without a role: %d, want 403", code)
+	}
+	if code, body := do(noRole, "/api/v1/auth/login", "Bearer x"); code != 200 || body != "public" {
+		t.Errorf("public route must stay open to a user without a role: %d %q", code, body)
+	}
+}
 
 func forgeJWT(claims map[string]any) string {
 	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
