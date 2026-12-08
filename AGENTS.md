@@ -1,3 +1,38 @@
+# skool-management — Agent Index
+
+Multi-tenant School Management SaaS: Go microservices (`cmd/`, `internal/`, `pkg/`), PostgreSQL
+migrations (`migrations/`), Templ + HTMX + Tailwind web client (`client/web`, its own Go module).
+
+## Start here (every agent, before any action)
+1. Read your role file in `.factory/roles/` (`architect`, `product-manager`, `team-leader`,
+   `senior-go-dev`, `senior-qa`). `.factory/` is a thin layer over the Orca team (`team/roles/`, `team/WORKFLOW.md`,
+   `docs/ops/`); role mapping and sources of truth: `.factory/ARCHITECTURE.md` §0 (decision 013).
+2. Target architecture: `.factory/ARCHITECTURE.md`. Audit: `.factory/AUDIT_REPORT.md`.
+3. Work board: `.factory/RELEASE_BOARD.md`. Milestones: `.factory/MILESTONES.md`. Specs: `.factory/TASKS.md`.
+4. Paused work: `.factory/checkpoints/<id>.md`. QA reports: `.factory/reports/qa-<id>.md`.
+5. In a fresh worktree run `scripts/link-shared.sh` (links the untracked `docs/`).
+
+## Branching
+- `develop` = integration. `feat/<id>-<slug>` and `fix/<id>-<slug>` branch from and merge back to `develop`.
+- `main` = protected production. Only via `release/vX.Y.Z` or `hotfix/<id>-<slug>` with explicit human approval.
+- Never push to `main` or `develop` yourself; only the Team lead merges (`.factory/scripts/merge-and-cleanup.sh`).
+
+## Gates
+`make generate` (templ + Tailwind) · `make check` (gofmt, vet, golangci-lint, race unit tests) · `make verify` (check + integration tests).
+
+## Hard rules
+- No sudo, no spending, no accounts, no GitHub settings, stay in this repo.
+- Never print, log or commit secrets or `.env`; read tokens from env vars only.
+- No Co-Authored-By or "generated with" trailers in commits.
+
+## Context rules
+- Search before you read; open only the part of a file you need.
+- Task specs point to files; do not paste them. Filter logs to failures.
+- Do not read `node_modules`, `bin/`, build output, `*_templ.go` or lock files.
+- Report in a paragraph plus file paths; keep NOTES.md for handoffs.
+
+---
+
 # Autonomous Engineering Pipeline (Developer ➔ Team Lead ➔ Tester)
 
 Whenever tasked with developing, implementing, modifying, or refactoring features in this codebase, the agent must **automatically and autonomously execute the following 3-stage lifecycle in sequence** before concluding any task.
@@ -48,10 +83,3 @@ Whenever tasked with developing, implementing, modifying, or refactoring feature
 ## Autonomous Pipeline Execution Rule
 **Do not stop after Stage 1 or ask the user to manually trigger the next stage.**
 Seamlessly chain **Developer ➔ Team Lead Review & Auto-Fix ➔ Test Suite Execution & Verification** in a single continuous automated workflow.
-
----
-
-## AI Product Team (Orca)
-- Orca workers: read your role file in `team/roles/` first, then run `scripts/link-shared.sh` (links the untracked `docs/` into your worktree).
-- Workflow, gates and hard limits: `team/WORKFLOW.md`. Full guide: `docs/GUIDE.md`. Decisions: `docs/decisions/`.
-- Only the Team lead merges into `develop`; nobody pushes to `main` without a resolved release gate.
