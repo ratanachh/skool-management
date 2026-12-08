@@ -2,7 +2,7 @@
 
 STATUS: FINAL 2026-12-08 (owner approved; decision 013). Wave order as below: Wave 0 → Wave 1 (structure) → Wave 2 (Increment 2). Thin layer: rows point to `docs/product/backlog.md` (stories, FU rows) and
 `docs/security/findings.md` (SEC ids). Those files and the owner's start/merge words (`docs/ops/specs/owner-*.md`) win
-over this board. Task specs for W* rows: `.factory/TASKS.md`. Snapshot of develop: `4a398f3`; main: `b7b56c4` (v0.1.0).
+over this board. Task specs for W* rows: `.factory/TASKS.md`. Snapshot of develop: `e282a2c`; main: `b7b56c4` (v0.1.0).
 
 Branches: `develop` = integration (`feat/*`, `fix/*` → PR → CI green → QA PASS → owner word → squash merge → 🟢 MERGED_DEV).
 `main` = protected production, only via `release/vX.Y.Z` or `hotfix/<id>-<slug>` with human approval → 🚀 RELEASED_PROD.
@@ -14,15 +14,12 @@ Statuses: TODO · READY (start given) · IN_PROGRESS · QA · FIXING · BLOCKED_
 ## P0 Active Fixes (stop-the-line)
 | ID | Branch | Severity | Allowed Scope | Status | Attempts | Worktree |
 |---|---|---|---|---|---|---|
-| — | | | | develop green (CI 5/5 at `4a398f3`) | | |
+| P0-GOFMT-1 | fix/p0-gofmt-1 | P0 | `client/web/cmd/web/main_test.go` (gofmt only) | IN_PROGRESS: PR #88 (develop e282a2c fails the new client/web gofmt gate; trailing blank line from #87) | 0 | |
 
 ## Wave 0 — factory unblockers + owner's next in-order row
 | ID | Lane | Release | Allowed Scope | Depends On | Status | Attempts | Worktree |
 |---|---|---|---|---|---|---|---|
-| W0-1 web `PORT` + `/health` | A | v0.2.0 | `client/web/cmd/web/main.go`, `client/web/internal/handler/health.go` (+ `_test.go`) | — | READY (Q5 yes) | 0 | |
-| FU-I2-63 | B | v0.2.0 | `internal/asset/**`, `internal/gateway/handler/asset*`, `pkg/storage/**` (spec `docs/ops/specs/build-fu-i2-63.md` still to write) | #82 merged ✅ | READY (start given 2026-11-30 "2 yes"; merge NOT given) | 0 | |
-| W0-2 gofmt `client/web` + gate | A | v0.2.0 | `client/web/**/*.go` (format only, no `*_templ.go`), `Makefile` check, `.github/workflows/ci.yml` web job | W0-1 | TODO | 0 | |
-| W0-3 CI builds Tailwind, untrack `output.css` | A | v0.2.0 | `.github/workflows/ci.yml` web-390 job, `.gitignore`, `client/web/static/css/output.css` (delete from index) | W0-2 | TODO | 0 | |
+| W0-3 CI builds Tailwind, untrack `output.css` | A | v0.2.0 | `.github/workflows/ci.yml` web-390 job, `.gitignore`, `client/web/static/css/output.css` (delete from index) | W0-2 ✅ | TODO (after P0) | 0 | |
 
 ## Wave 1 — structure (decision 013 Q4, Q6, Q8); starts when Wave 0 is all 🟢
 | ID | Lane | Release | Allowed Scope | Depends On | Status |
@@ -68,3 +65,6 @@ Open security findings and their fix rows are tracked privately in `docs/ops/fac
 | ID | PR | Merged at |
 |---|---|---|
 | FU-I2-62 | #82 | `4a398f3` |
+| W0-1 | #85 | `f54c7d2` |
+| W0-2 | #86 | `075e466` |
+| FU-I2-63 | #87 | `e282a2c` |

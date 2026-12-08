@@ -92,5 +92,8 @@ git fetch --prune
 # 9. Remove the completed task's checkpoint file
 rm -f "$ROOT/.factory/checkpoints/${TASK_ID}.md"
 
-echo "✅ DONE: $TASK_ID (PR #$PR) merged into origin/develop; worktree, local and remote branch cleaned up."
-echo "   Next: run 'make check' on a fresh develop worktree if CI did not cover it, and update RELEASE_BOARD.md."
+# 10. Bring RELEASE_BOARD.md, TASKS.md and MILESTONES.md up to date with develop
+python3 "$ROOT/.factory/scripts/sync-docs.py" || echo "WARN: sync-docs.py failed; run it by hand." >&2
+
+echo "✅ DONE: $TASK_ID (PR #$PR) merged into origin/develop; worktree, local and remote branch cleaned up; docs synced."
+echo "   Next: check the board's status words, update docs/ops/coordinator-handover.md LIVE STATE, and run 'make check' on develop if CI did not cover it."

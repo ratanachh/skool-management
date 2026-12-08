@@ -4,25 +4,27 @@ Backlog rows (`INC2-*`, `FU-I2-*`) keep their specs in `docs/product/backlog.md`
 This file holds only the factory's own rows (W0-*, W1-*). Max 40 lines each.
 
 ## W0-1 — Web client listens on PORT and serves /health
+- **Status**: 🟢 MERGED_DEV #85 (`f54c7d2`)
 - **Story**: As QA, I run two isolated web clients at once, so two lanes can be checked in parallel.
 - **Release / Wave / Depends On**: v0.2.0 / 0 / —
 - **Allowed Scope**: `client/web/cmd/web/main.go`; new `client/web/internal/handler/health.go` + `health_test.go`.
 - **Acceptance Criteria**:
-  - [ ] Listens on `:$PORT`; falls back to `:3000` when `PORT` is empty; a non-numeric `PORT` fails at start with a clear log.
-  - [ ] `GET /health` returns 200 without a session, tenant lookup or gateway call; not rate-limited, not cached.
-  - [ ] Table-driven tests for the port choice and `/health` (httptest via Fiber `app.Test`).
-  - [ ] `make check` green; `make -C client/web check-390` unchanged.
-  - [ ] Docker image and compose still use 3000 (no compose change).
+  - [x] Listens on `:$PORT`; falls back to `:3000` when `PORT` is empty; a non-numeric `PORT` fails at start with a clear log.
+  - [x] `GET /health` returns 200 without a session, tenant lookup or gateway call; not rate-limited, not cached.
+  - [x] Table-driven tests for the port choice and `/health` (httptest via Fiber `app.Test`).
+  - [x] `make check` green; `make -C client/web check-390` unchanged.
+  - [x] Docker image and compose still use 3000 (no compose change).
 - **Out of Scope**: gateway routes, readiness checks of the gateway, any other web route.
 
 ## W0-2 — client/web is gofmt-clean and gated
+- **Status**: 🟢 MERGED_DEV #86 (`075e466`)
 - **Release / Wave / Depends On**: v0.2.0 / 0 / W0-1
 - **Allowed Scope**: `client/web/**/*.go` except `*_templ.go` (gofmt only, no other edits); `Makefile` (`check`);
   `.github/workflows/ci.yml` (web job: one gofmt step).
 - **Acceptance Criteria**:
-  - [ ] `gofmt -l` over client/web non-generated files prints nothing; the diff is whitespace/format only.
-  - [ ] `make check` fails on an unformatted client/web file; CI web job fails the same way.
-  - [ ] All client/web tests pass unchanged.
+  - [x] `gofmt -l` over client/web non-generated files prints nothing; the diff is whitespace/format only.
+  - [x] `make check` fails on an unformatted client/web file; CI web job fails the same way.
+  - [x] All client/web tests pass unchanged.
 - **Out of Scope**: lint rule changes, renames, logic.
 
 ## W0-3 — CI builds Tailwind; output.css is no longer tracked
