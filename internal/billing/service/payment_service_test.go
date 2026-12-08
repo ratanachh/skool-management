@@ -525,3 +525,29 @@ func TestPaymentService_GetAndListPayments(t *testing.T) {
 		}
 	})
 }
+
+func TestPaymentService_FullPaymentOfCentAmountsSettlesTheInvoice(t *testing.T) {
+	t.Parallel()
+	t.Skip("known bug: float64 line totals leave a sub-cent amount due, so a fully paid invoice stays PARTIALLY_PAID")
+	f := newPaymentFixture(t, 300)
+	ctx := context.Background()
+
+	now := time.Now()
+	inv := &domain.PlatformInvoice{
+		ID: "inv-two-lines", TenantID: testTenantID, SubscriptionID: f.subID, PeriodLabel: "October 2026",
+		IssueDate: now, DueDate: now.AddDate(0, 0, 14), CreatedAt: now, UpdatedAt: now,
+		LineItems: []domain.PlatformInvoiceLineItem{{Description: "Subscription", Amount: 120.45}, {Description: "Proration", Amount: 80.15}},
+	}
+	inv.RecalculateTotals()
+	if err := f.repo.CreateInvoice(ctx, inv); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.paymentSvc.RecordOfflinePayment(ctx, inv.ID, "u", billingService.RecordOfflinePaymentDTO{Amount: 200.60, Mode: domain.PaymentModeBankTransfer}); err != nil {
+		t.Fatalf("paying the full 200.60 = %v", err)
+	}
+	got, _ := f.repo.GetInvoice(ctx, inv.ID)
+	if got.Status != domain.InvoiceStatusPaid || got.AmountDue != 0 {
+		t.Errorf("invoice = %s with %v due after paying in full, want PAID and 0", got.Status, got.AmountDue)
+	}
+}

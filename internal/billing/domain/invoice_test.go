@@ -277,3 +277,31 @@ func TestPlatformInvoice_DaysOverdue(t *testing.T) {
 func sameCents(a float64, b float64) bool {
 	return math.Round(a*100) == math.Round(b*100)
 }
+
+func TestPlatformInvoice_RecalculateTotalsSettlesCentAmountsExactly(t *testing.T) {
+	t.Parallel()
+	t.Skip("known bug: float64 line totals leave a sub-cent amount due, so a fully paid invoice stays PARTIALLY_PAID")
+
+	tests := []struct {
+		name  string
+		lines []float64
+		paid  float64
+	}{
+		{"120.45 + 80.15 paid with 200.60", []float64{120.45, 80.15}, 200.60},
+		{"1000.10 + 0.20 paid with 1000.30", []float64{1000.10, 0.20}, 1000.30},
+		{"0.10 + 0.20 paid with 0.30", []float64{0.10, 0.20}, 0.30},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			inv := &domain.PlatformInvoice{AmountPaid: tt.paid}
+			for _, amount := range tt.lines {
+				inv.LineItems = append(inv.LineItems, domain.PlatformInvoiceLineItem{Description: "line", Amount: amount})
+			}
+			inv.RecalculateTotals()
+			if inv.AmountDue != 0 || inv.Status != domain.InvoiceStatusPaid {
+				t.Errorf("AmountDue = %v, Status = %s; want 0 and PAID", inv.AmountDue, inv.Status)
+			}
+		})
+	}
+}
