@@ -71,7 +71,7 @@ Whenever tasked with developing, implementing, modifying, or refactoring feature
   2. Add to the existing test file first. Create one only if the source file has none, with that exact name. Never create a file per bug, story, finding, review round or behaviour.
   3. A test that crosses several files goes with the file whose rule it proves (a form posted through a handler: that handler; a session check: the auth handler).
   4. Shared helpers stay in an existing test file of the package; access to unexported names only through one `export_test.go` per package.
-  5. Where a package already keeps a topic in one older test file (for example `internal/payroll/handler/payroll_security_test.go`), add to it instead of starting another.
+  5. Where a package already keeps a topic in one older test file, add to it instead of starting another.
   6. Names say the behaviour, never a story or finding id. A test-only PR that adds a new test file against these rules is a review failure.
 - **Lint Gate**: `make lint` must report 0 issues. It enforces package boundaries and bans `ParseUnverified` and `c.Context()`.
 - **Execute Verification**: Run `go test -v -race ./...` (or the affected package suite).
