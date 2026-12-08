@@ -1,4 +1,4 @@
-package tenant_test
+package infrastructure_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,94 +20,8 @@ import (
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/outbox"
-	"github.com/ratanachh/skool-management/pkg/settingsfields"
 	"github.com/ratanachh/skool-management/pkg/testutil"
-
-	_ "github.com/golang-migrate/migrate/v4/database/postgres"
 )
-
-func TestConfigFields_RoundTrip(t *testing.T) {
-	tests := []struct {
-		name   string
-		tenant domain.SchoolTenant
-		want   domain.SchoolTenant
-	}{
-		{
-			name: "every value set",
-			tenant: domain.SchoolTenant{
-				Phone:    "+855-12-345",
-				Branding: domain.TenantBranding{LogoURL: "/logo.png", PrimaryColor: "#111111", AccentColor: "#222222", SchoolMotto: `Learn "well"`},
-				Regional: domain.TenantRegional{Country: "KH", Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
-				Policies: domain.TenantPolicies{RequireStaff2FA: true, ParentSelfRegistration: true},
-			},
-			want: domain.SchoolTenant{
-				Phone:    "+855-12-345",
-				Branding: domain.TenantBranding{LogoURL: "/logo.png", PrimaryColor: "#111111", AccentColor: "#222222", SchoolMotto: `Learn "well"`},
-				Regional: domain.TenantRegional{Country: "KH", Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
-				Policies: domain.TenantPolicies{RequireStaff2FA: true, ParentSelfRegistration: true},
-			},
-		},
-		{
-			name:   "a new school reads the old column defaults",
-			tenant: domain.SchoolTenant{},
-			want:   domain.SchoolTenant{Regional: domain.TenantRegional{Country: "US", Currency: "USD", Timezone: "UTC", DefaultLanguage: "en"}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fields, err := tt.tenant.ConfigFields()
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got domain.SchoolTenant
-			if err := got.ApplyConfigFields(fields); err != nil {
-				t.Fatal(err)
-			}
-			if got.Phone != tt.want.Phone || got.Branding != tt.want.Branding || got.Regional != tt.want.Regional || got.Policies != tt.want.Policies {
-				t.Errorf("got %+v / %+v / %+v", got.Branding, got.Regional, got.Policies)
-			}
-		})
-	}
-
-	t.Run("no fields means all defaults", func(t *testing.T) {
-		got := domain.SchoolTenant{Policies: domain.TenantPolicies{RequireStaff2FA: true}}
-		if err := got.ApplyConfigFields(nil); err != nil {
-			t.Fatal(err)
-		}
-		if got.Regional.Timezone != "UTC" || got.Policies.RequireStaff2FA {
-			t.Errorf("got %+v / %+v", got.Regional, got.Policies)
-		}
-	})
-	t.Run("an empty regional value gets no row", func(t *testing.T) {
-		fields, err := (&domain.SchoolTenant{}).ConfigFields()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, field := range fields {
-			if field.Section == domain.SectionRegional {
-				t.Errorf("unexpected field %+v", field)
-			}
-		}
-	})
-}
-
-func TestApplyConfigFields_BadValues(t *testing.T) {
-	tests := []struct {
-		name  string
-		field settingsfields.Field
-	}{
-		{name: "not JSON", field: settingsfields.Field{Section: domain.SectionPolicies, Name: "require_staff_2fa", Value: "maybe", Type: settingsfields.TypeBoolean}},
-		{name: "wrong type", field: settingsfields.Field{Section: domain.SectionPolicies, Name: "require_staff_2fa", Value: "1", Type: settingsfields.TypeNumber}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var tenant domain.SchoolTenant
-			if err := tenant.ApplyConfigFields([]settingsfields.Field{tt.field}); err == nil {
-				t.Error("expected an error instead of a silently wrong policy")
-			}
-		})
-	}
-}
 
 type configFixture struct {
 	pool     *pgxpool.Pool
@@ -485,39 +400,98 @@ func TestMoveSchoolConfigMigration(t *testing.T) {
 	}
 }
 
-// Saved platform defaults reach a new school's rows, and existing schools keep what they had.
-func TestNewSchoolDefaults_OnPostgres(t *testing.T) {
-	f, cleanup := newConfigFixture(t)
-	defer cleanup()
-	ctx := context.Background()
-	existing := f.register(t, "before-defaults")
+// Migration 000011 points the default plan setting, the tenants.plan_id column default and the
+// schools registered since 000010 at real plans. A real plan a super admin chose is left alone.
+func TestUseRealPlanIDsMigration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	tests := []struct {
+		name        string
+		setting     string
+		wantSetting string
+	}{
+		{name: "seeded legacy default", setting: "starter", wantSetting: domain.PlanStarterMonthly},
+		{name: "legacy tier a super admin chose", setting: "growth", wantSetting: domain.PlanGrowthMonthly},
+		{name: "real plan a super admin chose", setting: "plan-public-pro", wantSetting: "plan-public-pro"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+			defer cleanup()
+			source, err := iofs.New(tenantMigrations.MigrationFiles, ".")
+			if err != nil {
+				t.Fatal(err)
+			}
+			m, err := migrate.NewWithSourceInstance("iofs", source, pool.Config().ConnString())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.Close()
 
-	f.svc.UseNewSchoolDefaults(staticSchoolDefaults{service.NewSchoolDefaults{
-		TrialDays: 7, Regional: domain.TenantRegional{Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
-	}})
-	created := f.register(t, "after-defaults")
+			if err := m.Migrate(10); err != nil {
+				t.Fatalf("down to 10: %v", err)
+			}
+			// Schools registered after 000010 with legacy names, and one that took the old column default.
+			if _, err := pool.Exec(ctx, `
+				INSERT INTO platform_settings (tenant_id, section, field_name, field_value, value_type)
+				VALUES (NULL, 'subscription', 'default_plan_id', $1, 'string');
+				`, tt.setting); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `
+				INSERT INTO tenants (id, name, subdomain, email, trial_ends_at, plan_id) VALUES
+					('legacy-starter', 'A', 'legacy-starter', 'a@a.edu', NOW(), 'starter'),
+					('legacy-growth', 'B', 'legacy-growth', 'b@b.edu', NOW(), 'growth_monthly'),
+					('legacy-enterprise', 'C', 'legacy-enterprise', 'c@c.edu', NOW(), 'enterprise'),
+					('real-plan', 'D', 'real-plan', 'd@d.edu', NOW(), 'plan-public-free');
+				INSERT INTO tenants (id, name, subdomain, email, trial_ends_at) VALUES
+					('column-default', 'E', 'column-default', 'e@e.edu', NOW());
+				`); err != nil {
+				t.Fatal(err)
+			}
 
-	reread, err := f.repo.FindByID(ctx, created.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reread.Regional.Currency != "KHR" || reread.Regional.Timezone != "Asia/Phnom_Penh" || reread.Regional.DefaultLanguage != "km" {
-		t.Errorf("new school's regional = %+v", reread.Regional)
-	}
-	if got := f.rows(t, `tenant_id = $1 AND section = 'regional'`, created.ID); got != 3 {
-		t.Errorf("new school's regional rows = %d, want 3", got)
-	}
-	unchanged, err := f.repo.FindByID(ctx, existing.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if unchanged.Regional.Currency != "USD" || unchanged.Regional.Timezone != "UTC" {
-		t.Errorf("existing school's regional changed: %+v", unchanged.Regional)
-	}
-}
+			if err := m.Up(); err != nil {
+				t.Fatalf("up: %v", err)
+			}
 
-type staticSchoolDefaults struct{ defaults service.NewSchoolDefaults }
+			var setting string
+			if err := pool.QueryRow(ctx, `SELECT field_value FROM platform_settings
+				WHERE tenant_id IS NULL AND section = 'subscription' AND field_name = 'default_plan_id'`).Scan(&setting); err != nil {
+				t.Fatal(err)
+			}
+			if setting != tt.wantSetting {
+				t.Errorf("default_plan_id = %q, want %q", setting, tt.wantSetting)
+			}
 
-func (d staticSchoolDefaults) NewSchoolDefaults(context.Context) (*service.NewSchoolDefaults, error) {
-	return &d.defaults, nil
+			if _, err := pool.Exec(ctx, `INSERT INTO tenants (id, name, subdomain, email, trial_ends_at)
+				VALUES ('after-011', 'F', 'after-011', 'f@f.edu', NOW())`); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]string{
+				"legacy-starter":    domain.PlanStarterMonthly,
+				"legacy-growth":     domain.PlanGrowthMonthly,
+				"legacy-enterprise": domain.PlanEnterpriseMonthly,
+				"real-plan":         "plan-public-free",
+				"column-default":    domain.PlanStarterMonthly,
+				"after-011":         domain.PlanStarterMonthly,
+			}
+			for id, wantPlan := range want {
+				var plan string
+				var real bool
+				if err := pool.QueryRow(ctx, `SELECT t.plan_id, EXISTS (SELECT 1 FROM subscription_plans p WHERE p.id = t.plan_id)
+					FROM tenants t WHERE t.id = $1`, id).Scan(&plan, &real); err != nil {
+					t.Fatalf("%s: %v", id, err)
+				}
+				if plan != wantPlan || !real {
+					t.Errorf("%s: plan_id = %q (in subscription_plans: %v), want %q", id, plan, real, wantPlan)
+				}
+			}
+
+			if err := m.Migrate(10); err != nil {
+				t.Fatalf("down again: %v", err)
+			}
+		})
+	}
 }
