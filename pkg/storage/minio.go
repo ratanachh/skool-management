@@ -139,7 +139,13 @@ func (m *minioClient) PresignGetURL(ctx context.Context, bucket string, objectKe
 	if expires <= 0 {
 		expires = 15 * time.Minute
 	}
-	u, err := m.client.PresignedGetObject(ctx, bucket, objectKey, expires, nil)
+	// Storage answers a signed link as a download of unknown type, whatever type the object was
+	// stored with. The values are part of the signature, so the link's holder cannot drop them.
+	downloadOnly := url.Values{
+		"response-content-disposition": {"attachment"},
+		"response-content-type":        {"application/octet-stream"},
+	}
+	u, err := m.client.PresignedGetObject(ctx, bucket, objectKey, expires, downloadOnly)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate presigned get url for [%s]: %w", objectKey, err)
 	}

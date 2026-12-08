@@ -3,6 +3,7 @@ package handler_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -206,74 +207,237 @@ func TestPublicAsset_StaysOpen(t *testing.T) {
 	}
 }
 
+// activeBytes is what an attacker stores: a page that runs script if a browser shows it.
+const activeBytes = "<html><script>alert(document.cookie)</script></html>"
+
+// storedAs serves every object with the given stored type, active bytes and storage ETag e.
 func storedAs(contentType string) *mockStorageClient {
 	return &mockStorageClient{
 		getObjectFunc: func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
-			return io.NopCloser(strings.NewReader("<svg/>")), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 6, ContentType: contentType, ETag: "e"}, nil
+			return io.NopCloser(strings.NewReader(activeBytes)), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: int64(len(activeBytes)), ContentType: contentType, ETag: "e"}, nil
 		},
 	}
 }
 
-// C-15 AC3: SVG deliveries carry CSP default-src 'none' and nosniff; other types get nosniff and
-// no CSP, and keep their content type.
-func TestAssetDelivery_Headers(t *testing.T) {
+// deliveryRequest is one way a stored file is asked for.
+type deliveryRequest struct {
+	name         string
+	method       string
+	path         string
+	header       map[string]string
+	wantStatus   int
+	cacheControl string
+	private      bool
+}
+
+const (
+	publicLogoPath  = "/api/v1/assets/public/" + accessTenant + "/branding/logo.png"
+	sharedRootPath  = "/api/v1/assets/public/school-logo.png"
+	privateFilePath = "/api/v1/assets/private/" + accessTenant + "/docs/report.pdf"
+	publicCaching   = "public, max-age=86400, stale-while-revalidate=3600"
+	privateCaching  = "private, no-store"
+)
+
+// deliveryRequests covers public, shared root and private delivery with GET and HEAD, a 304 where
+// the route revalidates and a 206 where it serves ranges.
+func deliveryRequests() []deliveryRequest {
+	revalidate := map[string]string{"If-None-Match": `"v2-e"`}
+	return []deliveryRequest{
+		{name: "public GET", method: http.MethodGet, path: publicLogoPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "public HEAD", method: http.MethodHead, path: publicLogoPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "public 304", method: http.MethodGet, path: publicLogoPath, header: revalidate, wantStatus: http.StatusNotModified, cacheControl: publicCaching},
+		{name: "shared root GET", method: http.MethodGet, path: sharedRootPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "shared root HEAD", method: http.MethodHead, path: sharedRootPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "shared root 304", method: http.MethodGet, path: sharedRootPath, header: revalidate, wantStatus: http.StatusNotModified, cacheControl: publicCaching},
+		{name: "private GET", method: http.MethodGet, path: privateFilePath, wantStatus: http.StatusOK, cacheControl: privateCaching, private: true},
+		{name: "private HEAD", method: http.MethodHead, path: privateFilePath, wantStatus: http.StatusOK, cacheControl: privateCaching, private: true},
+		{name: "private 206", method: http.MethodGet, path: privateFilePath, header: map[string]string{"Range": "bytes=0-3"}, wantStatus: http.StatusPartialContent, cacheControl: privateCaching, private: true},
+	}
+}
+
+func deliver(t *testing.T, app *fiber.App, r deliveryRequest) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(r.method, r.path, nil)
+	for name, value := range r.header {
+		req.Header.Set(name, value)
+	}
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// Only an exactly known picture type is shown in place; every other stored type, whatever the
+// bytes, is a download of unknown type, and SVG keeps its type only so an <img> can draw it. Every
+// answer that carries a file, and every 304, blocks sniffing and running anything.
+func TestAssetDelivery_ShowsOnlyKnownPicturesInPlace(t *testing.T) {
+	const download = "application/octet-stream"
 	tests := []struct {
-		name        string
-		path        string
-		contentType string
-		wantCSP     bool
+		stored          string
+		wantType        string
+		wantDisposition string
 	}{
-		{name: "public svg", path: "/api/v1/assets/public/" + accessTenant + "/branding/logo.svg", contentType: "image/svg+xml", wantCSP: true},
-		{name: "public svg with charset", path: "/api/v1/assets/public/" + accessTenant + "/branding/logo.svg", contentType: "image/svg+xml; charset=utf-8", wantCSP: true},
-		{name: "public svg stored as octet-stream", path: "/api/v1/assets/public/" + accessTenant + "/branding/logo.SVG", contentType: "application/octet-stream", wantCSP: true},
-		{name: "shared root svg", path: "/api/v1/assets/public/school-logo.svg", contentType: "image/svg+xml", wantCSP: true},
-		{name: "private svg", path: "/api/v1/assets/private/" + accessTenant + "/docs/diagram.svg", contentType: "image/svg+xml", wantCSP: true},
-		{name: "public png", path: "/api/v1/assets/public/" + accessTenant + "/branding/logo.png", contentType: "image/png"},
-		{name: "private pdf", path: "/api/v1/assets/private/" + accessTenant + "/docs/report.pdf", contentType: "application/pdf"},
+		{stored: "image/png", wantType: "image/png"},
+		{stored: "image/jpeg", wantType: "image/jpeg"},
+		{stored: "image/webp", wantType: "image/webp"},
+		{stored: "image/gif", wantType: "image/gif"},
+		{stored: "IMAGE/PNG; x=y", wantType: "image/png"},
+		{stored: "image/jpg", wantType: "image/jpeg"},
+		{stored: "image/pjpeg", wantType: "image/jpeg"},
+		{stored: "image/x-png", wantType: "image/png"},
+		{stored: "image/svg+xml", wantType: "image/svg+xml", wantDisposition: "attachment"},
+		{stored: "image/svg+xml; charset=utf-8", wantType: "image/svg+xml", wantDisposition: "attachment"},
+		{stored: "text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/html; charset=utf-8", wantType: download, wantDisposition: "attachment"},
+		{stored: "application/xhtml+xml", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/javascript", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/css", wantType: download, wantDisposition: "attachment"},
+		{stored: "application/pdf", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/bmp", wantType: download, wantDisposition: "attachment"},
+		{stored: "", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png, text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png\ttext/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png\x00", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/pngé", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png;", wantType: "image/png"},
+		{stored: "image/png\t", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png; charset=utf-8, text/html", wantType: download, wantDisposition: "attachment"},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := appWithRole(storedAs(tt.contentType), "SCHOOL_ADMIN")
-			resp, err := app.Test(httptest.NewRequest(http.MethodGet, tt.path, nil))
-			if err != nil {
-				t.Fatal(err)
+		for _, r := range deliveryRequests() {
+			t.Run(r.name+"/"+tt.stored, func(t *testing.T) {
+				resp := deliver(t, appWithRole(storedAs(tt.stored), "SCHOOL_ADMIN"), r)
+				if resp.StatusCode != r.wantStatus {
+					t.Fatalf("status = %d, want %d", resp.StatusCode, r.wantStatus)
+				}
+				want := map[string]string{
+					"Content-Type":            tt.wantType,
+					"Content-Disposition":     tt.wantDisposition,
+					"X-Content-Type-Options":  "nosniff",
+					"Content-Security-Policy": "default-src 'none'; sandbox",
+					"Cache-Control":           r.cacheControl,
+					"ETag":                    `"v2-e"`,
+				}
+				if r.private {
+					want["Cross-Origin-Resource-Policy"] = "same-origin"
+				}
+				for name, value := range want {
+					if got := resp.Header.Get(name); got != value {
+						t.Errorf("%s = %q, want %q", name, got, value)
+					}
+				}
+			})
+		}
+	}
+}
+
+// The validator changed with the delivery rules: a validator issued before them never matches, so
+// an answer cached with old headers is fetched again in full. The current one matches weakly.
+func TestPublicDelivery_RevalidatesOnlyCurrentValidators(t *testing.T) {
+	tests := []struct {
+		ifNoneMatch string
+		want        int
+	}{
+		{ifNoneMatch: "e", want: http.StatusOK},
+		{ifNoneMatch: `"e"`, want: http.StatusOK},
+		{ifNoneMatch: `"v2-other"`, want: http.StatusOK},
+		{ifNoneMatch: `"v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `W/"v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `"x", "v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `*`, want: http.StatusNotModified},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ifNoneMatch, func(t *testing.T) {
+			r := deliveryRequest{method: http.MethodGet, path: publicLogoPath, header: map[string]string{"If-None-Match": tt.ifNoneMatch}}
+			resp := deliver(t, appWithRole(storedAs("text/html"), ""), r)
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.want)
 			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("status = %d, want 200", resp.StatusCode)
-			}
-			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
-				t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
-			}
-			csp := resp.Header.Get("Content-Security-Policy")
-			if tt.wantCSP && csp != "default-src 'none'" {
-				t.Errorf("Content-Security-Policy = %q, want default-src 'none'", csp)
-			}
-			if !tt.wantCSP && csp != "" {
-				t.Errorf("Content-Security-Policy = %q on a non-SVG delivery, want none", csp)
-			}
-			if got := resp.Header.Get("Content-Type"); got != tt.contentType {
-				t.Errorf("Content-Type = %q, want %q", got, tt.contentType)
+			body, _ := io.ReadAll(resp.Body)
+			if tt.want == http.StatusOK && string(body) != activeBytes {
+				t.Errorf("body = %q, want the stored file", body)
 			}
 		})
 	}
 }
 
-// A 304 for an SVG still carries both headers.
-func TestPublicSVG_NotModifiedKeepsHeaders(t *testing.T) {
-	app := appWithRole(storedAs("image/svg+xml"), "")
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/assets/public/"+accessTenant+"/branding/logo.svg", nil)
-	req.Header.Set("If-None-Match", "e")
-	resp, err := app.Test(req)
-	if err != nil {
-		t.Fatal(err)
+// failingReader gives some bytes of a file and then fails, as a storage connection cut mid-file.
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		return copy(p, "<html>"), nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNotModified {
-		t.Fatalf("status = %d, want 304", resp.StatusCode)
+	return 0, errors.New("connection reset")
+}
+
+func failingStorage(err error, readFails bool) *mockStorageClient {
+	return &mockStorageClient{
+		getObjectFunc: func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+			if err != nil {
+				return nil, storage.ObjectInfo{}, err
+			}
+			var body io.Reader = strings.NewReader(activeBytes)
+			if readFails {
+				body = &failingReader{}
+			}
+			return io.NopCloser(body), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: int64(len(activeBytes)), ContentType: "image/png", ETag: "e"}, nil
+		},
 	}
-	if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Content-Security-Policy") != "default-src 'none'" {
-		t.Errorf("headers = %v, want nosniff and CSP", resp.Header)
+}
+
+// A failure of a delivery route carries nothing of a file, so a cache never keeps a refusal in place
+// of the file and a browser never treats it as one.
+func TestAssetDeliveryFailures_CarryNoFileHeaders(t *testing.T) {
+	tests := []struct {
+		name   string
+		app    *fiber.App
+		path   string
+		status int
+	}{
+		{name: "public not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), ""), path: publicLogoPath, status: http.StatusNotFound},
+		{name: "public invalid key", app: appWithRole(failingStorage(storage.ErrInvalidObjectKey, false), ""), path: publicLogoPath, status: http.StatusBadRequest},
+		{name: "public storage failure", app: appWithRole(failingStorage(errors.New("storage down"), false), ""), path: sharedRootPath, status: http.StatusInternalServerError},
+		{name: "public cut mid-file", app: appWithRole(failingStorage(nil, true), ""), path: publicLogoPath, status: http.StatusInternalServerError},
+		{name: "private without tenant", app: newAssetSecurityApp(failingStorage(nil, false), "", "SCHOOL_ADMIN"), path: privateFilePath, status: http.StatusUnauthorized},
+		{name: "private refused role", app: appWithRole(failingStorage(nil, false), "PARENT"), path: privateFilePath, status: http.StatusForbidden},
+		{name: "private other tenant", app: appWithRole(failingStorage(nil, false), "TEACHER"), path: "/api/v1/assets/private/tenant_other/docs/report.pdf", status: http.StatusForbidden},
+		{name: "private not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), "TEACHER"), path: privateFilePath, status: http.StatusNotFound},
+		{name: "private cut mid-file", app: appWithRole(failingStorage(nil, true), "TEACHER"), path: privateFilePath, status: http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := deliver(t, tt.app, deliveryRequest{method: http.MethodGet, path: tt.path, header: map[string]string{"Range": "bytes=0-3"}})
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.status)
+			}
+			want := map[string]string{
+				"X-Content-Type-Options":       "nosniff",
+				"Cache-Control":                "no-store",
+				"ETag":                         "",
+				"Content-Disposition":          "",
+				"Content-Security-Policy":      "",
+				"Content-Range":                "",
+				"Accept-Ranges":                "",
+				"Cross-Origin-Resource-Policy": "",
+			}
+			for name, value := range want {
+				if got := resp.Header.Get(name); got != value {
+					t.Errorf("%s = %q, want %q", name, got, value)
+				}
+			}
+			if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+				t.Errorf("Content-Type = %q, want the JSON error", got)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if strings.Contains(string(body), "<html>") {
+				t.Errorf("body %q carries file bytes", body)
+			}
+		})
 	}
 }
 
