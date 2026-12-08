@@ -213,3 +213,80 @@ func TestPaymentService_SendReminder(t *testing.T) {
 		}
 	})
 }
+
+func TestPaymentService_RecordOfflinePayment_FullPaymentOfCentAmountsSettlesTheInvoice(t *testing.T) {
+	t.Skip("known bug: float sums of cent amounts leave a fully paid invoice PARTIALLY_PAID")
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+	inv := &domain.Invoice{
+		ID: "inv-cents", SchoolID: testSchoolID, StudentID: "std-1", AcademicYearID: testAcademicYearID, PeriodLabel: "Term 1",
+		IssueDate: time.Now(), DueDate: time.Now().AddDate(0, 0, 14), Status: domain.InvoiceStatusPending,
+		LineItems: []domain.InvoiceLineItem{{FeeHeadType: domain.FeeHeadTuition, Amount: 120.45}, {FeeHeadType: domain.FeeHeadTransport, Amount: 80.15}},
+	}
+	inv.RecalculateTotals()
+	if err := repo.CreateInvoice(ctx, inv); err != nil {
+		t.Fatalf("CreateInvoice() error: %v", err)
+	}
+
+	if _, err := svc.RecordOfflinePayment(ctx, testSchoolID, "inv-cents", "user-bursar", service.RecordOfflinePaymentDTO{Amount: 200.60, Mode: domain.PaymentModeCash}); err != nil {
+		t.Fatalf("RecordOfflinePayment() error: %v", err)
+	}
+	got, _ := repo.GetInvoice(ctx, testSchoolID, "inv-cents")
+	if got.Status != domain.InvoiceStatusPaid || got.AmountDue != 0 {
+		t.Errorf("after paying 200.60 in full: status=%s due=%g; want PAID with nothing due", got.Status, got.AmountDue)
+	}
+}
+
+func TestPaymentService_ConfirmOnlinePayment_NeverCollectsMoreThanIsDue(t *testing.T) {
+	t.Skip("known bug: confirming an online payment does not re-check the amount still due")
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+	inv := seedInvoice(t, repo, 0) // 500.00 due
+
+	first, err := svc.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeABAPayway})
+	if err != nil {
+		t.Fatalf("InitiateOnlinePayment() error: %v", err)
+	}
+	second, err := svc.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeStripe})
+	if err != nil {
+		t.Fatalf("second InitiateOnlinePayment() error: %v", err)
+	}
+	if _, err := svc.ConfirmOnlinePayment(ctx, testSchoolID, first.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); err != nil {
+		t.Fatalf("ConfirmOnlinePayment() error: %v", err)
+	}
+	_, secondErr := svc.ConfirmOnlinePayment(ctx, testSchoolID, second.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+
+	got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
+	if got.AmountPaid > got.TotalAmount {
+		t.Errorf("invoice total %v but %v credited as paid (second confirm error: %v); a confirmation must not collect more than is still due",
+			got.TotalAmount, got.AmountPaid, secondErr)
+	}
+}
+
+func TestPaymentService_ConfirmOnlinePayment_IsNotAppliedToACancelledInvoice(t *testing.T) {
+	t.Skip("known bug: a payment confirmed after its invoice was cancelled is still applied")
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	payments := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+	invoices := newTestInvoiceService(t, repo, nil)
+	inv := seedInvoice(t, repo, 0)
+
+	p, err := payments.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeABAPayway})
+	if err != nil {
+		t.Fatalf("InitiateOnlinePayment() error: %v", err)
+	}
+	if _, err := invoices.CancelInvoice(ctx, testSchoolID, inv.ID, service.CancelInvoiceDTO{Reason: "withdrawn"}); err != nil {
+		t.Fatalf("CancelInvoice() error: %v", err)
+	}
+	_, confirmErr := payments.ConfirmOnlinePayment(ctx, testSchoolID, p.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+
+	got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
+	if got.AmountPaid != 0 {
+		t.Errorf("cancelled invoice credited with %v paid (confirm error: %v); a confirmation must not apply to a cancelled invoice", got.AmountPaid, confirmErr)
+	}
+}

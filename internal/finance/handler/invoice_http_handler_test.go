@@ -452,7 +452,9 @@ func seedInvoice(t *testing.T, repo *mockFinanceRepository, amountPaid float64) 
 
 func setupTestFinanceApp(t *testing.T, repo *mockFinanceRepository, authorizedByUser map[string]memberclient.AuthorizedStudents) *fiber.App {
 	t.Helper()
-	app := fiber.New()
+	// Immutable: the in-memory repository keeps strings past the request, and Fiber otherwise hands
+	// out views into its reused request buffers (headers, params) that a later request overwrites.
+	app := fiber.New(fiber.Config{Immutable: true})
 
 	app.Use(func(c *fiber.Ctx) error {
 		tenantID := c.Get("X-Tenant-ID")
@@ -776,4 +778,226 @@ func TestAdminInvoiceRoutes_KeepGuardianFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestInvoiceHTTPHandler_CancelInvoice(t *testing.T) {
+	tests := []struct {
+		name       string
+		paid       float64
+		tenantID   string
+		body       any
+		wantStatus int
+		wantError  string
+	}{
+		{name: "cancels an unpaid invoice", tenantID: testSchoolID, body: service.CancelInvoiceDTO{Reason: "Duplicate"}, wantStatus: fiber.StatusOK},
+		{name: "a partly paid invoice cannot be cancelled", paid: 0.01, tenantID: testSchoolID, body: service.CancelInvoiceDTO{Reason: "x"}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidInvoiceCancel.Error()},
+		{name: "another school cannot cancel it", tenantID: otherSchoolID, body: service.CancelInvoiceDTO{Reason: "x"}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvoiceNotFound.Error()},
+		{name: "malformed JSON is rejected", tenantID: testSchoolID, body: `{`, wantStatus: fiber.StatusBadRequest, wantError: "Invalid request payload"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockFinanceRepository()
+			app := setupTestFinanceApp(t, repo, nil)
+			inv := seedInvoice(t, repo, tt.paid)
+
+			status, body := adminCall(t, app, http.MethodPost, "/api/v1/invoices/"+inv.ID+"/cancel", tt.tenantID, tt.body)
+			if status != tt.wantStatus || body.Error != tt.wantError {
+				t.Fatalf("status=%d error=%q, want %d %q", status, body.Error, tt.wantStatus, tt.wantError)
+			}
+			got, _ := repo.GetInvoice(context.Background(), testSchoolID, inv.ID)
+			if cancelled := got.Status == domain.InvoiceStatusCancelled; cancelled != (tt.wantStatus == fiber.StatusOK) {
+				t.Errorf("stored status = %s", got.Status)
+			}
+		})
+	}
+}
+
+func TestInvoiceHTTPHandler_OnlinePaymentFlow(t *testing.T) {
+	repo := newMockFinanceRepository()
+	app := setupTestFinanceApp(t, repo, nil)
+	inv := seedInvoice(t, repo, 0) // 500.00 due
+	initiatePath := "/api/v1/invoices/" + inv.ID + "/payments/online"
+
+	initiate := []struct {
+		name       string
+		tenantID   string
+		body       any
+		wantStatus int
+		wantError  string
+	}{
+		{name: "an offline mode is refused", tenantID: testSchoolID, body: service.InitiateOnlinePaymentDTO{Amount: 100, Mode: domain.PaymentModeCash}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidPaymentMode.Error()},
+		{name: "more than is due is refused", tenantID: testSchoolID, body: service.InitiateOnlinePaymentDTO{Amount: 500.01, Mode: domain.PaymentModeStripe}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrPaymentExceedsDue.Error()},
+		{name: "a zero amount is refused", tenantID: testSchoolID, body: service.InitiateOnlinePaymentDTO{Amount: 0, Mode: domain.PaymentModeStripe}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrPaymentExceedsDue.Error()},
+		{name: "another school's invoice is not found", tenantID: otherSchoolID, body: service.InitiateOnlinePaymentDTO{Amount: 100, Mode: domain.PaymentModeStripe}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvoiceNotFound.Error()},
+		{name: "malformed JSON is rejected", tenantID: testSchoolID, body: `{`, wantStatus: fiber.StatusBadRequest, wantError: "Invalid request payload"},
+	}
+	for _, tt := range initiate {
+		t.Run("initiate: "+tt.name, func(t *testing.T) {
+			status, body := adminCall(t, app, http.MethodPost, initiatePath, tt.tenantID, tt.body)
+			if status != tt.wantStatus || body.Error != tt.wantError {
+				t.Fatalf("status=%d error=%q, want %d %q", status, body.Error, tt.wantStatus, tt.wantError)
+			}
+		})
+	}
+
+	status, body := adminCall(t, app, http.MethodPost, initiatePath, testSchoolID, service.InitiateOnlinePaymentDTO{Amount: 200.5, Mode: domain.PaymentModeABAPayway, GatewayReference: "aba-1"})
+	if status != fiber.StatusCreated {
+		t.Fatalf("initiate status = %d (%s), want 201", status, body.Error)
+	}
+	paymentID, _ := dataMap(t, body)["id"].(string)
+	if dataMap(t, body)["status"] != string(domain.PaymentStatusRecorded) {
+		t.Errorf("initiated payment status = %v, want RECORDED", dataMap(t, body)["status"])
+	}
+	if got, _ := repo.GetInvoice(context.Background(), testSchoolID, inv.ID); got.AmountPaid != 0 {
+		t.Errorf("an unconfirmed online payment credited %v to the invoice", got.AmountPaid)
+	}
+	confirmPath := "/api/v1/payments/" + paymentID + "/confirm"
+
+	confirm := []struct {
+		name       string
+		tenantID   string
+		body       any
+		wantStatus int
+	}{
+		{name: "an unknown result status is refused", tenantID: testSchoolID, body: service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusRefunded}, wantStatus: fiber.StatusBadRequest},
+		{name: "another school cannot confirm it", tenantID: otherSchoolID, body: service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}, wantStatus: fiber.StatusBadRequest},
+		{name: "malformed JSON is rejected", tenantID: testSchoolID, body: `{`, wantStatus: fiber.StatusBadRequest},
+		{name: "the owning school confirms it", tenantID: testSchoolID, body: service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}, wantStatus: fiber.StatusOK},
+		{name: "a confirmed payment cannot be confirmed again", tenantID: testSchoolID, body: service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}, wantStatus: fiber.StatusBadRequest},
+	}
+	for _, tt := range confirm {
+		t.Run("confirm: "+tt.name, func(t *testing.T) {
+			status, body := adminCall(t, app, http.MethodPatch, confirmPath, tt.tenantID, tt.body)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", status, body.Error, tt.wantStatus)
+			}
+		})
+	}
+
+	got, _ := repo.GetInvoice(context.Background(), testSchoolID, inv.ID)
+	if got.AmountPaid != 200.5 || got.AmountDue != 299.5 || got.Status != domain.InvoiceStatusPartiallyPaid {
+		t.Errorf("after one confirmed 200.50 payment: paid=%v due=%v status=%s; want 200.5, 299.5, PARTIALLY_PAID", got.AmountPaid, got.AmountDue, got.Status)
+	}
+
+	t.Run("get payment is tenant scoped", func(t *testing.T) {
+		if status, body := adminCall(t, app, http.MethodGet, "/api/v1/payments/"+paymentID, testSchoolID, nil); status != fiber.StatusOK || dataMap(t, body)["amount"] != 200.5 {
+			t.Errorf("owner status=%d body=%+v, want 200 with amount 200.5", status, body)
+		}
+		if status, _ := adminCall(t, app, http.MethodGet, "/api/v1/payments/"+paymentID, otherSchoolID, nil); status != fiber.StatusNotFound {
+			t.Errorf("other school status = %d, want 404", status)
+		}
+	})
+
+	t.Run("payment lists are tenant scoped", func(t *testing.T) {
+		_, body := adminCall(t, app, http.MethodGet, "/api/v1/invoices/"+inv.ID+"/payments", testSchoolID, nil)
+		if n := len(dataList(t, body)); n != 1 {
+			t.Errorf("invoice payments = %d, want 1", n)
+		}
+		_, body = adminCall(t, app, http.MethodGet, "/api/v1/invoices/"+inv.ID+"/payments", otherSchoolID, nil)
+		if n := len(dataList(t, body)); n != 0 {
+			t.Errorf("another school sees %d payments of this invoice, want 0", n)
+		}
+		_, body = adminCall(t, app, http.MethodGet, "/api/v1/payments?student_id=std-1", testSchoolID, nil)
+		if n := len(dataList(t, body)); n != 1 {
+			t.Errorf("student payments = %d, want 1", n)
+		}
+		_, body = adminCall(t, app, http.MethodGet, "/api/v1/payments", otherSchoolID, nil)
+		if n := len(dataList(t, body)); n != 0 {
+			t.Errorf("another school's payments = %d, want 0", n)
+		}
+	})
+}
+
+func TestInvoiceHTTPHandler_Reminders(t *testing.T) {
+	repo := newMockFinanceRepository()
+	app := setupTestFinanceApp(t, repo, nil)
+	inv := seedInvoice(t, repo, 0)
+	path := "/api/v1/invoices/" + inv.ID + "/reminders"
+
+	tests := []struct {
+		name       string
+		tenantID   string
+		body       any
+		wantStatus int
+	}{
+		{name: "an SMS reminder goes to the guardian phone", tenantID: testSchoolID, body: service.SendReminderDTO{Channel: domain.ReminderChannelSMS}, wantStatus: fiber.StatusCreated},
+		{name: "an unknown channel is refused", tenantID: testSchoolID, body: service.SendReminderDTO{Channel: "FAX"}, wantStatus: fiber.StatusBadRequest},
+		{name: "another school cannot remind for it", tenantID: otherSchoolID, body: service.SendReminderDTO{Channel: domain.ReminderChannelEmail}, wantStatus: fiber.StatusBadRequest},
+		{name: "malformed JSON is rejected", tenantID: testSchoolID, body: `{`, wantStatus: fiber.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := adminCall(t, app, http.MethodPost, path, tt.tenantID, tt.body)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", status, body.Error, tt.wantStatus)
+			}
+			if status == fiber.StatusCreated && dataMap(t, body)["sent_to_contact"] != inv.GuardianPhone {
+				t.Errorf("reminder sent to %v, want %s", dataMap(t, body)["sent_to_contact"], inv.GuardianPhone)
+			}
+		})
+	}
+
+	t.Run("reminder logs are tenant scoped", func(t *testing.T) {
+		_, body := adminCall(t, app, http.MethodGet, path, testSchoolID, nil)
+		if n := len(dataList(t, body)); n != 1 {
+			t.Errorf("own reminder logs = %d, want 1", n)
+		}
+		_, body = adminCall(t, app, http.MethodGet, path, otherSchoolID, nil)
+		if n := len(dataList(t, body)); n != 0 {
+			t.Errorf("another school sees %d reminder logs, want 0", n)
+		}
+	})
+}
+
+func TestInvoiceHTTPHandler_FinanceReports(t *testing.T) {
+	repo := newMockFinanceRepository()
+	app := setupTestFinanceApp(t, repo, nil)
+	seedInvoice(t, repo, 200.25) // 500.00 billed, 299.75 owed
+	overdue := seedInvoice(t, repo, 0)
+	overdue.DueDate = time.Now().AddDate(0, 0, -3)
+	if err := repo.UpdateInvoice(context.Background(), overdue); err != nil {
+		t.Fatalf("UpdateInvoice() error: %v", err)
+	}
+
+	t.Run("collection summary covers only the school's own invoices", func(t *testing.T) {
+		status, body := adminCall(t, app, http.MethodGet, "/api/v1/finance-reports/collection-summary?start_date=2026-01-01&end_date=2026-12-31", testSchoolID, nil)
+		d := dataMap(t, body)
+		if status != fiber.StatusOK || d["total_invoiced"] != float64(1000) || d["total_outstanding"] != 799.75 || d["start_date"] != "2026-01-01" {
+			t.Errorf("status=%d summary=%v, want 200 with 1000 invoiced and 799.75 outstanding", status, d)
+		}
+		_, body = adminCall(t, app, http.MethodGet, "/api/v1/finance-reports/collection-summary", otherSchoolID, nil)
+		if d := dataMap(t, body); d["invoice_count"] != float64(0) {
+			t.Errorf("another school's summary counts %v invoices, want 0", d["invoice_count"])
+		}
+	})
+
+	t.Run("refresh overdue marks only the school's own late invoice", func(t *testing.T) {
+		status, body := adminCall(t, app, http.MethodPost, "/api/v1/finance-reports/refresh-overdue", otherSchoolID, nil)
+		if status != fiber.StatusOK || dataMap(t, body)["refreshed_count"] != float64(0) {
+			t.Errorf("other school: status=%d body=%+v, want 200 with 0 refreshed", status, body)
+		}
+		status, body = adminCall(t, app, http.MethodPost, "/api/v1/finance-reports/refresh-overdue", testSchoolID, nil)
+		if status != fiber.StatusOK || dataMap(t, body)["refreshed_count"] != float64(1) {
+			t.Errorf("own school: status=%d body=%+v, want 200 with 1 refreshed", status, body)
+		}
+		if got, _ := repo.GetInvoice(context.Background(), testSchoolID, overdue.ID); got.Status != domain.InvoiceStatusOverdue {
+			t.Errorf("late invoice status = %s, want OVERDUE", got.Status)
+		}
+	})
+
+	t.Run("defaulters answers with a list", func(t *testing.T) {
+		if status, _ := adminCall(t, app, http.MethodGet, "/api/v1/finance-reports/defaulters?class_id=cls-g10&min_days_overdue=-4", testSchoolID, nil); status != fiber.StatusOK {
+			t.Errorf("status = %d, want 200", status)
+		}
+	})
+
+	t.Run("a teacher cannot read finance reports", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/finance-reports/collection-summary", nil)
+		req.Header.Set("X-User-ID", "kc-user-teacher")
+		req.Header.Set("X-User-Role", "TEACHER")
+		resp, err := app.Test(req)
+		if err != nil || resp.StatusCode != fiber.StatusForbidden {
+			t.Fatalf("status = %d (err %v), want 403", resp.StatusCode, err)
+		}
+	})
 }
