@@ -1,4 +1,4 @@
-package member_test
+package service_test
 
 import (
 	"testing"
