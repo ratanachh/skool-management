@@ -440,30 +440,73 @@ func TestPaymentService_ConfirmOnlinePayment(t *testing.T) {
 
 	t.Run("confirming two initiated payments never collects more than the invoice total", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: ConfirmOnlinePayment applies the amount without re-checking the invoice's amount due")
 		f := newPaymentFixture(t, 300)
 		first := initiate(t, f, 300)
 		second := initiate(t, f, 300)
 		if _, err := f.paymentSvc.ConfirmOnlinePayment(context.Background(), first.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = f.paymentSvc.ConfirmOnlinePayment(context.Background(), second.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		_, err := f.paymentSvc.ConfirmOnlinePayment(context.Background(), second.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		if !errors.Is(err, domain.ErrInvoiceNotPayable) {
+			t.Errorf("second confirm error = %v, want ErrInvoiceNotPayable", err)
+		}
 		if inv := f.invoice(t); inv.AmountPaid > inv.TotalAmount {
 			t.Errorf("AmountPaid = %v exceeds TotalAmount %v", inv.AmountPaid, inv.TotalAmount)
 		}
+		assertRejectedConfirm(t, f, second.ID)
 	})
 
 	t.Run("a payment confirmed after its invoice was cancelled is not applied", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: ConfirmOnlinePayment applies the amount to a CANCELLED invoice")
 		f := newPaymentFixture(t, 300)
 		p := initiate(t, f, 300)
 		f.cancelInvoice(t)
-		_, _ = f.paymentSvc.ConfirmOnlinePayment(context.Background(), p.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		_, err := f.paymentSvc.ConfirmOnlinePayment(context.Background(), p.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		if !errors.Is(err, domain.ErrInvoiceNotPayable) {
+			t.Errorf("confirm error = %v, want ErrInvoiceNotPayable", err)
+		}
 		if inv := f.invoice(t); inv.AmountPaid != 0 {
 			t.Errorf("cancelled invoice AmountPaid = %v, want 0", inv.AmountPaid)
 		}
+		assertRejectedConfirm(t, f, p.ID)
 	})
+
+	t.Run("a confirm larger than what is still due is not applied", func(t *testing.T) {
+		t.Parallel()
+		f := newPaymentFixture(t, 300)
+		p := initiate(t, f, 200)
+		if _, err := f.paymentSvc.RecordOfflinePayment(context.Background(), f.invoiceID, "u", billingService.RecordOfflinePaymentDTO{Amount: 150, Mode: domain.PaymentModeBankTransfer}); err != nil {
+			t.Fatal(err)
+		}
+		_, err := f.paymentSvc.ConfirmOnlinePayment(context.Background(), p.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		if !errors.Is(err, domain.ErrPaymentExceedsDue) {
+			t.Errorf("confirm error = %v, want ErrPaymentExceedsDue", err)
+		}
+		if inv := f.invoice(t); inv.AmountPaid != 150 || inv.AmountDue != 150 {
+			t.Errorf("invoice paid %v due %v, want 150 and 150", inv.AmountPaid, inv.AmountDue)
+		}
+		assertRejectedConfirm(t, f, p.ID)
+	})
+}
+
+// assertRejectedConfirm checks a CONFIRMED callback the invoice could not take: the payment is
+// marked FAILED (its money needs a refund) and the subscription takes no dunning step for it.
+func assertRejectedConfirm(t *testing.T, f paymentFixture, paymentID string) {
+	t.Helper()
+	got, err := f.repo.GetPayment(context.Background(), paymentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.PaymentStatusFailed {
+		t.Errorf("rejected payment status = %s, want FAILED", got.Status)
+	}
+	sub, err := f.repo.GetSubscription(context.Background(), f.subID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.Status != domain.SubscriptionStatusActive {
+		t.Errorf("subscription status = %s after a rejected confirm, want ACTIVE (no dunning)", sub.Status)
+	}
 }
 
 func TestPaymentService_GetAndListPayments(t *testing.T) {
@@ -528,7 +571,6 @@ func TestPaymentService_GetAndListPayments(t *testing.T) {
 
 func TestPaymentService_FullPaymentOfCentAmountsSettlesTheInvoice(t *testing.T) {
 	t.Parallel()
-	t.Skip("known bug: float64 line totals leave a sub-cent amount due, so a fully paid invoice stays PARTIALLY_PAID")
 	f := newPaymentFixture(t, 300)
 	ctx := context.Background()
 

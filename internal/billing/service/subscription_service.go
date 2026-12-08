@@ -471,8 +471,8 @@ func (s *SubscriptionService) activeStudentCount(ctx context.Context, tenantID s
 
 // generateInvoiceForPeriod creates the regular renewal invoice for one billing period: prices the
 // plan against the tenant's current usage, applies the subscription's coupon (if any, incrementing
-// its redemption count) and any accumulated CreditBalance, then clears the credit balance once
-// consumed.
+// its redemption count) and any accumulated CreditBalance up to the amount still owed, carrying
+// the unused credit forward.
 func (s *SubscriptionService) generateInvoiceForPeriod(ctx context.Context, txRepo domain.BillingRepository, sub *domain.TenantSubscription, plan *domain.SubscriptionPlan, periodStart time.Time, periodEnd time.Time) (*domain.PlatformInvoice, error) {
 	studentCount, err := s.activeStudentCount(ctx, sub.TenantID)
 	if err != nil {
@@ -502,12 +502,15 @@ func (s *SubscriptionService) generateInvoiceForPeriod(ctx context.Context, txRe
 		LineItems: []domain.PlatformInvoiceLineItem{lineItem}, CreatedAt: now, UpdatedAt: now,
 	}
 
-	// Absorb any credit balance from a prior downgrade into this invoice, then clear it.
-	if sub.CreditBalance > 0 {
-		inv.LineItems[0].DiscountAmount += sub.CreditBalance
-		sub.CreditBalance = 0
+	// Absorb credit balance from a prior downgrade into this invoice, up to what the line still
+	// owes after the coupon; the unused part stays in CreditBalance for the next invoice.
+	if credit := domain.ToCents(sub.CreditBalance); credit > 0 {
+		owed := max(domain.ToCents(lineItem.Amount)-domain.ToCents(lineItem.DiscountAmount), 0)
+		used := min(credit, owed)
+		inv.LineItems[0].DiscountAmount = domain.FromCents(domain.ToCents(lineItem.DiscountAmount) + used)
+		sub.CreditBalance = domain.FromCents(credit - used)
 		if err := txRepo.UpdateSubscription(ctx, sub); err != nil {
-			return nil, fmt.Errorf("failed to clear consumed credit balance: %w", err)
+			return nil, fmt.Errorf("failed to update consumed credit balance: %w", err)
 		}
 	}
 
