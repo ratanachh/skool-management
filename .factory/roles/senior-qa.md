@@ -41,3 +41,8 @@ First load Orca browser CLI reference: `orca skills get orca-cli`
 - Integration tests use `pkg/testutil` (testcontainers); `make verify` sets `REQUIRE_INTEGRATION_TESTS=true`, so Docker must be running.
 - `qa-server.sh` needs the dev infra up (`make docker-up`). For backend-only tasks use `QA_BACKEND_ONLY=1`.
 - 390px phone check for portal pages: `make -C client/web check-390`.
+
+## Security Review (security rows: `SEC-*`, or `FU-*` rows with a finding)
+- Review the diff for tenant isolation (every query scoped by `school_id`), authN/authZ (RBAC, 401/403), input bounds, file handling and secrets.
+- Record findings in `docs/security/findings.md` (untracked) with severity and repro; never put finding details in tracked files or PR text (the repo is public).
+- Report `SECURITY: PASS` or `FAIL` next to the QA verdict; a new HIGH goes to the owner before any merge question.

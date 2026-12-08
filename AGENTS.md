@@ -5,8 +5,7 @@ migrations (`migrations/`), Templ + HTMX + Tailwind web client (`client/web`, it
 
 ## Start here (every agent, before any action)
 1. Read your role file in `.factory/roles/` (`architect`, `product-manager`, `team-leader`,
-   `senior-go-dev`, `senior-qa`). `.factory/` is a thin layer over the Orca team (`team/roles/`, `team/WORKFLOW.md`,
-   `docs/ops/`); role mapping and sources of truth: `.factory/ARCHITECTURE.md` §0 (decision 013).
+   `senior-go-dev`, `senior-qa`). These are the only roles (decision 014); sources of truth: `.factory/ARCHITECTURE.md` §0.
 2. Target architecture: `.factory/ARCHITECTURE.md`. Audit: `.factory/AUDIT_REPORT.md`.
 3. Work board: `.factory/RELEASE_BOARD.md`. Milestones: `.factory/MILESTONES.md`. Specs: `.factory/TASKS.md`.
 4. Paused work: `.factory/checkpoints/<id>.md`. QA reports: `.factory/reports/qa-<id>.md`.

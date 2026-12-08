@@ -90,3 +90,5 @@ Isolated QA (`qa-server.sh`): reuses the shared Postgres/Zitadel/MinIO, creates 
 1 thin layer over `team/` + `docs/ops` · 2 GitHub PR merges only · 3 auth = layering, assessment = tests · 4 move root tests next to source ·
 5 Wave 0 tooling yes · 6 `internal/bootstrap` yes · 7 own services for billing, payroll, asset · 8 split large files yes ·
 9 import Increment 2 backlog + open security findings (kept in untracked `docs/`) · 10 Antigravity for QA/PM yes.
+
+Update 2026-12-08 (decision 014): the owner retired `team/` after all; the five `.factory/roles/` are now the only roles (see `ARCHITECTURE.md` §0).

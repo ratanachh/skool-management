@@ -1,19 +1,20 @@
 # Target Architecture — skool-management
 
-STATUS: LOCKED 2026-12-08 — owner approved (owner answers, `docs/decisions/013-factory-layer-and-phase-0-answers.md`).
+STATUS: LOCKED 2026-12-08 — owner approved (decisions 013 and 014).
 Changes need a new decision record. Detailed design stays in `docs/arch/architecture.md`, `docs/arch/standards.md`
 (S1–S13) and `docs/arch/adr/`; this file is the short binding summary for workers. Where they differ, the newer decision wins.
 
-## 0. `.factory/` is a thin layer (decision 013 Q1)
-The existing team, boards and records stay the source of truth. `.factory/` adds gates, scripts and a work board view.
+## 0. Roles and sources of truth (decisions 013, 014)
+The five `.factory/roles/` are the only agent roles; the old Orca team (`team/`) is retired (decision 014).
 
-| `.factory/roles/` | Existing role (`team/roles/`) | Agent |
+| Role | Agent | Also covers (old roles) |
 |---|---|---|
-| architect | cto | Claude |
-| product-manager | product-manager + product-owner | Antigravity |
-| team-leader | team-lead (+ coordinator duties in `team/WORKFLOW.md`) | Claude |
-| senior-go-dev | backend-dev / frontend-dev | Claude (lane A), Claude or Antigravity (lane B) |
-| senior-qa | qa (+ security for security rows) | Antigravity |
+| architect | Claude | cto, devops (ADRs, compose, CI design) |
+| product-manager | Antigravity | product-manager, product-owner, tech-writer |
+| team-leader | Claude | team-lead, coordinator, token-manager (quota checkpoints) |
+| senior-go-dev | Claude (lane A), Claude or Antigravity (lane B) | backend-dev, frontend-dev, ux-ui |
+| senior-qa | Antigravity | qa, security (security review for security rows) |
+Gates that went to the CEO now go to the human owner.
 
 | Record | Source of truth | `.factory/` view |
 |---|---|---|
