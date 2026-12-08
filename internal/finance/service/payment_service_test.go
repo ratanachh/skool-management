@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -215,7 +216,6 @@ func TestPaymentService_SendReminder(t *testing.T) {
 }
 
 func TestPaymentService_RecordOfflinePayment_FullPaymentOfCentAmountsSettlesTheInvoice(t *testing.T) {
-	t.Skip("known bug: float sums of cent amounts leave a fully paid invoice PARTIALLY_PAID")
 	t.Parallel()
 	ctx := context.Background()
 	repo := newMockFinanceRepository()
@@ -240,7 +240,6 @@ func TestPaymentService_RecordOfflinePayment_FullPaymentOfCentAmountsSettlesTheI
 }
 
 func TestPaymentService_ConfirmOnlinePayment_NeverCollectsMoreThanIsDue(t *testing.T) {
-	t.Skip("known bug: confirming an online payment does not re-check the amount still due")
 	t.Parallel()
 	ctx := context.Background()
 	repo := newMockFinanceRepository()
@@ -265,10 +264,16 @@ func TestPaymentService_ConfirmOnlinePayment_NeverCollectsMoreThanIsDue(t *testi
 		t.Errorf("invoice total %v but %v credited as paid (second confirm error: %v); a confirmation must not collect more than is still due",
 			got.TotalAmount, got.AmountPaid, secondErr)
 	}
+	if !errors.Is(secondErr, domain.ErrPaymentExceedsDue) {
+		t.Errorf("second confirm error = %v; want ErrPaymentExceedsDue", secondErr)
+	}
+	refused, _ := repo.GetPayment(ctx, testSchoolID, second.ID)
+	if refused.Status != domain.PaymentStatusRecorded {
+		t.Errorf("refused payment status = %s; want it left RECORDED (not applied, awaiting refund)", refused.Status)
+	}
 }
 
 func TestPaymentService_ConfirmOnlinePayment_IsNotAppliedToACancelledInvoice(t *testing.T) {
-	t.Skip("known bug: a payment confirmed after its invoice was cancelled is still applied")
 	t.Parallel()
 	ctx := context.Background()
 	repo := newMockFinanceRepository()
@@ -288,5 +293,15 @@ func TestPaymentService_ConfirmOnlinePayment_IsNotAppliedToACancelledInvoice(t *
 	got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
 	if got.AmountPaid != 0 {
 		t.Errorf("cancelled invoice credited with %v paid (confirm error: %v); a confirmation must not apply to a cancelled invoice", got.AmountPaid, confirmErr)
+	}
+	if !errors.Is(confirmErr, domain.ErrInvoiceNotPayable) {
+		t.Errorf("confirm error = %v; want ErrInvoiceNotPayable", confirmErr)
+	}
+	if got.Status != domain.InvoiceStatusCancelled {
+		t.Errorf("invoice status = %s; want it to stay CANCELLED", got.Status)
+	}
+	refused, _ := repo.GetPayment(ctx, testSchoolID, p.ID)
+	if refused.Status != domain.PaymentStatusRecorded {
+		t.Errorf("refused payment status = %s; want it left RECORDED (not applied, awaiting refund)", refused.Status)
 	}
 }

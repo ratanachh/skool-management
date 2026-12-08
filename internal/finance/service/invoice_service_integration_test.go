@@ -270,3 +270,58 @@ func TestFeeStructureClassBatch_Integration_WithTestcontainers(t *testing.T) {
 		t.Errorf("expected 2 invoices in real postgres, got %d", len(invoices))
 	}
 }
+
+// TestInvoiceService_OverdueRefreshNeverErasesAConcurrentPayment views an overdue invoice (which
+// flips it to OVERDUE and persists that) while a payment is being recorded on it, against real
+// Postgres. The refresh writes the whole invoice row, so it must write the locked, current row and
+// never an amount_paid read before the payment committed.
+func TestInvoiceService_OverdueRefreshNeverErasesAConcurrentPayment(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, financeMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresFinanceRepository(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresFinanceRepository() failed: %v", err)
+	}
+	outboxStore := outbox.NewStore()
+	payments := service.NewPaymentService(repo, repo, outboxStore)
+	invoices := service.NewInvoiceService(repo, nil, repo, outboxStore)
+	const schoolID = "tenant-refresh-race-001"
+	const viewers = 6
+	warmPool(t, pool, 2*viewers)
+
+	for range 5 {
+		inv := seedPostgresInvoice(t, repo, schoolID, 500)
+		if _, err := pool.Exec(ctx, `UPDATE invoices SET issue_date = $1, due_date = $2 WHERE id = $3 AND school_id = $4`,
+			time.Now().AddDate(0, 0, -30), time.Now().AddDate(0, 0, -10), inv.ID, schoolID); err != nil {
+			t.Fatalf("backdating invoice: %v", err)
+		}
+
+		errs := runConcurrently(viewers+1, func(i int) error {
+			if i == 0 {
+				_, err := payments.RecordOfflinePayment(ctx, schoolID, inv.ID, "user-bursar", service.RecordOfflinePaymentDTO{Amount: 200, Mode: domain.PaymentModeCash})
+				return err
+			}
+			_, err := invoices.GetInvoice(ctx, schoolID, inv.ID)
+			return err
+		})
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("racing call %d failed: %v", i, err)
+			}
+		}
+
+		got, err := repo.GetInvoice(ctx, schoolID, inv.ID)
+		if err != nil {
+			t.Fatalf("GetInvoice() error: %v", err)
+		}
+		if got.AmountPaid != 200 || got.AmountDue != 300 {
+			t.Fatalf("after a 200 payment on 500 raced by overdue refreshes: paid=%v due=%v status=%s; want paid=200 due=300",
+				got.AmountPaid, got.AmountDue, got.Status)
+		}
+	}
+}

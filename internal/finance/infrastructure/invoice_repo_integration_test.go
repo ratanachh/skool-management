@@ -385,7 +385,12 @@ func TestInvoiceRepository_GetCollectionSummary(t *testing.T) {
 	nov := newInvoice("inv-nov", schoolA, "std-1", "November")
 	nov.IssueDate, nov.DueDate = day(2026, 11, 1), day(2026, 11, 15)
 	otherSchool := newInvoice("inv-b", schoolB, "std-1", "September")
-	for _, inv := range []*domain.Invoice{sept, oct, nov, otherSchool} {
+	// A cancelled invoice was never owed: it must not count as invoiced or outstanding.
+	cancelled := newInvoice("inv-dec-cancelled", schoolA, "std-2", "December")
+	cancelled.IssueDate, cancelled.DueDate = day(2026, 12, 1), day(2026, 12, 15)
+	cancelled.Status = domain.InvoiceStatusCancelled
+	cancelled.CancelledReason = "withdrawn"
+	for _, inv := range []*domain.Invoice{sept, oct, nov, otherSchool, cancelled} {
 		mustCreateInvoice(t, repo, inv)
 	}
 
@@ -428,6 +433,7 @@ func TestInvoiceRepository_GetCollectionSummary(t *testing.T) {
 			name: "the other school counts only its own", schoolID: schoolB,
 			want: domain.CollectionSummary{TotalInvoiced: 1000, TotalCollected: 1000, TotalOutstanding: 1000, InvoiceCount: 1, PaymentCount: 1},
 		},
+		{name: "a range holding only a cancelled invoice is all zero", schoolID: schoolA, start: "2026-12-01", end: "2026-12-31", want: domain.CollectionSummary{}},
 		{name: "a school with no activity is all zero", schoolID: "tenant-unknown", want: domain.CollectionSummary{}},
 	}
 	for _, tt := range tests {

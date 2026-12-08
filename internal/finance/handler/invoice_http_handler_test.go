@@ -232,6 +232,12 @@ func (m *mockFinanceRepository) CreateInvoice(ctx context.Context, inv *domain.I
 	return nil
 }
 
+// GetInvoiceForUpdate has no row lock to take in memory; mockTxRunner's snapshot/rollback is the
+// only transaction behaviour the unit tests need. Locking is proven against real Postgres.
+func (m *mockFinanceRepository) GetInvoiceForUpdate(ctx context.Context, schoolID string, id string) (*domain.Invoice, error) {
+	return m.GetInvoice(ctx, schoolID, id)
+}
+
 func (m *mockFinanceRepository) GetInvoice(ctx context.Context, schoolID string, id string) (*domain.Invoice, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
