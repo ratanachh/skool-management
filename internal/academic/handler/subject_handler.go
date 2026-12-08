@@ -1,0 +1,236 @@
+package handler
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/service"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/response"
+)
+
+// -------------------------------------------------------------
+// Subjects Catalog
+// -------------------------------------------------------------
+
+// RegisterInternalRoutes mounts the reads other services make through pkg/academicclient.
+// router must already require a service token (middleware.RequireServiceToken), which also
+// supplies the tenant.
+func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
+	router.Get("/subjects", h.LookupSubjects)
+	router.Get("/teachers/by-user/:userId/assignments", h.LookupTeacherScope)
+	router.Get("/timetable/period-slots", h.LookupPeriodSlots)
+}
+
+// InternalSubject is the allow-listed view of a subject sent to other services.
+type InternalSubject struct {
+	ID   string `json:"id"`
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
+// LookupSubjects answers assessment-service's subject-name lookup.
+// @Summary      [Internal] Look up subject codes and names by ID
+// @Description  Returns the id, code and name of the school's subjects among the given ids; unknown ids
+// @Description  are left out. At most 100 ids per call. Used by assessment-service to show subject names.
+// @Description  The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        ids query string false "Comma-separated subject IDs"
+// @Success      200 {object} response.APIResponse{data=[]InternalSubject}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/subjects [get]
+func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var ids []string
+	for _, id := range strings.Split(c.Query("ids"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subjects, err := h.svc.ListSubjectsByIDs(ctx, schoolID, ids)
+	if err != nil {
+		if errors.Is(err, service.ErrTooManySubjectIDs) {
+			return response.FromError(c, fiber.StatusBadRequest, err)
+		}
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	out := make([]InternalSubject, 0, len(subjects))
+	for _, s := range subjects {
+		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name})
+	}
+	return response.Success(c, out)
+}
+
+// ListSubjects godoc
+// @Summary      List subject catalog
+// @Description  Get all academic subjects, course codes, credit hours, and pass marks
+// @Tags         academic
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=[]domain.Subject}
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects [get]
+func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subjects, err := h.svc.ListSubjects(ctx, schoolID)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, subjects)
+}
+
+// GetSubject godoc
+// @Summary      Get subject by ID
+// @Description  Retrieve details of an academic subject
+// @Tags         academic
+// @Produce      json
+// @Param        id path string true "Subject ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.Subject}
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects/{id} [get]
+func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	id := c.Params("id")
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subject, err := h.svc.GetSubject(ctx, schoolID, id)
+	if err != nil {
+		return response.FromError(c, fiber.StatusNotFound, err)
+	}
+	return response.Success(c, subject)
+}
+
+// CreateSubject godoc
+// @Summary      Create a subject
+// @Description  Add a new subject to the school catalog
+// @Tags         academic
+// @Accept       json
+// @Produce      json
+// @Param        request body service.CreateSubjectDTO true "Subject payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse{data=domain.Subject}
+// @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects [post]
+func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var dto service.CreateSubjectDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subject, err := h.svc.CreateSubject(ctx, schoolID, dto)
+	if err != nil {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	c.Status(fiber.StatusCreated)
+	return response.Success(c, subject)
+}
+
+// -------------------------------------------------------------
+// Curriculum / Class-Subject Mappings
+// -------------------------------------------------------------
+
+// ListClassSubjectMappings godoc
+// @Summary      List curriculum mappings
+// @Description  Get subject assignments and designated teachers for classes and sections
+// @Tags         academic
+// @Produce      json
+// @Param        class_id query string false "Class ID filter"
+// @Param        section_id query string false "Section ID filter"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=[]domain.ClassSubjectMapping}
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/curriculum/mappings [get]
+func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	classID := c.Query("class_id")
+	sectionID := c.Query("section_id")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	mappings, err := h.svc.ListClassSubjectMappings(ctx, schoolID, classID, sectionID)
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, mappings)
+}
+
+// AssignClassSubject godoc
+// @Summary      Assign subject to class/section
+// @Description  Map a subject and optional teacher to a class or section
+// @Tags         academic
+// @Accept       json
+// @Produce      json
+// @Param        request body service.AssignClassSubjectDTO true "Mapping payload"
+// @Security     BearerAuth
+// @Success      201 {object} response.APIResponse{data=domain.ClassSubjectMapping}
+// @Failure      400 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
+// @Router       /academic/curriculum/mappings [post]
+func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var dto service.AssignClassSubjectDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, dto)
+	if err != nil {
+		return response.FromError(c, createStatus(err), err)
+	}
+	c.Status(fiber.StatusCreated)
+	return response.Success(c, mapping)
+}
+
+// DeleteClassSubjectMapping godoc
+// @Summary      Remove curriculum mapping
+// @Description  Unassign a subject from a class/section
+// @Tags         academic
+// @Produce      json
+// @Param        id path string true "Mapping ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/curriculum/mappings/{id} [delete]
+func (h *AcademicHTTPHandler) DeleteClassSubjectMapping(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	if err := h.svc.DeleteClassSubjectMapping(ctx, schoolID, id); err != nil {
+		return response.FromError(c, fiber.StatusNotFound, err)
+	}
+	return response.Success(c, fiber.Map{"message": "Curriculum mapping deleted successfully"})
+}
