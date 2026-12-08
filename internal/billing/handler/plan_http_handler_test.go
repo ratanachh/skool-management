@@ -4,24 +4,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	"github.com/ratanachh/skool-management/internal/billing/handler"
 	billingService "github.com/ratanachh/skool-management/internal/billing/service"
+	tenantDomain "github.com/ratanachh/skool-management/internal/tenant/domain"
+	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
+	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 )
 
 func setupTestBillingApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
 	t.Helper()
-	app := fiber.New()
+	// Immutable as in pkg/serviceapp.NewServer: services keep request strings (ids) past the request.
+	app := fiber.New(fiber.Config{Immutable: true})
 
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals("user_id", c.Get("X-User-ID"))
@@ -29,11 +37,109 @@ func setupTestBillingApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
 		return c.Next()
 	})
 
-	planSvc := billingService.NewPlanService(repo, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	txs := &mockBillingTxRunner{repo: repo}
+	outboxStore := &mockOutboxAppender{}
+	planSvc := billingService.NewPlanService(repo, txs, outboxStore)
+	subscriptionSvc := newTestSubscriptionService(t, repo, 10)
+	invoiceSvc := billingService.NewInvoiceService(repo, txs, outboxStore)
+	paymentSvc := billingService.NewPaymentService(repo, subscriptionSvc, txs, outboxStore)
 
 	api := app.Group("/api/v1")
 	handler.NewPlanHTTPHandler(planSvc).RegisterRoutes(api)
+	handler.NewSubscriptionHTTPHandler(subscriptionSvc).RegisterRoutes(api)
+	handler.NewInvoiceHTTPHandler(invoiceSvc, paymentSvc).RegisterRoutes(api)
 	return app
+}
+
+const (
+	roleSuperAdmin  = "SUPER_ADMIN"
+	roleSchoolAdmin = "SCHOOL_ADMIN"
+	testTenantID    = "tenant-greenwood-uuid-001"
+	otherTenantID   = "tenant-riverside-uuid-002"
+)
+
+// apiResult is the decoded response envelope of one request.
+type apiResult struct {
+	Status  int
+	Success bool            `json:"success"`
+	Data    json.RawMessage `json:"data"`
+	Error   string          `json:"error"`
+}
+
+// doRequest sends method path with an optional JSON body as a user of role (no identity when
+// role is empty) and decodes the response envelope.
+func doRequest(t *testing.T, app *fiber.App, method string, path string, role string, body any) apiResult {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		raw, ok := body.(string)
+		if !ok {
+			b, err := json.Marshal(body)
+			if err != nil {
+				t.Fatalf("marshal body: %v", err)
+			}
+			raw = string(b)
+		}
+		reader = strings.NewReader(raw)
+	}
+	req := httptest.NewRequest(method, path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	if role != "" {
+		req.Header.Set("X-User-ID", "kc-user-"+strings.ToLower(role))
+		req.Header.Set("X-User-Role", role)
+	}
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	res := apiResult{Status: resp.StatusCode}
+	raw, _ := io.ReadAll(resp.Body)
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &res); err != nil {
+			t.Fatalf("%s %s: decode %q: %v", method, path, raw, err)
+		}
+	}
+	return res
+}
+
+// decodeData unmarshals the response data into v.
+func decodeData(t *testing.T, res apiResult, v any) {
+	t.Helper()
+	if err := json.Unmarshal(res.Data, v); err != nil {
+		t.Fatalf("decode data %s: %v", res.Data, err)
+	}
+}
+
+// seedHandlerPlan stores an active flat-fee plan priced at price.
+func seedHandlerPlan(t *testing.T, repo *mockBillingRepository, name string, price float64) *domain.SubscriptionPlan {
+	t.Helper()
+	now := time.Now()
+	plan := &domain.SubscriptionPlan{ID: uuid.New().String(), Name: name, PricingModel: domain.PricingModelFlatFee, FlatPrice: price, IsActive: true, CreatedAt: now, UpdatedAt: now}
+	if err := plan.Validate(); err != nil {
+		t.Fatalf("invalid seeded plan: %v", err)
+	}
+	if err := repo.CreatePlan(context.Background(), plan); err != nil {
+		t.Fatalf("seed plan: %v", err)
+	}
+	return plan
+}
+
+// seedHandlerInvoice stores a one-line invoice for tenantID of total, due dueIn from now.
+func seedHandlerInvoice(t *testing.T, repo *mockBillingRepository, tenantID string, subscriptionID string, total float64, dueIn time.Duration) *domain.PlatformInvoice {
+	t.Helper()
+	now := time.Now()
+	inv := &domain.PlatformInvoice{
+		ID: uuid.New().String(), TenantID: tenantID, SubscriptionID: subscriptionID, PeriodLabel: "September 2026",
+		IssueDate: now.Add(dueIn).AddDate(0, 0, -14), DueDate: now.Add(dueIn),
+		LineItems: []domain.PlatformInvoiceLineItem{{Description: "Monthly subscription", Amount: total}},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	inv.RecalculateTotals()
+	if err := repo.CreateInvoice(context.Background(), inv); err != nil {
+		t.Fatalf("seed invoice: %v", err)
+	}
+	return inv
 }
 
 func TestPlanHTTPHandler_RBACGating(t *testing.T) {
@@ -73,6 +179,172 @@ func TestPlanHTTPHandler_RBACGating(t *testing.T) {
 			t.Fatalf("expected 401 Unauthorized with no identity, got %d (err: %v)", resp.StatusCode, err)
 		}
 	})
+}
+
+func TestPlanHTTPHandler_EveryRouteIsSuperAdminOnly(t *testing.T) {
+	t.Parallel()
+	app := setupTestBillingApp(t, newMockBillingRepository())
+
+	routes := []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/plans"},
+		{http.MethodGet, "/api/v1/plans"},
+		{http.MethodGet, "/api/v1/plans/p1"},
+		{http.MethodPut, "/api/v1/plans/p1"},
+		{http.MethodDelete, "/api/v1/plans/p1"},
+		{http.MethodPost, "/api/v1/coupons"},
+		{http.MethodGet, "/api/v1/coupons"},
+		{http.MethodGet, "/api/v1/coupons/CODE"},
+		{http.MethodPut, "/api/v1/coupons/c1"},
+		{http.MethodDelete, "/api/v1/coupons/c1"},
+	}
+	for _, rt := range routes {
+		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
+			if res := doRequest(t, app, rt.method, rt.path, roleSchoolAdmin, "{}"); res.Status != fiber.StatusForbidden {
+				t.Errorf("school admin got %d, want 403", res.Status)
+			}
+			if res := doRequest(t, app, rt.method, rt.path, "", "{}"); res.Status != fiber.StatusUnauthorized {
+				t.Errorf("anonymous got %d, want 401", res.Status)
+			}
+		})
+	}
+}
+
+func TestPlanHTTPHandler_Plans(t *testing.T) {
+	t.Parallel()
+
+	createTests := []struct {
+		name       string
+		body       any
+		wantStatus int
+		wantError  string
+	}{
+		{name: "a valid plan is created", body: billingService.CreatePlanDTO{Name: "Starter", FlatPrice: 49.99}, wantStatus: fiber.StatusCreated},
+		{name: "malformed JSON is a bad request", body: "{not json", wantStatus: fiber.StatusBadRequest, wantError: "Invalid request payload"},
+		{name: "a per-student plan without a price is a bad request", body: billingService.CreatePlanDTO{Name: "X", PricingModel: domain.PricingModelPerStudent}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidPlanPrice.Error()},
+		{name: "a negative price is a bad request", body: billingService.CreatePlanDTO{Name: "X", FlatPrice: -5}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidPlanPrice.Error()},
+	}
+	for _, tt := range createTests {
+		t.Run("create: "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockBillingRepository()
+			app := setupTestBillingApp(t, repo)
+			res := doRequest(t, app, http.MethodPost, "/api/v1/plans", roleSuperAdmin, tt.body)
+			if res.Status != tt.wantStatus || res.Error != tt.wantError {
+				t.Fatalf("got %d %q, want %d %q", res.Status, res.Error, tt.wantStatus, tt.wantError)
+			}
+			stored, _ := repo.ListPlans(context.Background(), false)
+			if wantStored := tt.wantStatus == fiber.StatusCreated; (len(stored) == 1) != wantStored {
+				t.Errorf("stored plans = %d, want stored=%v", len(stored), wantStored)
+			}
+			if tt.wantStatus == fiber.StatusCreated {
+				var plan domain.SubscriptionPlan
+				decodeData(t, res, &plan)
+				if plan.FlatPrice != 49.99 || !plan.IsActive {
+					t.Errorf("plan = %+v, want active at 49.99", plan)
+				}
+			}
+		})
+	}
+
+	t.Run("read, list, update and delete", func(t *testing.T) {
+		t.Parallel()
+		repo := newMockBillingRepository()
+		app := setupTestBillingApp(t, repo)
+		plan := seedHandlerPlan(t, repo, "Starter", 100)
+		retired := seedHandlerPlan(t, repo, "Retired", 10)
+		retired.IsActive = false
+		if err := repo.UpdatePlan(context.Background(), retired); err != nil {
+			t.Fatal(err)
+		}
+
+		if res := doRequest(t, app, http.MethodGet, "/api/v1/plans/"+plan.ID, roleSuperAdmin, nil); res.Status != fiber.StatusOK {
+			t.Errorf("GET plan = %d, want 200", res.Status)
+		}
+		if res := doRequest(t, app, http.MethodGet, "/api/v1/plans/missing", roleSuperAdmin, nil); res.Status != fiber.StatusNotFound || res.Error != domain.ErrPlanNotFound.Error() {
+			t.Errorf("GET missing plan = %d %q, want 404", res.Status, res.Error)
+		}
+
+		var all, active []domain.SubscriptionPlan
+		decodeData(t, doRequest(t, app, http.MethodGet, "/api/v1/plans", roleSuperAdmin, nil), &all)
+		decodeData(t, doRequest(t, app, http.MethodGet, "/api/v1/plans?active_only=true", roleSuperAdmin, nil), &active)
+		if len(all) != 2 || len(active) != 1 || active[0].ID != plan.ID {
+			t.Errorf("list all = %d, active only = %+v; want 2 and just %s", len(all), active, plan.ID)
+		}
+
+		res := doRequest(t, app, http.MethodPut, "/api/v1/plans/"+plan.ID, roleSuperAdmin, billingService.UpdatePlanDTO{Name: "Starter", FlatPrice: 120})
+		if res.Status != fiber.StatusOK {
+			t.Fatalf("PUT plan = %d %q", res.Status, res.Error)
+		}
+		if stored, _ := repo.GetPlan(context.Background(), plan.ID); stored.FlatPrice != 120 {
+			t.Errorf("stored price = %v, want 120", stored.FlatPrice)
+		}
+		if res := doRequest(t, app, http.MethodPut, "/api/v1/plans/"+plan.ID, roleSuperAdmin, billingService.UpdatePlanDTO{Name: "Starter", FlatPrice: -1}); res.Status != fiber.StatusBadRequest {
+			t.Errorf("PUT negative price = %d, want 400", res.Status)
+		}
+		if res := doRequest(t, app, http.MethodPut, "/api/v1/plans/"+plan.ID, roleSuperAdmin, "{bad"); res.Status != fiber.StatusBadRequest {
+			t.Errorf("PUT malformed = %d, want 400", res.Status)
+		}
+		if res := doRequest(t, app, http.MethodPut, "/api/v1/plans/missing", roleSuperAdmin, billingService.UpdatePlanDTO{Name: "X", FlatPrice: 1}); res.Error != domain.ErrPlanNotFound.Error() {
+			t.Errorf("PUT missing plan = %d %q, want plan not found", res.Status, res.Error)
+		}
+
+		if res := doRequest(t, app, http.MethodDelete, "/api/v1/plans/"+plan.ID, roleSuperAdmin, nil); res.Status != fiber.StatusOK {
+			t.Errorf("DELETE plan = %d, want 200", res.Status)
+		}
+		if res := doRequest(t, app, http.MethodDelete, "/api/v1/plans/"+plan.ID, roleSuperAdmin, nil); res.Status != fiber.StatusNotFound {
+			t.Errorf("DELETE deleted plan = %d, want 404", res.Status)
+		}
+	})
+}
+
+func TestPlanHTTPHandler_Coupons(t *testing.T) {
+	t.Parallel()
+	repo := newMockBillingRepository()
+	app := setupTestBillingApp(t, repo)
+
+	if res := doRequest(t, app, http.MethodPost, "/api/v1/coupons", roleSuperAdmin, billingService.CreateCouponDTO{Code: "BAD", Type: domain.CouponTypePercentage, Value: 101}); res.Status != fiber.StatusBadRequest || res.Error != domain.ErrInvalidCouponValue.Error() {
+		t.Errorf("create 101%% coupon = %d %q, want 400", res.Status, res.Error)
+	}
+	if res := doRequest(t, app, http.MethodPost, "/api/v1/coupons", roleSuperAdmin, "{bad"); res.Status != fiber.StatusBadRequest {
+		t.Errorf("create malformed = %d, want 400", res.Status)
+	}
+	res := doRequest(t, app, http.MethodPost, "/api/v1/coupons", roleSuperAdmin, billingService.CreateCouponDTO{Code: "save10", Type: domain.CouponTypeFixed, Value: 10.5})
+	if res.Status != fiber.StatusCreated {
+		t.Fatalf("create coupon = %d %q", res.Status, res.Error)
+	}
+	var coupon domain.Coupon
+	decodeData(t, res, &coupon)
+
+	if res := doRequest(t, app, http.MethodGet, "/api/v1/coupons/SAVE10", roleSuperAdmin, nil); res.Status != fiber.StatusOK {
+		t.Errorf("GET by code = %d, want 200", res.Status)
+	}
+	if res := doRequest(t, app, http.MethodGet, "/api/v1/coupons/NOPE", roleSuperAdmin, nil); res.Status != fiber.StatusNotFound {
+		t.Errorf("GET unknown code = %d, want 404", res.Status)
+	}
+
+	inactive := false
+	if res := doRequest(t, app, http.MethodPut, "/api/v1/coupons/"+coupon.ID, roleSuperAdmin, billingService.UpdateCouponDTO{Value: 0}); res.Status != fiber.StatusBadRequest {
+		t.Errorf("update to zero value = %d, want 400", res.Status)
+	}
+	if res := doRequest(t, app, http.MethodPut, "/api/v1/coupons/"+coupon.ID, roleSuperAdmin, "{bad"); res.Status != fiber.StatusBadRequest {
+		t.Errorf("update malformed = %d, want 400", res.Status)
+	}
+	if res := doRequest(t, app, http.MethodPut, "/api/v1/coupons/"+coupon.ID, roleSuperAdmin, billingService.UpdateCouponDTO{Value: 12, IsActive: &inactive}); res.Status != fiber.StatusOK {
+		t.Errorf("deactivate = %d %q, want 200", res.Status, res.Error)
+	}
+	var all, active []domain.Coupon
+	decodeData(t, doRequest(t, app, http.MethodGet, "/api/v1/coupons", roleSuperAdmin, nil), &all)
+	decodeData(t, doRequest(t, app, http.MethodGet, "/api/v1/coupons?active_only=true", roleSuperAdmin, nil), &active)
+	if len(all) != 1 || len(active) != 0 || all[0].Value != 12 {
+		t.Errorf("all = %+v, active = %d; want one coupon worth 12 and none active", all, len(active))
+	}
+
+	if res := doRequest(t, app, http.MethodDelete, "/api/v1/coupons/"+coupon.ID, roleSuperAdmin, nil); res.Status != fiber.StatusOK {
+		t.Errorf("delete = %d, want 200", res.Status)
+	}
+	if res := doRequest(t, app, http.MethodDelete, "/api/v1/coupons/"+coupon.ID, roleSuperAdmin, nil); res.Status != fiber.StatusNotFound {
+		t.Errorf("delete again = %d, want 404", res.Status)
+	}
 }
 
 // The mocks below are verbatim copies of the ones in service/subscription_service_test.go:
@@ -461,6 +733,98 @@ func (m *mockBillingRepository) UpdatePaymentStatus(ctx context.Context, id stri
 	}
 	p.Status = status
 	return nil
+}
+
+// mockTenantTxRunner, mockTenantRepository and newFakeMemberService are copies of the ones in
+// service/subscription_service_test.go, wiring a real SubscriptionService behind the handlers.
+type mockTenantTxRunner struct {
+	repo tenantDomain.TenantRepository
+}
+
+func (r *mockTenantTxRunner) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo tenantDomain.TenantRepository, tx pgx.Tx) error) error {
+	return fn(ctx, r.repo, nil)
+}
+
+type mockTenantRepository struct {
+	mu      sync.RWMutex
+	tenants map[string]*tenantDomain.SchoolTenant
+}
+
+func (m *mockTenantRepository) Save(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *tenant
+	m.tenants[tenant.ID] = &cp
+	return nil
+}
+func (m *mockTenantRepository) FindByID(ctx context.Context, id string) (*tenantDomain.SchoolTenant, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	t, ok := m.tenants[id]
+	if !ok {
+		return nil, tenantDomain.ErrTenantNotFound
+	}
+	cp := *t
+	return &cp, nil
+}
+func (m *mockTenantRepository) FindBySubdomain(ctx context.Context, subdomain string) (*tenantDomain.SchoolTenant, error) {
+	return nil, tenantDomain.ErrTenantNotFound
+}
+func (m *mockTenantRepository) List(ctx context.Context, status tenantDomain.TenantStatus, offset, limit int) ([]*tenantDomain.SchoolTenant, int64, error) {
+	return nil, 0, nil
+}
+func (m *mockTenantRepository) Update(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.tenants[tenant.ID]; !ok {
+		return tenantDomain.ErrTenantNotFound
+	}
+	cp := *tenant
+	m.tenants[tenant.ID] = &cp
+	return nil
+}
+func (m *mockTenantRepository) Delete(ctx context.Context, id string) error { return nil }
+func (m *mockTenantRepository) FindByIDForUpdate(ctx context.Context, id string) (*tenantDomain.SchoolTenant, error) {
+	return m.FindByID(ctx, id)
+}
+func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
+	return nil
+}
+func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
+	return false, nil
+}
+
+func newFakeMemberService(t *testing.T, studentCount int) *httptest.Server {
+	t.Helper()
+	students := make([]memberclient.Student, studentCount)
+	for i := range students {
+		students[i] = memberclient.Student{ID: "std-" + string(rune('a'+i))}
+	}
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": students})
+	})
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// newTestSubscriptionService wires a SubscriptionService over repo with two seeded tenants
+// (testTenantID and otherTenantID) and a fake member-service reporting studentCount students.
+func newTestSubscriptionService(t *testing.T, repo *mockBillingRepository, studentCount int) *billingService.SubscriptionService {
+	t.Helper()
+	tenantRepo := &mockTenantRepository{tenants: make(map[string]*tenantDomain.SchoolTenant)}
+	tenantSvc := tenantService.NewTenantService(tenantRepo, &mockTenantTxRunner{repo: tenantRepo}, &mockOutboxAppender{})
+	for _, tn := range []struct{ id, sub string }{{testTenantID, "greenwood"}, {otherTenantID, "riverside"}} {
+		if err := tenantRepo.Save(context.Background(), &tenantDomain.SchoolTenant{
+			ID: tn.id, Name: tn.sub, Subdomain: tn.sub, Email: "admin@" + tn.sub + ".edu",
+			Status: tenantDomain.StatusTrial, TrialEndsAt: time.Now().AddDate(0, 1, 0),
+		}); err != nil {
+			t.Fatalf("seed tenant: %v", err)
+		}
+	}
+	memberClient := memberclienttest.NewClient(newFakeMemberService(t, studentCount).URL)
+	return billingService.NewSubscriptionService(repo, tenantSvc, memberClient, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
 }
 
 var errSimulatedInvoiceFailure = &simulatedError{"simulated invoice creation failure"}
