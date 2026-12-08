@@ -199,7 +199,7 @@ generate:
 check: generate
 	@echo "==> gofmt"
 	@out="$$(gofmt -l pkg internal cmd)"; if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
-	@# client/web is not gofmt-gated yet (same as CI); see .factory/AUDIT_REPORT.md.
+	@out="$$(cd client/web && find . -name node_modules -prune -o -name '*.go' ! -name '*_templ.go' -print | xargs gofmt -l)"; if [ -n "$$out" ]; then echo "gofmt needed in client/web (run gofmt -w on these):"; echo "$$out"; exit 1; fi
 	@echo "==> go vet"
 	go vet ./...
 	cd client/web && go vet ./...

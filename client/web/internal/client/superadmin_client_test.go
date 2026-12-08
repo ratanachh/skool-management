@@ -527,4 +527,3 @@ func TestGatewayClient_Subscriptions(t *testing.T) {
 		}
 	})
 }
-

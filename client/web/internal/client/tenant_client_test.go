@@ -88,7 +88,6 @@ func TestGatewayClient_FetchSchoolName_FallbackOnError(t *testing.T) {
 	}
 }
 
-
 // newLookupClient answers every lookup with answer(subdomain asked) and records the raw queries.
 func newLookupClient(t *testing.T, answer func(asked string) string) (*client.GatewayClient, *[]string) {
 	t.Helper()

@@ -85,5 +85,3 @@ func TestLoadConfigLoadsMockSettings(t *testing.T) {
 		t.Error("expected default tenant to be populated")
 	}
 }
-
-

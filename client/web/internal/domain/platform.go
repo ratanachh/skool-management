@@ -69,16 +69,16 @@ type SubscriptionDefaultsConfig struct {
 
 // SMTPConfig holds outbound email provider details
 type SMTPConfig struct {
-	Provider   string `json:"provider"` // SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	Username   string `json:"username"`
-	Password   string `json:"password,omitempty"`
-	FromEmail  string `json:"from_email"`
-	FromName   string `json:"from_name"`
-	Encryption string `json:"encryption"` // TLS, SSL, NONE
-	IsEnabled  bool   `json:"is_enabled"`
-	ManagedBySchool bool `json:"managed_by_school,omitempty"`
+	Provider        string `json:"provider"` // SENDGRID, RESEND, AWS_SES, CUSTOM_SMTP
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Username        string `json:"username"`
+	Password        string `json:"password,omitempty"`
+	FromEmail       string `json:"from_email"`
+	FromName        string `json:"from_name"`
+	Encryption      string `json:"encryption"` // TLS, SSL, NONE
+	IsEnabled       bool   `json:"is_enabled"`
+	ManagedBySchool bool   `json:"managed_by_school,omitempty"`
 }
 
 // SMSConfig holds SMS gateway configurations
@@ -229,4 +229,3 @@ type ClusterServiceStatus struct {
 	Latency     string `json:"latency"`
 	BadgeType   string `json:"badge_type"` // "success", "warning", "danger"
 }
-

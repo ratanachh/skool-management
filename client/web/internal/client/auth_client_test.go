@@ -77,4 +77,3 @@ func TestGatewayClient_RefreshToken(t *testing.T) {
 		}
 	})
 }
-

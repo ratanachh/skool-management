@@ -980,7 +980,6 @@ func (c *GatewayClient) CancelTenantSubscription(ctx context.Context, token stri
 	return nil
 }
 
-
 // GetPlatformInfo reads the platform's public identity and display settings.
 func (c *GatewayClient) GetPlatformInfo(ctx context.Context) (*domain.PlatformInfo, error) {
 	var info domain.PlatformInfo
