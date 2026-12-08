@@ -1,4 +1,4 @@
-package assessment_test
+package service_test
 
 import (
 	"context"
@@ -96,12 +96,122 @@ func TestPeriodAttendanceChecksSlotTeacherBeforeWriting(t *testing.T) {
 	}
 }
 
-func TestPeriodRuleNeedsStaffID(t *testing.T) {
-	t.Parallel()
-	if domain.DenyScope().CanTakePeriod(nil) || domain.DenyScope().CanTakePeriod([]string{""}) {
-		t.Error("a scope with no staff ID must hold no period, free or unassigned")
+// -------------------------------------------------------------
+// Test Cases
+// -------------------------------------------------------------
+
+func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
+	repo := newMockAttendanceRepository()
+	svc := newAttendanceServiceForTest(repo)
+	ctx := context.Background()
+	schoolID := "tenant-greenwood-uuid-001"
+
+	dto := service.RecordBatchAttendanceDTO{
+		ClassID:        "cls-10",
+		SectionID:      "sec-10a",
+		Date:           "2026-08-31",
+		AttendanceMode: domain.ModeDaily,
+		Records: []service.BatchStudentStatusDTO{
+			{StudentID: "std-01", Status: domain.StatusPresent},
+			{StudentID: "std-02", Status: domain.StatusLate, ArrivalTime: "08:15", Remarks: "Bus delay"},
+			{StudentID: "std-03", Status: domain.StatusAbsent, Remarks: "Unexcused absence"},
+			{StudentID: "std-04", Status: domain.StatusExcused, ExcuseReason: "Dental surgery"},
+		},
 	}
-	if !domain.AdminScope().CanTakePeriod([]string{"stf-2"}) {
-		t.Error("the admin scope bypasses the slot rule")
+
+	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
+	if err != nil {
+		t.Fatalf("RecordBatchAttendance() failed: %v", err)
+	}
+
+	if result.TotalProcessed != 4 {
+		t.Errorf("Expected 4 processed records, got %d", result.TotalProcessed)
+	}
+	if result.PresentCount != 1 || result.LateCount != 1 || result.AbsentCount != 1 || result.ExcusedCount != 1 {
+		t.Errorf("Unexpected count distribution: %+v", result)
+	}
+	if result.ParentAlertsQueued != 1 {
+		t.Errorf("Expected 1 parent absence alert queued, got %d", result.ParentAlertsQueued)
+	}
+
+	summary, err := svc.GetSectionAttendanceSummary(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31")
+	if err != nil {
+		t.Fatalf("GetSectionAttendanceSummary() failed: %v", err)
+	}
+	if summary.TotalStudents != 4 {
+		t.Errorf("Expected 4 total students in summary, got %d", summary.TotalStudents)
+	}
+	if summary.AttendancePercentage != 50.0 {
+		t.Errorf("Expected 50.0%% attendance rate, got %f", summary.AttendancePercentage)
+	}
+}
+
+func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
+	repo := newMockAttendanceRepository()
+	svc := newAttendanceServiceForTest(repo)
+	ctx := context.Background()
+	schoolID := "tenant-greenwood-uuid-001"
+
+	dto := service.RecordBatchAttendanceDTO{
+		ClassID:          "cls-10",
+		SectionID:        "sec-10a",
+		Date:             "2026-08-31",
+		AttendanceMode:   domain.ModePeriod,
+		PeriodID:         "period-02",
+		SubjectID:        "subj-physics",
+		TakenByTeacherID: "staff-einstein",
+		Records: []service.BatchStudentStatusDTO{
+			{StudentID: "std-01", Status: domain.StatusPresent},
+			{StudentID: "std-02", Status: domain.StatusPresent},
+		},
+	}
+
+	result, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), dto)
+	if err != nil {
+		t.Fatalf("Period RecordBatchAttendance() failed: %v", err)
+	}
+	if result.AttendanceRate != 100.0 {
+		t.Errorf("Expected 100%% attendance rate for period 2, got %f", result.AttendanceRate)
+	}
+
+	records, err := svc.ListAttendanceRecords(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31", "period-02")
+	if err != nil || len(records) != 2 {
+		t.Fatalf("Expected 2 records for period 2, got %d (err: %v)", len(records), err)
+	}
+}
+
+func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
+	repo := newMockAttendanceRepository()
+	svc := newAttendanceServiceForTest(repo)
+	ctx := context.Background()
+	schoolID := "tenant-greenwood-uuid-001"
+
+	dates := []string{"2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28", "2026-08-29"}
+	statuses := []domain.AttendanceStatus{domain.StatusPresent, domain.StatusAbsent, domain.StatusAbsent, domain.StatusPresent, domain.StatusAbsent}
+
+	for i, d := range dates {
+		_, _ = svc.RecordBatchAttendance(ctx, adminCaller(schoolID), service.RecordBatchAttendanceDTO{
+			ClassID:        "cls-11",
+			SectionID:      "sec-11b",
+			Date:           d,
+			AttendanceMode: domain.ModeDaily,
+			Records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-chronic-absent", Status: statuses[i]},
+			},
+		})
+	}
+
+	stats, err := svc.GetStudentAttendanceStats(ctx, schoolID, "std-chronic-absent", "2026-08-01", "2026-08-31")
+	if err != nil {
+		t.Fatalf("GetStudentAttendanceStats() failed: %v", err)
+	}
+	if stats.TotalDaysRecorded != 5 || stats.AbsentDays != 3 {
+		t.Errorf("Expected 5 total days and 3 absent days, got %+v", stats)
+	}
+	if stats.AttendancePercentage != 40.0 {
+		t.Errorf("Expected 40.0%% attendance rate, got %f", stats.AttendancePercentage)
+	}
+	if !stats.IsHighRisk {
+		t.Errorf("Expected student to be flagged as High Risk (< 75%%)")
 	}
 }

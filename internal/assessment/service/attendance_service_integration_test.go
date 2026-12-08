@@ -1,4 +1,4 @@
-package assessment_test
+package service_test
 
 import (
 	"context"
@@ -12,20 +12,68 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ratanachh/skool-management/internal/assessment/domain"
+	"github.com/ratanachh/skool-management/internal/assessment/infrastructure"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
+	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-const slotMonday = "2026-11-30"
+func TestPostgresSchoolAttendanceSummary_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	defer cleanup()
 
-// grantTeacher2InSection1 gives teacher 2 subject M2 in C1/S1, so both teachers have a grant there.
-func (st *tsStack) grantTeacher2InSection1(t *testing.T) {
-	t.Helper()
-	mustExec(t, st.academicPool, `INSERT INTO class_subject_mappings (id, school_id, class_id, section_id, subject_id, teacher_id)
-		VALUES ('ts-map-2-s1', $1, $2, $3, $4, $5)`, tsSchoolA, tsC1, tsS1, tsM2, tsStaff2)
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresAttendanceRepository() failed: %v", err)
+	}
+
+	const schoolA, schoolB, day = "att-school-a", "att-school-b", "2026-10-31"
+	record := func(id string, school string, student string, section string, date string, status domain.AttendanceStatus, mode domain.AttendanceMode, period string) *domain.AttendanceRecord {
+		return &domain.AttendanceRecord{
+			ID: id, SchoolID: school, StudentID: student, ClassID: "c1", SectionID: section, Date: date,
+			Status: status, AttendanceMode: mode, PeriodID: period,
+		}
+	}
+	if err := repo.UpsertBatchAttendance(ctx, []*domain.AttendanceRecord{
+		record("r1", schoolA, "s1", "sa", day, domain.StatusPresent, domain.ModeDaily, ""),
+		record("r2", schoolA, "s2", "sa", day, domain.StatusAbsent, domain.ModeDaily, ""),
+		record("r3", schoolA, "s3", "sb", day, domain.StatusLate, domain.ModeDaily, ""),
+		// Three periods for one student count once.
+		record("r4", schoolA, "s4", "sb", day, domain.StatusPresent, domain.ModePeriod, "p1"),
+		record("r5", schoolA, "s4", "sb", day, domain.StatusPresent, domain.ModePeriod, "p2"),
+		record("r6", schoolA, "s4", "sb", day, domain.StatusAbsent, domain.ModePeriod, "p3"),
+		record("r7", schoolA, "s1", "sa", "2026-10-30", domain.StatusAbsent, domain.ModeDaily, ""),
+		record("r8", schoolB, "s9", "s9", day, domain.StatusAbsent, domain.ModeDaily, ""),
+	}); err != nil {
+		t.Fatalf("UpsertBatchAttendance failed: %v", err)
+	}
+
+	svc := newAttendanceServiceForTest(repo)
+	summary, err := svc.GetSchoolAttendanceSummary(ctx, schoolA, day)
+	if err != nil {
+		t.Fatalf("GetSchoolAttendanceSummary failed: %v", err)
+	}
+	if len(summary.Sections) != 2 {
+		t.Fatalf("sections = %d, want 2 (another school's or day's records must not appear)", len(summary.Sections))
+	}
+	if total := summary.Total; total.TotalStudents != 4 || total.PresentCount != 2 || total.AbsentCount != 1 || total.LateCount != 1 || total.AttendancePercentage != 75 {
+		t.Errorf("unexpected total: %+v", total)
+	}
+
+	if blank, err := svc.GetSchoolAttendanceSummary(ctx, "", day); err != nil || len(blank.Sections) != 0 {
+		t.Errorf("blank tenant saw %+v (err %v)", blank, err)
+	}
 }
+
+const slotMonday = "2026-11-30"
 
 // No spelling of the request lets a teacher write into another teacher's slot.
 func TestPeriodAttendanceRefusesRequestsThatAvoidTheSlotCheck(t *testing.T) {
@@ -144,23 +192,6 @@ func withStatus(body map[string]any, status string) map[string]any {
 		r["status"] = status
 	}
 	return body
-}
-
-// academicWithSlotAnswer is the real academic-service except for the slot lookup.
-func (st *tsStack) academicWithSlotAnswer(t *testing.T, answer func(w http.ResponseWriter)) string {
-	t.Helper()
-	target, err := url.Parse(st.academicURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	return failingServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/timetable/period-slots") {
-			answer(w)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	})
 }
 
 // Two teachers saving one free period at the same moment: exactly one wins every pupil, and the
@@ -339,5 +370,175 @@ func TestPeriodSlotLookupIsTenantScoped(t *testing.T) {
 	dataOf(t, raw, &answer)
 	if answer.PeriodExists || len(answer.Slots) != 0 {
 		t.Errorf("school B's token read school A's period: %+v", answer)
+	}
+}
+
+const periodBatchPath = "/api/v1/attendance/batch"
+
+func periodBody(date string, period string, students ...string) map[string]any {
+	body := batchBody(tsC1, tsS1, "PERIOD", tsM1, students...)
+	body["date"], body["period_id"] = date, period
+	return body
+}
+
+// A teacher of M1 in C1/S1 cannot overwrite teacher 2's period record there (ADR-004 §2).
+func TestPeriodAttendanceRejectsOtherTeachersSlot(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	st.seedPeriodRecord(t, tsSt1, "ts-p2")
+
+	status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p2", tsSt1, tsSt2))
+	expect(t, "another teacher's slot", status, body, http.StatusForbidden)
+	st.expectTeacher2Record(t, tsSt1, "ts-p2")
+	if n := st.attendanceRows(t, tsSt2); n != 0 {
+		t.Errorf("%d rows for the other pupil, want none", n)
+	}
+
+	// The period is part of the key in DAILY mode too.
+	daily := periodBody("2026-11-30", "ts-p2", tsSt1)
+	daily["attendance_mode"] = "DAILY"
+	status, body = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", daily)
+	expect(t, "DAILY naming a period", status, body, http.StatusBadRequest)
+	st.expectTeacher2Record(t, tsSt1, "ts-p2")
+
+	status, body = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", periodBody("2026-11-30", "ts-p2", tsSt1))
+	expect(t, "school admin correction", status, body, http.StatusOK)
+}
+
+func TestPeriodAttendanceFollowsTheSectionsTimetable(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	const monday, tuesday = "2026-11-30", "2026-12-01"
+	tests := []struct {
+		name, date, period string
+		want               int
+	}{
+		{"own slot", monday, "ts-p1", http.StatusOK},
+		{"free period", monday, "ts-p-free", http.StatusOK},
+		{"other teacher's slot is on another weekday", tuesday, "ts-p2", http.StatusOK},
+		{"slot of a past year does not count", monday, "ts-p-old", http.StatusOK},
+		{"own past-year slot beside another's current one", monday, "ts-p2", http.StatusForbidden},
+		{"slot with no teacher", monday, "ts-p-none", http.StatusForbidden},
+		{"other teacher's class-wide slot", monday, "ts-p-wide", http.StatusForbidden},
+		{"other teacher's every-day slot", tuesday, "ts-p-all", http.StatusForbidden},
+		{"other teacher's slot inside its term", "2026-10-05", "ts-p-term1", http.StatusForbidden},
+		{"other teacher's slot after its term", monday, "ts-p-term1", http.StatusOK},
+		{"slot of another section of the class", monday, "ts-p-sec2", http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mustExec(t, st.assessmentPool, `DELETE FROM attendance_records`)
+			status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody(tt.date, tt.period, tsSt1))
+			expect(t, tt.name, status, body, tt.want)
+			want := 0
+			if tt.want == http.StatusOK {
+				want = 1
+			}
+			if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE school_id = $1 AND taken_by_teacher_id = $2`, tsSchoolA, tsStaffA); n != want {
+				t.Errorf("%d rows taken by the caller, want %d", n, want)
+			}
+		})
+	}
+}
+
+// An unknown period and another school's period answer the same, so neither reveals which exists.
+func TestPeriodAttendanceHidesOtherSchoolsPeriods(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+
+	unknownStatus, unknown := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p-unknown", tsSt1))
+	expect(t, "unknown period", unknownStatus, unknown, http.StatusNotFound)
+	otherStatus, other := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p-b", tsSt1))
+	expect(t, "other school's period", otherStatus, other, http.StatusNotFound)
+	if string(unknown) != string(other) {
+		t.Errorf("bodies differ: %s and %s", unknown, other)
+	}
+	if n := st.attendanceRows(t, tsSt1); n != 0 {
+		t.Errorf("%d rows written, want none", n)
+	}
+}
+
+// Where the slot check allows the period (free, or handed over), a record another teacher took is
+// still theirs; the whole batch is refused. A teacher may rewrite their own.
+func TestPeriodAttendanceKeepsTheTakerOfAnotherTeachersRecord(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	st.seedPeriodRecord(t, tsSt2, "ts-p-free")
+
+	status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p-free", tsSt1, tsSt2))
+	expect(t, "batch with another teacher's record", status, body, http.StatusForbidden)
+	st.expectTeacher2Record(t, tsSt2, "ts-p-free")
+	if n := st.attendanceRows(t, tsSt1); n != 0 {
+		t.Errorf("%d rows for the first pupil, want the whole batch rolled back", n)
+	}
+	if n := st.countRows(t, `SELECT COUNT(*) FROM outbox_events WHERE event_type LIKE '%attendance%'`); n != 0 {
+		t.Errorf("%d attendance events queued for a refused batch, want none", n)
+	}
+
+	for range 2 {
+		status, body = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p1", tsSt1))
+		expect(t, "own record, saved twice", status, body, http.StatusOK)
+	}
+	if n := st.attendanceRows(t, tsSt1); n != 1 {
+		t.Errorf("%d rows after saving twice, want 1", n)
+	}
+}
+
+// The scope lookup works and only the slot lookup fails: 503 and nothing written for a teacher.
+func TestPeriodAttendanceFailsClosedWhenSlotLookupFails(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	target, err := url.Parse(st.academicURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	answers := map[string]struct {
+		status int
+		body   string
+	}{
+		"500":            {http.StatusInternalServerError, `{"success":false,"error":"boom"}`},
+		"route missing":  {http.StatusNotFound, `Cannot GET`},
+		"invalid JSON":   {http.StatusOK, `{"success":true,"data":{"period_exists":`},
+		"no slot list":   {http.StatusOK, `{"success":true,"data":{"period_exists":true}}`},
+		"failure answer": {http.StatusOK, `{"success":false,"error":"x"}`},
+	}
+	for name, answer := range answers {
+		t.Run(name, func(t *testing.T) {
+			academic := failingServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if !strings.Contains(r.URL.Path, "/timetable/period-slots") {
+					proxy.ServeHTTP(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(answer.status)
+				_, _ = w.Write([]byte(answer.body))
+			})
+			a := st.newAssessment(t, academic, st.memberURL)
+			status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody("2026-11-30", "ts-p1", tsSt1))
+			expect(t, name, status, body, http.StatusServiceUnavailable)
+			if n := st.attendanceRows(t, tsSt1); n != 0 {
+				t.Errorf("%d rows written, want none", n)
+			}
+		})
+	}
+
+	a := st.newAssessment(t, deadURL(t), st.memberURL)
+	status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", periodBody("2026-11-30", "ts-p1", tsSt1))
+	expect(t, "school admin needs no lookup", status, body, http.StatusOK)
+}
+
+func TestInternalPeriodSlotsRouteNeedsServiceToken(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	resp, err := http.Get(st.academicURL + "/api/v1/internal/timetable/period-slots?period_id=ts-p1&class_id=" + tsC1 + "&date=2026-11-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status %d without a service token, want 401", resp.StatusCode)
 	}
 }
