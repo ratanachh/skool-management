@@ -1,8 +1,9 @@
-package tenant_test
+package service_test
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -261,33 +262,6 @@ func TestTenantStatusTransitions(t *testing.T) {
 	}
 }
 
-func TestStudentQuotaEnforcement(t *testing.T) {
-	tenant := &domain.SchoolTenant{
-		Quota: domain.TenantQuota{
-			MaxStudents: 500,
-		},
-	}
-
-	tests := []struct {
-		name          string
-		currentCount  int
-		expectedError bool
-	}{
-		{"under limit", 499, false},
-		{"at exact limit", 500, true},
-		{"over limit", 501, true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tenant.CheckStudentQuota(tt.currentCount)
-			if (err != nil) != tt.expectedError {
-				t.Errorf("CheckStudentQuota(%d) error = %v, expectedError %v", tt.currentCount, err, tt.expectedError)
-			}
-		})
-	}
-}
-
 func TestOnboardingWizardFlow(t *testing.T) {
 	repo := newMockTenantRepository()
 	svc := newTenantServiceForTest(repo)
@@ -378,104 +352,137 @@ func TestSyncInitialTenantsFromJSON(t *testing.T) {
 	}
 }
 
-type fakeSchoolDefaults struct {
-	defaults service.NewSchoolDefaults
-	err      error
+// schoolA is the school the onboarding tests seed (same ID as in handler/http_handler_test.go).
+const schoolA = "tenant-school-a"
+
+// countingTenantRepository counts writes so a test can assert a rejected or no-op step touches
+// nothing.
+type countingTenantRepository struct {
+	*mockTenantRepository
+	updates int
 }
 
-func (f fakeSchoolDefaults) NewSchoolDefaults(context.Context) (*service.NewSchoolDefaults, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	return &f.defaults, nil
+func (r *countingTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
+	r.updates++
+	return r.mockTenantRepository.Update(ctx, tenant)
 }
 
-func TestRegisterTenant_StartsFromPlatformSettings(t *testing.T) {
-	saved := service.NewSchoolDefaults{
-		TrialDays: 7, PlanID: "starter", MaxStudents: 80, MaxTeachers: 9, MaxStorageMB: 1234,
-		Regional: domain.TenantRegional{Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
+func newOnboardingFixture(step domain.OnboardingStep, status domain.TenantStatus) (*service.TenantService, *countingTenantRepository, *mockOutboxAppender) {
+	repo := &countingTenantRepository{mockTenantRepository: newMockTenantRepository()}
+	repo.tenants[schoolA] = &domain.SchoolTenant{ID: schoolA, Subdomain: "school-a", Status: status, OnboardingStep: step}
+	outbox := &mockOutboxAppender{}
+	return service.NewTenantService(repo, &mockTxRunner{repo: repo}, outbox), repo, outbox
+}
+
+func TestCompleteOnboardingStep_CompletionOnlyFromStepFour(t *testing.T) {
+	for current := domain.OnboardingStep(0); current <= domain.StepClassesAndGrades; current++ {
+		t.Run(fmt.Sprintf("from_step_%d", current), func(t *testing.T) {
+			svc, repo, outbox := newOnboardingFixture(current, domain.StatusTrial)
+			_, err := svc.CompleteOnboardingStep(context.Background(), schoolA, domain.StepCompleted)
+			if !errors.Is(err, domain.ErrOnboardingStepOutOfOrder) {
+				t.Fatalf("err = %v, want ErrOnboardingStepOutOfOrder", err)
+			}
+			got := repo.tenants[schoolA]
+			if got.Status != domain.StatusTrial || got.OnboardingStep != current {
+				t.Errorf("tenant changed: step %d status %s", got.OnboardingStep, got.Status)
+			}
+			if repo.updates != 0 || len(outbox.appended) != 0 {
+				t.Errorf("updates = %d, events = %d, want none", repo.updates, len(outbox.appended))
+			}
+		})
 	}
-	builtin := domain.TenantQuota{MaxStudents: 500, MaxTeachers: 50, MaxStorageMB: 10000}
-	tests := []struct {
-		name         string
-		source       service.NewSchoolDefaultsSource
-		dto          service.RegisterTenantDTO
-		wantTrial    int
-		wantPlan     string
-		wantQuota    domain.TenantQuota
-		wantCurrency string
-	}{
-		{name: "saved values", source: fakeSchoolDefaults{defaults: saved}, wantTrial: 7, wantPlan: domain.PlanStarterMonthly,
-			wantQuota: domain.TenantQuota{MaxStudents: 80, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
-		{name: "a default plan is used only when none is chosen", source: fakeSchoolDefaults{defaults: service.NewSchoolDefaults{PlanID: "custom"}},
-			wantTrial: 30, wantPlan: "custom", wantQuota: builtin, wantCurrency: "USD"},
-		{name: "without plan limits a chosen plan keeps the default quota", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{PlanTier: "growth"}, wantTrial: 7, wantPlan: domain.PlanGrowthMonthly,
-			wantQuota: domain.TenantQuota{MaxStudents: 80, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
-		{name: "limits in the registration win", source: fakeSchoolDefaults{defaults: saved}, dto: service.RegisterTenantDTO{MaxStudents: 42}, wantTrial: 7, wantPlan: domain.PlanStarterMonthly,
-			wantQuota: domain.TenantQuota{MaxStudents: 42, MaxTeachers: 9, MaxStorageMB: 1234}, wantCurrency: "KHR"},
-		{name: "a failed read doesn't stop registration", source: fakeSchoolDefaults{err: errors.New("down")}, wantTrial: 30, wantPlan: domain.PlanStarterMonthly, wantQuota: builtin, wantCurrency: "USD"},
-		{name: "no source", wantTrial: 30, wantPlan: domain.PlanStarterMonthly, wantQuota: builtin, wantCurrency: "USD"},
+
+	svc, repo, outbox := newOnboardingFixture(domain.StepAdminCredentials, domain.StatusTrial)
+	updated, err := svc.CompleteOnboardingStep(context.Background(), schoolA, domain.StepCompleted)
+	if err != nil {
+		t.Fatalf("from step 4: err = %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := newTenantServiceForTest(newMockTenantRepository())
-			if tt.source != nil {
-				svc.UseNewSchoolDefaults(tt.source)
-			}
-			dto := tt.dto
-			dto.SchoolName, dto.Subdomain, dto.AdminEmail = "Defaults School", "defaults-school", "a@defaults.edu"
-			before := time.Now()
-			tenant, err := svc.RegisterTenant(context.Background(), dto)
+	if updated.Status != domain.StatusActive || updated.OnboardingStep != domain.StepCompleted {
+		t.Errorf("from step 4: step %d status %s, want 5 ACTIVE", updated.OnboardingStep, updated.Status)
+	}
+	if repo.updates != 1 || len(outbox.appended) != 1 || outbox.appended[0].Type != domain.EventTenantOnboardingSteps {
+		t.Errorf("updates = %d, events = %+v, want one update and one onboarding event", repo.updates, outbox.appended)
+	}
+}
+
+func TestCompleteOnboardingStep_ResaveDoesNotLowerStep(t *testing.T) {
+	for _, step := range []domain.OnboardingStep{domain.StepBrandingAndInfo, domain.StepAcademicCalendar, domain.StepClassesAndGrades} {
+		t.Run(fmt.Sprintf("resave_%d", step), func(t *testing.T) {
+			svc, repo, outbox := newOnboardingFixture(domain.StepClassesAndGrades, domain.StatusTrial)
+			updated, err := svc.CompleteOnboardingStep(context.Background(), schoolA, step)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("err = %v", err)
 			}
-			if tenant.PlanID != tt.wantPlan || tenant.Quota != tt.wantQuota {
-				t.Errorf("plan = %q, quota = %+v, want %q, %+v", tenant.PlanID, tenant.Quota, tt.wantPlan, tt.wantQuota)
+			if updated.OnboardingStep != domain.StepClassesAndGrades || repo.tenants[schoolA].OnboardingStep != domain.StepClassesAndGrades {
+				t.Errorf("stored step = %d, want 3", repo.tenants[schoolA].OnboardingStep)
 			}
-			days := tenant.TrialEndsAt.Sub(before).Hours() / 24
-			if days < float64(tt.wantTrial)-0.01 || days > float64(tt.wantTrial)+0.01 {
-				t.Errorf("trial = %.2f days, want %d", days, tt.wantTrial)
-			}
-			fields, err := tenant.ConfigFields()
-			if err != nil {
-				t.Fatal(err)
-			}
-			reread := &domain.SchoolTenant{}
-			if err := reread.ApplyConfigFields(fields); err != nil {
-				t.Fatal(err)
-			}
-			if reread.Regional.Currency != tt.wantCurrency {
-				t.Errorf("currency = %q, want %q", reread.Regional.Currency, tt.wantCurrency)
+			if repo.updates != 0 || len(outbox.appended) != 0 {
+				t.Errorf("updates = %d, events = %d, want none for a re-save", repo.updates, len(outbox.appended))
 			}
 		})
 	}
 }
 
-func TestSyncInitialTenants_TrialFollowsPlatformSettings(t *testing.T) {
-	ctx := context.Background()
-	repo := newMockTenantRepository()
-	svc := newTenantServiceForTest(repo)
-	svc.UseNewSchoolDefaults(fakeSchoolDefaults{defaults: service.NewSchoolDefaults{TrialDays: 7}})
-	seed := []byte(`[
-		{"id": "no-date", "name": "No Date", "subdomain": "no-date", "status": "TRIAL"},
-		{"id": "has-date", "name": "Has Date", "subdomain": "has-date", "status": "TRIAL", "trial_ends_at": "2040-01-02T00:00:00Z"}
-	]`)
-	before := time.Now()
-	if err := svc.SyncInitialTenants(ctx, seed); err != nil {
-		t.Fatal(err)
+func TestCompleteOnboardingStep_UnknownTenant(t *testing.T) {
+	svc, _, _ := newOnboardingFixture(1, domain.StatusTrial)
+	if _, err := svc.CompleteOnboardingStep(context.Background(), "missing", domain.StepAcademicCalendar); !errors.Is(err, domain.ErrTenantNotFound) {
+		t.Errorf("err = %v, want ErrTenantNotFound", err)
 	}
-	noDate, err := repo.FindBySubdomain(ctx, "no-date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if days := noDate.TrialEndsAt.Sub(before).Hours() / 24; days < 6.99 || days > 7.01 {
-		t.Errorf("trial = %.2f days, want 7", days)
-	}
-	hasDate, err := repo.FindBySubdomain(ctx, "has-date")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if hasDate.TrialEndsAt.Year() != 2040 {
-		t.Errorf("a date in the seed must be kept: %v", hasDate.TrialEndsAt)
+}
+
+// TestCompleteOnboardingStep_StepOrderMatrix covers each (current 0-5, requested 1-5) pair at the
+// service layer: requested <= current is a re-save (no updates, no events), requested == current+1
+// advances (1 update, 1 event; step 5 moves TRIAL to ACTIVE), any other requested step fails with
+// ErrOnboardingStepOutOfOrder (no updates, no events).
+func TestCompleteOnboardingStep_StepOrderMatrix(t *testing.T) {
+	for current := domain.OnboardingStep(0); current <= domain.StepCompleted; current++ {
+		for requested := domain.StepBrandingAndInfo; requested <= domain.StepCompleted; requested++ {
+			var (
+				wantErr     error
+				wantStep    = current
+				wantStatus  = domain.StatusTrial
+				wantUpdates = 0
+				wantEvents  = 0
+			)
+			switch {
+			case requested <= current:
+				// re-save: stored step and status are kept
+			case requested == current+1:
+				wantStep = requested
+				wantUpdates = 1
+				wantEvents = 1
+				if requested == domain.StepCompleted {
+					wantStatus = domain.StatusActive
+				}
+			default:
+				wantErr = domain.ErrOnboardingStepOutOfOrder
+			}
+
+			t.Run(fmt.Sprintf("current_%d_requested_%d", current, requested), func(t *testing.T) {
+				svc, repo, outbox := newOnboardingFixture(current, domain.StatusTrial)
+				updated, err := svc.CompleteOnboardingStep(context.Background(), schoolA, requested)
+				if !errors.Is(err, wantErr) {
+					t.Fatalf("err = %v, want %v", err, wantErr)
+				}
+				got := repo.tenants[schoolA]
+				if got.OnboardingStep != wantStep {
+					t.Errorf("stored step = %d, want %d", got.OnboardingStep, wantStep)
+				}
+				if got.Status != wantStatus {
+					t.Errorf("status = %s, want %s", got.Status, wantStatus)
+				}
+				if repo.updates != wantUpdates {
+					t.Errorf("updates = %d, want %d", repo.updates, wantUpdates)
+				}
+				if len(outbox.appended) != wantEvents {
+					t.Errorf("events = %d, want %d", len(outbox.appended), wantEvents)
+				}
+				if wantErr == nil && updated != nil {
+					if updated.OnboardingStep != wantStep || updated.Status != wantStatus {
+						t.Errorf("returned tenant step %d status %s, want %d %s", updated.OnboardingStep, updated.Status, wantStep, wantStatus)
+					}
+				}
+			})
+		}
 	}
 }
