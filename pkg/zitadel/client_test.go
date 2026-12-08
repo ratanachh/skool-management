@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -683,4 +684,538 @@ func TestClient_LoginDirectGrant_ClassifiesFailures(t *testing.T) {
 			t.Errorf("err = %v, want a failure that isn't rejected credentials", err)
 		}
 	})
+}
+
+func answering(t *testing.T, status int, body string) *zitadel.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v2/users" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"result":[]}`))
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return zitadel.NewClient(srv.URL, "org-1", "proj-1", "client-1", "https://x/cb", fakeTokenSource{token: "t"}, "")
+}
+
+func TestClient_RefreshToken_ClassifiesRejection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		status       int
+		body         string
+		wantRejected bool
+	}{
+		// Exactly what a live Zitadel v4.19.4 answers to a bad refresh token.
+		{name: "zitadel's own rejection", status: 400, body: `{"error":"invalid_request","error_description":"Errors.User.RefreshToken.Invalid"}`, wantRejected: true},
+		{name: "the OAuth spec's rejection", status: 400, body: `{"error":"invalid_grant"}`, wantRejected: true},
+		// Exactly what it answers when this application is misconfigured: not the user's doing.
+		{name: "a misconfigured client", status: 400, body: `{"error":"invalid_client","error_description":"no active client not found"}`},
+		{name: "another invalid request", status: 400, body: `{"error":"invalid_request","error_description":"grant_type missing"}`},
+		{name: "zitadel failing", status: 500, body: `{"error":"server_error"}`},
+		{name: "an unreadable answer", status: 502, body: `<html>bad gateway</html>`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := answering(t, tt.status, tt.body).RefreshToken(context.Background(), "old")
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if got := errors.Is(err, iamclaims.ErrInvalidRefreshToken); got != tt.wantRejected {
+				t.Errorf("rejected = %v, want %v (err: %v)", got, tt.wantRejected, err)
+			}
+		})
+	}
+	t.Run("zitadel being unreachable isn't a rejection", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.NotFoundHandler())
+		url := srv.URL
+		srv.Close()
+		client := zitadel.NewClient(url, "org-1", "proj-1", "client-1", "https://x/cb", fakeTokenSource{token: "t"}, "")
+		if _, err := client.RefreshToken(context.Background(), "old"); err == nil || errors.Is(err, iamclaims.ErrInvalidRefreshToken) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestClient_EnsureUser_ClassifiesRejection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    error
+		wantNot []error
+	}{
+		// IDs and shapes from a live Zitadel v4.19.4.
+		{name: "weak password", status: 400, body: `{"code":3,"message":"Password is too short (COMMA-HuJf6)","details":[{"id":"COMMA-HuJf6"}]}`, want: iamclaims.ErrPasswordPolicyViolation},
+		{name: "malformed email has no ID", status: 400, body: `{"code":3,"message":"validation error"}`, want: iamclaims.ErrInvalidUserDetails},
+		{name: "already exists", status: 409, body: `{"code":6,"message":"User already exists","details":[{"id":"COMMAND-CtA2h"}]}`, want: iamclaims.ErrUserAlreadyExists},
+		{name: "zitadel failing is none of these", status: 500, body: `{"code":13,"message":"internal"}`, wantNot: []error{iamclaims.ErrPasswordPolicyViolation, iamclaims.ErrInvalidUserDetails, iamclaims.ErrUserAlreadyExists}},
+		{name: "our own bad permissions are none of these", status: 403, body: `{"code":7,"message":"No matching permissions found"}`, wantNot: []error{iamclaims.ErrPasswordPolicyViolation, iamclaims.ErrInvalidUserDetails, iamclaims.ErrUserAlreadyExists}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := answering(t, tt.status, tt.body).EnsureUser(context.Background(), "ann", "a@b.c", "A", "B", "pw", "TEACHER", map[string]any{"tenant_id": "t", "tenant_subdomain": "s"})
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if tt.want != nil && !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+			for _, not := range tt.wantNot {
+				if errors.Is(err, not) {
+					t.Errorf("err = %v must not be %v", err, not)
+				}
+			}
+		})
+	}
+}
+
+func TestClient_SetCustomPermissions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		permissions []string
+		wantValue   string
+	}{
+		{name: "a list", permissions: []string{"grades:write", "audit:read"}, wantValue: `["grades:write","audit:read"]`},
+		{name: "revoking overwrites with an empty list", wantValue: `[]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath string
+			var body struct {
+				Metadata []struct {
+					Key   string `json:"key"`
+					Value string `json:"value"`
+				} `json:"metadata"`
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.Path
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Errorf("decode body: %v", err)
+				}
+				writeJSON(w, http.StatusOK, map[string]any{"setDate": "2026-11-01T00:00:00Z"})
+			}))
+			defer srv.Close()
+			client := zitadel.NewClient(srv.URL, "", "", "", "", fakeTokenSource{token: "t"}, "")
+
+			if err := client.SetCustomPermissions(context.Background(), "user-1", tt.permissions); err != nil {
+				t.Fatalf("SetCustomPermissions: %v", err)
+			}
+			if gotPath != "/v2/users/user-1/metadata" {
+				t.Errorf("path = %q", gotPath)
+			}
+			if len(body.Metadata) != 1 || body.Metadata[0].Key != iamclaims.MetadataKeyCustomPermissions {
+				t.Fatalf("metadata = %+v, want only the custom permissions key", body.Metadata)
+			}
+			decoded, err := base64.StdEncoding.DecodeString(body.Metadata[0].Value)
+			if err != nil || string(decoded) != tt.wantValue {
+				t.Errorf("value = %q err=%v, want %q", decoded, err, tt.wantValue)
+			}
+		})
+	}
+}
+
+func TestClient_SetCustomPermissions_ReturnsFailures(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"message": "boom"})
+	}))
+	defer srv.Close()
+	client := zitadel.NewClient(srv.URL, "", "", "", "", fakeTokenSource{token: "t"}, "")
+
+	if err := client.SetCustomPermissions(context.Background(), "user-1", []string{"grades:write"}); err == nil {
+		t.Fatal("expected the failure to be returned")
+	}
+}
+
+func TestJWTValidator_ValidateToken_ReadsCustomPermissionsFromMetadata(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		value string
+		set   bool
+		want  []string
+	}{
+		{name: "a list", value: `["grades:write"]`, set: true, want: []string{"grades:write"}},
+		{name: "no metadata entry", want: nil},
+		{name: "a revoked list", value: `[]`, set: true},
+		{name: "a malformed value grants nothing and doesn't lock the user out", value: `oops`, set: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			metadata := map[string]string{"tenant_id": "tenant-1", "role": "TEACHER"}
+			if tt.set {
+				metadata[iamclaims.MetadataKeyCustomPermissions] = tt.value
+			}
+			iss := newTestIssuer(t)
+			v := zitadel.NewJWTValidator(iss.verifier(), &fakeMetadataSource{metadata: metadata})
+
+			claims, err := v.ValidateToken(context.Background(), iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"}))
+			if err != nil {
+				t.Fatalf("ValidateToken: %v", err)
+			}
+			if !slices.Equal(claims.CustomPermissions, tt.want) {
+				t.Errorf("permissions = %v, want %v", claims.CustomPermissions, tt.want)
+			}
+		})
+	}
+}
+
+func TestJWTValidator_ForgetReloadsPermissions(t *testing.T) {
+	iss := newTestIssuer(t)
+	source := &fakeMetadataSource{metadata: map[string]string{
+		iamclaims.MetadataKeyCustomPermissions: `["grades:write"]`,
+	}}
+	v := zitadel.NewJWTValidator(iss.verifier(), source)
+	tokenFor := func(userID string) string { return iss.sign(t, iamclaims.TokenClaims{UserID: userID}) }
+	permissions := func(userID string) []string {
+		t.Helper()
+		claims, err := v.ValidateToken(context.Background(), tokenFor(userID))
+		if err != nil {
+			t.Fatalf("ValidateToken: %v", err)
+		}
+		return claims.CustomPermissions
+	}
+
+	if got := permissions("user-1"); !slices.Equal(got, []string{"grades:write"}) {
+		t.Fatalf("permissions = %v, want [grades:write]", got)
+	}
+	// The permission is revoked in Zitadel.
+	source.mu.Lock()
+	source.metadata = map[string]string{}
+	source.mu.Unlock()
+
+	if got := permissions("user-1"); len(got) != 1 {
+		t.Fatalf("permissions before Forget = %v, want the cached [grades:write]", got)
+	}
+	v.Forget("user-2") // someone else
+	if got := permissions("user-1"); len(got) != 1 {
+		t.Fatalf("forgetting another user dropped this one: %v", got)
+	}
+	v.Forget("user-1")
+	if got := permissions("user-1"); len(got) != 0 {
+		t.Errorf("permissions after Forget = %v, want none", got)
+	}
+
+	permissions("user-3")
+	calls := source.calls
+	v.ForgetAll()
+	permissions("user-1")
+	permissions("user-3")
+	if source.calls != calls+2 {
+		t.Errorf("metadata reads after ForgetAll = %d, want 2", source.calls-calls)
+	}
+}
+
+// grantServer fakes Zitadel's management user-grant endpoints, holding at most one grant for
+// user-1 on proj-1. Request shapes match a live v4.19.4 instance.
+type grantServer struct {
+	mu       sync.Mutex
+	roleKeys []string // nil: no grant yet
+	creates  int
+	updates  int
+	failWith int // non-zero: every call fails with this status
+}
+
+func (g *grantServer) handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /management/v1/users/grants/_search", func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.failWith != 0 {
+			writeJSON(w, g.failWith, map[string]any{"code": 13, "message": "boom"})
+			return
+		}
+		var body struct {
+			Queries []map[string]map[string]string `json:"queries"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		var userID, projectID string
+		for _, q := range body.Queries {
+			if v, ok := q["userIdQuery"]; ok {
+				userID = v["userId"]
+			}
+			if v, ok := q["projectIdQuery"]; ok {
+				projectID = v["projectId"]
+			}
+		}
+		if userID != "user-1" || projectID != "proj-1" || g.roleKeys == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"details": map[string]any{}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": []map[string]any{
+			{"id": "grant-1", "userId": "user-1", "projectId": "proj-1", "roleKeys": g.roleKeys},
+		}})
+	})
+	mux.HandleFunc("POST /management/v1/users/user-1/grants", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ProjectID string   `json:"projectId"`
+			RoleKeys  []string `json:"roleKeys"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.ProjectID != "proj-1" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "wrong project"})
+			return
+		}
+		g.mu.Lock()
+		g.roleKeys, g.creates = body.RoleKeys, g.creates+1
+		g.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"userGrantId": "grant-1"})
+	})
+	mux.HandleFunc("PUT /management/v1/users/user-1/grants/grant-1", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			RoleKeys []string `json:"roleKeys"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		g.mu.Lock()
+		g.roleKeys, g.updates = body.RoleKeys, g.updates+1
+		g.mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{})
+	})
+	return mux
+}
+
+func TestClient_EnsureUserGrant(t *testing.T) {
+	tests := []struct {
+		name        string
+		projectID   string
+		existing    []string
+		role        string
+		failWith    int
+		wantRoles   []string
+		wantCreates int
+		wantUpdates int
+		wantErr     bool
+	}{
+		{name: "no grant creates one", projectID: "proj-1", role: "TEACHER", wantRoles: []string{"TEACHER"}, wantCreates: 1},
+		{name: "matching grant is left alone", projectID: "proj-1", existing: []string{"TEACHER"}, role: "TEACHER", wantRoles: []string{"TEACHER"}},
+		{name: "different role is replaced", projectID: "proj-1", existing: []string{"STUDENT"}, role: "TEACHER", wantRoles: []string{"TEACHER"}, wantUpdates: 1},
+		{name: "extra roles are reduced to the one role", projectID: "proj-1", existing: []string{"TEACHER", "SCHOOL_ADMIN"}, role: "TEACHER", wantRoles: []string{"TEACHER"}, wantUpdates: 1},
+		{name: "no project configured does nothing", role: "TEACHER"},
+		{name: "empty role does nothing", projectID: "proj-1"},
+		{name: "zitadel error is returned", projectID: "proj-1", role: "TEACHER", failWith: http.StatusInternalServerError, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &grantServer{roleKeys: tt.existing, failWith: tt.failWith}
+			srv := httptest.NewServer(g.handler())
+			defer srv.Close()
+			client := zitadel.NewClient(srv.URL, "", tt.projectID, "", "", fakeTokenSource{token: "t"}, "")
+
+			err := client.EnsureUserGrant(context.Background(), "user-1", tt.role)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if !slices.Equal(g.roleKeys, tt.wantRoles) && !(len(g.roleKeys) == 0 && len(tt.wantRoles) == 0) {
+				t.Errorf("roles = %v, want %v", g.roleKeys, tt.wantRoles)
+			}
+			if g.creates != tt.wantCreates || g.updates != tt.wantUpdates {
+				t.Errorf("creates=%d updates=%d, want %d/%d", g.creates, g.updates, tt.wantCreates, tt.wantUpdates)
+			}
+		})
+	}
+}
+
+// Error bodies captured from a live Zitadel v4.19.4 instance.
+const (
+	bodyInvalidCode    = `{"code":3,"message":"Code is invalid (CODE-woT0xc)","details":[{"@type":"type.googleapis.com/zitadel.v1.ErrorDetail","id":"CODE-woT0xc","message":"Code is invalid"}]}`
+	bodyCodeNotFound   = `{"code":9,"message":"Code not found (COMMAND-2M9fs)","details":[{"@type":"type.googleapis.com/zitadel.v1.ErrorDetail","id":"COMMAND-2M9fs","message":"Code not found"}]}`
+	bodyTooShort       = `{"code":3,"message":"Password is too short (DOMAIN-HuJf6)","details":[{"@type":"type.googleapis.com/zitadel.v1.ErrorDetail","id":"DOMAIN-HuJf6","message":"Password is too short"}]}`
+	bodyWrongPassword  = `{"code":3,"message":"Password is invalid (COMMAND-3M0fs)","details":[{"@type":"type.googleapis.com/zitadel.v1.CredentialsCheckError","id":"COMMAND-3M0fs","message":"Password is invalid","failedAttempts":1}]}`
+	bodyPermissionDeny = `{"code":7,"message":"No matching permissions found (AUTH-5mWD2)","details":[{"id":"AUTH-5mWD2"}]}`
+)
+
+// passwordServer records the last request body per path and answers with status/body.
+type passwordServer struct {
+	status int
+	body   string
+	paths  []string
+	bodies []map[string]any
+	auth   []string
+}
+
+func (p *passwordServer) handler(w http.ResponseWriter, r *http.Request) {
+	var decoded map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&decoded)
+	p.paths = append(p.paths, r.Method+" "+r.URL.Path)
+	p.bodies = append(p.bodies, decoded)
+	p.auth = append(p.auth, r.Header.Get("Authorization"))
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(p.status)
+	_, _ = w.Write([]byte(p.body))
+}
+
+func newPasswordClient(t *testing.T, status int, body string) (*zitadel.Client, *passwordServer) {
+	t.Helper()
+	ps := &passwordServer{status: status, body: body}
+	srv := httptest.NewServer(http.HandlerFunc(ps.handler))
+	t.Cleanup(srv.Close)
+	client := zitadel.NewClient(srv.URL, "org-1", "proj-1", "client-1", "https://backend.example.com/callback", fakeTokenSource{token: "service-user-pat"}, "")
+	return client, ps
+}
+
+func TestRequestPasswordReset_SendsLinkWithTemplate(t *testing.T) {
+	client, ps := newPasswordClient(t, http.StatusOK, `{"details":{"sequence":"6"}}`)
+	template := "http://localhost:3000/reset-password?subdomain=greenwood&user_id={{.UserID}}&code={{.Code}}"
+
+	if err := client.RequestPasswordReset(context.Background(), "user-1", template); err != nil {
+		t.Fatal(err)
+	}
+	if ps.paths[0] != "POST /v2/users/user-1/password_reset" {
+		t.Errorf("path = %s", ps.paths[0])
+	}
+	if ps.auth[0] != "Bearer service-user-pat" {
+		t.Errorf("auth header = %q", ps.auth[0])
+	}
+	sendLink, _ := ps.bodies[0]["sendLink"].(map[string]any)
+	if sendLink["urlTemplate"] != template || sendLink["notificationType"] != "NOTIFICATION_TYPE_Email" {
+		t.Errorf("sendLink = %+v", sendLink)
+	}
+	if _, returnsCode := ps.bodies[0]["returnCode"]; returnsCode {
+		t.Error("must never ask Zitadel to return the code to us")
+	}
+}
+
+func TestSetPassword_RequestShapes(t *testing.T) {
+	t.Run("with code", func(t *testing.T) {
+		client, ps := newPasswordClient(t, http.StatusOK, `{}`)
+		if err := client.SetPasswordWithCode(context.Background(), "user-1", "ABC123", "N3w-Passw0rd!"); err != nil {
+			t.Fatal(err)
+		}
+		if ps.paths[0] != "POST /v2/users/user-1/password" || ps.bodies[0]["verificationCode"] != "ABC123" {
+			t.Errorf("request = %s %+v", ps.paths[0], ps.bodies[0])
+		}
+		newPassword, _ := ps.bodies[0]["newPassword"].(map[string]any)
+		if newPassword["password"] != "N3w-Passw0rd!" || newPassword["changeRequired"] != false {
+			t.Errorf("newPassword = %+v", newPassword)
+		}
+	})
+
+	t.Run("with current password", func(t *testing.T) {
+		client, ps := newPasswordClient(t, http.StatusOK, `{}`)
+		if err := client.ChangePassword(context.Background(), "user-1", "old-pass", "N3w-Passw0rd!"); err != nil {
+			t.Fatal(err)
+		}
+		if ps.bodies[0]["currentPassword"] != "old-pass" {
+			t.Errorf("body = %+v", ps.bodies[0])
+		}
+		if _, hasCode := ps.bodies[0]["verificationCode"]; hasCode {
+			t.Error("change-password must not send a verification code")
+		}
+	})
+}
+
+func TestSetPassword_ClassifiesZitadelErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    error
+		wantNot []error
+	}{
+		{name: "wrong code", status: http.StatusBadRequest, body: bodyInvalidCode, want: iamclaims.ErrInvalidVerificationCode},
+		{name: "used or expired code", status: http.StatusNotFound, body: bodyCodeNotFound, want: iamclaims.ErrInvalidVerificationCode},
+		{name: "password too short", status: http.StatusBadRequest, body: bodyTooShort, want: iamclaims.ErrPasswordPolicyViolation},
+		{name: "wrong current password", status: http.StatusBadRequest, body: bodyWrongPassword, want: iamclaims.ErrInvalidCurrentPassword},
+		{
+			name: "unrelated error stays unclassified", status: http.StatusForbidden, body: bodyPermissionDeny,
+			wantNot: []error{iamclaims.ErrInvalidVerificationCode, iamclaims.ErrPasswordPolicyViolation, iamclaims.ErrInvalidCurrentPassword},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, _ := newPasswordClient(t, tt.status, tt.body)
+			err := client.SetPasswordWithCode(context.Background(), "user-1", "ABC123", "N3w-Passw0rd!")
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if tt.want != nil && !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want it to wrap %v", err, tt.want)
+			}
+			for _, notWant := range tt.wantNot {
+				if errors.Is(err, notWant) {
+					t.Errorf("err wrongly classified as %v", notWant)
+				}
+			}
+			var apiErr *zitadel.APIError
+			if !errors.As(err, &apiErr) || apiErr.StatusCode != tt.status || apiErr.ID == "" {
+				t.Errorf("APIError not preserved in chain: %+v", apiErr)
+			}
+		})
+	}
+}
+
+func TestClient_GetUser(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v2/users/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// A GET must carry no body (not the JSON literal "null") and no JSON content type.
+		if body, _ := io.ReadAll(r.Body); len(body) != 0 || r.Header.Get("Content-Type") != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"message": "unexpected body"})
+			return
+		}
+		switch r.PathValue("id") {
+		case "user-1":
+			// Response shape of a live v4.19.4 GET /v2/users/{id}.
+			writeJSON(w, http.StatusOK, map[string]any{
+				"details": map[string]any{"sequence": "3"},
+				"user": map[string]any{
+					"userId": "user-1", "username": "ann", "state": "USER_STATE_ACTIVE",
+					"human": map[string]any{"profile": map[string]any{"displayName": "Ann"}},
+				},
+			})
+		case "empty":
+			writeJSON(w, http.StatusOK, map[string]any{"details": map[string]any{}})
+		default:
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": 5, "message": "User could not be found"})
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	client := zitadel.NewClient(srv.URL, "", "", "", "", fakeTokenSource{token: "t"}, "")
+
+	tests := []struct {
+		name         string
+		userID       string
+		wantUsername string
+		wantStatus   int // non-zero: expect an *APIError with this status
+		wantErr      bool
+	}{
+		{name: "existing user", userID: "user-1", wantUsername: "ann"},
+		{name: "unknown user is a 404 APIError", userID: "ghost", wantStatus: http.StatusNotFound, wantErr: true},
+		{name: "response without user", userID: "empty", wantErr: true},
+		{name: "empty id", userID: "", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			user, err := client.GetUser(context.Background(), tt.userID)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantStatus != 0 {
+				var apiErr *zitadel.APIError
+				if !errors.As(err, &apiErr) || apiErr.StatusCode != tt.wantStatus {
+					t.Errorf("err = %v, want APIError with status %d", err, tt.wantStatus)
+				}
+			}
+			if !tt.wantErr && user["username"] != tt.wantUsername {
+				t.Errorf("user = %v", user)
+			}
+		})
+	}
 }

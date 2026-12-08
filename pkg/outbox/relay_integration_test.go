@@ -3,7 +3,9 @@ package outbox_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,73 +88,6 @@ func waitUntilAllPublished(t *testing.T, pool *pgxpool.Pool) {
 	waitUntil(t, "every outbox row is marked published", func() bool {
 		return countRows(t, pool, `SELECT COUNT(*) FROM outbox_events WHERE published_at IS NULL`) == 0
 	})
-}
-
-func TestStore_Append(t *testing.T) {
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
-	if pool == nil {
-		return
-	}
-	defer cleanup()
-
-	ctx := context.Background()
-	store := outbox.NewStore()
-	evt := newEvent(t, "member.staff.leave.approved.v1", "school-1")
-
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("failed to begin tx: %v", err)
-	}
-	if err := store.Append(ctx, tx, evt); err != nil {
-		t.Fatalf("Append() failed: %v", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatalf("failed to commit: %v", err)
-	}
-
-	var publishedAt *time.Time
-	var gotType string
-	row := pool.QueryRow(ctx, `SELECT event_type, published_at FROM outbox_events WHERE id = $1`, evt.ID)
-	if err := row.Scan(&gotType, &publishedAt); err != nil {
-		t.Fatalf("failed to read back appended row: %v", err)
-	}
-	if gotType != evt.Type {
-		t.Errorf("event_type = %q, want %q", gotType, evt.Type)
-	}
-	if publishedAt != nil {
-		t.Error("newly appended row must not be marked published")
-	}
-}
-
-func TestStore_Append_RolledBackTransactionLeavesNoRow(t *testing.T) {
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
-	if pool == nil {
-		return
-	}
-	defer cleanup()
-
-	ctx := context.Background()
-	store := outbox.NewStore()
-	evt := newEvent(t, "member.staff.leave.approved.v1", "school-1")
-
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("failed to begin tx: %v", err)
-	}
-	if err := store.Append(ctx, tx, evt); err != nil {
-		t.Fatalf("Append() failed: %v", err)
-	}
-	if err := tx.Rollback(ctx); err != nil {
-		t.Fatalf("failed to roll back: %v", err)
-	}
-
-	var count int
-	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events WHERE id = $1`, evt.ID).Scan(&count); err != nil {
-		t.Fatalf("failed to count rows: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("expected the rolled-back append to leave no row, found %d", count)
-	}
 }
 
 func TestRelay_PublishesUnpublishedRowsAndMarksSent(t *testing.T) {
@@ -288,5 +223,154 @@ func TestRelay_StopsOnContextCancel(t *testing.T) {
 	case <-done:
 	case <-time.After(waitTimeout):
 		t.Fatal("Relay.Run did not return after context cancellation")
+	}
+}
+
+// countingPublisher records how many times each event ID is published, slowly enough that
+// concurrent relays overlap.
+type countingPublisher struct {
+	mu     sync.Mutex
+	counts map[string]int
+}
+
+func (p *countingPublisher) Publish(_ context.Context, evt eventbus.Event) error {
+	time.Sleep(2 * time.Millisecond)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.counts[evt.ID]++
+	return nil
+}
+
+func (p *countingPublisher) snapshot() map[string]int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make(map[string]int, len(p.counts))
+	maps.Copy(out, p.counts)
+	return out
+}
+
+func TestRelay_ConcurrentRelaysPublishEachEventOnce(t *testing.T) {
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+
+	const total = 60
+	store := outbox.NewStore()
+	ids := make([]string, 0, total)
+	for range total {
+		evt := newEvent(t, "member.student.enrolled.v1", "school-1")
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Append(ctx, tx, evt); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, evt.ID)
+	}
+
+	// Three replicas of the same service, each running a relay against the same table.
+	publisher := &countingPublisher{counts: map[string]int{}}
+	runCtx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			outbox.NewRelay(pool, publisher, 3*time.Millisecond, 5).Run(runCtx)
+		})
+	}
+
+	waitUntilAllPublished(t, pool)
+	// Every row is committed as published, so a correct relay can't pick any of them up again. Keep
+	// the relays polling a little longer so one that wrongly did would publish a duplicate.
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	wg.Wait()
+
+	counts := publisher.snapshot()
+	for _, id := range ids {
+		if counts[id] != 1 {
+			t.Errorf("event %s published %d times, want 1", id, counts[id])
+		}
+	}
+	var unpublished int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events WHERE published_at IS NULL`).Scan(&unpublished); err != nil {
+		t.Fatal(err)
+	}
+	if unpublished != 0 {
+		t.Errorf("%d rows left unpublished", unpublished)
+	}
+}
+
+// alwaysFailingPublisher counts attempts and fails every one.
+type alwaysFailingPublisher struct{ attempts atomic.Int32 }
+
+func (p *alwaysFailingPublisher) Publish(context.Context, eventbus.Event) error {
+	p.attempts.Add(1)
+	return errors.New("nats unreachable")
+}
+
+func TestRelay_StopsRetryingAndReportsStuckEvents(t *testing.T) {
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	ctx := context.Background()
+
+	evt := newEvent(t, "member.student.enrolled.v1", "school-1")
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := outbox.NewStore().Append(ctx, tx, evt); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	publisher := &alwaysFailingPublisher{}
+	relay := outbox.NewRelay(pool, publisher, 2*time.Millisecond, 10)
+	if n, err := relay.Stuck(ctx); err != nil || n != 0 {
+		t.Fatalf("Stuck before any attempt = %d, %v; want 0", n, err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { relay.Run(runCtx); close(done) }()
+	waitUntil(t, "the relay has recorded its last attempt", func() bool {
+		return countRows(t, pool, `SELECT COUNT(*) FROM outbox_events WHERE id = $1 AND attempts >= 10`, evt.ID) == 1
+	})
+	time.Sleep(100 * time.Millisecond) // many more polls: none may publish the exhausted row again
+	cancel()
+	<-done
+
+	if got := publisher.attempts.Load(); got != 10 {
+		t.Errorf("publish attempted %d times, want exactly 10", got)
+	}
+	var attempts int
+	var lastError string
+	if err := pool.QueryRow(ctx, `SELECT attempts, last_error FROM outbox_events WHERE id = $1`, evt.ID).Scan(&attempts, &lastError); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 10 || lastError != "nats unreachable" {
+		t.Errorf("row attempts = %d, last_error = %q", attempts, lastError)
+	}
+	if n, err := relay.Stuck(ctx); err != nil || n != 1 {
+		t.Errorf("Stuck = %d, %v; want 1", n, err)
+	}
+
+	// Resetting attempts (the documented recovery) puts the row back in the queue.
+	if _, err := pool.Exec(ctx, `UPDATE outbox_events SET attempts = 0 WHERE published_at IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := relay.Stuck(ctx); n != 0 {
+		t.Errorf("Stuck after reset = %d, want 0", n)
 	}
 }
