@@ -135,10 +135,12 @@ func TestPaymentService_ConcurrentPaymentsNeverCollectMoreThanTheInvoiceTotal(t 
 	})
 }
 
-// warmPool opens n pool connections at once and hands them back, so racing goroutines start
-// their transactions together instead of one by one as connections are dialled.
+// warmPool opens n pool connections at once (capped at the pool's MaxConns, which defaults to
+// max(4, NumCPU): holding more than that would block forever) and hands them back, so racing
+// goroutines start their transactions together instead of one by one as connections are dialled.
 func warmPool(t *testing.T, pool *pgxpool.Pool, n int) {
 	t.Helper()
+	n = min(n, int(pool.Config().MaxConns))
 	conns := make([]*pgxpool.Conn, 0, n)
 	for range n {
 		c, err := pool.Acquire(context.Background())
