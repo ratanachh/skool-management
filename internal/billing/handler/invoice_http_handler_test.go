@@ -8,12 +8,25 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
+	"github.com/ratanachh/skool-management/internal/billing/handler"
 	billingService "github.com/ratanachh/skool-management/internal/billing/service"
 )
 
 func TestInvoiceHTTPHandler_EveryRouteIsSuperAdminOnly(t *testing.T) {
 	t.Parallel()
-	app := setupTestBillingApp(t, newMockBillingRepository())
+	// Only the invoice handler is mounted: in the full app the subscription handler's /billing group
+	// also guards these paths, which would hide a missing guard on the invoice routes themselves.
+	repo := newMockBillingRepository()
+	txs := &mockBillingTxRunner{repo: repo}
+	invoiceSvc := billingService.NewInvoiceService(repo, txs, &mockOutboxAppender{})
+	paymentSvc := billingService.NewPaymentService(repo, newTestSubscriptionService(t, repo, 10), txs, &mockOutboxAppender{})
+	app := fiber.New(fiber.Config{Immutable: true})
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("user_id", c.Get("X-User-ID"))
+		c.Locals("user_role", c.Get("X-User-Role"))
+		return c.Next()
+	})
+	handler.NewInvoiceHTTPHandler(invoiceSvc, paymentSvc).RegisterRoutes(app.Group("/api/v1"))
 
 	routes := []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/billing/invoices"},
