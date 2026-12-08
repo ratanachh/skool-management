@@ -1,12 +1,18 @@
 package handler_test
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/asset/handler"
+	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
 // One byte range is read against the file's size; anything else sends the whole file.
@@ -161,4 +167,246 @@ func TestAssetBody(t *testing.T) {
 	if strings.Join(*order, ",") != "slot,cancel,object" {
 		t.Errorf("a second close ran again: %v", *order)
 	}
+}
+
+// Every way a delivery ends gives its slot back, closes its body once and ends the body's context.
+func TestFileDelivery_SlotsComeBackOnEveryPath(t *testing.T) {
+	replaceBody := func(c *fiber.Ctx) error {
+		err := c.Next()
+		c.Response().SetBodyString("replaced")
+		return err
+	}
+	failAfterHandler := func(c *fiber.Ctx) error {
+		_ = c.Next()
+		return fiber.ErrBadGateway
+	}
+	tests := []struct {
+		name   string
+		file   func(f *storedFile)
+		after  fiber.Handler
+		method string
+		path   string
+		header map[string]string
+	}{
+		{name: "public full read", path: publicFile},
+		{name: "private full read", path: privateFile},
+		{name: "private range", path: privateFile, header: map[string]string{"Range": "bytes=2-5"}},
+		{name: "public HEAD", method: http.MethodHead, path: publicFile},
+		{name: "private HEAD", method: http.MethodHead, path: privateFile},
+		{name: "public 304", path: publicFile, header: map[string]string{"If-None-Match": `"v2-storage-etag-1"`}},
+		{name: "not found", path: publicFile, file: func(f *storedFile) { f.statErr = storage.ErrObjectNotFound }},
+		{name: "public too large", path: publicFile, file: func(f *storedFile) { f.data, f.size = nil, 10<<20+1 }},
+		{name: "private too large", path: privateFile, file: func(f *storedFile) { f.data, f.size = nil, 10<<20+1 }},
+		{name: "range not satisfiable", path: privateFile, header: map[string]string{"Range": "bytes=999-"}},
+		{name: "stat fails", path: publicFile, file: func(f *storedFile) { f.statErr = errors.New("storage down") }},
+		{name: "stat panics", path: publicFile, file: func(f *storedFile) { f.statPanic = true }},
+		{name: "open fails", path: publicFile, file: func(f *storedFile) { f.openErr = errors.New("storage down") }},
+		{name: "storage fails on the first byte", path: publicFile, file: func(f *storedFile) { f.failAt = 0 }},
+		{name: "storage fails mid-file", path: privateFile, file: func(f *storedFile) { f.failAt = 5 }},
+		{name: "object shorter than its stat", path: publicFile, file: func(f *storedFile) { f.short = true }},
+		{name: "a later handler replaces the body", path: publicFile, after: replaceBody},
+		{name: "a later handler fails", path: privateFile, after: failAfterHandler},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newStoredFile([]byte("0123456789abcdefghij"))
+			if tt.file != nil {
+				tt.file(f)
+			}
+			app, h := fileApp(f, 0, tt.after)
+			method := tt.method
+			if method == "" {
+				method = http.MethodGet
+			}
+			_, _, _ = fetch(t, app, method, tt.path, tt.header)
+			slotsFree(t, h, f)
+			if f.closes.Load() > 1 {
+				t.Errorf("body closed %d times", f.closes.Load())
+			}
+		})
+	}
+}
+
+// A file whose limit is reached is answered 503 at once, without asking storage and without a
+// file's headers; public and private files, addresses and users count apart.
+func TestFileDelivery_BusyAnswers(t *testing.T) {
+	tests := []struct {
+		name     string
+		occupy   func(h *handler.AssetHandler) func()
+		path     string
+		header   map[string]string
+		wantBusy bool
+	}{
+		{name: "an address at its share", path: publicFile, header: map[string]string{"X-Real-IP": "203.0.113.7"}, wantBusy: true,
+			occupy: func(h *handler.AssetHandler) func() {
+				return handler.OccupySlots(h, false, "203.0.113.7", handler.PublicSlotsPerAddr)
+			}},
+		{name: "another address", path: publicFile, header: map[string]string{"X-Real-IP": "203.0.113.8"},
+			occupy: func(h *handler.AssetHandler) func() {
+				return handler.OccupySlots(h, false, "203.0.113.7", handler.PublicSlotsPerAddr)
+			}},
+		{name: "an IPv6 /64 at its share", path: publicFile, header: map[string]string{"X-Real-IP": "2001:db8:1:2::99"}, wantBusy: true,
+			occupy: func(h *handler.AssetHandler) func() {
+				return handler.OccupySlots(h, false, handler.AddressKey("2001:db8:1:2::1"), handler.PublicSlotsPerAddr)
+			}},
+		{name: "all public slots", path: publicFile, header: map[string]string{"X-Real-IP": "198.51.100.1"}, wantBusy: true,
+			occupy: func(h *handler.AssetHandler) func() {
+				var releases []func()
+				for i := range handler.PublicSlots / handler.PublicSlotsPerAddr {
+					releases = append(releases, handler.OccupySlots(h, false, fmt.Sprintf("10.0.0.%d", i), handler.PublicSlotsPerAddr))
+				}
+				return func() {
+					for _, r := range releases {
+						r()
+					}
+				}
+			}},
+		{name: "all public slots leave private free", path: privateFile,
+			occupy: func(h *handler.AssetHandler) func() {
+				var releases []func()
+				for i := range handler.PublicSlots / handler.PublicSlotsPerAddr {
+					releases = append(releases, handler.OccupySlots(h, false, fmt.Sprintf("10.0.0.%d", i), handler.PublicSlotsPerAddr))
+				}
+				return func() {
+					for _, r := range releases {
+						r()
+					}
+				}
+			}},
+		{name: "a user at their share", path: privateFile, header: map[string]string{"X-Test-User": "user-1"}, wantBusy: true,
+			occupy: func(h *handler.AssetHandler) func() {
+				return handler.OccupySlots(h, true, "user-1", handler.PrivateSlotsPerUser)
+			}},
+		{name: "another user", path: privateFile, header: map[string]string{"X-Test-User": "user-2"},
+			occupy: func(h *handler.AssetHandler) func() {
+				return handler.OccupySlots(h, true, "user-1", handler.PrivateSlotsPerUser)
+			}},
+		{name: "all private slots", path: privateFile, header: map[string]string{"X-Test-User": "user-99"}, wantBusy: true,
+			occupy: func(h *handler.AssetHandler) func() {
+				var releases []func()
+				for i := range handler.PrivateSlots / handler.PrivateSlotsPerUser {
+					releases = append(releases, handler.OccupySlots(h, true, fmt.Sprintf("user-%d", i), handler.PrivateSlotsPerUser))
+				}
+				return func() {
+					for _, r := range releases {
+						r()
+					}
+				}
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newStoredFile([]byte("file"))
+			app, h := fileApp(f, 0, nil)
+			defer tt.occupy(h)()
+			resp, _, err := fetch(t, app, http.MethodGet, tt.path, tt.header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tt.wantBusy {
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("status = %d, want 200", resp.StatusCode)
+				}
+				return
+			}
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("status = %d, want 503", resp.StatusCode)
+			}
+			for name, want := range map[string]string{"Retry-After": "5", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "ETag": "", "Content-Disposition": ""} {
+				if got := resp.Header.Get(name); got != want {
+					t.Errorf("%s = %q, want %q", name, got, want)
+				}
+			}
+			if f.stats.Load() != 0 || f.opens.Load() != 0 {
+				t.Errorf("storage asked: %d stats, %d opens; want none", f.stats.Load(), f.opens.Load())
+			}
+		})
+	}
+}
+
+// One byte range of a private file is sent exactly; anything else sends the whole file.
+func TestPrivateFileDelivery_Ranges(t *testing.T) {
+	data := make([]byte, 100)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	tests := []struct {
+		name         string
+		header       map[string]string
+		wantStatus   int
+		wantFrom     int
+		wantTo       int // exclusive
+		wantRangeHdr string
+	}{
+		{name: "closed", header: map[string]string{"Range": "bytes=5-9"}, wantStatus: 206, wantFrom: 5, wantTo: 10, wantRangeHdr: "bytes 5-9/100"},
+		{name: "open end", header: map[string]string{"Range": "bytes=5-"}, wantStatus: 206, wantFrom: 5, wantTo: 100, wantRangeHdr: "bytes 5-99/100"},
+		{name: "suffix", header: map[string]string{"Range": "bytes=-5"}, wantStatus: 206, wantFrom: 95, wantTo: 100, wantRangeHdr: "bytes 95-99/100"},
+		{name: "clipped", header: map[string]string{"Range": "bytes=90-1000"}, wantStatus: 206, wantFrom: 90, wantTo: 100, wantRangeHdr: "bytes 90-99/100"},
+		{name: "If-Range is the ETag", header: map[string]string{"Range": "bytes=5-9", "If-Range": `"v2-storage-etag-1"`}, wantStatus: 206, wantFrom: 5, wantTo: 10, wantRangeHdr: "bytes 5-9/100"},
+		{name: "If-Range is another ETag", header: map[string]string{"Range": "bytes=5-9", "If-Range": `"v2-old"`}, wantStatus: 200, wantTo: 100},
+		{name: "several ranges", header: map[string]string{"Range": "bytes=0-1,5-9"}, wantStatus: 200, wantTo: 100},
+		{name: "first byte only", header: map[string]string{"Range": "bytes=0-0"}, wantStatus: 200, wantTo: 100},
+		{name: "past the end", header: map[string]string{"Range": "bytes=100-"}, wantStatus: 416, wantRangeHdr: "bytes */100"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newStoredFile(data)
+			app, _ := fileApp(f, 0, nil)
+			resp, body, err := fetch(t, app, http.MethodGet, privateFile, tt.header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+			if got := resp.Header.Get("Content-Range"); got != tt.wantRangeHdr {
+				t.Errorf("Content-Range = %q, want %q", got, tt.wantRangeHdr)
+			}
+			if tt.wantStatus == 416 {
+				if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" {
+					t.Errorf("416 carries file headers: %v", resp.Header)
+				}
+				return
+			}
+			if !bytes.Equal(body, data[tt.wantFrom:tt.wantTo]) {
+				t.Errorf("body = %v, want bytes %d to %d", body, tt.wantFrom, tt.wantTo)
+			}
+			if got, want := resp.Header.Get("Content-Length"), fmt.Sprint(tt.wantTo-tt.wantFrom); got != want {
+				t.Errorf("Content-Length = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+// A stat that hangs holds its slot only until the stat's own limit, then gives it back.
+func TestFileDelivery_HangingStatGivesItsSlotBack(t *testing.T) {
+	defer handler.SetStatTimeout(200 * time.Millisecond)()
+	f := newStoredFile([]byte("file"))
+	f.statHangs = true
+	app, h := fileApp(f, 0, nil)
+	const n = 3
+	statuses := make(chan int, n)
+	for range n {
+		go func() {
+			resp, _, err := fetch(t, app, http.MethodGet, publicFile, nil)
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			statuses <- resp.StatusCode
+		}()
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for public, _ := handler.SlotsInUse(h); public != n; public, _ = handler.SlotsInUse(h) {
+		if time.Now().After(deadline) {
+			t.Fatalf("slots held during the stat = %d, want %d", public, n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for range n {
+		if status := <-statuses; status != http.StatusInternalServerError {
+			t.Errorf("status = %d, want 500", status)
+		}
+	}
+	slotsFree(t, h, f)
 }

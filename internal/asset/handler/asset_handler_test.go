@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -23,6 +22,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/asset/handler"
 	"github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -686,161 +686,6 @@ func slotsFree(t *testing.T, h *handler.AssetHandler, f *storedFile) {
 	}
 }
 
-// Every way a delivery ends gives its slot back, closes its body once and ends the body's context.
-func TestFileDelivery_SlotsComeBackOnEveryPath(t *testing.T) {
-	replaceBody := func(c *fiber.Ctx) error {
-		err := c.Next()
-		c.Response().SetBodyString("replaced")
-		return err
-	}
-	failAfterHandler := func(c *fiber.Ctx) error {
-		_ = c.Next()
-		return fiber.ErrBadGateway
-	}
-	tests := []struct {
-		name   string
-		file   func(f *storedFile)
-		after  fiber.Handler
-		method string
-		path   string
-		header map[string]string
-	}{
-		{name: "public full read", path: publicFile},
-		{name: "private full read", path: privateFile},
-		{name: "private range", path: privateFile, header: map[string]string{"Range": "bytes=2-5"}},
-		{name: "public HEAD", method: http.MethodHead, path: publicFile},
-		{name: "private HEAD", method: http.MethodHead, path: privateFile},
-		{name: "public 304", path: publicFile, header: map[string]string{"If-None-Match": `"v2-storage-etag-1"`}},
-		{name: "not found", path: publicFile, file: func(f *storedFile) { f.statErr = storage.ErrObjectNotFound }},
-		{name: "public too large", path: publicFile, file: func(f *storedFile) { f.data, f.size = nil, 10<<20+1 }},
-		{name: "private too large", path: privateFile, file: func(f *storedFile) { f.data, f.size = nil, 10<<20+1 }},
-		{name: "range not satisfiable", path: privateFile, header: map[string]string{"Range": "bytes=999-"}},
-		{name: "stat fails", path: publicFile, file: func(f *storedFile) { f.statErr = errors.New("storage down") }},
-		{name: "stat panics", path: publicFile, file: func(f *storedFile) { f.statPanic = true }},
-		{name: "open fails", path: publicFile, file: func(f *storedFile) { f.openErr = errors.New("storage down") }},
-		{name: "storage fails on the first byte", path: publicFile, file: func(f *storedFile) { f.failAt = 0 }},
-		{name: "storage fails mid-file", path: privateFile, file: func(f *storedFile) { f.failAt = 5 }},
-		{name: "object shorter than its stat", path: publicFile, file: func(f *storedFile) { f.short = true }},
-		{name: "a later handler replaces the body", path: publicFile, after: replaceBody},
-		{name: "a later handler fails", path: privateFile, after: failAfterHandler},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newStoredFile([]byte("0123456789abcdefghij"))
-			if tt.file != nil {
-				tt.file(f)
-			}
-			app, h := fileApp(f, 0, tt.after)
-			method := tt.method
-			if method == "" {
-				method = http.MethodGet
-			}
-			_, _, _ = fetch(t, app, method, tt.path, tt.header)
-			slotsFree(t, h, f)
-			if f.closes.Load() > 1 {
-				t.Errorf("body closed %d times", f.closes.Load())
-			}
-		})
-	}
-}
-
-// A file whose limit is reached is answered 503 at once, without asking storage and without a
-// file's headers; public and private files, addresses and users count apart.
-func TestFileDelivery_BusyAnswers(t *testing.T) {
-	tests := []struct {
-		name     string
-		occupy   func(h *handler.AssetHandler) func()
-		path     string
-		header   map[string]string
-		wantBusy bool
-	}{
-		{name: "an address at its share", path: publicFile, header: map[string]string{"X-Real-IP": "203.0.113.7"}, wantBusy: true,
-			occupy: func(h *handler.AssetHandler) func() {
-				return handler.OccupySlots(h, false, "203.0.113.7", handler.PublicSlotsPerAddr)
-			}},
-		{name: "another address", path: publicFile, header: map[string]string{"X-Real-IP": "203.0.113.8"},
-			occupy: func(h *handler.AssetHandler) func() {
-				return handler.OccupySlots(h, false, "203.0.113.7", handler.PublicSlotsPerAddr)
-			}},
-		{name: "an IPv6 /64 at its share", path: publicFile, header: map[string]string{"X-Real-IP": "2001:db8:1:2::99"}, wantBusy: true,
-			occupy: func(h *handler.AssetHandler) func() {
-				return handler.OccupySlots(h, false, handler.AddressKey("2001:db8:1:2::1"), handler.PublicSlotsPerAddr)
-			}},
-		{name: "all public slots", path: publicFile, header: map[string]string{"X-Real-IP": "198.51.100.1"}, wantBusy: true,
-			occupy: func(h *handler.AssetHandler) func() {
-				var releases []func()
-				for i := range handler.PublicSlots / handler.PublicSlotsPerAddr {
-					releases = append(releases, handler.OccupySlots(h, false, fmt.Sprintf("10.0.0.%d", i), handler.PublicSlotsPerAddr))
-				}
-				return func() {
-					for _, r := range releases {
-						r()
-					}
-				}
-			}},
-		{name: "all public slots leave private free", path: privateFile,
-			occupy: func(h *handler.AssetHandler) func() {
-				var releases []func()
-				for i := range handler.PublicSlots / handler.PublicSlotsPerAddr {
-					releases = append(releases, handler.OccupySlots(h, false, fmt.Sprintf("10.0.0.%d", i), handler.PublicSlotsPerAddr))
-				}
-				return func() {
-					for _, r := range releases {
-						r()
-					}
-				}
-			}},
-		{name: "a user at their share", path: privateFile, header: map[string]string{"X-Test-User": "user-1"}, wantBusy: true,
-			occupy: func(h *handler.AssetHandler) func() {
-				return handler.OccupySlots(h, true, "user-1", handler.PrivateSlotsPerUser)
-			}},
-		{name: "another user", path: privateFile, header: map[string]string{"X-Test-User": "user-2"},
-			occupy: func(h *handler.AssetHandler) func() {
-				return handler.OccupySlots(h, true, "user-1", handler.PrivateSlotsPerUser)
-			}},
-		{name: "all private slots", path: privateFile, header: map[string]string{"X-Test-User": "user-99"}, wantBusy: true,
-			occupy: func(h *handler.AssetHandler) func() {
-				var releases []func()
-				for i := range handler.PrivateSlots / handler.PrivateSlotsPerUser {
-					releases = append(releases, handler.OccupySlots(h, true, fmt.Sprintf("user-%d", i), handler.PrivateSlotsPerUser))
-				}
-				return func() {
-					for _, r := range releases {
-						r()
-					}
-				}
-			}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newStoredFile([]byte("file"))
-			app, h := fileApp(f, 0, nil)
-			defer tt.occupy(h)()
-			resp, _, err := fetch(t, app, http.MethodGet, tt.path, tt.header)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !tt.wantBusy {
-				if resp.StatusCode != http.StatusOK {
-					t.Fatalf("status = %d, want 200", resp.StatusCode)
-				}
-				return
-			}
-			if resp.StatusCode != http.StatusServiceUnavailable {
-				t.Fatalf("status = %d, want 503", resp.StatusCode)
-			}
-			for name, want := range map[string]string{"Retry-After": "5", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "ETag": "", "Content-Disposition": ""} {
-				if got := resp.Header.Get(name); got != want {
-					t.Errorf("%s = %q, want %q", name, got, want)
-				}
-			}
-			if f.stats.Load() != 0 || f.opens.Load() != 0 {
-				t.Errorf("storage asked: %d stats, %d opens; want none", f.stats.Load(), f.opens.Load())
-			}
-		})
-	}
-}
-
 // HEAD, 304, 416 and too-large answers never open a body; HEAD tells the length.
 func TestFileDelivery_AnswersWithoutABodyOpenNone(t *testing.T) {
 	tests := []struct {
@@ -878,60 +723,6 @@ func TestFileDelivery_AnswersWithoutABodyOpenNone(t *testing.T) {
 			}
 			if f.opens.Load() != 0 {
 				t.Errorf("bodies opened: %d, want 0", f.opens.Load())
-			}
-		})
-	}
-}
-
-// One byte range of a private file is sent exactly; anything else sends the whole file.
-func TestPrivateFileDelivery_Ranges(t *testing.T) {
-	data := make([]byte, 100)
-	for i := range data {
-		data[i] = byte(i)
-	}
-	tests := []struct {
-		name         string
-		header       map[string]string
-		wantStatus   int
-		wantFrom     int
-		wantTo       int // exclusive
-		wantRangeHdr string
-	}{
-		{name: "closed", header: map[string]string{"Range": "bytes=5-9"}, wantStatus: 206, wantFrom: 5, wantTo: 10, wantRangeHdr: "bytes 5-9/100"},
-		{name: "open end", header: map[string]string{"Range": "bytes=5-"}, wantStatus: 206, wantFrom: 5, wantTo: 100, wantRangeHdr: "bytes 5-99/100"},
-		{name: "suffix", header: map[string]string{"Range": "bytes=-5"}, wantStatus: 206, wantFrom: 95, wantTo: 100, wantRangeHdr: "bytes 95-99/100"},
-		{name: "clipped", header: map[string]string{"Range": "bytes=90-1000"}, wantStatus: 206, wantFrom: 90, wantTo: 100, wantRangeHdr: "bytes 90-99/100"},
-		{name: "If-Range is the ETag", header: map[string]string{"Range": "bytes=5-9", "If-Range": `"v2-storage-etag-1"`}, wantStatus: 206, wantFrom: 5, wantTo: 10, wantRangeHdr: "bytes 5-9/100"},
-		{name: "If-Range is another ETag", header: map[string]string{"Range": "bytes=5-9", "If-Range": `"v2-old"`}, wantStatus: 200, wantTo: 100},
-		{name: "several ranges", header: map[string]string{"Range": "bytes=0-1,5-9"}, wantStatus: 200, wantTo: 100},
-		{name: "first byte only", header: map[string]string{"Range": "bytes=0-0"}, wantStatus: 200, wantTo: 100},
-		{name: "past the end", header: map[string]string{"Range": "bytes=100-"}, wantStatus: 416, wantRangeHdr: "bytes */100"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newStoredFile(data)
-			app, _ := fileApp(f, 0, nil)
-			resp, body, err := fetch(t, app, http.MethodGet, privateFile, tt.header)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if resp.StatusCode != tt.wantStatus {
-				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
-			}
-			if got := resp.Header.Get("Content-Range"); got != tt.wantRangeHdr {
-				t.Errorf("Content-Range = %q, want %q", got, tt.wantRangeHdr)
-			}
-			if tt.wantStatus == 416 {
-				if resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("ETag") != "" {
-					t.Errorf("416 carries file headers: %v", resp.Header)
-				}
-				return
-			}
-			if !bytes.Equal(body, data[tt.wantFrom:tt.wantTo]) {
-				t.Errorf("body = %v, want bytes %d to %d", body, tt.wantFrom, tt.wantTo)
-			}
-			if got, want := resp.Header.Get("Content-Length"), fmt.Sprint(tt.wantTo-tt.wantFrom); got != want {
-				t.Errorf("Content-Length = %s, want %s", got, want)
 			}
 		})
 	}
@@ -997,35 +788,552 @@ func TestFileDelivery_OpensOnlyTheStatedVersion(t *testing.T) {
 	}
 }
 
-// A stat that hangs holds its slot only until the stat's own limit, then gives it back.
-func TestFileDelivery_HangingStatGivesItsSlotBack(t *testing.T) {
-	defer handler.SetStatTimeout(200 * time.Millisecond)()
-	f := newStoredFile([]byte("file"))
-	f.statHangs = true
-	app, h := fileApp(f, 0, nil)
-	const n = 3
-	statuses := make(chan int, n)
-	for range n {
-		go func() {
-			resp, _, err := fetch(t, app, http.MethodGet, publicFile, nil)
-			if err != nil {
-				statuses <- 0
-				return
+const accessTenant = "tenant_abc"
+
+// countingStorage wraps the mock so a test can prove a refused caller never reached storage.
+func countingStorage(calls *atomic.Int32) *mockStorageClient {
+	return &mockStorageClient{
+		uploadStreamFunc: func(_ context.Context, bucket string, objectKey string, _ io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {
+			calls.Add(1)
+			return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType, ETag: "e"}, nil
+		},
+		getObjectFunc: func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+			calls.Add(1)
+			return io.NopCloser(strings.NewReader("secret file bytes")), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 17, ContentType: "application/pdf", ETag: "e"}, nil
+		},
+		deleteObjectFunc: func(_ context.Context, _ string, _ string) error {
+			calls.Add(1)
+			return nil
+		},
+		presignGetURLFunc: func(_ context.Context, bucket string, objectKey string, _ time.Duration) (string, error) {
+			calls.Add(1)
+			return "http://minio/" + bucket + "/" + objectKey + "?sig=1", nil
+		},
+		presignPutURLFunc: func(_ context.Context, bucket string, objectKey string, _ string, _ time.Duration) (string, error) {
+			calls.Add(1)
+			return "http://minio/" + bucket + "/" + objectKey + "?put=1", nil
+		},
+		initiateMultipartFunc: func(_ context.Context, _ string, _ string, _ string) (string, error) {
+			calls.Add(1)
+			return "upload-1", nil
+		},
+		presignPartUploadFunc: func(_ context.Context, bucket string, objectKey string, _ string, _ int, _ time.Duration) (string, error) {
+			calls.Add(1)
+			return "http://minio/" + bucket + "/" + objectKey + "?part=1", nil
+		},
+		completeMultipartFunc: func(_ context.Context, bucket string, objectKey string, _ string, _ []storage.PartUploadResult) (storage.ObjectInfo, error) {
+			calls.Add(1)
+			return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 1, ETag: "e"}, nil
+		},
+		abortMultipartFunc: func(_ context.Context, _ string, _ string, _ string) error {
+			calls.Add(1)
+			return nil
+		},
+	}
+}
+
+// appWithRole serves the asset routes to a caller authenticated in accessTenant with role.
+func appWithRole(cli *mockStorageClient, role string) *fiber.App {
+	svc := service.NewAssetService(cli, service.AssetServiceConfig{
+		PublicBucket:       "skool-public",
+		PrivateBucket:      "skool-private",
+		PresignedTTL:       15 * time.Minute,
+		MaxSmallUploadSize: 10 << 20,
+		MaxLargeUploadSize: 100 << 20,
+	})
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", accessTenant)
+		c.Locals("user_id", "user_1")
+		if role != "" {
+			c.Locals("user_role", role)
+		}
+		return c.Next()
+	})
+	handler.NewAssetHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	return app
+}
+
+type assetRoute struct {
+	name    string
+	method  string
+	path    string
+	body    func() (io.Reader, string)
+	allowed int // status a staff caller gets
+}
+
+func jsonBody(s string) func() (io.Reader, string) {
+	return func() (io.Reader, string) { return strings.NewReader(s), "application/json" }
+}
+
+func uploadBody() (io.Reader, string) {
+	buf := &bytes.Buffer{}
+	w := multipart.NewWriter(buf)
+	part, _ := w.CreateFormFile("file", "avatar.png")
+	_, _ = part.Write([]byte("\x89PNG\r\n\x1a\n picture"))
+	_ = w.WriteField("visibility", "private")
+	_ = w.WriteField("category", "documents")
+	_ = w.Close()
+	return buf, w.FormDataContentType()
+}
+
+const privateKey = "private/" + accessTenant + "/kyc/passport.pdf"
+
+// protectedRoutes lists every non-public /assets route with a valid request for it.
+func protectedRoutes() []assetRoute {
+	return []assetRoute{
+		{name: "private GET", method: http.MethodGet, path: "/api/v1/assets/private/" + accessTenant + "/kyc/passport.pdf", allowed: http.StatusOK},
+		{name: "presign download", method: http.MethodPost, path: "/api/v1/assets/private/presign-download", body: jsonBody(`{"object_key":"` + privateKey + `"}`), allowed: http.StatusOK},
+		{name: "upload", method: http.MethodPost, path: "/api/v1/assets/upload", body: uploadBody, allowed: http.StatusCreated},
+		{name: "presign upload", method: http.MethodPost, path: "/api/v1/assets/upload/presign", body: jsonBody(`{"file_name":"a.pdf","content_type":"application/pdf","file_size":1000,"visibility":"private","category":"documents"}`), allowed: http.StatusOK},
+		{name: "multipart initiate", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/initiate", body: jsonBody(`{"file_name":"a.mp4","content_type":"video/mp4","file_size":50000000,"visibility":"private","category":"lectures"}`), allowed: http.StatusOK},
+		{name: "multipart presign parts", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/presign-parts", body: jsonBody(`{"object_key":"` + privateKey + `","upload_id":"upload-1","part_numbers":[1]}`), allowed: http.StatusOK},
+		{name: "multipart complete", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/complete", body: jsonBody(`{"object_key":"` + privateKey + `","upload_id":"upload-1","parts":[{"part_number":1,"etag":"e"}]}`), allowed: http.StatusOK},
+		{name: "multipart abort", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/abort", body: jsonBody(`{"object_key":"` + privateKey + `","upload_id":"upload-1"}`), allowed: http.StatusOK},
+		{name: "delete", method: http.MethodDelete, path: "/api/v1/assets/" + privateKey, allowed: http.StatusOK},
+	}
+}
+
+func send(t *testing.T, app *fiber.App, r assetRoute) (int, string) {
+	t.Helper()
+	var body io.Reader
+	contentType := ""
+	if r.body != nil {
+		body, contentType = r.body()
+	}
+	req := httptest.NewRequest(r.method, r.path, body)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	got, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(got)
+}
+
+// C-09 AC1/AC4: PARENT, STUDENT and a caller with no role get a generic 403 on every protected
+// route, storage is never touched, and the body carries no file data, key or tenant.
+func TestProtectedAssetRoutes_RefuseNonStaff(t *testing.T) {
+	for _, role := range []string{"PARENT", "STUDENT", "", "UNKNOWN"} {
+		for _, r := range protectedRoutes() {
+			t.Run(role+"/"+r.name, func(t *testing.T) {
+				var calls atomic.Int32
+				status, body := send(t, appWithRole(countingStorage(&calls), role), r)
+				if status != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403 (body %s)", status, body)
+				}
+				if calls.Load() != 0 {
+					t.Errorf("storage was called %d times for a refused caller", calls.Load())
+				}
+				if !strings.Contains(body, `"Forbidden"`) {
+					t.Errorf("body = %s, want the generic Forbidden message", body)
+				}
+				for _, leak := range []string{"secret file bytes", "passport", accessTenant, "minio", "upload-1"} {
+					if strings.Contains(body, leak) {
+						t.Errorf("body leaks %q: %s", leak, body)
+					}
+				}
+			})
+		}
+	}
+}
+
+// C-09 AC2: staff behaviour is unchanged on every protected route.
+func TestProtectedAssetRoutes_AllowStaff(t *testing.T) {
+	for _, role := range []string{"SCHOOL_ADMIN", "TEACHER", "SUPER_ADMIN"} {
+		for _, r := range protectedRoutes() {
+			t.Run(role+"/"+r.name, func(t *testing.T) {
+				var calls atomic.Int32
+				status, body := send(t, appWithRole(countingStorage(&calls), role), r)
+				if status != r.allowed {
+					t.Fatalf("status = %d, want %d (body %s)", status, r.allowed, body)
+				}
+				if calls.Load() == 0 {
+					t.Error("staff request never reached storage")
+				}
+			})
+		}
+	}
+}
+
+// The public logo read stays open to anyone, including callers with no identity at all.
+func TestPublicAsset_StaysOpen(t *testing.T) {
+	for _, role := range []string{"", "PARENT", "STUDENT"} {
+		t.Run("role="+role, func(t *testing.T) {
+			app := appWithRole(&mockStorageClient{}, role)
+			if role == "" {
+				app = setupTestApp(&mockStorageClient{}, "")
 			}
-			statuses <- resp.StatusCode
-		}()
+			status, body := send(t, app, assetRoute{method: http.MethodGet, path: "/api/v1/assets/public/" + accessTenant + "/branding/logo.png"})
+			if status != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (body %s)", status, body)
+			}
+		})
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for public, _ := handler.SlotsInUse(h); public != n; public, _ = handler.SlotsInUse(h) {
-		if time.Now().After(deadline) {
-			t.Fatalf("slots held during the stat = %d, want %d", public, n)
+}
+
+// activeBytes is what an attacker stores: a page that runs script if a browser shows it.
+const activeBytes = "<html><script>alert(document.cookie)</script></html>"
+
+// storedAs serves every object with the given stored type, active bytes and storage ETag e.
+func storedAs(contentType string) *mockStorageClient {
+	return &mockStorageClient{
+		getObjectFunc: func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+			return io.NopCloser(strings.NewReader(activeBytes)), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: int64(len(activeBytes)), ContentType: contentType, ETag: "e"}, nil
+		},
+	}
+}
+
+// deliveryRequest is one way a stored file is asked for.
+type deliveryRequest struct {
+	name         string
+	method       string
+	path         string
+	header       map[string]string
+	wantStatus   int
+	cacheControl string
+	private      bool
+}
+
+const (
+	publicLogoPath  = "/api/v1/assets/public/" + accessTenant + "/branding/logo.png"
+	sharedRootPath  = "/api/v1/assets/public/school-logo.png"
+	privateFilePath = "/api/v1/assets/private/" + accessTenant + "/docs/report.pdf"
+	publicCaching   = "public, max-age=86400, stale-while-revalidate=3600"
+	privateCaching  = "private, no-store"
+)
+
+// deliveryRequests covers public, shared root and private delivery with GET and HEAD, a 304 where
+// the route revalidates and a 206 where it serves ranges.
+func deliveryRequests() []deliveryRequest {
+	revalidate := map[string]string{"If-None-Match": `"v2-e"`}
+	return []deliveryRequest{
+		{name: "public GET", method: http.MethodGet, path: publicLogoPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "public HEAD", method: http.MethodHead, path: publicLogoPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "public 304", method: http.MethodGet, path: publicLogoPath, header: revalidate, wantStatus: http.StatusNotModified, cacheControl: publicCaching},
+		{name: "shared root GET", method: http.MethodGet, path: sharedRootPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "shared root HEAD", method: http.MethodHead, path: sharedRootPath, wantStatus: http.StatusOK, cacheControl: publicCaching},
+		{name: "shared root 304", method: http.MethodGet, path: sharedRootPath, header: revalidate, wantStatus: http.StatusNotModified, cacheControl: publicCaching},
+		{name: "private GET", method: http.MethodGet, path: privateFilePath, wantStatus: http.StatusOK, cacheControl: privateCaching, private: true},
+		{name: "private HEAD", method: http.MethodHead, path: privateFilePath, wantStatus: http.StatusOK, cacheControl: privateCaching, private: true},
+		{name: "private 206", method: http.MethodGet, path: privateFilePath, header: map[string]string{"Range": "bytes=0-3"}, wantStatus: http.StatusPartialContent, cacheControl: privateCaching, private: true},
+	}
+}
+
+func deliver(t *testing.T, app *fiber.App, r deliveryRequest) *http.Response {
+	t.Helper()
+	req := httptest.NewRequest(r.method, r.path, nil)
+	for name, value := range r.header {
+		req.Header.Set(name, value)
+	}
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	return resp
+}
+
+// Only an exactly known picture type is shown in place; every other stored type, whatever the
+// bytes, is a download of unknown type, and SVG keeps its type only so an <img> can draw it. Every
+// answer that carries a file, and every 304, blocks sniffing and running anything.
+func TestAssetDelivery_ShowsOnlyKnownPicturesInPlace(t *testing.T) {
+	const download = "application/octet-stream"
+	tests := []struct {
+		stored          string
+		wantType        string
+		wantDisposition string
+	}{
+		{stored: "image/png", wantType: "image/png"},
+		{stored: "image/jpeg", wantType: "image/jpeg"},
+		{stored: "image/webp", wantType: "image/webp"},
+		{stored: "image/gif", wantType: "image/gif"},
+		{stored: "IMAGE/PNG; x=y", wantType: "image/png"},
+		{stored: "image/jpg", wantType: "image/jpeg"},
+		{stored: "image/pjpeg", wantType: "image/jpeg"},
+		{stored: "image/x-png", wantType: "image/png"},
+		{stored: "image/svg+xml", wantType: "image/svg+xml", wantDisposition: "attachment"},
+		{stored: "image/svg+xml; charset=utf-8", wantType: "image/svg+xml", wantDisposition: "attachment"},
+		{stored: "text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/html; charset=utf-8", wantType: download, wantDisposition: "attachment"},
+		{stored: "application/xhtml+xml", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/javascript", wantType: download, wantDisposition: "attachment"},
+		{stored: "text/css", wantType: download, wantDisposition: "attachment"},
+		{stored: "application/pdf", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/bmp", wantType: download, wantDisposition: "attachment"},
+		{stored: "", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png, text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png\ttext/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png text/html", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png\x00", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/pngé", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png;", wantType: "image/png"},
+		{stored: "image/png\t", wantType: download, wantDisposition: "attachment"},
+		{stored: "image/png; charset=utf-8, text/html", wantType: download, wantDisposition: "attachment"},
+	}
+	for _, tt := range tests {
+		for _, r := range deliveryRequests() {
+			t.Run(r.name+"/"+tt.stored, func(t *testing.T) {
+				resp := deliver(t, appWithRole(storedAs(tt.stored), "SCHOOL_ADMIN"), r)
+				if resp.StatusCode != r.wantStatus {
+					t.Fatalf("status = %d, want %d", resp.StatusCode, r.wantStatus)
+				}
+				want := map[string]string{
+					"Content-Type":            tt.wantType,
+					"Content-Disposition":     tt.wantDisposition,
+					"X-Content-Type-Options":  "nosniff",
+					"Content-Security-Policy": "default-src 'none'; sandbox",
+					"Cache-Control":           r.cacheControl,
+					"ETag":                    `"v2-e"`,
+				}
+				if r.private {
+					want["Cross-Origin-Resource-Policy"] = "same-origin"
+				}
+				for name, value := range want {
+					if got := resp.Header.Get(name); got != value {
+						t.Errorf("%s = %q, want %q", name, got, value)
+					}
+				}
+			})
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
-	for range n {
-		if status := <-statuses; status != http.StatusInternalServerError {
-			t.Errorf("status = %d, want 500", status)
+}
+
+// The validator changed with the delivery rules: a validator issued before them never matches, so
+// an answer cached with old headers is fetched again in full. The current one matches weakly.
+func TestPublicDelivery_RevalidatesOnlyCurrentValidators(t *testing.T) {
+	tests := []struct {
+		ifNoneMatch string
+		want        int
+	}{
+		{ifNoneMatch: "e", want: http.StatusOK},
+		{ifNoneMatch: `"e"`, want: http.StatusOK},
+		{ifNoneMatch: `"v2-other"`, want: http.StatusOK},
+		{ifNoneMatch: `"v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `W/"v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `"x", "v2-e"`, want: http.StatusNotModified},
+		{ifNoneMatch: `*`, want: http.StatusNotModified},
+	}
+	for _, tt := range tests {
+		t.Run(tt.ifNoneMatch, func(t *testing.T) {
+			r := deliveryRequest{method: http.MethodGet, path: publicLogoPath, header: map[string]string{"If-None-Match": tt.ifNoneMatch}}
+			resp := deliver(t, appWithRole(storedAs("text/html"), ""), r)
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if tt.want == http.StatusOK && string(body) != activeBytes {
+				t.Errorf("body = %q, want the stored file", body)
+			}
+		})
+	}
+}
+
+// failingReader gives some bytes of a file and then fails, as a storage connection cut mid-file.
+type failingReader struct{ sent bool }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if !r.sent {
+		r.sent = true
+		return copy(p, "<html>"), nil
+	}
+	return 0, errors.New("connection reset")
+}
+
+func failingStorage(err error, readFails bool) *mockStorageClient {
+	return &mockStorageClient{
+		getObjectFunc: func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+			if err != nil {
+				return nil, storage.ObjectInfo{}, err
+			}
+			var body io.Reader = strings.NewReader(activeBytes)
+			if readFails {
+				body = &failingReader{}
+			}
+			return io.NopCloser(body), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: int64(len(activeBytes)), ContentType: "image/png", ETag: "e"}, nil
+		},
+	}
+}
+
+// A failure of a delivery route carries nothing of a file, so a cache never keeps a refusal in place
+// of the file and a browser never treats it as one.
+func TestAssetDeliveryFailures_CarryNoFileHeaders(t *testing.T) {
+	tests := []struct {
+		name   string
+		app    *fiber.App
+		path   string
+		status int
+	}{
+		{name: "public not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), ""), path: publicLogoPath, status: http.StatusNotFound},
+		{name: "public invalid key", app: appWithRole(failingStorage(storage.ErrInvalidObjectKey, false), ""), path: publicLogoPath, status: http.StatusBadRequest},
+		{name: "public storage failure", app: appWithRole(failingStorage(errors.New("storage down"), false), ""), path: sharedRootPath, status: http.StatusInternalServerError},
+		{name: "private without tenant", app: newAssetSecurityApp(failingStorage(nil, false), "", "SCHOOL_ADMIN"), path: privateFilePath, status: http.StatusUnauthorized},
+		{name: "private refused role", app: appWithRole(failingStorage(nil, false), "PARENT"), path: privateFilePath, status: http.StatusForbidden},
+		{name: "private other tenant", app: appWithRole(failingStorage(nil, false), "TEACHER"), path: "/api/v1/assets/private/tenant_other/docs/report.pdf", status: http.StatusForbidden},
+		{name: "private not found", app: appWithRole(failingStorage(storage.ErrObjectNotFound, false), "TEACHER"), path: privateFilePath, status: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp := deliver(t, tt.app, deliveryRequest{method: http.MethodGet, path: tt.path, header: map[string]string{"Range": "bytes=0-3"}})
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.status)
+			}
+			want := map[string]string{
+				"X-Content-Type-Options":       "nosniff",
+				"Cache-Control":                "no-store",
+				"ETag":                         "",
+				"Content-Disposition":          "",
+				"Content-Security-Policy":      "",
+				"Content-Range":                "",
+				"Accept-Ranges":                "",
+				"Cross-Origin-Resource-Policy": "",
+			}
+			for name, value := range want {
+				if got := resp.Header.Get(name); got != value {
+					t.Errorf("%s = %q, want %q", name, got, value)
+				}
+			}
+			if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+				t.Errorf("Content-Type = %q, want the JSON error", got)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if strings.Contains(string(body), "<html>") {
+				t.Errorf("body %q carries file bytes", body)
+			}
+		})
+	}
+}
+
+// Staff callers in one tenant are strictly forbidden from accessing private assets of another tenant.
+func TestProtectedAssetRoutes_TenantIsolation(t *testing.T) {
+	otherTenantKey := "private/tenant_other/kyc/passport.pdf"
+	routes := []assetRoute{
+		{name: "private GET other tenant", method: http.MethodGet, path: "/api/v1/assets/" + otherTenantKey},
+		{name: "presign download other tenant", method: http.MethodPost, path: "/api/v1/assets/private/presign-download", body: jsonBody(`{"object_key":"` + otherTenantKey + `"}`)},
+		{name: "multipart presign parts other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/presign-parts", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1","part_numbers":[1]}`)},
+		{name: "multipart complete other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/complete", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1","parts":[{"part_number":1,"etag":"e"}]}`)},
+		{name: "multipart abort other tenant", method: http.MethodPost, path: "/api/v1/assets/upload/multipart/abort", body: jsonBody(`{"object_key":"` + otherTenantKey + `","upload_id":"upload-1"}`)},
+		{name: "delete other tenant", method: http.MethodDelete, path: "/api/v1/assets/" + otherTenantKey},
+	}
+	for _, role := range []string{"SCHOOL_ADMIN", "TEACHER"} {
+		for _, r := range routes {
+			t.Run(role+"/"+r.name, func(t *testing.T) {
+				app := appWithRole(&mockStorageClient{}, role)
+				status, body := send(t, app, r)
+				if status != http.StatusForbidden {
+					t.Fatalf("status = %d, want 403 (body %s)", status, body)
+				}
+				if !strings.Contains(body, "Forbidden") {
+					t.Errorf("body = %s, want Forbidden message", body)
+				}
+			})
 		}
 	}
-	slotsFree(t, h, f)
+}
+
+func TestIsStaffRole(t *testing.T) {
+	for role, want := range map[rbac.Role]bool{rbac.RoleSuperAdmin: true, rbac.RoleSchoolAdmin: true, rbac.RoleTeacher: true, rbac.RoleStudent: false, rbac.RoleParent: false, "": false, "teacher": false} {
+		if handler.IsStaffRole(role) != want {
+			t.Errorf("IsStaffRole(%q) = %v", role, !want)
+		}
+	}
+}
+
+func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
+	svc := service.NewAssetService(cli, service.AssetServiceConfig{
+		PublicBucket:       "skool-public",
+		PrivateBucket:      "skool-private",
+		PresignedTTL:       15 * time.Minute,
+		MaxSmallUploadSize: 10 << 20,
+		MaxLargeUploadSize: 100 << 20,
+	})
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		if tenantID != "" {
+			c.Locals(middleware.LocalTenantID, tenantID)
+		}
+		c.Locals(middleware.LocalUserID, "usr-sec30")
+		if role != "" {
+			c.Locals(middleware.LocalUserRole, role)
+		}
+		return c.Next()
+	})
+	handler.NewAssetHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	return app
+}
+
+// TestAssetSecurity_PrivateFileAccessAndHeaders re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
+// every file delivery; SVG opens as a download), and C-01 (cross-tenant private asset key isolation) against develop.
+func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
+	t.Run("PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
+		for _, role := range []string{"PARENT", "STUDENT"} {
+			for _, route := range protectedRoutes() {
+				t.Run(role+"/"+route.name, func(t *testing.T) {
+					var calls atomic.Int32
+					app := newAssetSecurityApp(countingStorage(&calls), accessTenant, role)
+					st, body := send(t, app, route)
+					if st != http.StatusForbidden {
+						t.Fatalf("status = %d, want 403 (%s)", st, body)
+					}
+					if calls.Load() != 0 {
+						t.Errorf("storage touched %d times by %s", calls.Load(), role)
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("SVG asset delivery is a sandboxed download with nosniff", func(t *testing.T) {
+		svgStorage := &mockStorageClient{
+			getObjectFunc: func(_ context.Context, bucket, key string, _, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+				const svg = `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`
+				return io.NopCloser(strings.NewReader(svg)),
+					storage.ObjectInfo{Key: key, Bucket: bucket, Size: int64(len(svg)), ContentType: "image/svg+xml"}, nil
+			},
+		}
+		for _, path := range []string{
+			"/api/v1/assets/public/" + accessTenant + "/branding/logo.svg",
+			"/api/v1/assets/private/" + accessTenant + "/docs/diagram.svg",
+		} {
+			app := newAssetSecurityApp(svgStorage, accessTenant, "SCHOOL_ADMIN")
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil), 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s status = %d, want 200", path, resp.StatusCode)
+			}
+			if got := resp.Header.Get("Content-Security-Policy"); got != "default-src 'none'; sandbox" {
+				t.Errorf("%s CSP = %q, want \"default-src 'none'; sandbox\"", path, got)
+			}
+			if got := resp.Header.Get("Content-Disposition"); got != "attachment" {
+				t.Errorf("%s Content-Disposition = %q, want attachment", path, got)
+			}
+			if got := resp.Header.Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("%s X-Content-Type-Options = %q, want nosniff", path, got)
+			}
+		}
+	})
+
+	t.Run("cross-tenant private asset key is rejected", func(t *testing.T) {
+		var calls atomic.Int32
+		app := newAssetSecurityApp(countingStorage(&calls), "tenant_other", "SCHOOL_ADMIN")
+		for _, r := range []assetRoute{
+			{name: "private GET other tenant", method: http.MethodGet, path: "/api/v1/assets/private/" + accessTenant + "/kyc/passport.pdf"},
+			{name: "presign download other tenant", method: http.MethodPost, path: "/api/v1/assets/private/presign-download", body: jsonBody(`{"object_key":"` + privateKey + `"}`)},
+			{name: "delete other tenant", method: http.MethodDelete, path: "/api/v1/assets/" + privateKey},
+		} {
+			st, _ := send(t, app, r)
+			if st != http.StatusForbidden && st != http.StatusNotFound {
+				t.Errorf("%s status = %d, want 403/404", r.name, st)
+			}
+			if calls.Load() != 0 {
+				t.Errorf("%s touched storage %d times", r.name, calls.Load())
+			}
+		}
+	})
 }
