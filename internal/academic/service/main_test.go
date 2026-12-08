@@ -1,4 +1,4 @@
-package academic_test
+package service_test
 
 import (
 	"testing"

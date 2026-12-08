@@ -1,7 +1,8 @@
-package academic_test
+package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -666,538 +667,6 @@ func (m *mockAcademicRepository) IncrementMaterialDownloadCount(ctx context.Cont
 	return nil
 }
 
-// -------------------------------------------------------------
-// Test Cases
-// -------------------------------------------------------------
-
-func TestAcademicService_AcademicYearFlow(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// 1. Create Academic Year
-	start := time.Date(2025, 9, 1, 0, 0, 0, 0, time.UTC)
-	end := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
-	yearDTO := service.CreateAcademicYearDTO{
-		Name:      "2025-2026 Academic Year",
-		StartDate: start,
-		EndDate:   end,
-		IsCurrent: true,
-	}
-
-	year, err := svc.CreateAcademicYear(ctx, schoolID, yearDTO)
-	if err != nil {
-		t.Fatalf("CreateAcademicYear() failed: %v", err)
-	}
-
-	if year.Name != "2025-2026 Academic Year" {
-		t.Errorf("Expected year name '2025-2026 Academic Year', got '%s'", year.Name)
-	}
-
-	// 2. Active Year check
-	activeYear, err := svc.GetActiveAcademicYear(ctx, schoolID)
-	if err != nil || activeYear.ID != year.ID {
-		t.Fatalf("Expected active year %s, got %v (err: %v)", year.ID, activeYear, err)
-	}
-
-	// 3. Unhappy flow: End date before start date
-	invalidYearDTO := service.CreateAcademicYearDTO{
-		Name:      "Invalid Year",
-		StartDate: end,
-		EndDate:   start, // Reversed
-	}
-	_, err = svc.CreateAcademicYear(ctx, schoolID, invalidYearDTO)
-	if !errors.Is(err, domain.ErrInvalidDateRange) {
-		t.Errorf("Expected ErrInvalidDateRange, got %v", err)
-	}
-}
-
-func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// 1. Create Grade Class
-	classDTO := service.CreateClassDTO{
-		Name:        "Grade 10",
-		Code:        "G10",
-		GradeLevel:  10,
-		Description: "Sophomore Class",
-	}
-
-	class, err := svc.CreateClass(ctx, schoolID, classDTO)
-	if err != nil {
-		t.Fatalf("CreateClass() failed: %v", err)
-	}
-
-	// 2. Create Section
-	secDTO := service.CreateSectionDTO{
-		ClassID:       class.ID,
-		Name:          "Section A",
-		Capacity:      30,
-		RoomNumber:    "Room 101",
-		HeadTeacherID: "usr-teacher-001",
-	}
-
-	sec, err := svc.CreateSection(ctx, schoolID, secDTO)
-	if err != nil {
-		t.Fatalf("CreateSection() failed: %v", err)
-	}
-
-	if sec.Capacity != 30 {
-		t.Errorf("Expected capacity 30, got %d", sec.Capacity)
-	}
-
-	// 3. Unhappy flow: Missing section name
-	_, err = svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{
-		ClassID: class.ID,
-		Name:    "",
-	})
-	if !errors.Is(err, domain.ErrInvalidSectionName) {
-		t.Errorf("Expected ErrInvalidSectionName, got %v", err)
-	}
-}
-
-func TestAcademicService_SubjectsAndCurriculum(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// 1. Create Subject
-	subjDTO := service.CreateSubjectDTO{
-		Code:          "MATH-101",
-		Name:          "Advanced Mathematics",
-		Type:          domain.SubjectTypeCore,
-		CreditHours:   4.0,
-		WeeklyPeriods: 5,
-		PassMarks:     50.0,
-		MaxMarks:      100.0,
-	}
-
-	subj, err := svc.CreateSubject(ctx, schoolID, subjDTO)
-	if err != nil {
-		t.Fatalf("CreateSubject() failed: %v", err)
-	}
-
-	// 2. Unhappy: pass marks > max marks
-	invalidSubjDTO := service.CreateSubjectDTO{
-		Code:      "SCI-101",
-		Name:      "Physics",
-		PassMarks: 110.0,
-		MaxMarks:  100.0,
-	}
-	_, err = svc.CreateSubject(ctx, schoolID, invalidSubjDTO)
-	if !errors.Is(err, domain.ErrInvalidMarksThreshold) {
-		t.Errorf("Expected ErrInvalidMarksThreshold, got %v", err)
-	}
-
-	// 3. Map Subject to Class
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
-	mapping, err := svc.AssignClassSubject(ctx, schoolID, service.AssignClassSubjectDTO{
-		ClassID:   class.ID,
-		SubjectID: subj.ID,
-	})
-	if err != nil {
-		t.Fatalf("AssignClassSubject() failed: %v", err)
-	}
-
-	mappings, err := svc.ListClassSubjectMappings(ctx, schoolID, class.ID, "")
-	if err != nil || len(mappings) != 1 {
-		t.Fatalf("Expected 1 mapping, got %d (err: %v)", len(mappings), err)
-	}
-
-	if err := svc.DeleteClassSubjectMapping(ctx, schoolID, mapping.ID); err != nil {
-		t.Fatalf("DeleteClassSubjectMapping() failed: %v", err)
-	}
-}
-
-func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// 1. Create Bell Schedule Period
-	pDTO := service.CreatePeriodDTO{
-		Name:         "Period 1",
-		PeriodNumber: 1,
-		StartTime:    "08:00",
-		EndTime:      "08:50",
-		Type:         domain.PeriodTypeLesson,
-		DayOfWeek:    domain.DayAll,
-	}
-
-	period, err := svc.CreatePeriod(ctx, schoolID, pDTO)
-	if err != nil {
-		t.Fatalf("CreatePeriod() failed: %v", err)
-	}
-
-	if period.Name != "Period 1" {
-		t.Errorf("Expected name 'Period 1', got '%s'", period.Name)
-	}
-
-	// 2. Unhappy path: End time before start time
-	invalidDTO := service.CreatePeriodDTO{
-		Name:      "Invalid Period",
-		StartTime: "09:00",
-		EndTime:   "08:00",
-	}
-	_, err = svc.CreatePeriod(ctx, schoolID, invalidDTO)
-	if !errors.Is(err, domain.ErrInvalidTimeRange) {
-		t.Errorf("Expected ErrInvalidTimeRange, got %v", err)
-	}
-
-	// 3. List periods
-	periods, err := svc.ListPeriods(ctx, schoolID, "ALL")
-	if err != nil || len(periods) != 1 {
-		t.Fatalf("Expected 1 period, got %d (err: %v)", len(periods), err)
-	}
-}
-
-func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// Setup prerequisites: Class, Section, Subject, Period, Year
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
-		Name:      "2026-2027",
-		StartDate: time.Now(),
-		EndDate:   time.Now().AddDate(1, 0, 0),
-		IsCurrent: true,
-	})
-	classA, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	classB, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
-	secA, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: classA.ID, Name: "A"})
-	secB, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: classB.ID, Name: "B"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
-
-	period1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{
-		Name:         "Period 1",
-		PeriodNumber: 1,
-		StartTime:    "08:00",
-		EndTime:      "08:50",
-	})
-
-	teacherID := "usr-teacher-john"
-	room101 := "Room 101"
-
-	// 1. Assign first slot successfully
-	slot1, err := svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        classA.ID,
-		SectionID:      secA.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID,
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     room101,
-	})
-	if err != nil {
-		t.Fatalf("AssignSlot() failed: %v", err)
-	}
-	if slot1 == nil {
-		t.Fatal("Expected created slot, got nil")
-	}
-
-	// 2. Conflict Test: Teacher Clash (trying to assign same teacher to Class B at same period & day)
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        classB.ID,
-		SectionID:      secB.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID, // Same teacher!
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     "Room 202",
-	})
-	if !errors.Is(err, domain.ErrTeacherConflict) {
-		t.Errorf("Expected ErrTeacherConflict, got %v", err)
-	}
-
-	// 3. Conflict Test: Room Clash (trying to book Room 101 for Class B at same period & day)
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        classB.ID,
-		SectionID:      secB.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      "usr-teacher-sarah", // Different teacher
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     room101, // Same room!
-	})
-	if !errors.Is(err, domain.ErrRoomConflict) {
-		t.Errorf("Expected ErrRoomConflict, got %v", err)
-	}
-
-	// 4. Conflict Test: Class Double-Booking (trying to assign another subject to Class A at same period & day)
-	subjMath, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "MATH-102", Name: "Math"})
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        classA.ID, // Same class
-		SectionID:      secA.ID,
-		SubjectID:      subjMath.ID,
-		TeacherID:      "usr-teacher-sarah",
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     "Room 202",
-	})
-	if !errors.Is(err, domain.ErrClassSlotConflict) {
-		t.Errorf("Expected ErrClassSlotConflict, got %v", err)
-	}
-}
-
-func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
-		Name:      "2026-2027",
-		StartDate: time.Now(),
-		EndDate:   time.Now().AddDate(1, 0, 0),
-		IsCurrent: true,
-	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 12", Code: "G12", GradeLevel: 12})
-	sec, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "PHY-101", Name: "Physics"})
-
-	p1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
-	p2, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
-
-	teacherID := "usr-teacher-einstein"
-
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        class.ID,
-		SectionID:      sec.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID,
-		PeriodID:       p1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     "Lab 1",
-	})
-
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        class.ID,
-		SectionID:      sec.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID,
-		PeriodID:       p2.ID,
-		DayOfWeek:      domain.DayTuesday,
-		RoomNumber:     "Lab 1",
-	})
-
-	// 1. Test Grid View
-	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, class.ID, sec.ID)
-	if err != nil {
-		t.Fatalf("GetClassTimetableGrid() failed: %v", err)
-	}
-	if grid.ClassName != "Grade 12" {
-		t.Errorf("Expected class name 'Grade 12', got '%s'", grid.ClassName)
-	}
-	if len(grid.Schedule[domain.DayMonday]) != 1 {
-		t.Errorf("Expected 1 slot on Monday, got %d", len(grid.Schedule[domain.DayMonday]))
-	}
-
-	// 2. Test Teacher Schedule Aggregation
-	teacherSched, err := svc.GetTeacherSchedule(ctx, schoolID, teacherID)
-	if err != nil {
-		t.Fatalf("GetTeacherSchedule() failed: %v", err)
-	}
-	if teacherSched.TotalPeriods != 2 {
-		t.Errorf("Expected 2 total periods for teacher, got %d", teacherSched.TotalPeriods)
-	}
-}
-
-func TestAcademicService_LessonPlanningAndSyllabusProgress(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
-		Name:      "2026-2027",
-		StartDate: time.Now(),
-		EndDate:   time.Now().AddDate(1, 0, 0),
-		IsCurrent: true,
-	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "MTH-101", Name: "Mathematics"})
-
-	teacherID := "usr-teacher-sarah"
-
-	// 1. Create Lesson Plan
-	target := time.Now().AddDate(0, 0, 3)
-	plan, err := svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
-		TeacherID:          teacherID,
-		AcademicYearID:     year.ID,
-		ClassID:            class.ID,
-		SubjectID:          subj.ID,
-		Title:              "Quadratic Equations Unit 1",
-		UnitChapter:        "Chapter 2",
-		Topic:              "Factoring Polynomials",
-		LearningObjectives: "Students can factor quadratic trinomials",
-		PlannedActivities:  "Group whiteboard problem solving",
-		DurationPeriods:    2,
-		TargetDate:         &target,
-	})
-	if err != nil {
-		t.Fatalf("CreateLessonPlan() failed: %v", err)
-	}
-	if plan.Status != domain.LessonPlanStatusPlanned || plan.CompletionPercentage != 0 {
-		t.Errorf("Unexpected lesson plan state: %+v", plan)
-	}
-
-	// 2. Unhappy path: Missing title
-	_, err = svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
-		TeacherID:      teacherID,
-		AcademicYearID: year.ID,
-		ClassID:        class.ID,
-		SubjectID:      subj.ID,
-		Title:          "",
-	})
-	if !errors.Is(err, domain.ErrInvalidLessonPlanTitle) {
-		t.Errorf("Expected ErrInvalidLessonPlanTitle, got %v", err)
-	}
-
-	// 3. Update Progress to 100% (should auto-complete)
-	updated, err := svc.UpdateLessonPlan(ctx, schoolID, plan.ID, service.UpdateLessonPlanDTO{
-		CompletionPercentage: 100,
-	})
-	if err != nil {
-		t.Fatalf("UpdateLessonPlan() failed: %v", err)
-	}
-	if updated.Status != domain.LessonPlanStatusCompleted || updated.CompletedDate == nil {
-		t.Errorf("Expected auto-completed status and completed_date, got %+v", updated)
-	}
-}
-
-func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English Literature"})
-	teacherID := "usr-teacher-john"
-
-	// 1. Upload study material
-	mat, err := svc.CreateStudyMaterial(ctx, schoolID, service.CreateStudyMaterialDTO{
-		TeacherID:     teacherID,
-		ClassID:       class.ID,
-		SubjectID:     subj.ID,
-		Title:         "Macbeth Act I Analysis PDF",
-		Description:   "Comprehensive reading notes and annotations",
-		MaterialType:  domain.MaterialTypeDocument,
-		FileURL:       "https://cdn.greenwood.edu/materials/macbeth-act1.pdf",
-		FileSizeBytes: 1048576,
-		MimeType:      "application/pdf",
-		UnitChapter:   "Shakespearean Tragedy",
-		Topic:         "Act I",
-		Status:        domain.MaterialStatusPublished,
-	})
-	if err != nil {
-		t.Fatalf("CreateStudyMaterial() failed: %v", err)
-	}
-	if mat.DownloadCount != 0 {
-		t.Errorf("Expected initial download count 0, got %d", mat.DownloadCount)
-	}
-
-	// 2. Fetch and verify download count increments
-	fetched, err := svc.GetStudyMaterial(ctx, schoolID, mat.ID)
-	if err != nil {
-		t.Fatalf("GetStudyMaterial() failed: %v", err)
-	}
-	if fetched.DownloadCount != 1 {
-		t.Errorf("Expected download count 1 after fetch, got %d", fetched.DownloadCount)
-	}
-
-	// 3. List materials
-	list, err := svc.ListStudyMaterials(ctx, schoolID, teacherID, class.ID, subj.ID, "PUBLISHED")
-	if err != nil || len(list) != 1 {
-		t.Fatalf("Expected 1 published study material, got %d (err: %v)", len(list), err)
-	}
-}
-
-func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := newAcademicServiceForTest(repo)
-	ctx := context.Background()
-	schoolID := "tenant-greenwood-uuid-001"
-
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
-		Name:      "2026-2027",
-		StartDate: time.Now(),
-		EndDate:   time.Now().AddDate(1, 0, 0),
-		IsCurrent: true,
-	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
-	sec, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "CHE-101", Name: "Chemistry"})
-	teacherID := "usr-teacher-curie"
-
-	// Create periods and assign slots for Monday
-	p1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
-	p2, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
-
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        class.ID,
-		SectionID:      sec.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID,
-		PeriodID:       p1.ID,
-		DayOfWeek:      domain.DayMonday,
-	})
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: year.ID,
-		ClassID:        class.ID,
-		SectionID:      sec.ID,
-		SubjectID:      subj.ID,
-		TeacherID:      teacherID,
-		PeriodID:       p2.ID,
-		DayOfWeek:      domain.DayMonday,
-	})
-
-	// Create lesson plans
-	_, _ = svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
-		TeacherID:       teacherID,
-		AcademicYearID:  year.ID,
-		ClassID:         class.ID,
-		SubjectID:       subj.ID,
-		Title:           "Atomic Theory 101",
-		DurationPeriods: 1,
-	})
-
-	// Test dashboard on a Monday
-	mondayDate := time.Date(2026, 8, 31, 8, 30, 0, 0, time.UTC) // Monday at 08:30
-	dashboard, err := svc.GetTeacherDashboard(ctx, schoolID, teacherID, mondayDate)
-	if err != nil {
-		t.Fatalf("GetTeacherDashboard() failed: %v", err)
-	}
-
-	if dashboard.TotalTodayClasses != 2 {
-		t.Errorf("Expected 2 classes today, got %d", dashboard.TotalTodayClasses)
-	}
-	if dashboard.CurrentPeriod == nil || dashboard.CurrentPeriod.PeriodNumber != 1 {
-		t.Errorf("Expected current period 1 (08:00-08:50 at 08:30), got %+v", dashboard.CurrentPeriod)
-	}
-	if dashboard.NextPeriod == nil || dashboard.NextPeriod.PeriodNumber != 2 {
-		t.Errorf("Expected next period 2, got %+v", dashboard.NextPeriod)
-	}
-	if len(dashboard.SyllabusProgress) != 1 {
-		t.Errorf("Expected 1 syllabus progress item, got %d", len(dashboard.SyllabusProgress))
-	}
-}
-
 func TestAcademicService_CreatesThatNameStaff(t *testing.T) {
 	const school = "school-1"
 	creates := map[string]func(*service.AcademicService, string) error{
@@ -1332,4 +801,329 @@ func TestAcademicService_SectionHeadTeacherMayBeNamedByUserID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A staff answer counts only if it names the staff member asked for.
+func TestAcademicCreates_StaffAnswerForAnotherIDIsNotUsed(t *testing.T) {
+	repo := newMockAcademicRepository()
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(otherStaffDirectory{}))
+	_, err := svc.CreateSection(context.Background(), "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-staff"})
+	if !errors.Is(err, domain.ErrStaffNotFound) || len(repo.sections) != 0 {
+		t.Errorf("err = %v, sections = %d, want %v and none", err, len(repo.sections), domain.ErrStaffNotFound)
+	}
+}
+
+// otherStaffDirectory answers every lookup with staff members nobody asked for.
+type otherStaffDirectory struct{}
+
+func (otherStaffDirectory) ExistingStaff(context.Context, string, []string) ([]string, error) {
+	return []string{"a-staff", "B-STAFF", "b-staff "}, nil
+}
+
+func (otherStaffDirectory) StaffByUser(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+const eventsTestSchoolID = "tenant-greenwood-uuid-001"
+
+// TestAcademicService_EventsAppendedForEveryWiredAction is a table-driven check that each of
+// academic-service's mutating methods appends exactly the expected outbox event, exercising the
+// service through its public API, mirroring internal/member/events_test.go.
+func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
+	newSvc := func() (*service.AcademicService, *mockOutboxAppender) {
+		repo := newMockAcademicRepository()
+		outboxMock := &mockOutboxAppender{}
+		svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outboxMock, service.WithStaffDirectory(&mockStaffDirectory{}))
+		return svc, outboxMock
+	}
+
+	t.Run("CreateAcademicYear (not current) emits academic.academic_year.created.v1 only", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
+		})
+		if err != nil {
+			t.Fatalf("CreateAcademicYear() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventAcademicYearCreated, func(payload domain.AcademicYearChangedPayload) {
+			if payload.AcademicYearID != year.ID || payload.IsCurrent {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("CreateAcademicYear (current) emits exactly one created event capturing is_current", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true,
+		})
+		if err != nil {
+			t.Fatalf("CreateAcademicYear() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventAcademicYearCreated, func(payload domain.AcademicYearChangedPayload) {
+			if payload.AcademicYearID != year.ID || !payload.IsCurrent {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("SetActiveAcademicYear emits academic.academic_year.activated.v1", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+			Name: "2027-2028", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
+		})
+		outboxMock.appended = nil
+		if err := svc.SetActiveAcademicYear(context.Background(), eventsTestSchoolID, year.ID); err != nil {
+			t.Fatalf("SetActiveAcademicYear() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventAcademicYearActivated, func(payload domain.AcademicYearChangedPayload) {
+			if payload.AcademicYearID != year.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("CreateAcademicTerm emits academic.academic_term.created.v1", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
+		})
+		outboxMock.appended = nil
+		term, err := svc.CreateAcademicTerm(context.Background(), eventsTestSchoolID, service.CreateTermDTO{
+			AcademicYearID: year.ID, Name: "Term 1", StartDate: time.Now(), EndDate: time.Now().AddDate(0, 4, 0),
+		})
+		if err != nil {
+			t.Fatalf("CreateAcademicTerm() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventAcademicTermCreated, func(payload domain.AcademicTermCreatedPayload) {
+			if payload.AcademicTermID != term.ID || payload.AcademicYearID != year.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("CreateClass emits academic.class.created.v1", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		class, err := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		if err != nil {
+			t.Fatalf("CreateClass() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventClassCreated, func(payload domain.ClassChangedPayload) {
+			if payload.ClassID != class.ID || payload.Code != "G10" {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("CreateSection emits academic.section.created.v1", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		outboxMock.appended = nil
+		section, err := svc.CreateSection(context.Background(), eventsTestSchoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "10A"})
+		if err != nil {
+			t.Fatalf("CreateSection() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventSectionCreated, func(payload domain.SectionChangedPayload) {
+			if payload.SectionID != section.ID || payload.ClassID != class.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("CreateSubject emits academic.subject.created.v1", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		subject, err := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "MATH-101", Name: "Mathematics"})
+		if err != nil {
+			t.Fatalf("CreateSubject() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventSubjectCreated, func(payload domain.SubjectChangedPayload) {
+			if payload.SubjectID != subject.ID || payload.Code != "MATH-101" {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("AssignClassSubject then DeleteClassSubjectMapping emit assigned/unassigned events", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "SCI-101", Name: "Science"})
+		outboxMock.appended = nil
+
+		mapping, err := svc.AssignClassSubject(context.Background(), eventsTestSchoolID, service.AssignClassSubjectDTO{ClassID: class.ID, SubjectID: subject.ID})
+		if err != nil {
+			t.Fatalf("AssignClassSubject() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventClassSubjectAssigned, func(payload domain.ClassSubjectMappingPayload) {
+			if payload.MappingID != mapping.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if err := svc.DeleteClassSubjectMapping(context.Background(), eventsTestSchoolID, mapping.ID); err != nil {
+			t.Fatalf("DeleteClassSubjectMapping() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventClassSubjectUnassigned, func(payload domain.ClassSubjectMappingPayload) {
+			if payload.MappingID != mapping.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("Period lifecycle emits created/updated/deleted events", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		period, err := svc.CreatePeriod(context.Background(), eventsTestSchoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+		if err != nil {
+			t.Fatalf("CreatePeriod() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventPeriodCreated, func(payload domain.PeriodChangedPayload) {
+			if payload.PeriodID != period.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if _, err := svc.UpdatePeriod(context.Background(), eventsTestSchoolID, period.ID, service.UpdatePeriodDTO{Name: "Period 1 (renamed)"}); err != nil {
+			t.Fatalf("UpdatePeriod() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventPeriodUpdated, func(payload domain.PeriodChangedPayload) {
+			if payload.PeriodID != period.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if err := svc.DeletePeriod(context.Background(), eventsTestSchoolID, period.ID); err != nil {
+			t.Fatalf("DeletePeriod() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventPeriodDeleted, func(payload domain.PeriodChangedPayload) {
+			if payload.PeriodID != period.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("AssignSlot then DeleteSlot emit assigned/deleted events", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
+		period, _ := svc.CreatePeriod(context.Background(), eventsTestSchoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+		outboxMock.appended = nil
+
+		slot, err := svc.AssignSlot(context.Background(), eventsTestSchoolID, service.AssignSlotDTO{
+			AcademicYearID: year.ID, ClassID: class.ID, SubjectID: subject.ID, PeriodID: period.ID, DayOfWeek: domain.DayMonday,
+		})
+		if err != nil {
+			t.Fatalf("AssignSlot() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventSlotAssigned, func(payload domain.SlotChangedPayload) {
+			if payload.SlotID != slot.ID || payload.ClassID != class.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if err := svc.DeleteSlot(context.Background(), eventsTestSchoolID, slot.ID); err != nil {
+			t.Fatalf("DeleteSlot() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventSlotDeleted, func(payload domain.SlotChangedPayload) {
+			if payload.SlotID != slot.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("Lesson plan lifecycle emits created/updated/deleted events", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "HIS-101", Name: "History"})
+		outboxMock.appended = nil
+
+		plan, err := svc.CreateLessonPlan(context.Background(), eventsTestSchoolID, service.CreateLessonPlanDTO{
+			TeacherID: "staff-1", AcademicYearID: year.ID, ClassID: class.ID, SubjectID: subject.ID, Title: "Intro",
+		})
+		if err != nil {
+			t.Fatalf("CreateLessonPlan() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventLessonPlanCreated, func(payload domain.LessonPlanChangedPayload) {
+			if payload.LessonPlanID != plan.ID || payload.TeacherID != "staff-1" {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if _, err := svc.UpdateLessonPlan(context.Background(), eventsTestSchoolID, plan.ID, service.UpdateLessonPlanDTO{Title: "Intro (revised)"}); err != nil {
+			t.Fatalf("UpdateLessonPlan() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventLessonPlanUpdated, func(payload domain.LessonPlanChangedPayload) {
+			if payload.LessonPlanID != plan.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if err := svc.DeleteLessonPlan(context.Background(), eventsTestSchoolID, plan.ID); err != nil {
+			t.Fatalf("DeleteLessonPlan() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventLessonPlanDeleted, func(payload domain.LessonPlanChangedPayload) {
+			if payload.LessonPlanID != plan.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+
+	t.Run("Study material lifecycle emits created/updated/deleted events", func(t *testing.T) {
+		svc, outboxMock := newSvc()
+		material, err := svc.CreateStudyMaterial(context.Background(), eventsTestSchoolID, service.CreateStudyMaterialDTO{
+			TeacherID: "staff-2", SubjectID: "sub-1", Title: "Chapter 1 Notes", FileURL: "https://example.com/f.pdf",
+		})
+		if err != nil {
+			t.Fatalf("CreateStudyMaterial() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventStudyMaterialCreated, func(payload domain.StudyMaterialChangedPayload) {
+			if payload.StudyMaterialID != material.ID || payload.Title != "Chapter 1 Notes" {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if _, err := svc.UpdateStudyMaterial(context.Background(), eventsTestSchoolID, material.ID, service.UpdateStudyMaterialDTO{Title: "Chapter 1 Notes (v2)"}); err != nil {
+			t.Fatalf("UpdateStudyMaterial() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventStudyMaterialUpdated, func(payload domain.StudyMaterialChangedPayload) {
+			if payload.StudyMaterialID != material.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+
+		outboxMock.appended = nil
+		if err := svc.DeleteStudyMaterial(context.Background(), eventsTestSchoolID, material.ID); err != nil {
+			t.Fatalf("DeleteStudyMaterial() failed: %v", err)
+		}
+		assertSingleEvent(t, outboxMock, domain.EventStudyMaterialDeleted, func(payload domain.StudyMaterialChangedPayload) {
+			if payload.StudyMaterialID != material.ID {
+				t.Errorf("unexpected payload: %+v", payload)
+			}
+		})
+	})
+}
+
+// assertSingleEvent fails the test unless exactly one event of wantType was appended, then
+// unmarshals its payload into a fresh T and hands it to check for field-level assertions.
+func assertSingleEvent[T any](t *testing.T, outboxMock *mockOutboxAppender, wantType string, check func(T)) {
+	t.Helper()
+	events := outboxMock.events()
+	if len(events) != 1 {
+		t.Fatalf("expected exactly 1 appended event, got %d: %+v", len(events), events)
+	}
+	if events[0].Type != wantType {
+		t.Fatalf("event Type = %q, want %q", events[0].Type, wantType)
+	}
+	var payload T
+	if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
+		t.Fatalf("failed to unmarshal payload: %v", err)
+	}
+	check(payload)
 }

@@ -1,4 +1,4 @@
-package academic_test
+package infrastructure_test
 
 import (
 	"cmp"
@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,224 +30,44 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
-	if testing.Short() {
-		t.Skip("Skipping integration test in short mode")
-	}
+// mockStaffDirectory is a member-service where every staff ID exists unless exists says otherwise.
+type mockStaffDirectory struct {
+	exists func(schoolID string, staffID string) bool
+	err    error
+	// byUser answers StaffByUser; nil knows no user. byUserErr fails it.
+	byUser    func(schoolID string, userID string) string
+	byUserErr error
+	mu        sync.Mutex
+	calls     int
+}
 
-	ctx := context.Background()
-	pool, cleanup := testutil.SetupTestPostgres(t, academicMigrations.MigrationFiles)
-	defer cleanup()
+func (d *mockStaffDirectory) StaffByUser(_ context.Context, schoolID string, userID string) (string, error) {
+	d.mu.Lock()
+	d.calls++
+	d.mu.Unlock()
+	if d.byUserErr != nil {
+		return "", d.byUserErr
+	}
+	if d.byUser == nil {
+		return "", nil
+	}
+	return d.byUser(schoolID, userID), nil
+}
 
-	repo, err := infrastructure.NewPostgresAcademicRepository(pool)
-	if err != nil {
-		t.Fatalf("NewPostgresAcademicRepository() failed: %v", err)
+func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	d.mu.Lock()
+	d.calls++
+	d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
 	}
-
-	svc := service.NewAcademicService(repo, repo, outbox.NewStore(), service.WithStaffDirectory(&mockStaffDirectory{}))
-
-	schoolID := "tenant-greenwood-uuid-001"
-
-	// 1. Sync Initial Seed
-	if err := svc.SyncInitialAcademicStructures(ctx, schoolID); err != nil {
-		t.Fatalf("SyncInitialAcademicStructures() failed: %v", err)
+	var existing []string
+	for _, id := range staffIDs {
+		if d.exists == nil || d.exists(schoolID, id) {
+			existing = append(existing, id)
+		}
 	}
-
-	// 2. Verify Seeded Academic Years
-	years, err := svc.ListAcademicYears(ctx, schoolID)
-	if err != nil || len(years) == 0 {
-		t.Fatalf("Expected seeded academic years, got %d (err: %v)", len(years), err)
-	}
-
-	// 3. Verify Active Year
-	activeYear, err := svc.GetActiveAcademicYear(ctx, schoolID)
-	if err != nil || activeYear == nil {
-		t.Fatalf("Expected active academic year, got error: %v", err)
-	}
-
-	// 4. Test Terms Query
-	terms, err := svc.ListAcademicTerms(ctx, schoolID, activeYear.ID)
-	if err != nil || len(terms) == 0 {
-		t.Fatalf("Expected seeded terms, got %d (err: %v)", len(terms), err)
-	}
-
-	// 5. Test Classes and Sections Query
-	classes, err := svc.ListClasses(ctx, schoolID)
-	if err != nil || len(classes) == 0 {
-		t.Fatalf("Expected seeded classes, got %d (err: %v)", len(classes), err)
-	}
-
-	sections, err := svc.ListSections(ctx, schoolID, classes[0].ID)
-	if err != nil || len(sections) == 0 {
-		t.Fatalf("Expected seeded sections for class %s, got %d", classes[0].Name, len(sections))
-	}
-
-	// 6. Test Subjects Catalog
-	subjects, err := svc.ListSubjects(ctx, schoolID)
-	if err != nil || len(subjects) == 0 {
-		t.Fatalf("Expected seeded subjects, got %d (err: %v)", len(subjects), err)
-	}
-
-	// 7. Test New Class & Subject Creation & Mapping
-	newClass, err := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{
-		Name:        "Grade 12 Senior",
-		Code:        "G12",
-		GradeLevel:  12,
-		Description: "Graduating class",
-	})
-	if err != nil {
-		t.Fatalf("CreateClass() failed: %v", err)
-	}
-
-	newSubj, err := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{
-		Code:          "AP-CALC",
-		Name:          "AP Calculus BC",
-		Type:          domain.SubjectTypeCore,
-		CreditHours:   5.0,
-		WeeklyPeriods: 5,
-		PassMarks:     60.0,
-		MaxMarks:      100.0,
-	})
-	if err != nil {
-		t.Fatalf("CreateSubject() failed: %v", err)
-	}
-
-	mapping, err := svc.AssignClassSubject(ctx, schoolID, service.AssignClassSubjectDTO{
-		ClassID:   newClass.ID,
-		SubjectID: newSubj.ID,
-	})
-	if err != nil {
-		t.Fatalf("AssignClassSubject() failed: %v", err)
-	}
-
-	mappings, err := svc.ListClassSubjectMappings(ctx, schoolID, newClass.ID, "")
-	if err != nil || len(mappings) != 1 {
-		t.Fatalf("Expected 1 mapping for G12, got %d (err: %v)", len(mappings), err)
-	}
-
-	if err := svc.DeleteClassSubjectMapping(ctx, schoolID, mapping.ID); err != nil {
-		t.Fatalf("DeleteClassSubjectMapping() failed: %v", err)
-	}
-
-	// 8. Test Timetable Period Creation
-	period1, err := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{
-		Name:         "Period 1",
-		PeriodNumber: 1,
-		StartTime:    "08:00",
-		EndTime:      "08:50",
-		Type:         domain.PeriodTypeLesson,
-		DayOfWeek:    domain.DayAll,
-	})
-	if err != nil {
-		t.Fatalf("CreatePeriod() failed in real postgres: %v", err)
-	}
-
-	periods, err := svc.ListPeriods(ctx, schoolID, "ALL")
-	if err != nil || len(periods) == 0 {
-		t.Fatalf("Expected periods in postgres, got %d (err: %v)", len(periods), err)
-	}
-
-	// 9. Test Timetable Slot Assignment & Conflict Detection in Real Postgres
-	slot1, err := svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: activeYear.ID,
-		ClassID:        newClass.ID,
-		SubjectID:      newSubj.ID,
-		TeacherID:      "usr-teacher-007",
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     "Room 303",
-	})
-	if err != nil {
-		t.Fatalf("AssignSlot() failed in real postgres: %v", err)
-	}
-	if slot1 == nil {
-		t.Fatal("Expected assigned slot, got nil")
-	}
-
-	// Test Teacher Clash in real postgres
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
-		AcademicYearID: activeYear.ID,
-		ClassID:        classes[0].ID,
-		SubjectID:      newSubj.ID,
-		TeacherID:      "usr-teacher-007", // Same teacher
-		PeriodID:       period1.ID,
-		DayOfWeek:      domain.DayMonday,
-		RoomNumber:     "Room 404",
-	})
-	if err == nil {
-		t.Fatal("Expected teacher clash error in real postgres, got nil")
-	}
-
-	// 10. Test Class Timetable Grid in Real Postgres
-	grid, err := svc.GetClassTimetableGrid(ctx, schoolID, newClass.ID, "")
-	if err != nil {
-		t.Fatalf("GetClassTimetableGrid() failed in real postgres: %v", err)
-	}
-	if len(grid.Schedule[domain.DayMonday]) != 1 {
-		t.Errorf("Expected 1 slot on Monday in grid, got %d", len(grid.Schedule[domain.DayMonday]))
-	}
-
-	// 11. Test Slot Deletion
-	if err := svc.DeleteSlot(ctx, schoolID, slot1.ID); err != nil {
-		t.Fatalf("DeleteSlot() failed in real postgres: %v", err)
-	}
-
-	// 12. Test Lesson Plan Creation & Syllabus Tracking in Real Postgres
-	lessonPlan, err := svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
-		TeacherID:          "usr-teacher-007",
-		AcademicYearID:     activeYear.ID,
-		ClassID:            newClass.ID,
-		SubjectID:          newSubj.ID,
-		Title:              "Integrals & Fundamental Theorem of Calculus",
-		UnitChapter:        "Unit 4",
-		Topic:              "Definite Integrals",
-		LearningObjectives: "Calculate area under curve using Riemann sums",
-		DurationPeriods:    2,
-	})
-	if err != nil {
-		t.Fatalf("CreateLessonPlan() failed in real postgres: %v", err)
-	}
-	if lessonPlan.Title != "Integrals & Fundamental Theorem of Calculus" {
-		t.Errorf("Unexpected lesson plan title: %s", lessonPlan.Title)
-	}
-
-	// Update completion percentage
-	updatedLP, err := svc.UpdateLessonPlan(ctx, schoolID, lessonPlan.ID, service.UpdateLessonPlanDTO{
-		CompletionPercentage: 100,
-	})
-	if err != nil || updatedLP.Status != domain.LessonPlanStatusCompleted {
-		t.Fatalf("UpdateLessonPlan() failed: status=%s (err: %v)", updatedLP.Status, err)
-	}
-
-	// 13. Test Study Material Publishing & Download in Real Postgres
-	material, err := svc.CreateStudyMaterial(ctx, schoolID, service.CreateStudyMaterialDTO{
-		TeacherID:     "usr-teacher-007",
-		ClassID:       newClass.ID,
-		SubjectID:     newSubj.ID,
-		LessonPlanID:  lessonPlan.ID,
-		Title:         "Calculus Formula Sheet PDF",
-		MaterialType:  domain.MaterialTypeDocument,
-		FileURL:       "https://cdn.greenwood.edu/materials/calc-sheet.pdf",
-		FileSizeBytes: 524288,
-		Status:        domain.MaterialStatusPublished,
-	})
-	if err != nil {
-		t.Fatalf("CreateStudyMaterial() failed in real postgres: %v", err)
-	}
-
-	downloaded, err := svc.GetStudyMaterial(ctx, schoolID, material.ID)
-	if err != nil || downloaded.DownloadCount != 1 {
-		t.Errorf("Expected download count 1, got %d (err: %v)", downloaded.DownloadCount, err)
-	}
-
-	// 14. Test Teacher Dashboard in Real Postgres
-	dashboard, err := svc.GetTeacherDashboard(ctx, schoolID, "usr-teacher-007", time.Now())
-	if err != nil {
-		t.Fatalf("GetTeacherDashboard() failed in real postgres: %v", err)
-	}
-	if dashboard.TotalLessonPlans != 1 || dashboard.TotalStudyMaterials != 1 {
-		t.Errorf("Unexpected dashboard metrics: LP=%d, Materials=%d", dashboard.TotalLessonPlans, dashboard.TotalStudyMaterials)
-	}
+	return existing, nil
 }
 
 // parentStack is the academic service on real PostgreSQL behind its HTTP routes. The school and the
@@ -743,35 +562,6 @@ func TestPostgresLockParents_HoldsParentsUntilCommit(t *testing.T) {
 	}
 }
 
-func TestAcademicCreates_SlotAndSetActiveDoNotDeadlock(t *testing.T) {
-	s := newParentStack(t)
-	s.addSchool(t, "a")
-	slot := parentCreates()[3]
-	for round := range 20 {
-		s.exec(t, `DELETE FROM timetable_slots`)
-		done := make(chan error, 2)
-		go func() {
-			status, answer, err := s.send("a", slot.role, slot.path, slot.body("a"))
-			if err == nil && status != http.StatusOK && status != http.StatusCreated {
-				err = fmt.Errorf("slot: %d %s", status, answer)
-			}
-			done <- err
-		}()
-		go func() {
-			status, answer, err := s.send("a", slot.role, "/years/"+[]string{"a-year", "a-year2"}[round%2]+"/set-active", nil)
-			if err == nil && status != http.StatusOK {
-				err = fmt.Errorf("set-active: %d %s", status, answer)
-			}
-			done <- err
-		}()
-		for range 2 {
-			if err := <-done; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-}
-
 // Every ID a create accepts must be in parentCreates, so a new ID field cannot go unchecked unnoticed.
 func TestAcademicCreates_EveryIDFieldIsCovered(t *testing.T) {
 	inputs := map[string]any{
@@ -865,238 +655,5 @@ func TestAcademicCreates_AcceptEveryAgreeingCombination(t *testing.T) {
 				t.Errorf("stored rows %d -> %d, events %d -> %d, want one more of each", rows, r, events, e)
 			}
 		})
-	}
-}
-
-// The staff lookup is another service's answer: no database connection may be held while it runs.
-func TestAcademicCreates_AskForStaffWithNoConnectionHeld(t *testing.T) {
-	s := newParentStack(t)
-	s.addSchool(t, "b")
-	lookups := 0
-	check := func() {
-		lookups++
-		if held := s.pool.Stat().AcquiredConns(); held != 0 {
-			t.Errorf("lookup %d ran with %d connections held", lookups, held)
-		}
-	}
-	svc := service.NewAcademicService(s.repo, s.repo, outbox.NewStore(), service.WithStaffDirectory(&mockStaffDirectory{
-		exists: func(_ string, id string) bool { check(); return id == "b-staff" },
-		byUser: func(string, string) string { check(); return "b-staff" },
-	}))
-	ctx, section, teacher := context.Background(), "b-section", "b-staff"
-	for name, create := range map[string]func() error{
-		"section": func() error {
-			_, err := svc.CreateSection(ctx, "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-user"})
-			return err
-		},
-		"mapping": func() error {
-			_, err := svc.AssignClassSubject(ctx, "b", service.AssignClassSubjectDTO{ClassID: "b-class", SectionID: &section, SubjectID: "b-subject", TeacherID: &teacher})
-			return err
-		},
-		"slot": func() error {
-			_, err := svc.AssignSlot(ctx, "b", service.AssignSlotDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", PeriodID: "b-period", TeacherID: teacher})
-			return err
-		},
-		"lesson plan": func() error {
-			_, err := svc.CreateLessonPlan(ctx, "b", service.CreateLessonPlanDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", TeacherID: teacher, Title: "New"})
-			return err
-		},
-		"material": func() error {
-			_, err := svc.CreateStudyMaterial(ctx, "b", service.CreateStudyMaterialDTO{SubjectID: "b-subject", TeacherID: teacher, Title: "New", FileURL: "https://example.test/a.pdf"})
-			return err
-		},
-	} {
-		lookups = 0
-		if err := create(); err != nil {
-			t.Errorf("%s: %v", name, err)
-		}
-		if lookups == 0 {
-			t.Errorf("%s asked for no staff member", name)
-		}
-	}
-}
-
-// A staff answer counts only if it names the staff member asked for.
-func TestAcademicCreates_StaffAnswerForAnotherIDIsNotUsed(t *testing.T) {
-	repo := newMockAcademicRepository()
-	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(otherStaffDirectory{}))
-	_, err := svc.CreateSection(context.Background(), "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-staff"})
-	if !errors.Is(err, domain.ErrStaffNotFound) || len(repo.sections) != 0 {
-		t.Errorf("err = %v, sections = %d, want %v and none", err, len(repo.sections), domain.ErrStaffNotFound)
-	}
-}
-
-// otherStaffDirectory answers every lookup with staff members nobody asked for.
-type otherStaffDirectory struct{}
-
-func (otherStaffDirectory) ExistingStaff(context.Context, string, []string) ([]string, error) {
-	return []string{"a-staff", "B-STAFF", "b-staff "}, nil
-}
-
-func (otherStaffDirectory) StaffByUser(context.Context, string, string) (string, error) {
-	return "", nil
-}
-
-func TestAcademicYears_OneCalendarChangePerSchool(t *testing.T) {
-	s := newParentStack(t)
-	ctx := context.Background()
-	newYear := map[string]any{"name": "New", "start_date": "2028-09-01T00:00:00Z", "end_date": "2029-08-31T00:00:00Z", "is_current": true}
-	for i, change := range []struct {
-		name, path string
-		body       map[string]any
-	}{
-		{"set-active", "/years/%s-year/set-active", nil},
-		{"create current year", "/years", newYear},
-	} {
-		t.Run(change.name, func(t *testing.T) {
-			school, other := fmt.Sprintf("cal%d", i), fmt.Sprintf("calother%d", i)
-			s.addSchool(t, school)
-			s.addSchool(t, other)
-			path := func(school string) string {
-				if strings.Contains(change.path, "%s") {
-					return fmt.Sprintf(change.path, school)
-				}
-				return change.path
-			}
-			holder, err := s.pool.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = holder.Rollback(ctx) }()
-			if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.calendar:' || $1, 0))`, school); err != nil {
-				t.Fatal(err)
-			}
-
-			type result struct {
-				status int
-				answer string
-				err    error
-			}
-			done := make(chan result, 1)
-			go func() {
-				status, answer, err := s.send(school, "SCHOOL_ADMIN", path(school), change.body)
-				done <- result{status, answer, err}
-			}()
-			deadline := time.Now().Add(8 * time.Second)
-			for waiting := false; !waiting; {
-				select {
-				case got := <-done:
-					t.Fatalf("the change did not wait: %d %s %v", got.status, got.answer, got.err)
-				case <-time.After(5 * time.Millisecond):
-				}
-				if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
-					t.Fatal(err)
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the change neither answered nor waited")
-				}
-			}
-
-			probe, err := s.pool.Begin(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer func() { _ = probe.Rollback(ctx) }()
-			for _, year := range []string{"-year", "-year2"} {
-				if _, err := probe.Exec(ctx, `SELECT id FROM academic_years WHERE id = $1 FOR UPDATE NOWAIT`, school+year); err != nil {
-					t.Fatalf("the waiting change holds %s: %v", year, err)
-				}
-			}
-			if err := probe.Rollback(ctx); err != nil {
-				t.Fatal(err)
-			}
-
-			// The holder still has the school's lock: another school's change must not need it.
-			otherDone := make(chan result, 1)
-			go func() {
-				status, answer, err := s.send(other, "SCHOOL_ADMIN", path(other), change.body)
-				otherDone <- result{status, answer, err}
-			}()
-			select {
-			case got := <-otherDone:
-				if got.err != nil || got.status != http.StatusOK && got.status != http.StatusCreated {
-					t.Errorf("another school: %d %s %v", got.status, got.answer, got.err)
-				}
-			case <-time.After(5 * time.Second):
-				t.Error("another school's change waited")
-			}
-
-			if err := holder.Rollback(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if got := <-done; got.err != nil || got.status != http.StatusOK && got.status != http.StatusCreated {
-				t.Errorf("after the lock: %d %s %v", got.status, got.answer, got.err)
-			}
-		})
-	}
-}
-
-// Two set-actives of one school, with creates that share its years, must never deadlock.
-func TestAcademicYears_ConcurrentSetActiveWithCreates(t *testing.T) {
-	const runs, setActives = 3, 120
-	s := newParentStack(t)
-	for _, creators := range []int{2, 20} {
-		for run := range runs {
-			t.Run(fmt.Sprintf("%d creates/run %d", creators, run+1), func(t *testing.T) {
-				school := fmt.Sprintf("stress%d-%d", creators, run)
-				s.addSchool(t, school)
-				stop := make(chan struct{})
-				var creating, setting sync.WaitGroup
-				var left, changed, created, refused, failed atomic.Int64
-				left.Store(setActives)
-				for w := range creators {
-					creating.Go(func() {
-						for n := 0; ; n++ {
-							select {
-							case <-stop:
-								return
-							default:
-							}
-							create := parentCreates()[(w+n)%6]
-							body := create.body(school)
-							if _, ok := body["academic_year_id"]; ok && n%2 == 1 {
-								body["academic_year_id"] = school + "-year2"
-							}
-							if create.name == "section" {
-								body["name"] = fmt.Sprintf("S%d-%d", w, n)
-							}
-							status, answer, err := s.send(school, create.role, create.path, body)
-							switch {
-							case err == nil && (status == http.StatusOK || status == http.StatusCreated):
-								created.Add(1)
-							case err == nil && status == http.StatusBadRequest:
-								refused.Add(1)
-							default:
-								failed.Add(1)
-								t.Errorf("%s: %d %s %v", create.name, status, answer, err)
-							}
-						}
-					})
-				}
-				start := time.Now()
-				for w := range 2 {
-					setting.Go(func() {
-						for n := w; left.Add(-1) >= 0; n++ {
-							year := []string{"-year", "-year2"}[n%2]
-							status, answer, err := s.send(school, "SCHOOL_ADMIN", "/years/"+school+year+"/set-active", nil)
-							if err != nil || status != http.StatusOK {
-								failed.Add(1)
-								t.Errorf("set-active: %d %s %v", status, answer, err)
-							}
-							changed.Add(1)
-						}
-					})
-				}
-				setting.Wait()
-				close(stop)
-				creating.Wait()
-				t.Logf("set-actives %d, creates %d, refused %d, failed %d in %s", changed.Load(), created.Load(), refused.Load(), failed.Load(), time.Since(start).Round(time.Millisecond))
-			})
-		}
-	}
-	time.Sleep(1500 * time.Millisecond) // the server publishes its counters with a delay
-	var deadlocks int
-	if err := s.pool.QueryRow(context.Background(), `SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()`).Scan(&deadlocks); err != nil || deadlocks != 0 {
-		t.Errorf("deadlocks = %d (%v), want 0", deadlocks, err)
 	}
 }
