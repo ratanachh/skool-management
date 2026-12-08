@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/mailer"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
@@ -617,6 +619,7 @@ func TestParentRegistration_EmailBelongsToItsOwnRequest(t *testing.T) {
 func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{ParentSelfRegistration: true})
 	app := fiber.New()
+	app.Use(middleware.RequireJSON(nil)) // as in every service
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals("tenant_id", policyTenant)
 		return c.Next()
@@ -658,7 +661,7 @@ func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
 		"text/json", "application/problem+json", "application/jsonx", "application/x-www-form-urlencoded; x=application/json", ";", "json"} {
 		for _, email := range []string{known, unknown} {
 			status, body := post(contentType, encode(contentType, email))
-			if status != http.StatusBadRequest || !strings.Contains(body, "Invalid request payload") {
+			if status != http.StatusUnsupportedMediaType || !strings.Contains(body, "Unsupported request format") {
 				t.Errorf("%q for %s: %d %s", contentType, email, status, body)
 			}
 		}
@@ -700,5 +703,21 @@ func TestParentRegistrationRoute_AcceptsOnlyJSON(t *testing.T) {
 			t.Fatalf("%q: no email left", contentType)
 		}
 		<-f.mail.tenants
+	}
+}
+
+// A body that needs no token is decoded into strings, numbers and booleans only: a slice or a map would
+// cost far more than the bytes that fill it.
+func TestPublicRoutes_BodiesHoldNoSliceOrMap(t *testing.T) {
+	for _, body := range []any{service.LoginRequestDTO{}, service.MFALoginDTO{}, service.MFAEnrollDTO{}, service.RefreshTokenDTO{}, service.ForgotPasswordDTO{}, service.ResetPasswordDTO{},
+		service.RequestParentRegistrationDTO{}, service.ConfirmParentRegistrationDTO{}, service.LoginHintDTO{}} {
+		kind := reflect.TypeOf(body)
+		for i := range kind.NumField() {
+			switch field := kind.Field(i); field.Type.Kind() {
+			case reflect.String, reflect.Bool, reflect.Int, reflect.Int64:
+			default:
+				t.Errorf("%s.%s is a %s", kind.Name(), field.Name, field.Type)
+			}
+		}
 	}
 }

@@ -303,3 +303,43 @@ func TestAssetService_AppliesUploadRules(t *testing.T) {
 		t.Errorf("an allowed upload was refused: %v", err)
 	}
 }
+
+// The service keeps the ceiling by itself, whatever the gateway passes to it and lets through.
+func TestAssetService_DirectUploadCeilingHoldsForEverySetting(t *testing.T) {
+	for setting, want := range map[int64]int64{32 << 20: 10 << 20, 10<<20 + 1: 10 << 20, 10 << 20: 10 << 20, 1 << 20: 1 << 20, 0: 10 << 20, -1: 10 << 20} {
+		svc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{PublicBucket: "pub", PrivateBucket: "priv", MaxSmallUploadSize: setting})
+		upload := func(size int64) error {
+			_, err := svc.UploadSmallAsset(context.Background(), service.UploadSmallAssetDTO{TenantID: "t", Filename: "a.png", ContentType: "image/png", Size: size, Body: strings.NewReader("x")})
+			return err
+		}
+		if err := upload(want + 1); !errors.Is(err, storage.ErrFileTooLarge) {
+			t.Errorf("setting %d: a file of %d bytes: %v, want it refused", setting, want+1, err)
+		}
+		if err := upload(want); err != nil || svc.MaxSmallUploadSize() != want {
+			t.Errorf("setting %d: a file of %d bytes: %v, limit %d", setting, want, err, svc.MaxSmallUploadSize())
+		}
+	}
+}
+
+// allowUpTo stands in for the platform's upload setting.
+type allowUpTo int64
+
+func (a allowUpTo) CheckUpload(_ string, size int64) error {
+	if size > int64(a) {
+		return storage.ErrFileTooLarge
+	}
+	return nil
+}
+
+// A platform setting above the ceiling does not raise it; one below it lowers it.
+func TestAssetService_PlatformSettingCanOnlyLowerTheLimit(t *testing.T) {
+	for setting, want := range map[int64]int64{25 << 20: 10 << 20, 1 << 20: 1 << 20} {
+		svc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{PublicBucket: "pub", PrivateBucket: "priv", UploadRules: allowUpTo(setting)})
+		for size, ok := range map[int64]bool{want: true, want + 1: false} {
+			_, err := svc.UploadSmallAsset(context.Background(), service.UploadSmallAssetDTO{TenantID: "t", Filename: "a.png", ContentType: "image/png", Size: size, Body: strings.NewReader("x")})
+			if (err == nil) != ok {
+				t.Errorf("platform setting %d, a file of %d bytes: %v", setting, size, err)
+			}
+		}
+	}
+}

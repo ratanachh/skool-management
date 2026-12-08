@@ -88,6 +88,7 @@ func TestGatewayForwardsRequestIDAndSkipsUncoveredPaths(t *testing.T) {
 	app, logs := newLoggedGateway(t, cfg)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req, 5000)
 	if err != nil {
 		t.Fatalf("request: %v", err)

@@ -94,6 +94,19 @@ type ProxyConfig struct {
 	BreakerHalfOpenMaxRequests int           `mapstructure:"breaker_half_open_max_requests"`
 }
 
+// MaxDirectUploadSize is the largest body of an upload sent through the API gateway, and the default
+// of storage.max_small_upload_size. Larger files go straight to storage with a pre-signed URL.
+const MaxDirectUploadSize int64 = 10 * 1024 * 1024
+
+// DirectUploadLimit is the limit a configured storage.max_small_upload_size gives. A setting can lower
+// the limit but never raise or remove it.
+func DirectUploadLimit(configured int64) int64 {
+	if configured <= 0 || configured > MaxDirectUploadSize {
+		return MaxDirectUploadSize
+	}
+	return configured
+}
+
 type StorageConfig struct {
 	Provider           string        `mapstructure:"provider"`
 	Endpoint           string        `mapstructure:"endpoint"`
@@ -382,7 +395,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 	v.SetDefault("storage.public_bucket", "skool-public")
 	v.SetDefault("storage.private_bucket", "skool-private")
 	v.SetDefault("storage.presigned_ttl", "15m")
-	v.SetDefault("storage.max_small_upload_size", int64(32*1024*1024))
+	v.SetDefault("storage.max_small_upload_size", MaxDirectUploadSize)
 	v.SetDefault("storage.max_large_upload_size", int64(5*1024*1024*1024))
 
 	// Microservice Host & Port Defaults (127.0.0.1 for local host, container names in Docker/K8s)

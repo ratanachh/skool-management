@@ -1,6 +1,8 @@
 package gateway_test
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -16,6 +18,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +32,24 @@ import (
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
+
+// An upload setting above the ceiling is lowered with a warning that names it and carries no value.
+func TestGateway_WarnsWhenTheUploadSettingIsLowered(t *testing.T) {
+	for size, want := range map[int64]int{32 << 20: 1, 10<<20 + 1: 1, 10 << 20: 0, 1 << 20: 0, 0: 0, -1: 0} {
+		cfg := &config.Config{}
+		cfg.Storage.MaxSmallUploadSize = size
+		_, logs := newLoggedGateway(t, cfg)
+		warned := logs.FilterMessageSnippet("storage.max_small_upload_size").All()
+		if len(warned) != want {
+			t.Errorf("a setting of %d: %d warnings, want %d", size, len(warned), want)
+		}
+		for _, entry := range warned {
+			if len(entry.Context) != 0 || strings.ContainsAny(entry.Message, "0123456789") {
+				t.Errorf("the warning carries a value: %+v", entry)
+			}
+		}
+	}
+}
 
 func TestGatewayDocsAndOpenAPIRoutes(t *testing.T) {
 	cfg := &config.Config{
@@ -454,6 +476,243 @@ func TestGateway_ANameNoHostCanHaveIsAnsweredAsNotFound(t *testing.T) {
 		}
 		if got, want := ask("/api/v1/students", name, token), ask("/api/v1/students", "nobody", token); got != want {
 			t.Errorf("super admin, %q: %s, want %s", name, got, want)
+		}
+	}
+}
+
+// The app that is started has the hook, and everything it needs to fail closed without it.
+func TestGateway_LimitsOfTheBuiltApp(t *testing.T) {
+	server := gateway.NewGatewayServerWithStorage(&config.Config{}, nil)
+	app := server.SetupRoutes()
+	if app != server.App() || app.Server().HeaderReceived == nil {
+		t.Fatal("the app that is started has no body-limit hook")
+	}
+	got := app.Config()
+	if got.BodyLimit != 64*1024 || app.Server().MaxRequestBodySize != 64*1024 {
+		t.Errorf("body limit = %d, server %d, want 64 KB", got.BodyLimit, app.Server().MaxRequestBodySize)
+	}
+	if got.Concurrency != 2048 || app.Server().Concurrency != 2048 {
+		t.Errorf("concurrency = %d, server %d, want 2048", got.Concurrency, app.Server().Concurrency)
+	}
+	if got.StreamRequestBody || app.Server().StreamRequestBody {
+		t.Error("bodies are streamed, so a body over the limit is not refused")
+	}
+	if got.ReadTimeout != 15*time.Second || got.WriteTimeout != 15*time.Second || !got.Immutable {
+		t.Errorf("read timeout %v, write timeout %v, immutable %v", got.ReadTimeout, got.WriteTimeout, got.Immutable)
+	}
+}
+
+func TestGateway_UploadSettingCanOnlyLowerTheLimit(t *testing.T) {
+	for _, variable := range []string{"STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE"} {
+		for _, tt := range []struct {
+			name  string
+			value string
+			want  int
+		}{
+			{"higher", "33554432", 10 << 20},
+			{"one over", "10485761", 10 << 20},
+			{"at the ceiling", "10485760", 10 << 20},
+			{"lower", "2097152", 2 << 20},
+			{"zero", "0", 10 << 20},
+			{"negative", "-1", 10 << 20},
+			{"not set", "", 10 << 20},
+		} {
+			t.Run(variable+" "+tt.name, func(t *testing.T) {
+				t.Setenv("STORAGE_MAX_SMALL_UPLOAD_SIZE", "")
+				t.Setenv("MAX_UPLOAD_SIZE", "")
+				_ = os.Unsetenv("STORAGE_MAX_SMALL_UPLOAD_SIZE")
+				_ = os.Unsetenv("MAX_UPLOAD_SIZE")
+				if tt.value != "" {
+					t.Setenv(variable, tt.value)
+				}
+				t.Setenv("ZITADEL_URL", "http://localhost:8090")
+				t.Setenv("ZITADEL_MACHINE_KEY_PATH", "none.json")
+				t.Setenv("GATEWAY_IDENTITY_PRIVATE_KEY", servicetokentest.PrivateKey)
+				t.Setenv("SERVICE_TOKEN_KEY_API_GATEWAY", servicetokentest.ServiceKey("api-gateway"))
+				t.Chdir(t.TempDir())
+				cfg, err := config.LoadConfig("api-gateway")
+				if err != nil {
+					t.Fatal(err)
+				}
+				g := startLimitedGateway(t, cfg.Storage.MaxSmallUploadSize)
+				head := "POST /api/v1/assets/upload HTTP/1.1\nHost: a\nConnection: close\nContent-Type: multipart/form-data; boundary=x\nAuthorization: Bearer " + g.token(t, g.key, "TEACHER", time.Hour)
+				for n, want := range map[int]bool{tt.want: true, tt.want + 1: false} {
+					body := make([]byte, n)
+					copy(body, "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n\x89PNG\r\n\x1a\n")
+					copy(body[n-9:], "\r\n--x--\r\n")
+					resp, raw, _ := g.send(t, fmt.Sprintf("%s\nContent-Length: %d", head, n), func(w io.Writer) { _, _ = w.Write(body) })
+					if (resp.StatusCode == http.StatusCreated) != want || !want && resp.StatusCode != http.StatusRequestEntityTooLarge {
+						t.Errorf("a body of %d bytes: %d %s", n, resp.StatusCode, raw)
+					}
+				}
+			})
+		}
+	}
+}
+
+// An encoded body is refused before it is unpacked, whatever the route and however the header is written.
+func TestGateway_EncodedBodiesAreRefusedUnread(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	var packed bytes.Buffer
+	zw := gzip.NewWriter(&packed)
+	_, _ = zw.Write(make([]byte, 16<<20))
+	_ = zw.Close()
+	token := g.token(t, g.key, "TEACHER", time.Hour)
+	for _, route := range []string{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/students", "/api/v1/assets/upload", "/nowhere", "/health"} {
+		for _, encoding := range []string{"gzip", "GZIP", "deflate", "br", "brotli", "x-gzip", "zstd", "whatever", "gzip, identity", "identity, gzip", "Identity", "identity\nContent-Encoding: gzip",
+			"gzip\nContent-Encoding: identity", "\nContent-Encoding: gzip", "identity\ncontent-encoding: br", "identity\nContent-Encoding:\nContent-Encoding: deflate"} {
+			for _, contentType := range []string{"application/json", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"} {
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				resp, body, _ := g.send(t, fmt.Sprintf("POST %s HTTP/1.1\nHost: a\nConnection: close\nAuthorization: Bearer %s\nContent-Type: %s\nContent-Encoding: %s\nContent-Length: %d",
+					route, token, contentType, encoding, packed.Len()), func(w io.Writer) { _, _ = w.Write(packed.Bytes()) })
+				runtime.ReadMemStats(&after)
+				if resp.StatusCode != http.StatusUnsupportedMediaType || body != `{"success":false,"error":"Compressed requests are not supported"}` {
+					t.Errorf("%s %s %q: %d %s", route, contentType, encoding, resp.StatusCode, body)
+				}
+				if used := after.TotalAlloc - before.TotalAlloc; used > 4<<20 {
+					t.Errorf("%s %s %q: %d bytes allocated", route, contentType, encoding, used)
+				}
+			}
+		}
+	}
+	if g.forwarded.Load() != 0 || g.files.stored.Load() != 0 {
+		t.Errorf("forwarded %d and stored %d", g.forwarded.Load(), g.files.stored.Load())
+	}
+	// The same header on a form that is sent plain, and on chunked bodies.
+	for _, encoding := range []string{"gzip", "\nContent-Encoding: gzip", "identity\nContent-Encoding: br"} {
+		for _, transfer := range []string{"Transfer-Encoding: chunked", "Content-Length: 71"} {
+			resp, body, _ := g.send(t, fmt.Sprintf("POST /api/v1/auth/login HTTP/1.1\nHost: a\nConnection: close\nContent-Type: multipart/form-data; boundary=x\nContent-Encoding: %s\n%s", encoding, transfer), func(w io.Writer) {
+				const form = "--x\r\nContent-Disposition: form-data; name=\"email\"\r\n\r\nname\r\n--x--\r\n"
+				if transfer == "Transfer-Encoding: chunked" {
+					_, _ = fmt.Fprintf(w, "%x\r\n%s\r\n0\r\n\r\n", len(form), form)
+					return
+				}
+				_, _ = io.WriteString(w, form+strings.Repeat("\n", 71-len(form)))
+			})
+			if resp.StatusCode != http.StatusUnsupportedMediaType {
+				t.Errorf("a form with %q, %s: %d %s", encoding, transfer, resp.StatusCode, body)
+			}
+		}
+	}
+	// Without a body it is refused too; unencoded bodies pass.
+	for header, want := range map[string]int{"gzip": 415, "": 200, "identity": 200, "\nContent-Encoding: identity": 200} {
+		resp, body, _ := g.send(t, "POST /api/v1/auth/login HTTP/1.1\nHost: a\nConnection: close\nContent-Length: 0\nContent-Encoding: "+header, zeros(0))
+		if resp.StatusCode != want {
+			t.Errorf("%q: %d %s, want %d", header, resp.StatusCode, body, want)
+		}
+	}
+}
+
+// Only a request over its limit has its own answer; every other error is fiber's, as before.
+func TestGateway_OtherErrorsAreAnsweredAsBefore(t *testing.T) {
+	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).App()
+	app.Get("/error", func(c *fiber.Ctx) error { return fiber.NewError(http.StatusTeapot, "short") })
+	for path, want := range map[string]string{"/error": "418 short", "/none": "404 Cannot GET /none"} {
+		resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		if got := fmt.Sprintf("%d %s", resp.StatusCode, raw); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+}
+
+// The checks of a body come before anything that could read one, and fasthttp reads no form by itself.
+func TestGateway_NothingReadsABodyBeforeItsChecks(t *testing.T) {
+	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).SetupRoutes()
+	if !app.Config().DisablePreParseMultipartForm || !app.Server().DisablePreParseMultipartForm {
+		t.Error("multipart bodies are parsed before the first handler")
+	}
+	if app.Config().ReadBufferSize != 4096 || app.Server().ReadBufferSize != 4096 {
+		t.Errorf("read buffer = %d: it bounds what the URL, headers and cookies cost, so it needs a measurement", app.Config().ReadBufferSize)
+	}
+	var names []string
+	for _, h := range app.Stack()[0][0].Handlers {
+		name := runtime.FuncForPC(reflect.ValueOf(h).Pointer()).Name()
+		names = append(names, name[strings.LastIndex(name, "/")+1:])
+	}
+	for i, want := range []string{"New.func", "NewRequestIDMiddleware", "RefuseContentEncoding", "requireJSON", "logger"} {
+		if i >= len(names) || !strings.Contains(names[i], want) {
+			t.Fatalf("middleware = %v: %s is not number %d", names, want, i+1)
+		}
+	}
+}
+
+// The upload takes a file, whatever bytes are in it; every route beside it takes JSON.
+func TestGateway_OnlyTheUploadRouteTakesAFile(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	token := g.token(t, g.key, "TEACHER", time.Hour)
+	const begin, end = "--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\n\x89PNG\r\n\x1a\n", "\r\n--x--\r\n"
+	random := func(n int) []byte {
+		body := make([]byte, n)
+		_, _ = rand.Read(body)
+		copy(body, begin)
+		copy(body[n-len(end):], end)
+		return body
+	}
+	post := func(path string, contentType string, body []byte) (int, string) {
+		resp, text, _ := g.send(t, fmt.Sprintf("POST %s HTTP/1.1\nHost: a\nConnection: close\nContent-Type: %s\nAuthorization: Bearer %s\nContent-Length: %d", path, contentType, token, len(body)),
+			func(w io.Writer) { _, _ = w.Write(body) })
+		return resp.StatusCode, text
+	}
+	const form = "multipart/form-data; boundary=x"
+	for path, n := range map[string]int{"/api/v1/assets/upload": 10 << 20, "/api/v1/assets/upload?x=1": 5 << 20, "/api/v1/assets/upload/": 900 << 10, "/api/v1/Assets/UPLOAD": 900 << 10} {
+		if status, text := post(path, form, random(n)); status != http.StatusCreated {
+			t.Errorf("%s with %d random bytes: %d %s", path, n, status, text)
+		}
+	}
+	stored := g.files.stored.Load()
+	for _, path := range []string{"/api/v1/assets/upload/presign", "/api/v1/assets/upload/multipart/initiate", "/api/v1/assets/upload/multipart/presign-parts", "/api/v1/assets/upload/multipart/complete",
+		"/api/v1/assets/upload/multipart/abort", "/api/v1/assets/uploadx", "/api/v1/assets", "/api/v1/students", "/api/v1/assets/private/presign-download", "/api/v1/assets/%75pload", "/api/v1/asſets/upload"} {
+		if status, _ := post(path, form, random(4096)); status != http.StatusUnsupportedMediaType {
+			t.Errorf("a file at %s: %d, want 415", path, status)
+		}
+		if status, _ := post(path, "application/json", bytes.Repeat([]byte(","), 20001)); status != http.StatusRequestEntityTooLarge {
+			t.Errorf("20,001 values at %s: %d, want 413", path, status)
+		}
+	}
+	for _, contentType := range []string{"application/json", "application/x-www-form-urlencoded", "text/plain"} {
+		if status, _ := post("/api/v1/assets/upload", contentType, []byte(`{}`)); status != http.StatusUnsupportedMediaType {
+			t.Errorf("the upload with %s: %d, want 415", contentType, status)
+		}
+	}
+	if g.files.stored.Load() != stored {
+		t.Error("a refused request was stored")
+	}
+}
+
+// What needs no token is small: the services encode it again, longer, for the identity provider.
+func TestGateway_PublicRoutesTakeSmallBodies(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	token := g.token(t, g.key, "TEACHER", time.Hour)
+	for _, path := range []string{"/api/v1/auth/login", "/api/v1/auth/login/mfa", "/api/v1/auth/refresh", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password",
+		"/api/v1/auth/login-hint", "/api/v1/auth/parent-registration", "/api/v1/auth/parent-registration/confirm", "/api/v1/auth/login?x=/api/v1/students"} {
+		for _, authorization := range []string{"", "\nAuthorization: Bearer " + token} {
+			for _, tt := range []struct {
+				body string
+				want int
+			}{{strings.Repeat(" ", 16<<10), 200}, {strings.Repeat(" ", 16<<10+1), 413}, {strings.Repeat(",", 200), 200}, {strings.Repeat(",", 201), 413}} {
+				forwarded := g.forwarded.Load()
+				resp, text, _ := g.send(t, fmt.Sprintf("POST %s HTTP/1.1\nHost: a\nConnection: close\nContent-Type: application/json%s\nContent-Length: %d", path, authorization, len(tt.body)),
+					func(w io.Writer) { _, _ = io.WriteString(w, tt.body) })
+				if resp.StatusCode == http.StatusTooManyRequests {
+					continue // this address has used up the route's limit
+				}
+				if resp.StatusCode != tt.want || tt.want == 413 && (g.forwarded.Load() != forwarded || text != tooLarge) {
+					t.Errorf("%s with %d bytes: %d %s", path, len(tt.body), resp.StatusCode, text)
+				}
+			}
+		}
+	}
+	// Another spelling of a public path is not public, so it needs a token.
+	for _, path := range []string{"/api/v1/auth/LOGIN", "/api/v1//auth/login", "/api/v1/auth/%6cogin"} {
+		forwarded := g.forwarded.Load()
+		resp, _, _ := g.send(t, "POST "+path+" HTTP/1.1\nHost: a\nConnection: close\nContent-Type: application/json\nContent-Length: 20000", zeros(20000))
+		if resp.StatusCode == http.StatusOK || g.forwarded.Load() != forwarded {
+			t.Errorf("%s was forwarded without a token: %d", path, resp.StatusCode)
 		}
 	}
 }

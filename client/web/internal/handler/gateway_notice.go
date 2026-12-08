@@ -5,6 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
+	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
@@ -28,6 +29,9 @@ func GatewayNoticeMiddleware() fiber.Handler {
 			target = maintenancePath
 		case client.GatewayNoticeParentOff:
 			target = parentPortalClosedPath
+		case client.GatewayNoticeTooLarge:
+			c.Response().ResetBody()
+			return middleware.TooLarge(c)
 		default:
 			return err
 		}
