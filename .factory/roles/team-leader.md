@@ -32,7 +32,7 @@ Only execute AFTER:
 Then execute in exact order:
 1. Run `./.factory/scripts/merge-and-cleanup.sh <task-id> <branch-name> <worktree-path>` from the `develop` coordinator worktree.
    - Checks the PR targets `develop`, is not a draft, has no conflict and has green CI at the QA-approved head, squash-merges it on GitHub (`gh pr merge --squash --match-head-commit`), removes the Orca worktree, deletes the **local branch** and the **remote branch** (`origin/<branch-name>`), prunes stale refs, and deletes `.factory/checkpoints/<task-id>.md`. It never pushes to `develop` (owner decision 2026-12-08).
-2. Update `.factory/RELEASE_BOARD.md`: set status to `🟢 MERGED_DEV`, clear its worktree column, and verify `git branch -a` confirms the branch is gone both locally and remotely.
+2. Docs sync (automatic): the script ends with `python3 .factory/scripts/sync-docs.py`, which moves the row to the board's Done table, refreshes the develop snapshot, ticks the row's ACs in `.factory/TASKS.md` and the `MILESTONES.md` exit line once all its ids are merged. PRs the owner merges on GitHub do not run the script: run `sync-docs.py` yourself (`--check` first) on every wake and on take-over. Then fix status words by hand, update `docs/ops/coordinator-handover.md` LIVE STATE, and verify `git branch -a` shows the branch gone locally and remotely.
 3. If Lane B is still active in the same Wave, immediately instruct Lane B to run `git rebase develop && make verify` before bringing Lane B to the human gate.
 4. **HARD PROHIBITION**: NEVER run automated merge/delete scripts against `main`. Merging `release/*` → `main` always requires explicit human execution/approval.
 
