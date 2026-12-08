@@ -1,7 +1,6 @@
 package infrastructure_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -13,25 +12,109 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 )
 
 // sendHTTP is what cmd/bootstrap-service sends ZitadelAdmin's requests with.
-func sendHTTP(ctx context.Context, method string, url string, token string, body []byte) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
-	if err != nil {
-		return 0, nil, err
+var sendHTTP = infrastructure.NewHTTPSend("")
+
+func TestNewHTTPSend(t *testing.T) {
+	type seen struct {
+		method, path, body, contentType, auth, host string
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, nil, err
+	tests := []struct {
+		name       string
+		hostHeader string
+		method     string
+		reqBody    string
+		status     int
+		respBody   string
+		wantHost   string // empty: the server's own address
+	}{
+		{name: "2xx returns status and body", method: http.MethodPost, reqBody: `{"a":1}`, status: http.StatusOK, respBody: `{"id":"x"}`},
+		{name: "4xx is a response, not an error", method: http.MethodPut, reqBody: `{}`, status: http.StatusConflict, respBody: `{"code":6}`},
+		{name: "5xx is a response, not an error", method: http.MethodGet, status: http.StatusInternalServerError, respBody: `boom`},
+		{name: "host header overrides Host", hostHeader: "zitadel.local:8080", method: http.MethodPost, reqBody: `{}`, status: http.StatusCreated, respBody: `{}`, wantHost: "zitadel.local:8080"},
 	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(resp.Body)
-	return resp.StatusCode, respBody, err
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got seen
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				got = seen{r.Method, r.URL.Path, string(b), r.Header.Get("Content-Type"), r.Header.Get("Authorization"), r.Host}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.respBody))
+			}))
+			defer srv.Close()
+
+			status, body, err := infrastructure.NewHTTPSend(tt.hostHeader)(context.Background(), tt.method, srv.URL+"/admin/v1/x", "tok-1", []byte(tt.reqBody))
+			if err != nil {
+				t.Fatalf("send: %v", err)
+			}
+			if status != tt.status || string(body) != tt.respBody {
+				t.Errorf("got %d %q, want %d %q", status, body, tt.status, tt.respBody)
+			}
+			wantHost := tt.wantHost
+			if wantHost == "" {
+				wantHost = strings.TrimPrefix(srv.URL, "http://")
+			}
+			want := seen{tt.method, "/admin/v1/x", tt.reqBody, "application/json", "Bearer tok-1", wantHost}
+			if got != want {
+				t.Errorf("server saw %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestNewHTTPSendErrors(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL
+	closed.Close()
+
+	shortBody := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("short"))
+	}))
+	defer shortBody.Close()
+
+	release := make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer hanging.Close()
+	defer close(release)
+
+	tests := []struct {
+		name string
+		url  string
+		ctx  func() (context.Context, context.CancelFunc)
+	}{
+		{name: "transport error", url: closedURL, ctx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) }},
+		{name: "body read error", url: shortBody.URL, ctx: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) }},
+		{name: "ctx cancel stops the call", url: hanging.URL, ctx: func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 50*time.Millisecond)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := tt.ctx()
+			defer cancel()
+			start := time.Now()
+			_, _, err := infrastructure.NewHTTPSend("")(ctx, http.MethodGet, tt.url, "tok", nil)
+			if err == nil {
+				t.Fatal("want an error, got nil")
+			}
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("call took %v, want it stopped early", elapsed)
+			}
+		})
+	}
 }
 
 // fakeZitadelPAT accepts "live-pat" on /auth/v1/users/me and issues "new-pat" on /v2/users/{id}/pats.
