@@ -197,19 +197,38 @@ func TestBodyLimit_PanicsDoNotEndTheProcess(t *testing.T) {
 	}
 	go func() { _ = app.Listener(ln) }()
 	defer func() { _ = app.Shutdown() }()
-	for size, want := range map[int]int{96<<10 + 1: http.StatusInternalServerError, 10: http.StatusOK} {
-		req, _ := http.NewRequest(http.MethodPost, "http://"+ln.Addr().String()+"/admin/x", strings.NewReader(strings.Repeat("x", size)))
-		req.Header.Set("Cookie", "access_token=t")
-		req.Header.Set("Accept", "application/json")
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != want {
-			t.Errorf("a body of %d bytes: %d, want %d", size, resp.StatusCode, want)
+	for _, tt := range []struct{ size, want int }{{96<<10 + 1, http.StatusInternalServerError}, {10, http.StatusOK}} {
+		if got := postStatus(t, ln.Addr().String(), "/admin/x", "Cookie: access_token=t", tt.size, tt.size <= 96<<10); got != tt.want {
+			t.Errorf("a body of %d bytes: %d, want %d", tt.size, got, tt.want)
 		}
 	}
+}
+
+// postStatus posts a body of size bytes on a new connection and returns the status the server
+// answered. With sendBody false only the headers go out: a server that refuses the declared
+// Content-Length answers and closes without reading the body, so a client still writing it races
+// that close and fails with "broken pipe" or "connection reset by peer" before it reads the answer.
+func postStatus(t *testing.T, addr string, path string, header string, size int, sendBody bool) int {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\n%s\r\nAccept: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", path, addr, header, size)
+	if sendBody {
+		head += strings.Repeat("x", size)
+	}
+	if _, err := conn.Write([]byte(head)); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 // Every Content-Encoding header counts: the one that decodes the body is not the one shown first.
