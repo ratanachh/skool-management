@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -329,7 +330,6 @@ func TestInvoice_DaysOverdue(t *testing.T) {
 }
 
 func TestInvoice_RecalculateTotals_FullPaymentOfCentAmountsSettlesTheInvoice(t *testing.T) {
-	t.Skip("known bug: float sums of cent amounts leave a fully paid invoice PARTIALLY_PAID")
 	t.Parallel()
 
 	tests := []struct {
@@ -352,6 +352,47 @@ func TestInvoice_RecalculateTotals_FullPaymentOfCentAmountsSettlesTheInvoice(t *
 			inv.RecalculateTotals()
 			if inv.Status != domain.InvoiceStatusPaid || inv.AmountDue != 0 {
 				t.Errorf("paying %v in full left status=%s due=%g; want PAID with nothing due", tt.paid, inv.Status, inv.AmountDue)
+			}
+		})
+	}
+}
+
+func TestInvoice_ApplyPayment(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		status     domain.InvoiceStatus
+		paid       float64
+		amount     float64
+		wantErr    error
+		wantPaid   float64
+		wantDue    float64
+		wantStatus domain.InvoiceStatus
+	}{
+		{name: "part payment", status: domain.InvoiceStatusPending, amount: 100, wantPaid: 100, wantDue: 100.60, wantStatus: domain.InvoiceStatusPartiallyPaid},
+		{name: "exact remainder in cents settles it", status: domain.InvoiceStatusPartiallyPaid, paid: 120.45, amount: 80.15, wantPaid: 200.60, wantDue: 0, wantStatus: domain.InvoiceStatusPaid},
+		{name: "one cent more than due is refused", status: domain.InvoiceStatusPending, amount: 200.61, wantErr: domain.ErrPaymentExceedsDue, wantDue: 200.60, wantStatus: domain.InvoiceStatusPending},
+		{name: "anything on a settled invoice is refused", status: domain.InvoiceStatusPaid, paid: 200.60, amount: 0.01, wantErr: domain.ErrPaymentExceedsDue, wantPaid: 200.60, wantStatus: domain.InvoiceStatusPaid},
+		{name: "zero is refused", status: domain.InvoiceStatusPending, amount: 0, wantErr: domain.ErrPaymentExceedsDue, wantDue: 200.60, wantStatus: domain.InvoiceStatusPending},
+		{name: "negative is refused", status: domain.InvoiceStatusPending, amount: -5, wantErr: domain.ErrPaymentExceedsDue, wantDue: 200.60, wantStatus: domain.InvoiceStatusPending},
+		{name: "a cancelled invoice accepts nothing", status: domain.InvoiceStatusCancelled, amount: 50, wantErr: domain.ErrInvoiceNotPayable, wantDue: 200.60, wantStatus: domain.InvoiceStatusCancelled},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			inv := domain.Invoice{Status: tt.status, AmountPaid: tt.paid, LineItems: []domain.InvoiceLineItem{
+				{FeeHeadType: domain.FeeHeadTuition, Amount: 120.45}, {FeeHeadType: domain.FeeHeadTransport, Amount: 80.15},
+			}}
+			inv.RecalculateTotals()
+
+			err := inv.ApplyPayment(tt.amount)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("ApplyPayment(%v) error = %v, want %v", tt.amount, err, tt.wantErr)
+			}
+			if inv.AmountPaid != tt.wantPaid || inv.AmountDue != tt.wantDue || inv.Status != tt.wantStatus {
+				t.Errorf("after ApplyPayment(%v): paid=%v due=%v status=%s; want paid=%v due=%v status=%s",
+					tt.amount, inv.AmountPaid, inv.AmountDue, inv.Status, tt.wantPaid, tt.wantDue, tt.wantStatus)
 			}
 		})
 	}

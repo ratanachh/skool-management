@@ -25,6 +25,10 @@ type FinanceRepository interface {
 	// Invoices
 	CreateInvoice(ctx context.Context, inv *Invoice) error
 	GetInvoice(ctx context.Context, schoolID string, id string) (*Invoice, error)
+	// GetInvoiceForUpdate reads schoolID's invoice and locks its row until the surrounding
+	// transaction ends, so a payment's read-check-apply cannot race another payment or a
+	// cancellation. Only valid on a repository bound to a RunInTx transaction.
+	GetInvoiceForUpdate(ctx context.Context, schoolID string, id string) (*Invoice, error)
 	ListInvoices(ctx context.Context, schoolID string, studentID string, classID string, status string) ([]*Invoice, error)
 	UpdateInvoice(ctx context.Context, inv *Invoice) error
 	ExistsInvoiceForPeriod(ctx context.Context, schoolID string, studentID string, academicYearID string, periodLabel string) (bool, error)

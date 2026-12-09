@@ -220,10 +220,8 @@ func (s *InvoiceService) GetInvoice(ctx context.Context, schoolID string, id str
 	if err != nil {
 		return nil, err
 	}
-	if changed, err := refreshInvoice(ctx, s.repo, inv); err != nil {
+	if _, err := s.refreshInvoiceLocked(ctx, inv); err != nil {
 		return nil, err
-	} else if changed {
-		return s.repo.GetInvoice(ctx, schoolID, id)
 	}
 	return inv, nil
 }
@@ -237,11 +235,40 @@ func (s *InvoiceService) ListInvoices(ctx context.Context, schoolID string, stud
 		// Best-effort refresh: a stale OVERDUE flag or missing late fine on a list view isn't
 		// worth failing the whole request over; RefreshOverdueStatus below already persists the
 		// simple status flip, and late-fine accrual is finalized on individual GetInvoice/payment.
-		if _, err := refreshInvoice(ctx, s.repo, inv); err != nil {
+		if _, err := s.refreshInvoiceLocked(ctx, inv); err != nil {
 			return nil, err
 		}
 	}
 	return invoices, nil
+}
+
+// refreshInvoiceLocked is the read-path refresh. It first works out on a copy whether inv needs
+// any change; only then does it re-read the invoice under a row lock and refresh and persist that
+// fresh row, so the write can never carry a stale amount_paid over a payment committed since inv
+// was read. On a change, inv is replaced with the persisted invoice.
+func (s *InvoiceService) refreshInvoiceLocked(ctx context.Context, inv *domain.Invoice) (bool, error) {
+	probe := *inv
+	probe.LineItems = append([]domain.InvoiceLineItem(nil), inv.LineItems...)
+	if !refreshInMemory(ctx, s.repo, &probe) {
+		return false, nil
+	}
+	var refreshed *domain.Invoice
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		locked, err := txRepo.GetInvoiceForUpdate(ctx, inv.SchoolID, inv.ID)
+		if err != nil {
+			return err
+		}
+		if _, err := refreshInvoice(ctx, txRepo, locked); err != nil {
+			return err
+		}
+		refreshed = locked
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	*inv = *refreshed
+	return true, nil
 }
 
 // RefreshOverdueInvoices batch-recalculates overdue status and accrued late fines across every
@@ -259,7 +286,13 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context, schoolID st
 
 	var refreshed int
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
-		for _, inv := range candidates {
+		for _, candidate := range candidates {
+			// Re-read under a row lock: candidates were listed before this transaction began and
+			// may predate a payment, whose amount_paid the write below would otherwise undo.
+			inv, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, candidate.ID)
+			if err != nil {
+				return err
+			}
 			changed, err := refreshInvoice(ctx, txRepo, inv)
 			if err != nil {
 				return err
@@ -279,11 +312,23 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context, schoolID st
 }
 
 // refreshInvoice recalculates overdue status/late fine as of now and persists changes if any were
-// made, using repo (either the plain repo for a lazy read-path refresh or a txRepo for the
-// RefreshOverdueInvoices batch action). Returns whether the invoice was mutated.
+// made. repo must be a txRepo and inv must have been read from it with GetInvoiceForUpdate: the
+// write covers the whole row, amount_paid included. Returns whether the invoice was mutated.
 func refreshInvoice(ctx context.Context, repo domain.FinanceRepository, inv *domain.Invoice) (bool, error) {
-	if inv.Status == domain.InvoiceStatusCancelled || inv.Status == domain.InvoiceStatusPaid {
+	if !refreshInMemory(ctx, repo, inv) {
 		return false, nil
+	}
+	if err := repo.UpdateInvoice(ctx, inv); err != nil {
+		return false, fmt.Errorf("failed to persist invoice status refresh: %w", err)
+	}
+	return true, nil
+}
+
+// refreshInMemory recalculates inv's overdue status and late fine as of now without persisting
+// anything. Returns whether inv changed.
+func refreshInMemory(ctx context.Context, repo domain.FinanceRepository, inv *domain.Invoice) bool {
+	if inv.Status == domain.InvoiceStatusCancelled || inv.Status == domain.InvoiceStatusPaid {
+		return false
 	}
 
 	now := time.Now()
@@ -291,21 +336,14 @@ func refreshInvoice(ctx context.Context, repo domain.FinanceRepository, inv *dom
 
 	if inv.Status == domain.InvoiceStatusOverdue {
 		newLateFine := computeAccruedLateFine(ctx, repo, inv, now)
-		if newLateFine != inv.LateFineTotal {
+		if domain.ToCents(newLateFine) != domain.ToCents(inv.LateFineTotal) {
 			inv.LateFineTotal = newLateFine
 			inv.RecalculateTotals()
 			inv.RefreshOverdueStatus(now)
 			changed = true
 		}
 	}
-
-	if !changed {
-		return false, nil
-	}
-	if err := repo.UpdateInvoice(ctx, inv); err != nil {
-		return false, fmt.Errorf("failed to persist invoice status refresh: %w", err)
-	}
-	return true, nil
+	return changed
 }
 
 // computeAccruedLateFine re-derives the late fine total from each line item's originating fee
@@ -330,25 +368,26 @@ func computeAccruedLateFine(ctx context.Context, repo domain.FinanceRepository, 
 	return total
 }
 
-// CancelInvoice voids an invoice that has not yet received any payments.
+// CancelInvoice voids an invoice that has not yet received any payments. The check and the write
+// happen on the row-locked invoice inside one transaction, so a payment confirmed at the same
+// moment either lands first (and the cancel is refused) or waits and is then refused itself.
 func (s *InvoiceService) CancelInvoice(ctx context.Context, schoolID string, id string, dto CancelInvoiceDTO) (*domain.Invoice, error) {
-	inv, err := s.repo.GetInvoice(ctx, schoolID, id)
-	if err != nil {
-		return nil, err
-	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceAlreadyCancelled
-	}
-	if inv.AmountPaid > 0 {
-		return nil, domain.ErrInvalidInvoiceCancel
-	}
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		inv, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		if inv.Status == domain.InvoiceStatusCancelled {
+			return domain.ErrInvoiceAlreadyCancelled
+		}
+		if domain.ToCents(inv.AmountPaid) > 0 {
+			return domain.ErrInvalidInvoiceCancel
+		}
 
-	now := time.Now()
-	inv.Status = domain.InvoiceStatusCancelled
-	inv.CancelledReason = dto.Reason
-	inv.CancelledAt = &now
-
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		now := time.Now()
+		inv.Status = domain.InvoiceStatusCancelled
+		inv.CancelledReason = dto.Reason
+		inv.CancelledAt = &now
 		if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
 			return fmt.Errorf("failed to cancel invoice: %w", err)
 		}

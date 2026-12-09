@@ -84,11 +84,10 @@ func (s *PaymentService) InitiateOnlinePayment(ctx context.Context, schoolID str
 	if err != nil {
 		return nil, err
 	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceNotPayable
-	}
-	if dto.Amount <= 0 || dto.Amount > inv.AmountDue {
-		return nil, domain.ErrPaymentExceedsDue
+	// Early refusal only: nothing is applied yet. ConfirmOnlinePayment re-checks against the
+	// locked invoice, because the balance can change between initiation and the gateway callback.
+	if err := inv.CheckPayable(dto.Amount); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -139,14 +138,27 @@ func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID stri
 
 	eventType := domain.EventPaymentFailed
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
-		if err := txRepo.UpdatePaymentStatus(ctx, schoolID, paymentID, dto.Status); err != nil {
+		// Lock the invoice first: every payment change on it queues here, so the status re-read
+		// below sees any concurrent confirmation of this same payment (a retried gateway webhook)
+		// and it is applied once, not twice.
+		if _, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, p.InvoiceID); err != nil {
 			return err
+		}
+		current, err := txRepo.GetPayment(ctx, schoolID, paymentID)
+		if err != nil {
+			return err
+		}
+		if current.Status != domain.PaymentStatusRecorded {
+			return fmt.Errorf("payment is already %s, cannot re-confirm: %w", current.Status, domain.ErrInvalidPaymentStatus)
 		}
 		if dto.Status == domain.PaymentStatusConfirmed {
 			eventType = domain.EventPaymentConfirmed
 			if err := applyPaymentToInvoice(ctx, txRepo, schoolID, p.InvoiceID, p.Amount); err != nil {
 				return err
 			}
+		}
+		if err := txRepo.UpdatePaymentStatus(ctx, schoolID, paymentID, dto.Status); err != nil {
+			return err
 		}
 		return publishFinanceEvent(ctx, s.outbox, tx, eventType, schoolID, domain.PaymentChangedPayload{
 			PaymentID: paymentID, SchoolID: schoolID, InvoiceID: p.InvoiceID, Amount: p.Amount, Mode: string(p.Mode),
@@ -165,11 +177,9 @@ func (s *PaymentService) recordPayment(ctx context.Context, schoolID string, inv
 	if err != nil {
 		return nil, err
 	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceNotPayable
-	}
-	if amount <= 0 || amount > inv.AmountDue {
-		return nil, domain.ErrPaymentExceedsDue
+	// Early refusal only; the binding check is applyPaymentToInvoice's, on the locked row.
+	if err := inv.CheckPayable(amount); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -193,11 +203,11 @@ func (s *PaymentService) recordPayment(ctx context.Context, schoolID string, inv
 		return nil, err
 	}
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
-		if err := txRepo.CreatePayment(ctx, p); err != nil {
-			return fmt.Errorf("failed to record payment: %w", err)
-		}
 		if err := applyPaymentToInvoice(ctx, txRepo, schoolID, invoiceID, amount); err != nil {
 			return err
+		}
+		if err := txRepo.CreatePayment(ctx, p); err != nil {
+			return fmt.Errorf("failed to record payment: %w", err)
 		}
 		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventPaymentRecorded, schoolID, domain.PaymentChangedPayload{
 			PaymentID: p.ID, SchoolID: schoolID, InvoiceID: invoiceID, Amount: amount, Mode: string(mode),
@@ -209,17 +219,20 @@ func (s *PaymentService) recordPayment(ctx context.Context, schoolID string, inv
 	return s.repo.GetPayment(ctx, schoolID, p.ID)
 }
 
-// applyPaymentToInvoice adds amount to the invoice's AmountPaid and recalculates its totals/status.
-// Takes repo explicitly (rather than a method on *PaymentService) so it can run against either the
-// plain repo or a transaction-bound txRepo.
-func applyPaymentToInvoice(ctx context.Context, repo domain.FinanceRepository, schoolID string, invoiceID string, amount float64) error {
-	inv, err := repo.GetInvoice(ctx, schoolID, invoiceID)
+// applyPaymentToInvoice locks the invoice row, re-checks the payment against what is still owed
+// and only then adds it to AmountPaid. It must run on a transaction-bound txRepo: the lock taken
+// by GetInvoiceForUpdate is what stops two payments (online or offline) from both passing the
+// check against the same balance. A refused payment returns ErrInvoiceNotPayable (cancelled
+// invoice) or ErrPaymentExceedsDue, and the caller's transaction rolls back.
+func applyPaymentToInvoice(ctx context.Context, txRepo domain.FinanceRepository, schoolID string, invoiceID string, amount float64) error {
+	inv, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, invoiceID)
 	if err != nil {
 		return err
 	}
-	inv.AmountPaid += amount
-	inv.RecalculateTotals()
-	if err := repo.UpdateInvoice(ctx, inv); err != nil {
+	if err := inv.ApplyPayment(amount); err != nil {
+		return fmt.Errorf("payment of %.2f on invoice %s refused: %w", amount, invoiceID, err)
+	}
+	if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
 		return fmt.Errorf("failed to apply payment to invoice: %w", err)
 	}
 	return nil
