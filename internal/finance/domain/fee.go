@@ -13,7 +13,7 @@ var (
 	ErrInvalidFeeAmount        = apperr.New("fee amount must be at least 0.01 and at most 9999999999.99")
 	ErrInvalidFeeCycle         = apperr.New("invalid fee cycle: must be MONTHLY, TERMLY, ANNUAL, or ONE_TIME")
 	ErrInvalidLateFineType     = apperr.New("invalid late fine type: must be FLAT or PERCENTAGE")
-	ErrInvalidLateFineValue    = apperr.New("late fine value must be 0.01 to 9999999999.99 for FLAT, above 0 and at most 100 for PERCENTAGE, and 0 when no late fine type is set")
+	ErrInvalidLateFineValue    = apperr.New("late fine value must be 0.01 to 9999999999.99 for FLAT, and above 0 and at most 100 for PERCENTAGE")
 	ErrStudentDiscountNotFound = apperr.New("student discount not found")
 	ErrInvalidStudentDiscount  = apperr.New("student_id, type, and value are required")
 	ErrInvalidDiscountType     = apperr.New("invalid discount type: must be PERCENTAGE or FLAT")
@@ -136,7 +136,11 @@ func (f *FeeStructure) Validate() error {
 	if !IsValidLateFineType(f.LateFineType) {
 		return ErrInvalidLateFineType
 	}
-	if !isValidLateFineValue(f.LateFineType, f.LateFineValue) {
+	if f.LateFineType == "" {
+		// Without a late fine type the value and grace days mean nothing. The admin form keeps the
+		// last typed value when the type is cleared, so drop them here instead of refusing the save.
+		f.LateFineValue, f.LateFineGraceDays = 0, 0
+	} else if !isValidLateFineValue(f.LateFineType, f.LateFineValue) {
 		return ErrInvalidLateFineValue
 	}
 	if f.DueDayOffset < 0 {
@@ -145,24 +149,20 @@ func (f *FeeStructure) Validate() error {
 	if f.LateFineGraceDays < 0 || f.EarlyBirdDiscountDeadlineDays < 0 {
 		return apperr.New("grace/deadline day offsets cannot be negative")
 	}
-	if f.EarlyBirdDiscountPercentage < 0 || f.EarlyBirdDiscountPercentage > 100 {
-		return apperr.New("early_bird_discount_percentage must be between 0 and 100")
+	// 0 means no early-bird discount; any other value is a percentage in (0, 100] read to two decimals.
+	if f.EarlyBirdDiscountPercentage != 0 && !IsValidPercent(f.EarlyBirdDiscountPercentage) {
+		return apperr.New("early_bird_discount_percentage must be 0 or between 0.01 and 100")
 	}
 	return nil
 }
 
-// isValidLateFineValue checks the late fine against its type: a PERCENTAGE of the subtotal in
-// (0, 100], a FLAT amount of one cent up to the column maximum, and no value at all when no late
-// fine type is set (grace days are then ignored, only checked to be non-negative).
+// isValidLateFineValue checks a typed late fine: a PERCENTAGE of the subtotal in (0, 100], a FLAT
+// amount of one cent up to the column maximum.
 func isValidLateFineValue(t LateFineType, value float64) bool {
-	switch t {
-	case LateFineTypePercentage:
+	if t == LateFineTypePercentage {
 		return IsValidPercent(value)
-	case LateFineTypeFlat:
-		return IsStorableAmount(value)
-	default:
-		return value == 0
 	}
+	return IsStorableAmount(value)
 }
 
 // DiscountType defines whether a student discount/scholarship is a flat amount or a percentage

@@ -226,6 +226,33 @@ func TestFeeService_UpdateFeeStructure(t *testing.T) {
 	}
 }
 
+func TestFeeService_UpdateFeeStructure_ClearingTheLateFineTypeStoresNoFine(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc, _ := newTestFeeService(repo)
+	created, err := svc.CreateFeeStructure(ctx, testSchoolID, validFeeStructureDTO())
+	if err != nil {
+		t.Fatalf("CreateFeeStructure() error: %v", err)
+	}
+
+	// The admin form clears the type but still posts the old value and grace days.
+	dto := service.UpdateFeeStructureDTO{
+		Name: "Term 1 Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 1000, Cycle: domain.FeeCycleTermly,
+		LateFineType: "", LateFineValue: 25, LateFineGraceDays: 7,
+	}
+	if _, err := svc.UpdateFeeStructure(ctx, testSchoolID, created.ID, dto); err != nil {
+		t.Fatalf("UpdateFeeStructure() unexpected error: %v", err)
+	}
+	stored, err := repo.GetFeeStructure(ctx, testSchoolID, created.ID)
+	if err != nil {
+		t.Fatalf("GetFeeStructure() error: %v", err)
+	}
+	if stored.LateFineType != "" || stored.LateFineValue != 0 || stored.LateFineGraceDays != 0 {
+		t.Errorf("stored late fine = %q %v / %d grace days, want no late fine", stored.LateFineType, stored.LateFineValue, stored.LateFineGraceDays)
+	}
+}
+
 func TestFeeService_DeleteFeeStructure(t *testing.T) {
 	t.Parallel()
 

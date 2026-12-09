@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/finance/domain"
@@ -250,11 +251,13 @@ func TestFeeStructure_Validate(t *testing.T) {
 		{name: "unknown cycle", mutate: func(f *domain.FeeStructure) { f.Cycle = "WEEKLY" }, wantErr: domain.ErrInvalidFeeCycle},
 		{name: "unknown late fine type", mutate: func(f *domain.FeeStructure) { f.LateFineType = "DAILY" }, wantErr: domain.ErrInvalidLateFineType},
 		{name: "negative due day offset", mutate: func(f *domain.FeeStructure) { f.DueDayOffset = -1 }, wantMsg: "due_day_offset cannot be negative"},
-		{name: "negative grace days", mutate: func(f *domain.FeeStructure) { f.LateFineGraceDays = -1 }, wantMsg: "grace/deadline day offsets cannot be negative"},
 		{name: "negative early bird deadline", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountDeadlineDays = -1 }, wantMsg: "grace/deadline day offsets cannot be negative"},
-		{name: "negative early bird percentage", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = -1 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
-		{name: "early bird percentage over 100", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100.01 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
+		{name: "negative early bird percentage", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = -1 }, wantMsg: "early_bird_discount_percentage must be 0 or between 0.01 and 100"},
+		{name: "early bird percentage over 100", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100.01 }, wantMsg: "early_bird_discount_percentage must be 0 or between 0.01 and 100"},
 		{name: "early bird percentage of exactly 100 passes", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100 }},
+		{name: "no early bird discount (0) passes", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 0 }},
+		{name: "early bird percentage rounding to 0 is rejected", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 0.004 }, wantMsg: "early_bird_discount_percentage must be 0 or between 0.01 and 100"},
+		{name: "early bird percentage NaN is rejected", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = math.NaN() }, wantMsg: "early_bird_discount_percentage must be 0 or between 0.01 and 100"},
 		// The amount is stored as NUMERIC(12,2): it must be at least one cent once rounded, and fit the column.
 		{name: "amount rounding to 0 cents is rejected", mutate: func(f *domain.FeeStructure) { f.Amount = 0.004 }, wantErr: domain.ErrInvalidFeeAmount},
 		{name: "amount rounding up to 1 cent passes", mutate: func(f *domain.FeeStructure) { f.Amount = 0.005 }},
@@ -274,7 +277,10 @@ func TestFeeStructure_Validate(t *testing.T) {
 		{name: "flat late fine above the storable maximum is rejected", mutate: func(f *domain.FeeStructure) {
 			f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, 10000000000.00
 		}, wantErr: domain.ErrInvalidLateFineValue},
-		{name: "late fine value without a type is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = "", 5 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "late fine value without a type passes", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = "", 5 }},
+		{name: "negative grace days with a typed late fine are rejected", mutate: func(f *domain.FeeStructure) {
+			f.LateFineType, f.LateFineValue, f.LateFineGraceDays = domain.LateFineTypeFlat, 5, -1
+		}, wantMsg: "grace/deadline day offsets cannot be negative"},
 		{name: "grace days without a late fine type pass", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue, f.LateFineGraceDays = "", 0, 3 }},
 	}
 	for _, tt := range tests {
@@ -312,6 +318,20 @@ func TestFeeStructure_Validate_DefaultsHeadAndCycle(t *testing.T) {
 	}
 	if f.Cycle != domain.FeeCycleTermly {
 		t.Errorf("Cycle = %q, want %q", f.Cycle, domain.FeeCycleTermly)
+	}
+}
+
+func TestFeeStructure_Validate_ClearsLateFineWithoutType(t *testing.T) {
+	t.Parallel()
+	f := domain.FeeStructure{
+		SchoolID: "s1", AcademicYearID: "y1", Name: "Tuition", Amount: 100,
+		LateFineType: "", LateFineValue: 5, LateFineGraceDays: -2,
+	}
+	if err := f.Validate(); err != nil {
+		t.Fatalf("Validate() unexpected error: %v", err)
+	}
+	if f.LateFineValue != 0 || f.LateFineGraceDays != 0 {
+		t.Errorf("late fine = %v value, %d grace days; want both 0 when no late fine type is set", f.LateFineValue, f.LateFineGraceDays)
 	}
 }
 
