@@ -165,23 +165,20 @@ func (s *InvoiceService) GenerateBatchInvoices(ctx context.Context, schoolID str
 
 // buildLineItem computes one invoice line for a fee structure, applying (in order) the fee
 // structure's own early-bird discount and every active, matching student discount/scholarship.
+// All arithmetic is in whole cents: each percentage discount is rounded once, half away from zero,
+// before the next one applies to what remains.
 func buildLineItem(fs *domain.FeeStructure, discounts []*domain.StudentDiscount, issueDate time.Time, academicYearID string) domain.InvoiceLineItem {
-	li := domain.InvoiceLineItem{
-		FeeStructureID: fs.ID,
-		FeeHeadType:    fs.FeeHeadType,
-		Description:    fs.Name,
-		Amount:         fs.Amount,
-	}
+	amount := domain.ToCents(fs.Amount)
 
-	var discountAmount float64
+	var discount int64
 	if fs.EarlyBirdDiscountPercentage > 0 && fs.EarlyBirdDiscountDeadlineDays > 0 {
 		deadline := issueDate.AddDate(0, 0, fs.EarlyBirdDiscountDeadlineDays)
 		if !issueDate.After(deadline) {
-			discountAmount += fs.Amount * fs.EarlyBirdDiscountPercentage / 100.0
+			discount += domain.PercentOfCents(amount, fs.EarlyBirdDiscountPercentage)
 		}
 	}
 
-	remaining := fs.Amount - discountAmount
+	remaining := amount - discount
 	for _, d := range discounts {
 		if !d.AppliesTo(fs.FeeHeadType, academicYearID) {
 			continue
@@ -189,14 +186,19 @@ func buildLineItem(fs *domain.FeeStructure, discounts []*domain.StudentDiscount,
 		if remaining <= 0 {
 			break
 		}
-		amt := d.ComputeAmount(remaining)
-		discountAmount += amt
+		amt := min(domain.ToCents(d.ComputeAmount(domain.FromCents(remaining))), remaining)
+		discount += amt
 		remaining -= amt
 	}
 
-	li.DiscountAmount = discountAmount
-	li.NetAmount = fs.Amount - discountAmount
-	return li
+	return domain.InvoiceLineItem{
+		FeeStructureID: fs.ID,
+		FeeHeadType:    fs.FeeHeadType,
+		Description:    fs.Name,
+		Amount:         domain.FromCents(amount),
+		DiscountAmount: domain.FromCents(discount),
+		NetAmount:      domain.FromCents(amount - discount),
+	}
 }
 
 func maxDueDayOffset(feeStructures []*domain.FeeStructure) int {
@@ -354,7 +356,7 @@ func computeAccruedLateFine(ctx context.Context, repo domain.FinanceRepository, 
 		return 0
 	}
 
-	var total float64
+	var total int64
 	for _, li := range inv.LineItems {
 		if li.FeeStructureID == "" {
 			continue
@@ -363,9 +365,9 @@ func computeAccruedLateFine(ctx context.Context, repo domain.FinanceRepository, 
 		if err != nil {
 			continue
 		}
-		total += fs.ComputeLateFine(li.NetAmount, daysOverdue)
+		total += domain.ToCents(fs.ComputeLateFine(li.NetAmount, daysOverdue))
 	}
-	return total
+	return domain.FromCents(total)
 }
 
 // CancelInvoice voids an invoice that has not yet received any payments. The check and the write

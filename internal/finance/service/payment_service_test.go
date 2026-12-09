@@ -239,69 +239,80 @@ func TestPaymentService_RecordOfflinePayment_FullPaymentOfCentAmountsSettlesTheI
 	}
 }
 
-func TestPaymentService_ConfirmOnlinePayment_NeverCollectsMoreThanIsDue(t *testing.T) {
+// A gateway result the invoice can no longer take is not applied: the payment ends FAILED (final,
+// like billing), the invoice is unchanged and the caller gets the reason.
+func TestPaymentService_ConfirmOnlinePayment_RefusedPaymentEndsFailed(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	repo := newMockFinanceRepository()
-	svc := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
-	inv := seedInvoice(t, repo, 0) // 500.00 due
+	tests := []struct {
+		name string
+		// block makes the invoice unable to take the 500.00 payment p before it is confirmed.
+		block       func(t *testing.T, ctx context.Context, repo *mockFinanceRepository, payments *service.PaymentService, invoiceID string)
+		wantErr     error
+		wantStatus  domain.InvoiceStatus
+		wantPaidOff float64
+	}{
+		{
+			name: "another payment settled the invoice first",
+			block: func(t *testing.T, ctx context.Context, _ *mockFinanceRepository, payments *service.PaymentService, invoiceID string) {
+				t.Helper()
+				first, err := payments.InitiateOnlinePayment(ctx, testSchoolID, invoiceID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeABAPayway})
+				if err != nil {
+					t.Fatalf("InitiateOnlinePayment() error: %v", err)
+				}
+				if _, err := payments.ConfirmOnlinePayment(ctx, testSchoolID, first.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); err != nil {
+					t.Fatalf("ConfirmOnlinePayment() error: %v", err)
+				}
+			},
+			wantErr: domain.ErrPaymentExceedsDue, wantStatus: domain.InvoiceStatusPaid, wantPaidOff: 500,
+		},
+		{
+			name: "the invoice was cancelled",
+			block: func(t *testing.T, ctx context.Context, repo *mockFinanceRepository, _ *service.PaymentService, invoiceID string) {
+				t.Helper()
+				invoices := newTestInvoiceService(t, repo, nil)
+				if _, err := invoices.CancelInvoice(ctx, testSchoolID, invoiceID, service.CancelInvoiceDTO{Reason: "withdrawn"}); err != nil {
+					t.Fatalf("CancelInvoice() error: %v", err)
+				}
+			},
+			wantErr: domain.ErrInvoiceNotPayable, wantStatus: domain.InvoiceStatusCancelled, wantPaidOff: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			repo := newMockFinanceRepository()
+			payments := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
+			inv := seedInvoice(t, repo, 0) // 500.00 due
+			p, err := payments.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeStripe})
+			if err != nil {
+				t.Fatalf("InitiateOnlinePayment() error: %v", err)
+			}
+			tt.block(t, ctx, repo, payments, inv.ID)
 
-	first, err := svc.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeABAPayway})
-	if err != nil {
-		t.Fatalf("InitiateOnlinePayment() error: %v", err)
-	}
-	second, err := svc.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeStripe})
-	if err != nil {
-		t.Fatalf("second InitiateOnlinePayment() error: %v", err)
-	}
-	if _, err := svc.ConfirmOnlinePayment(ctx, testSchoolID, first.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); err != nil {
-		t.Fatalf("ConfirmOnlinePayment() error: %v", err)
-	}
-	_, secondErr := svc.ConfirmOnlinePayment(ctx, testSchoolID, second.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+			_, confirmErr := payments.ConfirmOnlinePayment(ctx, testSchoolID, p.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+			if !errors.Is(confirmErr, tt.wantErr) {
+				t.Errorf("confirm error = %v; want %v", confirmErr, tt.wantErr)
+			}
+			got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
+			if got.AmountPaid != tt.wantPaidOff || got.Status != tt.wantStatus {
+				t.Errorf("invoice status=%s paid=%v; want %s with %v paid (the refused payment must not be applied)", got.Status, got.AmountPaid, tt.wantStatus, tt.wantPaidOff)
+			}
+			refused, _ := repo.GetPayment(ctx, testSchoolID, p.ID)
+			if refused.Status != domain.PaymentStatusFailed {
+				t.Errorf("refused payment status = %s; want FAILED", refused.Status)
+			}
 
-	got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
-	if got.AmountPaid > got.TotalAmount {
-		t.Errorf("invoice total %v but %v credited as paid (second confirm error: %v); a confirmation must not collect more than is still due",
-			got.TotalAmount, got.AmountPaid, secondErr)
-	}
-	if !errors.Is(secondErr, domain.ErrPaymentExceedsDue) {
-		t.Errorf("second confirm error = %v; want ErrPaymentExceedsDue", secondErr)
-	}
-	refused, _ := repo.GetPayment(ctx, testSchoolID, second.ID)
-	if refused.Status != domain.PaymentStatusRecorded {
-		t.Errorf("refused payment status = %s; want it left RECORDED (not applied, awaiting refund)", refused.Status)
-	}
-}
-
-func TestPaymentService_ConfirmOnlinePayment_IsNotAppliedToACancelledInvoice(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	repo := newMockFinanceRepository()
-	payments := service.NewPaymentService(repo, newTxRunner(repo), newOutboxAppender())
-	invoices := newTestInvoiceService(t, repo, nil)
-	inv := seedInvoice(t, repo, 0)
-
-	p, err := payments.InitiateOnlinePayment(ctx, testSchoolID, inv.ID, service.InitiateOnlinePaymentDTO{Amount: 500, Mode: domain.PaymentModeABAPayway})
-	if err != nil {
-		t.Fatalf("InitiateOnlinePayment() error: %v", err)
-	}
-	if _, err := invoices.CancelInvoice(ctx, testSchoolID, inv.ID, service.CancelInvoiceDTO{Reason: "withdrawn"}); err != nil {
-		t.Fatalf("CancelInvoice() error: %v", err)
-	}
-	_, confirmErr := payments.ConfirmOnlinePayment(ctx, testSchoolID, p.ID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
-
-	got, _ := repo.GetInvoice(ctx, testSchoolID, inv.ID)
-	if got.AmountPaid != 0 {
-		t.Errorf("cancelled invoice credited with %v paid (confirm error: %v); a confirmation must not apply to a cancelled invoice", got.AmountPaid, confirmErr)
-	}
-	if !errors.Is(confirmErr, domain.ErrInvoiceNotPayable) {
-		t.Errorf("confirm error = %v; want ErrInvoiceNotPayable", confirmErr)
-	}
-	if got.Status != domain.InvoiceStatusCancelled {
-		t.Errorf("invoice status = %s; want it to stay CANCELLED", got.Status)
-	}
-	refused, _ := repo.GetPayment(ctx, testSchoolID, p.ID)
-	if refused.Status != domain.PaymentStatusRecorded {
-		t.Errorf("refused payment status = %s; want it left RECORDED (not applied, awaiting refund)", refused.Status)
+			// FAILED is final: neither result may be applied to it later.
+			for _, status := range []domain.PaymentStatus{domain.PaymentStatusConfirmed, domain.PaymentStatusFailed} {
+				if _, err := payments.ConfirmOnlinePayment(ctx, testSchoolID, p.ID, service.ConfirmOnlinePaymentDTO{Status: status}); !errors.Is(err, domain.ErrInvalidPaymentStatus) {
+					t.Errorf("later %s confirm of a FAILED payment: error = %v; want ErrInvalidPaymentStatus", status, err)
+				}
+			}
+			again, _ := repo.GetPayment(ctx, testSchoolID, p.ID)
+			if again.Status != domain.PaymentStatusFailed {
+				t.Errorf("payment status after later confirms = %s; want it to stay FAILED", again.Status)
+			}
+		})
 	}
 }

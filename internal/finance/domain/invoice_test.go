@@ -255,6 +255,17 @@ func TestFeeStructure_ComputeLateFine(t *testing.T) {
 			daysOverdue:   7,
 			want:          0,
 		},
+		// A percentage fine rounds once to the cent, half away from zero, on exact cents. The fine
+		// is one charge once the grace period is over: it does not grow with the days overdue.
+		{name: "10 percent of 33.35 is 3.335, rounded half up to 3.34", lateFineType: domain.LateFineTypePercentage, lateFineValue: 10, subTotal: 33.35, daysOverdue: 1, want: 3.34},
+		{name: "5 percent of 120.45 one day past grace is 6.0225, rounded to 6.02", lateFineType: domain.LateFineTypePercentage, lateFineValue: 5, graceDays: 3, subTotal: 120.45, daysOverdue: 4, want: 6.02},
+		{name: "5 percent of 120.45 thirty days overdue is still 6.02", lateFineType: domain.LateFineTypePercentage, lateFineValue: 5, graceDays: 3, subTotal: 120.45, daysOverdue: 30, want: 6.02},
+		{name: "5 percent of 120.45 inside the grace period is nothing", lateFineType: domain.LateFineTypePercentage, lateFineValue: 5, graceDays: 3, subTotal: 120.45, daysOverdue: 3, want: 0},
+		{name: "2.5 percent of 120.45 is 3.01125, rounded to 3.01", lateFineType: domain.LateFineTypePercentage, lateFineValue: 2.5, subTotal: 120.45, daysOverdue: 10, want: 3.01},
+		{name: "10 percent of 1.45 is 0.145, rounded half up to 0.15", lateFineType: domain.LateFineTypePercentage, lateFineValue: 10, subTotal: 1.45, daysOverdue: 10, want: 0.15},
+		{name: "1.15 percent of 30.00 is 0.345, rounded half up to 0.35", lateFineType: domain.LateFineTypePercentage, lateFineValue: 1.15, subTotal: 30, daysOverdue: 10, want: 0.35},
+		{name: "1.5 percent of 0.70 is 0.0105, rounded to 0.01", lateFineType: domain.LateFineTypePercentage, lateFineValue: 1.5, subTotal: 0.70, daysOverdue: 10, want: 0.01},
+		{name: "a flat fine is a whole number of cents", lateFineType: domain.LateFineTypeFlat, lateFineValue: 0.30000000000000004, subTotal: 100, daysOverdue: 10, want: 0.30},
 	}
 
 	for _, tt := range tests {

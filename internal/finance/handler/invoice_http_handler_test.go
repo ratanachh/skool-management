@@ -128,6 +128,11 @@ func (m *mockFinanceRepository) GetFeeStructure(ctx context.Context, schoolID st
 	return &cp, nil
 }
 
+// GetFeeStructureForUpdate takes no row lock in memory; see GetInvoiceForUpdate.
+func (m *mockFinanceRepository) GetFeeStructureForUpdate(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
+	return m.GetFeeStructure(ctx, schoolID, id)
+}
+
 func (m *mockFinanceRepository) ListFeeStructures(ctx context.Context, schoolID string, academicYearID string, classID string, activeOnly bool) ([]*domain.FeeStructure, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -184,6 +189,11 @@ func (m *mockFinanceRepository) GetStudentDiscount(ctx context.Context, schoolID
 	}
 	cp := *d
 	return &cp, nil
+}
+
+// GetStudentDiscountForUpdate takes no row lock in memory; see GetInvoiceForUpdate.
+func (m *mockFinanceRepository) GetStudentDiscountForUpdate(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
+	return m.GetStudentDiscount(ctx, schoolID, id)
 }
 
 func (m *mockFinanceRepository) ListStudentDiscounts(ctx context.Context, schoolID string, studentID string, activeOnly bool) ([]*domain.StudentDiscount, error) {
@@ -910,6 +920,35 @@ func TestInvoiceHTTPHandler_OnlinePaymentFlow(t *testing.T) {
 		_, body = adminCall(t, app, http.MethodGet, "/api/v1/payments", otherSchoolID, nil)
 		if n := len(dataList(t, body)); n != 0 {
 			t.Errorf("another school's payments = %d, want 0", n)
+		}
+	})
+
+	t.Run("a confirmation the invoice can no longer take is refused and the payment ends FAILED", func(t *testing.T) {
+		var ids []string
+		for range 2 {
+			status, body := adminCall(t, app, http.MethodPost, initiatePath, testSchoolID, service.InitiateOnlinePaymentDTO{Amount: 299.5, Mode: domain.PaymentModeStripe})
+			if status != fiber.StatusCreated {
+				t.Fatalf("initiate status = %d (%s), want 201", status, body.Error)
+			}
+			id, _ := dataMap(t, body)["id"].(string)
+			ids = append(ids, id)
+		}
+		if status, body := adminCall(t, app, http.MethodPatch, "/api/v1/payments/"+ids[0]+"/confirm", testSchoolID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); status != fiber.StatusOK {
+			t.Fatalf("first confirm status = %d (%s), want 200", status, body.Error)
+		}
+		refusedPath := "/api/v1/payments/" + ids[1] + "/confirm"
+		status, body := adminCall(t, app, http.MethodPatch, refusedPath, testSchoolID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+		if status != fiber.StatusBadRequest || body.Error != domain.ErrPaymentExceedsDue.Error() {
+			t.Fatalf("refused confirm status=%d error=%q, want 400 %q", status, body.Error, domain.ErrPaymentExceedsDue.Error())
+		}
+		if _, body := adminCall(t, app, http.MethodGet, "/api/v1/payments/"+ids[1], testSchoolID, nil); dataMap(t, body)["status"] != string(domain.PaymentStatusFailed) {
+			t.Errorf("refused payment status = %v, want FAILED", dataMap(t, body)["status"])
+		}
+		if status, _ := adminCall(t, app, http.MethodPatch, refusedPath, testSchoolID, service.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed}); status != fiber.StatusBadRequest {
+			t.Errorf("re-confirming a FAILED payment: status = %d, want 400", status)
+		}
+		if got, _ := repo.GetInvoice(context.Background(), testSchoolID, inv.ID); got.AmountPaid != 500 || got.Status != domain.InvoiceStatusPaid {
+			t.Errorf("invoice paid=%v status=%s, want 500 PAID (the refused payment not applied)", got.AmountPaid, got.Status)
 		}
 	})
 }

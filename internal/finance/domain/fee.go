@@ -233,13 +233,13 @@ func (d *StudentDiscount) AppliesTo(feeHeadType FeeHeadType, academicYearID stri
 	return true
 }
 
-// ComputeAmount returns the discount amount in currency for a given fee line amount.
+// ComputeAmount returns the discount amount in currency for a given fee line amount, exact to the
+// cent: a percentage is rounded once, half away from zero (PercentOfCents); a flat discount is
+// clamped to the line amount.
 func (d *StudentDiscount) ComputeAmount(lineAmount float64) float64 {
+	line := ToCents(lineAmount)
 	if d.Type == DiscountTypePercentage {
-		return lineAmount * d.Value / 100.0
+		return FromCents(PercentOfCents(line, d.Value))
 	}
-	if d.Value > lineAmount {
-		return lineAmount
-	}
-	return d.Value
+	return FromCents(min(ToCents(d.Value), line))
 }

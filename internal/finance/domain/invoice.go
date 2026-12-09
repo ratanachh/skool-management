@@ -208,12 +208,14 @@ func (inv *Invoice) DaysOverdue(asOf time.Time) int {
 
 // ComputeLateFine computes the late fine amount a FeeStructure's rule implies for this invoice's
 // subtotal, given how many days overdue the invoice currently is. Returns 0 within the grace period.
+// The fine is one charge once the grace period has passed, exact to the cent: a percentage fine is
+// rounded once, half away from zero (PercentOfCents).
 func (fs *FeeStructure) ComputeLateFine(subTotal float64, daysOverdue int) float64 {
 	if daysOverdue <= fs.LateFineGraceDays || fs.LateFineType == "" || fs.LateFineValue <= 0 {
 		return 0
 	}
 	if fs.LateFineType == LateFineTypePercentage {
-		return RoundMoney(subTotal * fs.LateFineValue / 100.0)
+		return FromCents(PercentOfCents(ToCents(subTotal), fs.LateFineValue))
 	}
-	return fs.LateFineValue
+	return RoundMoney(fs.LateFineValue)
 }
