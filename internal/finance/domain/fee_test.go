@@ -152,6 +152,29 @@ func TestStudentDiscount_Validate(t *testing.T) {
 			wantErr: domain.ErrInvalidDiscountValue,
 		},
 		{
+			name:    "flat value rounding to 0 cents",
+			d:       domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 0.004},
+			wantErr: domain.ErrInvalidDiscountValue,
+		},
+		{
+			name:    "percentage value rounding to 0",
+			d:       domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypePercentage, Value: 0.004},
+			wantErr: domain.ErrInvalidDiscountValue,
+		},
+		{
+			name:    "flat value above the storable maximum",
+			d:       domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 10000000000.00},
+			wantErr: domain.ErrInvalidDiscountValue,
+		},
+		{
+			name: "flat value rounding up to 1 cent passes",
+			d:    domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 0.005},
+		},
+		{
+			name: "flat value of 1 cent passes",
+			d:    domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 0.01},
+		},
+		{
 			name: "happy path defaults reason and name",
 			d:    domain.StudentDiscount{SchoolID: "s1", StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 50},
 		},
@@ -232,6 +255,27 @@ func TestFeeStructure_Validate(t *testing.T) {
 		{name: "negative early bird percentage", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = -1 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
 		{name: "early bird percentage over 100", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100.01 }, wantMsg: "early_bird_discount_percentage must be between 0 and 100"},
 		{name: "early bird percentage of exactly 100 passes", mutate: func(f *domain.FeeStructure) { f.EarlyBirdDiscountPercentage = 100 }},
+		// The amount is stored as NUMERIC(12,2): it must be at least one cent once rounded, and fit the column.
+		{name: "amount rounding to 0 cents is rejected", mutate: func(f *domain.FeeStructure) { f.Amount = 0.004 }, wantErr: domain.ErrInvalidFeeAmount},
+		{name: "amount rounding up to 1 cent passes", mutate: func(f *domain.FeeStructure) { f.Amount = 0.005 }},
+		{name: "largest storable amount passes", mutate: func(f *domain.FeeStructure) { f.Amount = 9999999999.99 }},
+		{name: "amount above the storable maximum is rejected", mutate: func(f *domain.FeeStructure) { f.Amount = 10000000000.00 }, wantErr: domain.ErrInvalidFeeAmount},
+		// Late fine bounds depend on its type.
+		{name: "percentage late fine of 0 is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, 0 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "percentage late fine rounding to 0 is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, 0.004 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "negative percentage late fine is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, -5 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "percentage late fine of 0.5 passes", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, 0.5 }},
+		{name: "percentage late fine of exactly 100 passes", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, 100 }},
+		{name: "percentage late fine over 100 is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypePercentage, 100.01 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "flat late fine rounding to 0 cents is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, 0.004 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "zero flat late fine is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, 0 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "negative flat late fine is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, -0.01 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "flat late fine of 1 cent passes", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, 0.01 }},
+		{name: "flat late fine above the storable maximum is rejected", mutate: func(f *domain.FeeStructure) {
+			f.LateFineType, f.LateFineValue = domain.LateFineTypeFlat, 10000000000.00
+		}, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "late fine value without a type is rejected", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue = "", 5 }, wantErr: domain.ErrInvalidLateFineValue},
+		{name: "grace days without a late fine type pass", mutate: func(f *domain.FeeStructure) { f.LateFineType, f.LateFineValue, f.LateFineGraceDays = "", 0, 3 }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/finance/domain"
@@ -63,6 +64,40 @@ func TestMoney_PercentOfCents(t *testing.T) {
 			t.Parallel()
 			if got := domain.PercentOfCents(tt.cents, tt.percent); got != tt.want {
 				t.Errorf("PercentOfCents(%d, %v) = %d, want %d", tt.cents, tt.percent, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMoney_StorableAmountAndPercentBounds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		value     float64
+		amountOK  bool
+		percentOK bool
+	}{
+		{name: "rounds to zero", value: 0.004},
+		{name: "rounds up to one hundredth", value: 0.005, amountOK: true, percentOK: true},
+		{name: "one hundredth", value: 0.01, amountOK: true, percentOK: true},
+		{name: "negative", value: -0.01},
+		{name: "exactly 100", value: 100, amountOK: true, percentOK: true},
+		{name: "just over 100", value: 100.01, amountOK: true},
+		{name: "column maximum", value: 9999999999.99, amountOK: true},
+		{name: "column maximum plus one cent", value: 10000000000.00},
+		{name: "far beyond int64 cents", value: 1e300},
+		{name: "not a number", value: math.NaN()},
+		{name: "positive infinity", value: math.Inf(1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := domain.IsStorableAmount(tt.value); got != tt.amountOK {
+				t.Errorf("IsStorableAmount(%v) = %v, want %v", tt.value, got, tt.amountOK)
+			}
+			if got := domain.IsValidPercent(tt.value); got != tt.percentOK {
+				t.Errorf("IsValidPercent(%v) = %v, want %v", tt.value, got, tt.percentOK)
 			}
 		})
 	}

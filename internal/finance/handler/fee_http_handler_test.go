@@ -111,6 +111,8 @@ func TestFeeHTTPHandler_CreateFeeStructure(t *testing.T) {
 		{name: "creates a structure with a cent amount", body: service.CreateFeeStructureDTO{AcademicYearID: testAcademicYearID, Name: "Tuition", Amount: 1250.75}, wantStatus: fiber.StatusCreated},
 		{name: "a zero amount is a client error", body: service.CreateFeeStructureDTO{AcademicYearID: testAcademicYearID, Name: "Tuition", Amount: 0}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidFeeAmount.Error()},
 		{name: "a negative amount is a client error", body: service.CreateFeeStructureDTO{AcademicYearID: testAcademicYearID, Name: "Tuition", Amount: -1}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidFeeAmount.Error()},
+		{name: "an amount rounding to 0 cents is a client error", body: service.CreateFeeStructureDTO{AcademicYearID: testAcademicYearID, Name: "Tuition", Amount: 0.004}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidFeeAmount.Error()},
+		{name: "a percentage late fine over 100 is a client error", body: service.CreateFeeStructureDTO{AcademicYearID: testAcademicYearID, Name: "Tuition", Amount: 100, LateFineType: domain.LateFineTypePercentage, LateFineValue: 100.01}, wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidLateFineValue.Error()},
 		{name: "malformed JSON is rejected", body: `{"amount": "lots"`, wantStatus: fiber.StatusBadRequest, wantError: "Invalid request payload"},
 	}
 	for _, tt := range tests {
@@ -220,6 +222,7 @@ func TestFeeHTTPHandler_StudentDiscountRoutes(t *testing.T) {
 		{name: "grants a percentage scholarship", body: service.CreateStudentDiscountDTO{StudentID: "std-1", Type: domain.DiscountTypePercentage, Value: 15}, wantStatus: fiber.StatusCreated},
 		{name: "a percentage over 100 is a client error", body: service.CreateStudentDiscountDTO{StudentID: "std-1", Type: domain.DiscountTypePercentage, Value: 101}, wantStatus: fiber.StatusBadRequest},
 		{name: "a negative flat discount is a client error", body: service.CreateStudentDiscountDTO{StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: -5}, wantStatus: fiber.StatusBadRequest},
+		{name: "a flat discount rounding to 0 cents is a client error", body: service.CreateStudentDiscountDTO{StudentID: "std-1", Type: domain.DiscountTypeFlat, Value: 0.004}, wantStatus: fiber.StatusBadRequest},
 		{name: "malformed JSON is rejected", body: `[`, wantStatus: fiber.StatusBadRequest},
 	}
 	var createdID string
