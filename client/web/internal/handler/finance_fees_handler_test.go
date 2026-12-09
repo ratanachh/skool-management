@@ -1,7 +1,9 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
@@ -764,18 +767,72 @@ func TestFinanceFeesHandler_Actions(t *testing.T) {
 	})
 }
 
-// A submit the finance service refuses leaves the modal open: htmx gets only the error fragment
-// for the form's error slot, and the token the form still holds works for the retry. Once a
-// submit succeeds the token is spent.
-func TestFinanceFeesHandler_RefusedSubmitKeepsTheFormUsable(t *testing.T) {
-	const refusal = "late fine value must be 0.01 to 9999999999.99 for FLAT, and above 0 and at most 100 for PERCENTAGE"
+// faultyTransport sits between the web client and the fake gateway. For a request it is told to
+// fail it returns that error without reaching the gateway, as a timeout or a broken connection
+// does; it counts every attempt either way.
+type faultyTransport struct {
+	next     http.RoundTripper
+	mu       sync.Mutex
+	fail     map[string]error
+	attempts map[string]int
+}
+
+func (f *faultyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	key := r.Method + " " + r.URL.Path
+	f.mu.Lock()
+	f.attempts[key]++
+	err := f.fail[key]
+	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return f.next.RoundTrip(r)
+}
+
+func (f *faultyTransport) setFail(key string, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err == nil {
+		delete(f.fail, key)
+		return
+	}
+	f.fail[key] = err
+}
+
+func (f *faultyTransport) attemptsOf(key string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.attempts[key]
+}
+
+func testFinanceAppWithTransport(t *testing.T, gw http.Handler) (*fiber.App, *faultyTransport) {
+	t.Helper()
+	srv := httptest.NewServer(gw)
+	t.Cleanup(srv.Close)
+
+	transport := &faultyTransport{next: srv.Client().Transport, fail: map[string]error{}, attempts: map[string]int{}}
+	cfg := newTestConfig(srv.URL)
+	app := fiber.New()
+	app.Use(middleware.I18n())
+	handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, &http.Client{Transport: transport})).SetupRoutes(app)
+	return app, transport
+}
+
+// feesFormCases lists every form on the fees page with a valid input and the finance call it makes.
+func feesFormCases() []struct {
+	name    string
+	method  string
+	path    string
+	backend string
+	form    url.Values
+	landing string
+} {
 	structure := url.Values{
 		"name": {"Lab Fee"}, "academic_year_id": {"ay-1"}, "amount": {"60.00"},
-		"late_fine_type": {"PERCENTAGE"}, "late_fine_value": {"100.01"},
+		"late_fine_type": {"PERCENTAGE"}, "late_fine_value": {"5"},
 	}
 	discount := url.Values{"student_id": {"st1"}, "type": {"FLAT"}, "value": {"50.00"}}
-
-	tests := []struct {
+	return []struct {
 		name    string
 		method  string
 		path    string
@@ -790,48 +847,187 @@ func TestFinanceFeesHandler_RefusedSubmitKeepsTheFormUsable(t *testing.T) {
 		{"update discount", http.MethodPut, "/admin/fees/discounts/disc-1", "PUT /api/v1/discounts/disc-1", discount, "/admin/fees?tab=discounts"},
 		{"delete discount", http.MethodPost, "/admin/fees/discounts/disc-1/delete", "DELETE /api/v1/discounts/disc-1", url.Values{}, "/admin/fees?tab=discounts"},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+}
+
+func withFeesToken(form url.Values) url.Values {
+	out := url.Values{"form_token": {formtoken.Issue(testAdminUserID, "fees", "admin")}}
+	for k, v := range form {
+		out[k] = v
+	}
+	return out
+}
+
+// The token of a fees form is given back only when finance refused the input: the modal stays open
+// and the same token works for the retry. After a 5xx, a timeout or a broken connection finance may
+// already have saved, so the token stays spent and the retry is refused before it reaches finance;
+// the same holds after a success.
+func TestFinanceFeesHandler_TokenIsReleasedOnlyWhenFinanceRefusesTheInput(t *testing.T) {
+	const refusal = "late fine value must be 0.01 to 9999999999.99 for FLAT, and above 0 and at most 100 for PERCENTAGE"
+	const saveFailed = "be saved. Please try again shortly."
+	const spent = "Something went wrong"
+
+	outcomes := []struct {
+		name        string
+		status      int    // gateway reply; 0 when the transport fails instead
+		transport   error  // error the transport returns instead of reaching the gateway
+		wantMessage string // message shown for the first submit
+		wantRetryOK bool   // whether the same token works again
+	}{
+		{name: "400 refusal with a message", status: http.StatusBadRequest, wantMessage: refusal, wantRetryOK: true},
+		{name: "422 refusal with a message", status: http.StatusUnprocessableEntity, wantMessage: refusal, wantRetryOK: true},
+		{name: "500 from finance", status: http.StatusInternalServerError, wantMessage: saveFailed},
+		{name: "503 from finance", status: http.StatusServiceUnavailable, wantMessage: saveFailed},
+		{name: "timeout", transport: context.DeadlineExceeded, wantMessage: saveFailed},
+		{name: "broken connection", transport: errors.New("connection reset by peer"), wantMessage: saveFailed},
+	}
+
+	for _, fc := range feesFormCases() {
+		for _, oc := range outcomes {
+			t.Run(fc.name+"/"+oc.name, func(t *testing.T) {
+				gw := newFakeFinanceGateway()
+				if oc.status != 0 {
+					status := oc.status
+					gw.overrides[fc.backend] = func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(status)
+						_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": refusal})
+					}
+				}
+				app, transport := testFinanceAppWithTransport(t, gw)
+				transport.setFail(fc.backend, oc.transport)
+				form := withFeesToken(fc.form)
+
+				resp, body := requestWithRole(t, app, "school_admin", fc.method, fc.path, form)
+				if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "" {
+					t.Fatalf("failed submit: status %d, HX-Redirect %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+				}
+				if !strings.Contains(body, oc.wantMessage) {
+					t.Errorf("failed submit: want %q, got %s", oc.wantMessage, body)
+				}
+				if strings.Contains(body, "<html") || strings.Contains(body, "<form") {
+					t.Errorf("failed submit: want only the error fragment, got %s", body)
+				}
+
+				// Finance answers normally from now on.
+				gw.mu.Lock()
+				delete(gw.overrides, fc.backend)
+				gw.mu.Unlock()
+				transport.setFail(fc.backend, nil)
+
+				resp, body = requestWithRole(t, app, "school_admin", fc.method, fc.path, form)
+				if oc.wantRetryOK {
+					if got := resp.Header.Get("HX-Redirect"); got != fc.landing {
+						t.Fatalf("retry with the same token: HX-Redirect %q, want %q (body %s)", got, fc.landing, body)
+					}
+					if got := transport.attemptsOf(fc.backend); got != 2 {
+						t.Errorf("finance calls: got %d, want 2 (refused, then the retry)", got)
+					}
+					// The success spends the token.
+					resp, body = requestWithRole(t, app, "school_admin", fc.method, fc.path, form)
+				} else if got := transport.attemptsOf(fc.backend); got != 1 {
+					t.Errorf("finance calls: got %d, want 1 (the retry must not reach finance)", got)
+				}
+				if resp.Header.Get("HX-Redirect") != "" || !strings.Contains(body, spent) {
+					t.Errorf("submit with a spent token: want it refused, got HX-Redirect %q body %s", resp.Header.Get("HX-Redirect"), body)
+				}
+			})
+		}
+	}
+}
+
+// A form the handler itself refuses, before any finance call, keeps its token for the retry.
+func TestFinanceFeesHandler_LocalRefusalKeepsTheToken(t *testing.T) {
+	invalid := map[string]url.Values{
+		"create fee structure": {"name": {""}, "amount": {"60.00"}},
+		"update fee structure": {"name": {"Lab Fee"}, "amount": {"abc"}},
+		"create discount":      {"student_id": {""}, "type": {"FLAT"}, "value": {"50.00"}},
+		"update discount":      {"type": {"PERCENTAGE"}, "value": {"101"}},
+	}
+	for _, fc := range feesFormCases() {
+		bad, ok := invalid[fc.name]
+		if !ok {
+			continue // the delete forms have no input to check
+		}
+		t.Run(fc.name, func(t *testing.T) {
 			gw := newFakeFinanceGateway()
-			gw.overrides[tt.backend] = func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": refusal})
-			}
-			app := testFinanceApp(t, gw)
+			app, transport := testFinanceAppWithTransport(t, gw)
+			token := formtoken.Issue(testAdminUserID, "fees", "admin")
 
-			form := url.Values{"form_token": {formtoken.Issue(testAdminUserID, "fees", "admin")}}
-			for k, v := range tt.form {
-				form[k] = v
+			badForm := url.Values{"form_token": {token}}
+			for k, v := range bad {
+				badForm[k] = v
 			}
-
-			resp, body := requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("refused submit: got status %d, want 200", resp.StatusCode)
-			}
-			if !strings.Contains(body, refusal) {
-				t.Errorf("refused submit: the service's message is missing: %s", body)
-			}
-			if strings.Contains(body, "<html") || strings.Contains(body, "<form") || resp.Header.Get("HX-Redirect") != "" {
-				t.Errorf("refused submit: want only the error fragment, got: %s", body)
+			resp, body := requestWithRole(t, app, "school_admin", fc.method, fc.path, badForm)
+			if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "" || transport.attemptsOf(fc.backend) != 0 {
+				t.Fatalf("local refusal: status %d, HX-Redirect %q, finance calls %d, body %s",
+					resp.StatusCode, resp.Header.Get("HX-Redirect"), transport.attemptsOf(fc.backend), body)
 			}
 
-			gw.mu.Lock()
-			delete(gw.overrides, tt.backend)
-			gw.mu.Unlock()
-
-			resp, body = requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
-			if got := resp.Header.Get("HX-Redirect"); got != tt.landing {
-				t.Fatalf("retry with the same token: HX-Redirect %q, want %q (body %s)", got, tt.landing, body)
+			goodForm := url.Values{"form_token": {token}}
+			for k, v := range fc.form {
+				goodForm[k] = v
 			}
-
-			resp, body = requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
-			if resp.Header.Get("HX-Redirect") != "" || !strings.Contains(body, "Something went wrong") {
-				t.Errorf("second submit after a success: want it refused, got HX-Redirect %q body %s", resp.Header.Get("HX-Redirect"), body)
-			}
-			if got := gw.countCalls(tt.backend); got != 2 {
-				t.Errorf("backend calls: got %d, want 2 (refused, then the retry)", got)
+			resp, body = requestWithRole(t, app, "school_admin", fc.method, fc.path, goodForm)
+			if got := resp.Header.Get("HX-Redirect"); got != fc.landing {
+				t.Fatalf("retry with the same token: HX-Redirect %q, want %q (body %s)", got, fc.landing, body)
 			}
 		})
+	}
+}
+
+// Two submits of the same form at once, with one token: exactly one reaches finance.
+func TestFinanceFeesHandler_ParallelSubmitsWithOneTokenCallFinanceOnce(t *testing.T) {
+	gw := newFakeFinanceGateway()
+	release := make(chan struct{})
+	var once sync.Once
+	gw.overrides["POST /api/v1/fee-structures"] = func(w http.ResponseWriter, _ *http.Request) {
+		// Hold the first submit in flight while the second one arrives. Should both reach finance,
+		// the wait ends after a while and the call count fails the test.
+		select {
+		case <-release:
+		case <-time.After(2 * time.Second):
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"id": "fs-new"}})
+	}
+	app, transport := testFinanceAppWithTransport(t, gw)
+	form := withFeesToken(url.Values{"name": {"Lab Fee"}, "academic_year_id": {"ay-1"}, "amount": {"60.00"}})
+
+	var wg sync.WaitGroup
+	redirects := make(chan string, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req := httptest.NewRequest(http.MethodPost, "/admin/fees/structures", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("HX-Request", "true")
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("school_admin", "user.school_admin", "Test school_admin", "Riverside Academy")})
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Errorf("request failed: %v", err)
+				return
+			}
+			_ = resp.Body.Close()
+			redirects <- resp.Header.Get("HX-Redirect")
+			// The refused submit answers at once; then let the held one finish.
+			once.Do(func() { close(release) })
+		}()
+	}
+	wg.Wait()
+	close(redirects)
+
+	saved := 0
+	for r := range redirects {
+		if r != "" {
+			saved++
+		}
+	}
+	if saved != 1 {
+		t.Errorf("saved submits: got %d, want 1", saved)
+	}
+	if got := transport.attemptsOf("POST /api/v1/fee-structures"); got != 1 {
+		t.Errorf("finance calls: got %d, want 1", got)
 	}
 }
