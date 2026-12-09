@@ -192,7 +192,7 @@ func (s *SubscriptionService) ChangePlan(ctx context.Context, id string, dto Cha
 	sub.PlanID = newPlan.ID
 	sub.BillingCycle = newPlan.BillingCycle
 	if proration.NetAmount < 0 {
-		sub.CreditBalance += -proration.NetAmount
+		sub.CreditBalance = domain.FromCents(domain.ToCents(sub.CreditBalance) - domain.ToCents(proration.NetAmount))
 	}
 
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx) error {
@@ -488,7 +488,7 @@ func (s *SubscriptionService) generateInvoiceForPeriod(ctx context.Context, txRe
 	if sub.CouponID != "" {
 		coupon, err := txRepo.GetCoupon(ctx, sub.CouponID)
 		if err == nil && coupon.CheckRedeemable(periodStart) == nil {
-			lineItem.DiscountAmount += coupon.ComputeDiscount(amount)
+			lineItem.DiscountAmount = coupon.ComputeDiscount(amount)
 			if err := txRepo.IncrementCouponRedemption(ctx, coupon.ID); err != nil {
 				logger.Warn("failed to record coupon redemption", zap.String("coupon_id", coupon.ID), zap.Error(err))
 			}

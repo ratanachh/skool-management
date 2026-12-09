@@ -58,6 +58,14 @@ func (c BillingCycle) DaysInCycle() int {
 	return 30
 }
 
+// PriceUnit returns the short unit a price is quoted per: "yr" for YEARLY, "mo" otherwise.
+func (c BillingCycle) PriceUnit() string {
+	if c == BillingCycleYearly {
+		return "yr"
+	}
+	return "mo"
+}
+
 // PlanTier is a display-only classification (Starter / Growth / Enterprise / Public) for catalog grouping.
 type PlanTier string
 
@@ -114,7 +122,7 @@ func (p *SubscriptionPlan) Validate() error {
 	if p.PricingModel == PricingModelFree {
 		p.FlatPrice = 0
 		p.PricePerStudent = 0
-	} else if p.PricingModel == PricingModelPerStudent && p.PricePerStudent <= 0 {
+	} else if p.PricingModel == PricingModelPerStudent && ToCents(p.PricePerStudent) <= 0 {
 		return ErrInvalidPlanPrice
 	} else if p.PricingModel == PricingModelFlatFee && p.FlatPrice < 0 {
 		return ErrInvalidPlanPrice
@@ -126,15 +134,30 @@ func (p *SubscriptionPlan) Validate() error {
 }
 
 // ComputePrice returns the price for one billing cycle given the tenant's active enrolled student
-// count (ignored for FLAT_FEE plans).
+// count (ignored for FLAT_FEE plans), exact to the cent.
 func (p *SubscriptionPlan) ComputePrice(studentCount int) float64 {
 	if p.PricingModel == PricingModelFree {
 		return 0
 	}
 	if p.PricingModel == PricingModelPerStudent {
-		return p.PricePerStudent * float64(studentCount)
+		return FromCents(ToCents(p.PricePerStudent) * int64(studentCount))
 	}
-	return p.FlatPrice
+	return RoundMoney(p.FlatPrice)
+}
+
+// PriceLabel renders the plan's price for display, quoted per the given billing cycle (the
+// subscription's own cycle): "$1,199 / mo", "$1,199.50 / yr", "$0.35 / student / mo", "$0 / mo".
+// Cents show only when the price is not whole (see FormatMoney).
+func (p *SubscriptionPlan) PriceLabel(cycle BillingCycle) string {
+	unit := cycle.PriceUnit()
+	switch p.PricingModel {
+	case PricingModelFree:
+		return FormatMoney(0) + " / " + unit
+	case PricingModelPerStudent:
+		return FormatMoney(p.PricePerStudent) + " / student / " + unit
+	default:
+		return FormatMoney(p.FlatPrice) + " / " + unit
+	}
 }
 
 // HasFeature reports whether a plan entitles the tenant to a given feature key.

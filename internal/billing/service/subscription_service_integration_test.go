@@ -188,3 +188,108 @@ func TestPostgresBillingIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("expected tenant 2 SUSPENDED after dunning in real postgres, got %+v (err: %v)", suspendedTenant, err)
 	}
 }
+
+// TestPostgresBillingIntegration_RenewalCarriesUnusedCreditForward checks against real Postgres
+// that a renewal spends the subscription's credit balance only up to what the invoice owes and
+// stores the rest, to the cent, for the next invoice.
+func TestPostgresBillingIntegration_RenewalCarriesUnusedCreditForward(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+
+	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, pool)
+	if err != nil {
+		t.Fatalf("NewPostgresTenantRepository() failed: %v", err)
+	}
+	billingRepo, err := billingInfra.NewPostgresBillingRepository(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresBillingRepository() failed: %v", err)
+	}
+	outboxStore := outbox.NewStore()
+	tenantSvc := tenantService.NewTenantService(tenantRepo, tenantRepo, outboxStore)
+	memberSrv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []memberclient.Student{}})
+	})
+	defer memberSrv.Close()
+	planSvc := billingService.NewPlanService(billingRepo, billingRepo, outboxStore)
+	subscriptionSvc := billingService.NewSubscriptionService(billingRepo, tenantSvc, memberclienttest.NewClient(memberSrv.URL), billingRepo, outboxStore)
+
+	plan, err := planSvc.CreatePlan(ctx, billingService.CreatePlanDTO{
+		Name: "Starter", Tier: "STARTER", PricingModel: "FLAT_FEE", FlatPrice: 100.10, BillingCycle: "MONTHLY",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan() failed: %v", err)
+	}
+
+	tests := []struct {
+		name          string
+		subdomain     string
+		credit        float64
+		wantDiscount  float64
+		wantDue       float64
+		wantRemaining float64
+	}{
+		{name: "credit larger than the invoice keeps the rest", subdomain: "credit-larger-it", credit: 250.35, wantDiscount: 100.10, wantDue: 0, wantRemaining: 150.25},
+		{name: "credit equal to the invoice is used up", subdomain: "credit-equal-it", credit: 100.10, wantDiscount: 100.10, wantDue: 0, wantRemaining: 0},
+		{name: "credit smaller than the invoice is used up", subdomain: "credit-smaller-it", credit: 30.15, wantDiscount: 30.15, wantDue: 69.95, wantRemaining: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tenant, err := tenantSvc.RegisterTenant(ctx, tenantService.RegisterTenantDTO{
+				SchoolName: "School " + tt.subdomain, Subdomain: tt.subdomain, AdminEmail: "admin@" + tt.subdomain + ".edu",
+				AdminName: "Principal", AdminPassword: "CreditCarry2026!",
+			})
+			if err != nil {
+				t.Fatalf("RegisterTenant() failed: %v", err)
+			}
+			// A trial bills nothing up front, so the renewal is the subscription's only invoice.
+			sub, err := subscriptionSvc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: tenant.ID, PlanID: plan.ID, TrialDays: 14})
+			if err != nil {
+				t.Fatalf("CreateSubscription() failed: %v", err)
+			}
+
+			// Give the subscription a credit and end its period, as a past downgrade and time would.
+			stored, err := billingRepo.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			periodEnd := time.Now().Add(-time.Hour).UTC().Truncate(time.Microsecond)
+			stored.CreditBalance, stored.CurrentPeriodStart, stored.CurrentPeriodEnd = tt.credit, periodEnd.AddDate(0, -1, 0), periodEnd
+			if err := billingRepo.UpdateSubscription(ctx, stored); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := subscriptionSvc.ProcessRenewals(ctx); err != nil {
+				t.Fatalf("ProcessRenewals() failed: %v", err)
+			}
+
+			invoices, err := billingRepo.ListInvoices(ctx, tenant.ID, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(invoices) != 1 {
+				t.Fatalf("invoices = %d, want only the renewal invoice", len(invoices))
+			}
+			renewal := invoices[0]
+			if renewal.SubTotal != 100.10 || renewal.DiscountTotal != tt.wantDiscount || renewal.AmountDue != tt.wantDue {
+				t.Errorf("renewal invoice = subtotal %v, discount %v, due %v; want 100.10, %v, %v",
+					renewal.SubTotal, renewal.DiscountTotal, renewal.AmountDue, tt.wantDiscount, tt.wantDue)
+			}
+			renewed, err := billingRepo.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if renewed.CreditBalance != tt.wantRemaining {
+				t.Errorf("stored credit balance = %v, want %v", renewed.CreditBalance, tt.wantRemaining)
+			}
+			if !renewed.CurrentPeriodStart.Equal(periodEnd) {
+				t.Errorf("period start = %v, want it rolled forward to %v", renewed.CurrentPeriodStart, periodEnd)
+			}
+		})
+	}
+}

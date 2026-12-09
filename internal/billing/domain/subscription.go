@@ -121,14 +121,14 @@ func ComputeProration(cycle BillingCycle, periodStart time.Time, periodEnd time.
 	if remaining > totalDays {
 		remaining = totalDays
 	}
-	fraction := float64(remaining) / float64(totalDays)
 
-	credit := oldPrice * fraction
-	charge := newPrice * fraction
+	// Each share is rounded once to the cent (half away from zero); the net is their exact difference.
+	credit := ScaleCents(ToCents(oldPrice), int64(remaining), int64(totalDays))
+	charge := ScaleCents(ToCents(newPrice), int64(remaining), int64(totalDays))
 	return ProrationResult{
 		RemainingDays:    remaining,
-		CreditForOldPlan: credit,
-		ChargeForNewPlan: charge,
-		NetAmount:        charge - credit,
+		CreditForOldPlan: FromCents(credit),
+		ChargeForNewPlan: FromCents(charge),
+		NetAmount:        FromCents(charge - credit),
 	}
 }

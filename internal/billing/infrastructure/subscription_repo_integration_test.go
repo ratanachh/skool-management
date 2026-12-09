@@ -3,9 +3,11 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 )
 
@@ -100,6 +102,44 @@ func TestPostgresBillingRepository_Subscriptions(t *testing.T) {
 		}
 		if !sameIDs(subscriptionIDs(pastDue), []string{subB.ID}) {
 			t.Errorf("past due = %v, want %s", subscriptionIDs(pastDue), subB.ID)
+		}
+	})
+
+	t.Run("the price label shows cents only when needed, thousands separators and the subscription's own cycle", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			plan  domain.SubscriptionPlan
+			cycle domain.BillingCycle
+			want  string
+		}{
+			{"whole flat fee per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 1199}, domain.BillingCycleMonthly, "$1,199 / mo"},
+			{"flat fee with cents per year", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 1199.5}, domain.BillingCycleYearly, "$1,199.50 / yr"},
+			{"per-student price per year", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.35}, domain.BillingCycleYearly, "$0.35 / student / yr"},
+			{"free plan per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelFree}, domain.BillingCycleMonthly, "$0 / mo"},
+		}
+		for i, tt := range tests {
+			now := time.Now().UTC().Truncate(time.Microsecond)
+			plan := tt.plan
+			plan.ID, plan.Name, plan.Tier, plan.BillingCycle = uuid.New().String(), "Label "+tt.name, domain.PlanTierCustom, domain.BillingCycleMonthly
+			plan.Features, plan.IsActive, plan.CreatedAt, plan.UpdatedAt = []string{}, true, now, now
+			if err := repo.CreatePlan(ctx, &plan); err != nil {
+				t.Fatal(err)
+			}
+			sub := &domain.TenantSubscription{
+				ID: uuid.New().String(), TenantID: fmt.Sprintf("tenant-label-%d", i), PlanID: plan.ID, BillingCycle: tt.cycle,
+				CurrentPeriodStart: now, CurrentPeriodEnd: now.AddDate(1, 0, 0), Status: domain.SubscriptionStatusActive,
+				CreatedAt: now, UpdatedAt: now,
+			}
+			if err := repo.CreateSubscription(ctx, sub); err != nil {
+				t.Fatal(err)
+			}
+			got, err := repo.GetSubscription(ctx, sub.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.PriceFormatted != tt.want {
+				t.Errorf("%s: PriceFormatted = %q, want %q", tt.name, got.PriceFormatted, tt.want)
+			}
 		}
 	})
 
