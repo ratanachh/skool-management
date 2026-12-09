@@ -53,32 +53,11 @@ func TestPaymentService_ConcurrentConfirmsNeverOverCollect(t *testing.T) {
 				ids[i] = p.ID
 			}
 
-			// pgxpool opens connections lazily: without warming it, the first confirm finishes on
-			// the one idle connection while the others are still connecting, and they never race.
-			// Hold no more than the pool's MaxConns (max(4, NumCPU) by default) or Acquire blocks.
-			warm := make([]*pgxpool.Conn, min(concurrentConfirms, int(pool.Config().MaxConns)))
-			for i := range warm {
-				c, err := pool.Acquire(ctx)
-				if err != nil {
-					t.Fatalf("warm the pool: %v", err)
-				}
-				warm[i] = c
-			}
-			for _, c := range warm {
-				c.Release()
-			}
-
-			var wg sync.WaitGroup
-			start := make(chan struct{})
-			errs := make([]error, len(ids))
-			for i, id := range ids {
-				wg.Go(func() {
-					<-start
-					_, errs[i] = paymentSvc.ConfirmOnlinePayment(ctx, id, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
-				})
-			}
-			close(start)
-			wg.Wait()
+			warmPool(t, pool, concurrentConfirms)
+			errs := runConcurrently(len(ids), func(i int) error {
+				_, err := paymentSvc.ConfirmOnlinePayment(ctx, ids[i], billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+				return err
+			})
 
 			var applied, rejected int
 			for _, err := range errs {
@@ -118,6 +97,52 @@ func TestPaymentService_ConcurrentConfirmsNeverOverCollect(t *testing.T) {
 	}
 }
 
+// TestPaymentService_RetriedConfirmsOfOnePaymentApplyItOnce sends the same gateway confirmation
+// for one payment several times at once, then once more after they settle, as a retried webhook
+// does, against real PostgreSQL. The payment's status is re-read under the invoice row lock, so it
+// is applied once and every retry is refused.
+func TestPaymentService_RetriedConfirmsOfOnePaymentApplyItOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	const retries = 8
+	ctx := context.Background()
+	paymentSvc, billingRepo, pool, invoiceID := newPostgresPaymentFixture(t, 300)
+	warmPool(t, pool, retries)
+
+	for round := range 3 {
+		p, err := paymentSvc.InitiateOnlinePayment(ctx, invoiceID, billingService.InitiateOnlinePaymentDTO{Amount: 100, Mode: domain.PaymentModeABAPayway})
+		if err != nil {
+			t.Fatalf("round %d: InitiateOnlinePayment() failed: %v", round, err)
+		}
+		confirm := func(int) error {
+			_, err := paymentSvc.ConfirmOnlinePayment(ctx, p.ID, billingService.ConfirmOnlinePaymentDTO{Status: domain.PaymentStatusConfirmed})
+			return err
+		}
+		errs := append(runConcurrently(retries, confirm), confirm(0))
+
+		applied := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				applied++
+			case !errors.Is(err, domain.ErrInvalidPaymentStatus):
+				t.Errorf("round %d: retried confirm error = %v, want ErrInvalidPaymentStatus", round, err)
+			}
+		}
+		if applied != 1 {
+			t.Errorf("round %d: the payment was confirmed %d times, want once", round, applied)
+		}
+		inv, err := billingRepo.GetInvoice(ctx, invoiceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := float64(100 * (round + 1)); inv.AmountPaid != want {
+			t.Fatalf("round %d: invoice paid %v, want %v", round, inv.AmountPaid, want)
+		}
+	}
+}
+
 // TestPaymentService_FullPaymentOfCentAmountsSettlesTheInvoiceInPostgres pays a 200.60 invoice
 // made of 120.45 + 80.15 through real PostgreSQL and expects it PAID with nothing due.
 func TestPaymentService_FullPaymentOfCentAmountsSettlesTheInvoiceInPostgres(t *testing.T) {
@@ -150,6 +175,40 @@ func TestPaymentService_FullPaymentOfCentAmountsSettlesTheInvoiceInPostgres(t *t
 	if got.Status != domain.InvoiceStatusPaid || got.AmountDue != 0 || got.AmountPaid != 200.60 {
 		t.Errorf("invoice = %s, paid %v, due %v; want PAID, 200.60, 0", got.Status, got.AmountPaid, got.AmountDue)
 	}
+}
+
+// warmPool opens up to n connections (never more than the pool's MaxConns, or Acquire blocks)
+// and releases them. pgxpool opens connections lazily: without this the first racing call
+// finishes on the one idle connection while the others are still connecting, and nothing races.
+func warmPool(t *testing.T, pool *pgxpool.Pool, n int) {
+	t.Helper()
+	conns := make([]*pgxpool.Conn, min(n, int(pool.Config().MaxConns)))
+	for i := range conns {
+		c, err := pool.Acquire(context.Background())
+		if err != nil {
+			t.Fatalf("warm the pool: %v", err)
+		}
+		conns[i] = c
+	}
+	for _, c := range conns {
+		c.Release()
+	}
+}
+
+// runConcurrently starts fn(0..n-1) together and returns each call's error by index.
+func runConcurrently(n int, fn func(i int) error) []error {
+	errs := make([]error, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			<-start
+			errs[i] = fn(i)
+		})
+	}
+	close(start)
+	wg.Wait()
+	return errs
 }
 
 // newPostgresPaymentFixture registers a tenant on a flat-fee plan priced at total in a fresh

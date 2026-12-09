@@ -490,9 +490,15 @@ func TestPaymentService_ConfirmOnlinePayment(t *testing.T) {
 }
 
 // assertRejectedConfirm checks a CONFIRMED callback the invoice could not take: the payment is
-// marked FAILED (its money needs a refund) and the subscription takes no dunning step for it.
+// marked FAILED (its money needs a refund), FAILED is final — a retried confirm or failure report
+// is refused — and the subscription takes no dunning step for it.
 func assertRejectedConfirm(t *testing.T, f paymentFixture, paymentID string) {
 	t.Helper()
+	for _, status := range []domain.PaymentStatus{domain.PaymentStatusConfirmed, domain.PaymentStatusFailed} {
+		if _, err := f.paymentSvc.ConfirmOnlinePayment(context.Background(), paymentID, billingService.ConfirmOnlinePaymentDTO{Status: status}); !errors.Is(err, domain.ErrInvalidPaymentStatus) {
+			t.Errorf("reporting %s for a refused payment: error = %v, want ErrInvalidPaymentStatus", status, err)
+		}
+	}
 	got, err := f.repo.GetPayment(context.Background(), paymentID)
 	if err != nil {
 		t.Fatal(err)
