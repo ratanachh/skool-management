@@ -37,7 +37,7 @@ func (r *PostgresBillingRepository) listLineItems(ctx context.Context, invoiceID
 		SELECT COALESCE(description, ''), amount, discount_amount, net_amount
 		FROM platform_invoice_line_items
 		WHERE invoice_id = $1
-		ORDER BY created_at ASC
+		ORDER BY position ASC
 	`, invoiceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list platform invoice line items: %w", err)
@@ -55,12 +55,14 @@ func (r *PostgresBillingRepository) listLineItems(ctx context.Context, invoiceID
 	return items, rows.Err()
 }
 
+// insertLineItems stores items with their index as position, so listLineItems reads them back in
+// this order (lines inserted in one transaction share created_at).
 func insertLineItems(ctx context.Context, tx pgx.Tx, invoiceID string, items []domain.PlatformInvoiceLineItem) error {
-	for _, li := range items {
+	for position, li := range items {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO platform_invoice_line_items (id, invoice_id, description, amount, discount_amount, net_amount)
-			VALUES ($1, $2, $3, $4, $5, $6)
-		`, uuid.New().String(), invoiceID, li.Description, li.Amount, li.DiscountAmount, li.NetAmount)
+			INSERT INTO platform_invoice_line_items (id, invoice_id, position, description, amount, discount_amount, net_amount)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`, uuid.New().String(), invoiceID, position, li.Description, li.Amount, li.DiscountAmount, li.NetAmount)
 		if err != nil {
 			return fmt.Errorf("failed to insert platform invoice line item: %w", err)
 		}
