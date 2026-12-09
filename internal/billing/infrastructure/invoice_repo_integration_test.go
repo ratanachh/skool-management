@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -174,6 +175,38 @@ func TestPostgresBillingRepository_Invoices(t *testing.T) {
 		}
 		if !sameIDs(ids, []string{open.ID, partial.ID}) {
 			t.Errorf("tenant C candidates = %v, want open and partial", ids)
+		}
+	})
+
+	t.Run("line items read back in the order they were inserted in one transaction", func(t *testing.T) {
+		items := make([]domain.PlatformInvoiceLineItem, 8)
+		for i := range items {
+			items[i] = domain.PlatformInvoiceLineItem{Description: fmt.Sprintf("line %d", i), Amount: float64(10 * (i + 1))}
+		}
+		inv := createInvoice(t, repo, subA, "Line order", day(5), 0, items...) // CreateInvoice inserts every line in one tx
+
+		// All lines of one transaction share created_at. Rewriting the first line's row (here by
+		// changing its id) moves it to the end of the table, as any later UPDATE may: the order read
+		// back must not depend on where rows happen to sit.
+		err := repo.RunInTx(ctx, func(ctx context.Context, _ domain.BillingRepository, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE platform_invoice_line_items SET id = id || '-moved' WHERE invoice_id = $1 AND description = 'line 0'`, inv.ID)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := repo.GetInvoice(ctx, inv.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.LineItems) != len(items) {
+			t.Fatalf("line items = %d, want %d", len(got.LineItems), len(items))
+		}
+		for i, li := range got.LineItems {
+			if li.Description != items[i].Description || li.Amount != items[i].Amount {
+				t.Errorf("line %d = %q %v, want %q %v", i, li.Description, li.Amount, items[i].Description, items[i].Amount)
+			}
 		}
 	})
 

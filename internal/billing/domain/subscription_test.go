@@ -126,6 +126,112 @@ func TestComputeProration(t *testing.T) {
 	})
 }
 
+func TestComputeProrationIsExactToTheCent(t *testing.T) {
+	t.Parallel()
+
+	periodStart := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	periodEnd := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name       string
+		cycle      domain.BillingCycle
+		end        time.Time
+		asOf       time.Time
+		oldPrice   float64
+		newPrice   float64
+		wantCredit float64
+		wantCharge float64
+		wantNet    float64
+	}{
+		{
+			name: "a third of a period rounds each side once to the cent", cycle: domain.BillingCycleMonthly, end: periodEnd,
+			asOf: time.Date(2026, 9, 21, 0, 0, 0, 0, time.UTC), oldPrice: 100, newPrice: 300, // 10 of 30 days
+			wantCredit: 33.33, wantCharge: 100, wantNet: 66.67,
+		},
+		{
+			name: "half a cent rounds away from zero", cycle: domain.BillingCycleMonthly, end: periodEnd,
+			asOf: time.Date(2026, 9, 16, 0, 0, 0, 0, time.UTC), oldPrice: 0.03, newPrice: 0.05, // 15 of 30 days
+			wantCredit: 0.02, wantCharge: 0.03, wantNet: 0.01,
+		},
+		{
+			name: "a downgrade credits an exact cent amount", cycle: domain.BillingCycleMonthly, end: periodEnd,
+			asOf: time.Date(2026, 9, 24, 0, 0, 0, 0, time.UTC), oldPrice: 199.99, newPrice: 49.99, // 7 of 30 days
+			wantCredit: 46.66, wantCharge: 11.66, wantNet: -35.00,
+		},
+		{
+			name: "a yearly cycle prorates over 365 days", cycle: domain.BillingCycleYearly, end: time.Date(2027, 9, 1, 0, 0, 0, 0, time.UTC),
+			asOf: time.Date(2027, 8, 2, 0, 0, 0, 0, time.UTC), oldPrice: 1199, newPrice: 2499, // 30 of 365 days
+			wantCredit: 98.55, wantCharge: 205.40, wantNet: 106.85,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := domain.ComputeProration(tt.cycle, periodStart, tt.end, tt.oldPrice, tt.newPrice, tt.asOf)
+			if got.CreditForOldPlan != tt.wantCredit || got.ChargeForNewPlan != tt.wantCharge || got.NetAmount != tt.wantNet {
+				t.Errorf("ComputeProration() = credit %v, charge %v, net %v; want %v, %v, %v",
+					got.CreditForOldPlan, got.ChargeForNewPlan, got.NetAmount, tt.wantCredit, tt.wantCharge, tt.wantNet)
+			}
+		})
+	}
+}
+
+func TestSubscriptionPlan_ComputePriceIsExactToTheCent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		plan     domain.SubscriptionPlan
+		students int
+		want     float64
+	}{
+		{"cent price per student times a count", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.35}, 3, 1.05},
+		{"tenth of a dollar per student", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.1}, 3, 0.30},
+		{"large count at a cent price", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 1.15}, 1000, 1150},
+		{"flat fee keeps its cents", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 1199.5}, 10, 1199.5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.plan.ComputePrice(tt.students); got != tt.want {
+				t.Errorf("ComputePrice(%d) = %v, want %v", tt.students, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSubscriptionPlan_PriceLabel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		plan  domain.SubscriptionPlan
+		cycle domain.BillingCycle
+		want  string
+	}{
+		{"whole flat fee per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 1199}, domain.BillingCycleMonthly, "$1,199 / mo"},
+		{"flat fee with cents per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 99.5}, domain.BillingCycleMonthly, "$99.50 / mo"},
+		{"flat fee per year", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 11990}, domain.BillingCycleYearly, "$11,990 / yr"},
+		{"zero flat fee", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee}, domain.BillingCycleMonthly, "$0 / mo"},
+		{"per-student cents per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.35}, domain.BillingCycleMonthly, "$0.35 / student / mo"},
+		{"whole per-student price per year", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 2}, domain.BillingCycleYearly, "$2 / student / yr"},
+		{"per-student plan ignores a stray flat price", domain.SubscriptionPlan{PricingModel: domain.PricingModelPerStudent, PricePerStudent: 1.5, FlatPrice: 500}, domain.BillingCycleMonthly, "$1.50 / student / mo"},
+		{"free plan per year", domain.SubscriptionPlan{PricingModel: domain.PricingModelFree, FlatPrice: 10}, domain.BillingCycleYearly, "$0 / yr"},
+		{"unknown cycle is quoted per month", domain.SubscriptionPlan{PricingModel: domain.PricingModelFlatFee, FlatPrice: 5}, "", "$5 / mo"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.plan.PriceLabel(tt.cycle); got != tt.want {
+				t.Errorf("PriceLabel(%q) = %q, want %q", tt.cycle, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestSubscriptionPlan_ComputePrice(t *testing.T) {
 	t.Parallel()
 
@@ -221,6 +327,7 @@ func TestSubscriptionPlan_ValidateRules(t *testing.T) {
 				}
 			},
 		},
+		{name: "a per-student price below half a cent is rejected", plan: domain.SubscriptionPlan{Name: "Tiny", PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.004}, wantErr: domain.ErrInvalidPlanPrice},
 		{name: "a yearly per-student plan with a fractional price is valid", plan: domain.SubscriptionPlan{Name: "Growth", PricingModel: domain.PricingModelPerStudent, PricePerStudent: 0.25, BillingCycle: domain.BillingCycleYearly}},
 		{name: "a blank name is rejected", plan: domain.SubscriptionPlan{Name: "   ", FlatPrice: 10}, wantErr: domain.ErrInvalidPlan},
 		{name: "an unknown pricing model is rejected", plan: domain.SubscriptionPlan{Name: "X", PricingModel: "PER_TEACHER"}, wantErr: domain.ErrInvalidPricingModel},

@@ -3,10 +3,13 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -738,6 +741,123 @@ func TestSubscriptionService_ChangePlan(t *testing.T) {
 	})
 }
 
+func TestSubscriptionService_ChangePlanAddsTheDowngradeCreditExactlyToTheCent(t *testing.T) {
+	repo := newMockBillingRepository()
+	basic := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Basic", PricingModel: domain.PricingModelFlatFee, FlatPrice: 0.40, BillingCycle: domain.BillingCycleMonthly})
+	zero := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Zero", PricingModel: domain.PricingModelFlatFee, FlatPrice: 0, BillingCycle: domain.BillingCycleMonthly})
+	svc := newTestSubscriptionService(t, repo, 10)
+	ctx := context.Background()
+
+	sub, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: basic.ID})
+	if err != nil {
+		t.Fatalf("CreateSubscription() failed: %v", err)
+	}
+	// 15 of 30 days left: the downgrade credits half of 0.40, on top of an existing 0.10.
+	repo.mu.Lock()
+	repo.subscriptions[sub.ID].CreditBalance = 0.10
+	repo.subscriptions[sub.ID].CurrentPeriodEnd = time.Now().Add(15*24*time.Hour + 12*time.Hour)
+	repo.mu.Unlock()
+
+	result, err := svc.ChangePlan(ctx, sub.ID, billingService.ChangePlanDTO{NewPlanID: zero.ID})
+	if err != nil {
+		t.Fatalf("ChangePlan() failed: %v", err)
+	}
+	if result.Proration.NetAmount != -0.20 {
+		t.Errorf("Proration.NetAmount = %v, want -0.20", result.Proration.NetAmount)
+	}
+	if result.Subscription.CreditBalance != 0.30 {
+		t.Errorf("CreditBalance = %v, want exactly 0.30", result.Subscription.CreditBalance)
+	}
+}
+
+func TestSubscriptionService_GetSubscription(t *testing.T) {
+	repo := newMockBillingRepository()
+	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 99})
+	svc := newTestSubscriptionService(t, repo, 10)
+	ctx := context.Background()
+
+	created, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})
+	if err != nil {
+		t.Fatalf("CreateSubscription() failed: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		id      string
+		wantErr error
+	}{
+		{"an existing subscription is returned with its plan", created.ID, nil},
+		{"an unknown subscription is not found", "sub-unknown", domain.ErrSubscriptionNotFound},
+		{"an empty id is not found", "", domain.ErrSubscriptionNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := svc.GetSubscription(ctx, tt.id)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("GetSubscription(%q) error = %v, want %v", tt.id, err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			if got.ID != created.ID || got.TenantID != testTenantID || got.PlanID != plan.ID || got.PlanName != "Starter" {
+				t.Errorf("GetSubscription() = %+v", got)
+			}
+		})
+	}
+}
+
+func TestSubscriptionService_ListSubscriptions(t *testing.T) {
+	repo := newMockBillingRepository()
+	plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 99})
+	svc := newTestSubscriptionService(t, repo, 10)
+	ctx := context.Background()
+
+	active, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})
+	if err != nil {
+		t.Fatalf("CreateSubscription() failed: %v", err)
+	}
+	now := time.Now()
+	other := &domain.TenantSubscription{
+		ID: "sub-other-tenant", TenantID: "tenant-other", PlanID: plan.ID, BillingCycle: domain.BillingCycleMonthly,
+		CurrentPeriodStart: now, CurrentPeriodEnd: now.AddDate(0, 1, 0), Status: domain.SubscriptionStatusPastDue,
+	}
+	if err := repo.CreateSubscription(ctx, other); err != nil {
+		t.Fatalf("failed to seed a second subscription: %v", err)
+	}
+
+	tests := []struct {
+		name     string
+		tenantID string
+		status   string
+		wantIDs  []string
+	}{
+		{"all tenants and statuses", "", "", []string{active.ID, other.ID}},
+		{"one tenant only", testTenantID, "", []string{active.ID}},
+		{"one status only", "", "PAST_DUE", []string{other.ID}},
+		{"tenant and status together", "tenant-other", "PAST_DUE", []string{other.ID}},
+		{"a status the tenant does not have", testTenantID, "PAST_DUE", nil},
+		{"an unknown tenant", "tenant-unknown", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := svc.ListSubscriptions(ctx, tt.tenantID, tt.status)
+			if err != nil {
+				t.Fatalf("ListSubscriptions() failed: %v", err)
+			}
+			gotIDs := make([]string, 0, len(got))
+			for _, sub := range got {
+				gotIDs = append(gotIDs, sub.ID)
+			}
+			sort.Strings(gotIDs)
+			wantIDs := append([]string{}, tt.wantIDs...)
+			sort.Strings(wantIDs)
+			if strings.Join(gotIDs, ",") != strings.Join(wantIDs, ",") {
+				t.Errorf("ListSubscriptions(%q, %q) = %v, want %v", tt.tenantID, tt.status, gotIDs, wantIDs)
+			}
+		})
+	}
+}
+
 func TestSubscriptionService_CancelSubscription(t *testing.T) {
 	// Each subtest gets its own fresh repo/service/subscription: CreateSubscription enforces one
 	// active subscription per tenant, so subtests must not share mutable state — a subscription
@@ -812,6 +932,67 @@ func TestSubscriptionService_ProcessRenewals(t *testing.T) {
 		invoices, _ := repo.ListInvoices(ctx, testTenantID, "")
 		if len(invoices) != 2 { // first invoice + renewal invoice
 			t.Errorf("expected 2 invoices after renewal (first + renewal), got %d", len(invoices))
+		}
+	})
+
+	t.Run("the renewal follows the subscription's billing cycle in its period and invoice label", func(t *testing.T) {
+		periodEnd := time.Date(2025, 3, 15, 10, 0, 0, 0, time.UTC)
+		tests := []struct {
+			name      string
+			cycle     domain.BillingCycle
+			wantEnd   time.Time
+			wantLabel string
+		}{
+			{"monthly renews for one month, labelled by month", domain.BillingCycleMonthly, time.Date(2025, 4, 15, 10, 0, 0, 0, time.UTC), "March 2025"},
+			{"yearly renews for one year, labelled by year", domain.BillingCycleYearly, time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC), "2025 Annual"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				repo := newMockBillingRepository()
+				plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100, BillingCycle: tt.cycle})
+				svc := newTestSubscriptionService(t, repo, 10)
+				ctx := context.Background()
+
+				sub, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})
+				if err != nil {
+					t.Fatalf("CreateSubscription() failed: %v", err)
+				}
+				wantFirstEnd := sub.CurrentPeriodStart.AddDate(0, 1, 0)
+				if tt.cycle == domain.BillingCycleYearly {
+					wantFirstEnd = sub.CurrentPeriodStart.AddDate(1, 0, 0)
+				}
+				if !sub.CurrentPeriodEnd.Equal(wantFirstEnd) {
+					t.Errorf("first period ends %v, want %v", sub.CurrentPeriodEnd, wantFirstEnd)
+				}
+
+				repo.mu.Lock()
+				repo.subscriptions[sub.ID].CurrentPeriodStart = periodEnd.AddDate(0, -1, 0)
+				repo.subscriptions[sub.ID].CurrentPeriodEnd = periodEnd
+				repo.mu.Unlock()
+
+				if _, err := svc.ProcessRenewals(ctx); err != nil {
+					t.Fatalf("ProcessRenewals() failed: %v", err)
+				}
+				renewed, err := repo.GetSubscription(ctx, sub.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !renewed.CurrentPeriodStart.Equal(periodEnd) || !renewed.CurrentPeriodEnd.Equal(tt.wantEnd) {
+					t.Errorf("renewed period = %v .. %v, want %v .. %v", renewed.CurrentPeriodStart, renewed.CurrentPeriodEnd, periodEnd, tt.wantEnd)
+				}
+				invoices, _ := repo.ListInvoices(ctx, testTenantID, "")
+				var labels []string
+				found := false
+				for _, inv := range invoices {
+					labels = append(labels, inv.PeriodLabel)
+					if inv.PeriodLabel == tt.wantLabel && inv.IssueDate.Equal(periodEnd) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("no renewal invoice labelled %q issued %v; labels = %v", tt.wantLabel, periodEnd, labels)
+				}
+			})
 		}
 	})
 
