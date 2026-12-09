@@ -14,7 +14,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 // An empty database, as on a first start: bootstrap runs before tenant-service, so nothing else has
@@ -37,7 +36,7 @@ func TestEnsureTenantDatabase_FromEmpty(t *testing.T) {
 			ctx := context.Background()
 			pg, err := tcpostgres.Run(ctx, "postgres:16-alpine",
 				tcpostgres.WithDatabase("skool_tenant"), tcpostgres.WithUsername("u"), tcpostgres.WithPassword("p"),
-				testcontainers.WithWaitStrategy(wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(30*time.Second)),
+				testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 			)
 			if err != nil {
 				testutil.DockerUnavailable(t, err)
