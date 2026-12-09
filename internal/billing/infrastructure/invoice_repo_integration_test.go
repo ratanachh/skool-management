@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 )
 
@@ -33,6 +34,49 @@ func TestPostgresBillingRepository_Invoices(t *testing.T) {
 		}
 		if len(got.LineItems) != 1 || got.LineItems[0].NetAmount != 270 || got.LineItems[0].DiscountAmount != 30 {
 			t.Errorf("line items = %+v", got.LineItems)
+		}
+	})
+
+	t.Run("an invoice is read for update only inside a transaction and only by its tenant", func(t *testing.T) {
+		if _, err := repo.GetInvoiceForUpdate(ctx, tenantA, invA.ID); err == nil {
+			t.Error("GetInvoiceForUpdate outside a transaction succeeded, want an error")
+		}
+		err := repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, _ pgx.Tx) error {
+			got, err := txRepo.GetInvoiceForUpdate(ctx, tenantA, invA.ID)
+			if err != nil {
+				return err
+			}
+			if got.ID != invA.ID || got.TotalAmount != 270 || len(got.LineItems) != 1 {
+				t.Errorf("locked invoice = %+v", got)
+			}
+			if _, err := txRepo.GetInvoiceForUpdate(ctx, tenantB, invA.ID); !errors.Is(err, domain.ErrInvoiceNotFound) {
+				t.Errorf("tenant B locking tenant A's invoice: %v, want ErrInvoiceNotFound", err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("a locked invoice blocks a second lock until the first transaction ends", func(t *testing.T) {
+		err := repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, _ pgx.Tx) error {
+			if _, err := txRepo.GetInvoiceForUpdate(ctx, tenantA, invA.ID); err != nil {
+				return err
+			}
+			waitCtx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			second := repo.RunInTx(waitCtx, func(ctx context.Context, txRepo domain.BillingRepository, _ pgx.Tx) error {
+				_, err := txRepo.GetInvoiceForUpdate(ctx, tenantA, invA.ID)
+				return err
+			})
+			if second == nil {
+				t.Error("second lock was granted while the first transaction held the row")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
 	})
 

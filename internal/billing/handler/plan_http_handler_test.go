@@ -660,6 +660,16 @@ func (m *mockBillingRepository) GetInvoice(ctx context.Context, id string) (*dom
 	cp := *inv
 	return &cp, nil
 }
+func (m *mockBillingRepository) GetInvoiceForUpdate(ctx context.Context, tenantID string, id string) (*domain.PlatformInvoice, error) {
+	inv, err := m.GetInvoice(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if inv.TenantID != tenantID {
+		return nil, domain.ErrInvoiceNotFound
+	}
+	return inv, nil
+}
 func (m *mockBillingRepository) ListInvoices(ctx context.Context, tenantID string, status string) ([]*domain.PlatformInvoice, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

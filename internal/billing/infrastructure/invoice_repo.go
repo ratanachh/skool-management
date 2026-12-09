@@ -107,6 +107,30 @@ func (r *PostgresBillingRepository) GetInvoice(ctx context.Context, id string) (
 	return inv, nil
 }
 
+// GetInvoiceForUpdate reads tenantID's invoice with SELECT ... FOR UPDATE: the row stays locked
+// until the caller's RunInTx transaction commits or rolls back, which serializes concurrent
+// payments against the same invoice. Outside a transaction the lock would end with the statement,
+// so that is refused.
+func (r *PostgresBillingRepository) GetInvoiceForUpdate(ctx context.Context, tenantID string, id string) (*domain.PlatformInvoice, error) {
+	if _, ok := r.db.(pgx.Tx); !ok {
+		return nil, errors.New("GetInvoiceForUpdate must run inside RunInTx")
+	}
+	query := `SELECT ` + invoiceColumns + ` FROM platform_invoices WHERE id = $1 AND tenant_id = $2 FOR UPDATE`
+	inv, err := r.scanInvoice(r.db.QueryRow(ctx, query, id, tenantID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrInvoiceNotFound
+		}
+		return nil, fmt.Errorf("failed to lock platform invoice: %w", err)
+	}
+	items, err := r.listLineItems(ctx, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	inv.LineItems = items
+	return inv, nil
+}
+
 func (r *PostgresBillingRepository) ListInvoices(ctx context.Context, tenantID string, status string) ([]*domain.PlatformInvoice, error) {
 	query := `
 		SELECT ` + invoiceColumns + `

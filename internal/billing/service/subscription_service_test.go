@@ -368,6 +368,16 @@ func (m *mockBillingRepository) GetInvoice(ctx context.Context, id string) (*dom
 	cp := *inv
 	return &cp, nil
 }
+func (m *mockBillingRepository) GetInvoiceForUpdate(ctx context.Context, tenantID string, id string) (*domain.PlatformInvoice, error) {
+	inv, err := m.GetInvoice(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if inv.TenantID != tenantID {
+		return nil, domain.ErrInvoiceNotFound
+	}
+	return inv, nil
+}
 func (m *mockBillingRepository) ListInvoices(ctx context.Context, tenantID string, status string) ([]*domain.PlatformInvoice, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -802,6 +812,66 @@ func TestSubscriptionService_ProcessRenewals(t *testing.T) {
 		invoices, _ := repo.ListInvoices(ctx, testTenantID, "")
 		if len(invoices) != 2 { // first invoice + renewal invoice
 			t.Errorf("expected 2 invoices after renewal (first + renewal), got %d", len(invoices))
+		}
+	})
+
+	t.Run("credit balance covers the renewal up to its price and carries the rest forward", func(t *testing.T) {
+		tests := []struct {
+			name          string
+			credit        float64
+			wantDiscount  float64
+			wantDue       float64
+			wantRemaining float64
+		}{
+			{name: "credit larger than the invoice", credit: 250.30, wantDiscount: 100, wantDue: 0, wantRemaining: 150.30},
+			{name: "credit equal to the invoice", credit: 100, wantDiscount: 100, wantDue: 0, wantRemaining: 0},
+			{name: "credit smaller than the invoice", credit: 30.10, wantDiscount: 30.10, wantDue: 69.90, wantRemaining: 0},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				repo := newMockBillingRepository()
+				plan := seedPlan(t, repo, &domain.SubscriptionPlan{Name: "Starter", PricingModel: domain.PricingModelFlatFee, FlatPrice: 100, BillingCycle: domain.BillingCycleMonthly})
+				svc := newTestSubscriptionService(t, repo, 10)
+				ctx := context.Background()
+
+				sub, err := svc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: testTenantID, PlanID: plan.ID})
+				if err != nil {
+					t.Fatalf("CreateSubscription() failed: %v", err)
+				}
+				forceSubscriptionPeriodInPast(t, repo, sub.ID)
+				repo.mu.Lock()
+				repo.subscriptions[sub.ID].CreditBalance = tt.credit
+				before := make(map[string]bool, len(repo.invoices))
+				for id := range repo.invoices {
+					before[id] = true
+				}
+				repo.mu.Unlock()
+
+				if _, err := svc.ProcessRenewals(ctx); err != nil {
+					t.Fatalf("ProcessRenewals() failed: %v", err)
+				}
+
+				invoices, _ := repo.ListInvoices(ctx, testTenantID, "")
+				var renewal *domain.PlatformInvoice
+				for _, inv := range invoices {
+					if !before[inv.ID] {
+						renewal = inv
+					}
+				}
+				if renewal == nil {
+					t.Fatal("no renewal invoice was created")
+				}
+				if renewal.DiscountTotal != tt.wantDiscount || renewal.AmountDue != tt.wantDue {
+					t.Errorf("renewal discount %v due %v, want discount %v due %v", renewal.DiscountTotal, renewal.AmountDue, tt.wantDiscount, tt.wantDue)
+				}
+				reloaded, err := repo.GetSubscription(ctx, sub.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if reloaded.CreditBalance != tt.wantRemaining {
+					t.Errorf("credit balance after renewal = %v, want %v", reloaded.CreditBalance, tt.wantRemaining)
+				}
+			})
 		}
 	})
 

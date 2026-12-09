@@ -39,6 +39,10 @@ type BillingRepository interface {
 	// Platform Invoices
 	CreateInvoice(ctx context.Context, inv *PlatformInvoice) error
 	GetInvoice(ctx context.Context, id string) (*PlatformInvoice, error)
+	// GetInvoiceForUpdate reads tenantID's invoice and locks its row until the surrounding
+	// transaction ends, so a read-check-apply of a payment cannot race another one. Only valid
+	// on a repository bound to a RunInTx transaction.
+	GetInvoiceForUpdate(ctx context.Context, tenantID string, id string) (*PlatformInvoice, error)
 	ListInvoices(ctx context.Context, tenantID string, status string) ([]*PlatformInvoice, error)
 	UpdateInvoice(ctx context.Context, inv *PlatformInvoice) error
 	ListOverdueCandidates(ctx context.Context, asOf time.Time) ([]*PlatformInvoice, error)
