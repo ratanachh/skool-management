@@ -179,7 +179,13 @@ templ Fees(page layouts.AdminContext, data FeesData) {
 
 				pending: false,
 
+				clearError(id) {
+					const slot = document.getElementById(id);
+					if (slot) slot.replaceChildren();
+				},
+
 				addStructure() {
+					this.clearError('fee-structure-error');
 					this.isEditStructure = false;
 					this.structureID = '';
 					this.structureName = '';
@@ -201,6 +207,7 @@ templ Fees(page layouts.AdminContext, data FeesData) {
 				},
 
 				editStructure(fs) {
+					this.clearError('fee-structure-error');
 					this.isEditStructure = true;
 					this.structureID = fs.id;
 					this.structureName = fs.name;
@@ -222,12 +229,14 @@ templ Fees(page layouts.AdminContext, data FeesData) {
 				},
 
 				confirmDeleteStructure(id, name) {
+					this.clearError('fee-structure-delete-error');
 					this.deleteStructureID = id;
 					this.deleteStructureName = name;
 					this.openDeleteStructure = true;
 				},
 
 				addDiscount() {
+					this.clearError('discount-error');
 					this.isEditDiscount = false;
 					this.discountID = '';
 					this.discountStudentID = '';
@@ -242,6 +251,7 @@ templ Fees(page layouts.AdminContext, data FeesData) {
 				},
 
 				editDiscount(d) {
+					this.clearError('discount-error');
 					this.isEditDiscount = true;
 					this.discountID = d.id;
 					this.discountStudentID = d.student_id;
@@ -256,6 +266,7 @@ templ Fees(page layouts.AdminContext, data FeesData) {
 				},
 
 				confirmDeleteDiscount(id, name) {
+					this.clearError('discount-delete-error');
 					this.deleteDiscountID = id;
 					this.deleteDiscountName = name;
 					this.openDeleteDiscount = true;
@@ -598,7 +609,13 @@ templ feeStructureModal(lang string, page layouts.AdminContext, data FeesData) {
 		<form
 			:action="isEditStructure ? '/admin/fees/structures/' + structureID : '/admin/fees/structures'"
 			method="POST"
+			hx-post="/admin/fees/structures"
+			:hx-action="isEditStructure ? '/admin/fees/structures/' + structureID : '/admin/fees/structures'"
+			:hx-method="isEditStructure ? 'put' : 'post'"
+			hx-target="#fee-structure-error"
+			hx-swap="innerHTML"
 			@submit="pending = true"
+			@htmx:finally:request="pending = false"
 			class="space-y-4"
 		>
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
@@ -826,11 +843,17 @@ templ feeStructureDeleteModal(lang string, data FeesData) {
 		<form
 			:action="'/admin/fees/structures/' + deleteStructureID + '/delete'"
 			method="POST"
+			hx-post="/admin/fees/structures"
+			:hx-action="'/admin/fees/structures/' + deleteStructureID + '/delete'"
+			hx-target="#fee-structure-delete-error"
+			hx-swap="innerHTML"
 			@submit="pending = true"
+			@htmx:finally:request="pending = false"
 			class="space-y-4"
 		>
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
 			<input type="hidden" name="_method" value="DELETE"/>
+			<div id="fee-structure-delete-error"></div>
 			<p class="text-sm text-zinc-300">
 				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.structures.deleteConfirm")) + ".replace('%s', deleteStructureName)" }>{ i18n.T(lang, "finance.structures.deleteConfirm") }</span>
 			</p>
@@ -860,7 +883,13 @@ templ discountModal(lang string, page layouts.AdminContext, data FeesData) {
 		<form
 			:action="isEditDiscount ? '/admin/fees/discounts/' + discountID : '/admin/fees/discounts'"
 			method="POST"
+			hx-post="/admin/fees/discounts"
+			:hx-action="isEditDiscount ? '/admin/fees/discounts/' + discountID : '/admin/fees/discounts'"
+			:hx-method="isEditDiscount ? 'put' : 'post'"
+			hx-target="#discount-error"
+			hx-swap="innerHTML"
 			@submit="pending = true"
+			@htmx:finally:request="pending = false"
 			class="space-y-4"
 		>
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
@@ -998,11 +1027,17 @@ templ discountDeleteModal(lang string, data FeesData) {
 		<form
 			:action="'/admin/fees/discounts/' + deleteDiscountID + '/delete'"
 			method="POST"
+			hx-post="/admin/fees/discounts"
+			:hx-action="'/admin/fees/discounts/' + deleteDiscountID + '/delete'"
+			hx-target="#discount-delete-error"
+			hx-swap="innerHTML"
 			@submit="pending = true"
+			@htmx:finally:request="pending = false"
 			class="space-y-4"
 		>
 			<input type="hidden" name="form_token" value={ data.FormToken }/>
 			<input type="hidden" name="_method" value="DELETE"/>
+			<div id="discount-delete-error"></div>
 			<p class="text-sm text-zinc-300">
 				<span x-text={ fmt.Sprintf("%q", i18n.T(lang, "finance.discounts.deleteConfirm")) + ".replace('%s', deleteDiscountName)" }>{ i18n.T(lang, "finance.discounts.deleteConfirm") }</span>
 			</p>

@@ -14,6 +14,15 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
+// Every form on the fees page carries the one token the page was rendered with. A submit claims it;
+// when the finance service refuses the submit the token is released, because the modal stays open
+// with the admin's input and sends the same token again. A success leaves it spent, and the page
+// reloads with a fresh one (DR-6b).
+const (
+	feesForm         = "fees"
+	feesFormResource = "admin"
+)
+
 func getUserID(c *fiber.Ctx) string {
 	if sess, ok := c.Locals("userSession").(*session.UserSession); ok && sess != nil && sess.UserID != "" {
 		return sess.UserID
@@ -86,7 +95,7 @@ func (h *PageHandler) AdminFees(c *fiber.Ctx) error {
 
 	data.StructuresErr = (tab == "structures" && structuresErr != nil)
 	data.DiscountsErr = (tab == "discounts" && discountsErr != nil)
-	data.FormToken = formtoken.Issue(getUserID(c), "fees", "admin")
+	data.FormToken = formtoken.Issue(getUserID(c), feesForm, feesFormResource)
 
 	return Render(c, admin.Fees(req.page, data))
 }
@@ -117,8 +126,8 @@ func (h *PageHandler) AdminCreateFeeStructure(c *fiber.Ctx) error {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.amountPositive")))
 	}
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
@@ -152,6 +161,7 @@ func (h *PageHandler) AdminCreateFeeStructure(c *fiber.Ctx) error {
 
 	_, err = h.client.CreateFeeStructure(ctx, token, req)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "create fee structure", err)
 	}
 
@@ -185,8 +195,8 @@ func (h *PageHandler) AdminUpdateFeeStructure(c *fiber.Ctx) error {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.amountPositive")))
 	}
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
@@ -218,6 +228,7 @@ func (h *PageHandler) AdminUpdateFeeStructure(c *fiber.Ctx) error {
 
 	_, err = h.client.UpdateFeeStructure(ctx, token, id, req)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "update fee structure", err)
 	}
 
@@ -241,13 +252,14 @@ func (h *PageHandler) AdminDeleteFeeStructure(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	id := c.Params("id")
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	err := h.client.DeleteFeeStructure(ctx, token, id)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "delete fee structure", err)
 	}
 
@@ -288,8 +300,8 @@ func (h *PageHandler) AdminCreateDiscount(c *fiber.Ctx) error {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.percentageLimit")))
 	}
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
@@ -315,6 +327,7 @@ func (h *PageHandler) AdminCreateDiscount(c *fiber.Ctx) error {
 
 	_, err = h.client.CreateDiscount(ctx, token, req)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "create discount", err)
 	}
 
@@ -351,8 +364,8 @@ func (h *PageHandler) AdminUpdateDiscount(c *fiber.Ctx) error {
 		return Render(c, admin.FormError(i18n.T(lang, "finance.validation.percentageLimit")))
 	}
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
@@ -377,6 +390,7 @@ func (h *PageHandler) AdminUpdateDiscount(c *fiber.Ctx) error {
 
 	_, err = h.client.UpdateDiscount(ctx, token, id, req)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "update discount", err)
 	}
 
@@ -400,13 +414,14 @@ func (h *PageHandler) AdminDeleteDiscount(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	id := c.Params("id")
 
-	formToken := c.FormValue("form_token")
-	if !formtoken.Consume(getUserID(c), "fees", "admin", formToken) {
+	releaseToken, ok := formtoken.Claim(getUserID(c), feesForm, feesFormResource, c.FormValue("form_token"))
+	if !ok {
 		return Render(c, admin.FormError(i18n.T(lang, "common.error.generic")))
 	}
 
 	err := h.client.DeleteDiscount(ctx, token, id)
 	if err != nil {
+		releaseToken()
 		return adminFormFailure(c, lang, "delete discount", err)
 	}
 

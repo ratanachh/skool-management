@@ -763,3 +763,75 @@ func TestFinanceFeesHandler_Actions(t *testing.T) {
 		}
 	})
 }
+
+// A submit the finance service refuses leaves the modal open: htmx gets only the error fragment
+// for the form's error slot, and the token the form still holds works for the retry. Once a
+// submit succeeds the token is spent.
+func TestFinanceFeesHandler_RefusedSubmitKeepsTheFormUsable(t *testing.T) {
+	const refusal = "late fine value must be 0.01 to 9999999999.99 for FLAT, and above 0 and at most 100 for PERCENTAGE"
+	structure := url.Values{
+		"name": {"Lab Fee"}, "academic_year_id": {"ay-1"}, "amount": {"60.00"},
+		"late_fine_type": {"PERCENTAGE"}, "late_fine_value": {"100.01"},
+	}
+	discount := url.Values{"student_id": {"st1"}, "type": {"FLAT"}, "value": {"50.00"}}
+
+	tests := []struct {
+		name    string
+		method  string
+		path    string
+		backend string
+		form    url.Values
+		landing string
+	}{
+		{"create fee structure", http.MethodPost, "/admin/fees/structures", "POST /api/v1/fee-structures", structure, "/admin/fees?tab=structures"},
+		{"update fee structure", http.MethodPut, "/admin/fees/structures/fs-1", "PUT /api/v1/fee-structures/fs-1", structure, "/admin/fees?tab=structures"},
+		{"delete fee structure", http.MethodPost, "/admin/fees/structures/fs-1/delete", "DELETE /api/v1/fee-structures/fs-1", url.Values{}, "/admin/fees?tab=structures"},
+		{"create discount", http.MethodPost, "/admin/fees/discounts", "POST /api/v1/discounts", discount, "/admin/fees?tab=discounts"},
+		{"update discount", http.MethodPut, "/admin/fees/discounts/disc-1", "PUT /api/v1/discounts/disc-1", discount, "/admin/fees?tab=discounts"},
+		{"delete discount", http.MethodPost, "/admin/fees/discounts/disc-1/delete", "DELETE /api/v1/discounts/disc-1", url.Values{}, "/admin/fees?tab=discounts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newFakeFinanceGateway()
+			gw.overrides[tt.backend] = func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": refusal})
+			}
+			app := testFinanceApp(t, gw)
+
+			form := url.Values{"form_token": {formtoken.Issue(testAdminUserID, "fees", "admin")}}
+			for k, v := range tt.form {
+				form[k] = v
+			}
+
+			resp, body := requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("refused submit: got status %d, want 200", resp.StatusCode)
+			}
+			if !strings.Contains(body, refusal) {
+				t.Errorf("refused submit: the service's message is missing: %s", body)
+			}
+			if strings.Contains(body, "<html") || strings.Contains(body, "<form") || resp.Header.Get("HX-Redirect") != "" {
+				t.Errorf("refused submit: want only the error fragment, got: %s", body)
+			}
+
+			gw.mu.Lock()
+			delete(gw.overrides, tt.backend)
+			gw.mu.Unlock()
+
+			resp, body = requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
+			if got := resp.Header.Get("HX-Redirect"); got != tt.landing {
+				t.Fatalf("retry with the same token: HX-Redirect %q, want %q (body %s)", got, tt.landing, body)
+			}
+
+			resp, body = requestWithRole(t, app, "school_admin", tt.method, tt.path, form)
+			if resp.Header.Get("HX-Redirect") != "" || !strings.Contains(body, "Something went wrong") {
+				t.Errorf("second submit after a success: want it refused, got HX-Redirect %q body %s", resp.Header.Get("HX-Redirect"), body)
+			}
+			if got := gw.countCalls(tt.backend); got != 2 {
+				t.Errorf("backend calls: got %d, want 2 (refused, then the retry)", got)
+			}
+		})
+	}
+}

@@ -1,6 +1,7 @@
 package formtoken_test
 
 import (
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -139,5 +140,121 @@ func TestFormTokenKeepsItsOwnCopyOfEveryValue(t *testing.T) {
 				t.Error("token refused for the values it was issued for")
 			}
 		})
+	}
+}
+
+// A claimed token is taken while the submit runs. Released after a refused submit, the same token
+// works for the retry; never released (the submit succeeded), it stays spent.
+func TestFormToken_ClaimAndRelease(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		release   int
+		wantRetry bool
+	}{
+		{name: "a released token can be sent again", release: 1, wantRetry: true},
+		{name: "a token that is not released stays spent", release: 0, wantRetry: false},
+		{name: "releasing twice gives the token back only once", release: 2, wantRetry: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			store := formtoken.NewStore(time.Hour, 100)
+			tok := store.Issue("u1", "fees", "admin")
+
+			release, ok := store.Claim("u1", "fees", "admin", tok)
+			if !ok {
+				t.Fatal("expected the first claim to succeed")
+			}
+			if _, again := store.Claim("u1", "fees", "admin", tok); again {
+				t.Fatal("a token being submitted must refuse a second, concurrent submit")
+			}
+			for i := 0; i < tt.release; i++ {
+				release()
+			}
+			if got := store.Consume("u1", "fees", "admin", tok); got != tt.wantRetry {
+				t.Fatalf("retry with the same token: got %v, want %v", got, tt.wantRetry)
+			}
+			if store.Consume("u1", "fees", "admin", tok) {
+				t.Fatal("the token was accepted after its successful use")
+			}
+		})
+	}
+}
+
+func TestFormToken_ClaimRefusesWhatConsumeRefuses(t *testing.T) {
+	t.Parallel()
+	store := formtoken.NewStore(time.Hour, 100)
+
+	tests := []struct {
+		name  string
+		token func() string
+		user  string
+	}{
+		{name: "empty token", token: func() string { return "" }, user: "u1"},
+		{name: "unknown token", token: func() string { return "nope" }, user: "u1"},
+		{name: "token of another user", token: func() string { return store.Issue("u2", "fees", "admin") }, user: "u1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			release, ok := store.Claim(tt.user, "fees", "admin", tt.token())
+			if ok {
+				t.Fatal("expected the claim to be refused")
+			}
+			release() // a refused claim's release does nothing and must be safe to call
+		})
+	}
+}
+
+func TestFormToken_ReleasedTokenKeepsItsExpiry(t *testing.T) {
+	t.Parallel()
+	store := formtoken.NewStore(20*time.Millisecond, 100)
+	tok := store.Issue("u1", "f1", "r1")
+
+	release, ok := store.Claim("u1", "f1", "r1", tok)
+	if !ok {
+		t.Fatal("expected the claim to succeed")
+	}
+	time.Sleep(30 * time.Millisecond)
+	release()
+
+	if store.Consume("u1", "f1", "r1", tok) {
+		t.Fatal("a release must not extend the token's life")
+	}
+}
+
+func TestFormToken_PackageClaim(t *testing.T) {
+	t.Parallel()
+	tok := formtoken.Issue("u-pkg", "fees", "admin")
+	release, ok := formtoken.Claim("u-pkg", "fees", "admin", tok)
+	if !ok {
+		t.Fatal("expected the claim to succeed")
+	}
+	release()
+	if !formtoken.Consume("u-pkg", "fees", "admin", tok) {
+		t.Fatal("expected the released token to be accepted")
+	}
+}
+
+// The token string a handler claims with aliases Fiber's request buffer, which the next request
+// overwrites before the release runs.
+func TestFormToken_ReleaseKeepsItsOwnCopyOfTheToken(t *testing.T) {
+	t.Parallel()
+	store := formtoken.NewStore(time.Minute, 10)
+	tok := store.Issue("u1", "f1", "r1")
+	buf := []byte(tok)
+	aliased := unsafe.String(&buf[0], len(buf))
+
+	release, ok := store.Claim("u1", "f1", "r1", aliased)
+	if !ok {
+		t.Fatal("expected the claim to succeed")
+	}
+	copy(buf, strings.Repeat("x", len(buf)))
+	release()
+
+	if !store.Consume("u1", "f1", "r1", tok) {
+		t.Fatal("the released token was stored under the overwritten buffer")
 	}
 }
