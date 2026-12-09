@@ -10,13 +10,14 @@ import (
 var (
 	ErrFeeStructureNotFound    = apperr.New("fee structure not found")
 	ErrInvalidFeeStructure     = apperr.New("fee structure name, amount, and academic_year_id are required")
-	ErrInvalidFeeAmount        = apperr.New("fee amount must be greater than 0")
+	ErrInvalidFeeAmount        = apperr.New("fee amount must be at least 0.01 and at most 9999999999.99")
 	ErrInvalidFeeCycle         = apperr.New("invalid fee cycle: must be MONTHLY, TERMLY, ANNUAL, or ONE_TIME")
 	ErrInvalidLateFineType     = apperr.New("invalid late fine type: must be FLAT or PERCENTAGE")
+	ErrInvalidLateFineValue    = apperr.New("late fine value must be 0.01 to 9999999999.99 for FLAT, and above 0 and at most 100 for PERCENTAGE")
 	ErrStudentDiscountNotFound = apperr.New("student discount not found")
 	ErrInvalidStudentDiscount  = apperr.New("student_id, type, and value are required")
 	ErrInvalidDiscountType     = apperr.New("invalid discount type: must be PERCENTAGE or FLAT")
-	ErrInvalidDiscountValue    = apperr.New("discount value must be greater than 0 (and <= 100 for PERCENTAGE)")
+	ErrInvalidDiscountValue    = apperr.New("discount value must be at least 0.01 (at most 100 for PERCENTAGE, 9999999999.99 for FLAT)")
 	// ErrFeeStructureClassMismatch rejects billing a class with a fee structure tied to another class.
 	ErrFeeStructureClassMismatch = apperr.New("fee structure applies to a different class than the one being billed")
 )
@@ -117,7 +118,7 @@ func (f *FeeStructure) Validate() error {
 	if strings.TrimSpace(f.SchoolID) == "" || strings.TrimSpace(f.AcademicYearID) == "" || strings.TrimSpace(f.Name) == "" {
 		return ErrInvalidFeeStructure
 	}
-	if f.Amount <= 0 {
+	if !IsStorableAmount(f.Amount) {
 		return ErrInvalidFeeAmount
 	}
 	if f.FeeHeadType == "" {
@@ -135,16 +136,33 @@ func (f *FeeStructure) Validate() error {
 	if !IsValidLateFineType(f.LateFineType) {
 		return ErrInvalidLateFineType
 	}
+	if f.LateFineType == "" {
+		// Without a late fine type the value and grace days mean nothing. The admin form keeps the
+		// last typed value when the type is cleared, so drop them here instead of refusing the save.
+		f.LateFineValue, f.LateFineGraceDays = 0, 0
+	} else if !isValidLateFineValue(f.LateFineType, f.LateFineValue) {
+		return ErrInvalidLateFineValue
+	}
 	if f.DueDayOffset < 0 {
 		return apperr.New("due_day_offset cannot be negative")
 	}
 	if f.LateFineGraceDays < 0 || f.EarlyBirdDiscountDeadlineDays < 0 {
 		return apperr.New("grace/deadline day offsets cannot be negative")
 	}
-	if f.EarlyBirdDiscountPercentage < 0 || f.EarlyBirdDiscountPercentage > 100 {
-		return apperr.New("early_bird_discount_percentage must be between 0 and 100")
+	// 0 means no early-bird discount; any other value is a percentage in (0, 100] read to two decimals.
+	if f.EarlyBirdDiscountPercentage != 0 && !IsValidPercent(f.EarlyBirdDiscountPercentage) {
+		return apperr.New("early_bird_discount_percentage must be 0 or between 0.01 and 100")
 	}
 	return nil
+}
+
+// isValidLateFineValue checks a typed late fine: a PERCENTAGE of the subtotal in (0, 100], a FLAT
+// amount of one cent up to the column maximum.
+func isValidLateFineValue(t LateFineType, value float64) bool {
+	if t == LateFineTypePercentage {
+		return IsValidPercent(value)
+	}
+	return IsStorableAmount(value)
 }
 
 // DiscountType defines whether a student discount/scholarship is a flat amount or a percentage
@@ -204,7 +222,7 @@ func (d *StudentDiscount) Validate() error {
 	if !IsValidDiscountType(d.Type) {
 		return ErrInvalidDiscountType
 	}
-	if d.Value <= 0 || (d.Type == DiscountTypePercentage && d.Value > 100) {
+	if (d.Type == DiscountTypePercentage && !IsValidPercent(d.Value)) || (d.Type == DiscountTypeFlat && !IsStorableAmount(d.Value)) {
 		return ErrInvalidDiscountValue
 	}
 	if d.ApplicableFeeHeadType != "" && !IsValidFeeHeadType(d.ApplicableFeeHeadType) {

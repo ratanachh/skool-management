@@ -8,6 +8,26 @@ import "math"
 // a guardian actually pays. Round each amount to cents once, do the arithmetic in int64, convert
 // back once.
 
+// MaxMoneyCents is the largest amount a NUMERIC(12,2) money column holds: 9999999999.99.
+const MaxMoneyCents int64 = 999_999_999_999
+
+// percentCentsMax is 100% read to two decimals, the unit IsValidPercent compares in.
+const percentCentsMax int64 = 100_00
+
+// IsStorableAmount reports whether amount is at least one cent once rounded to cents and fits a
+// NUMERIC(12,2) column. 0.004 rounds to 0.00 and is refused; 0.005 rounds to 0.01 and is kept.
+func IsStorableAmount(amount float64) bool {
+	cents := ToCents(amount)
+	return cents >= 1 && cents <= MaxMoneyCents
+}
+
+// IsValidPercent reports whether percent, read to two decimals like PercentOfCents does, lies in
+// (0, 100]: 0.004 reads as 0 and is refused, 100.004 reads as 100 and is kept.
+func IsValidPercent(percent float64) bool {
+	hundredths := ToCents(percent)
+	return hundredths >= 1 && hundredths <= percentCentsMax
+}
+
 // ToCents rounds a currency amount to the nearest whole cent (half away from zero).
 func ToCents(amount float64) int64 {
 	return int64(math.Round(amount * 100))

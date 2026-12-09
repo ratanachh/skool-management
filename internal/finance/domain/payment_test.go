@@ -28,6 +28,8 @@ func TestPayment_Validate(t *testing.T) {
 		{name: "one cent is a valid amount", mutate: func(p *domain.Payment) { p.Amount = 0.01 }, wantStatus: domain.PaymentStatusConfirmed},
 		{name: "zero amount", mutate: func(p *domain.Payment) { p.Amount = 0 }, wantErr: domain.ErrInvalidPayment},
 		{name: "negative amount", mutate: func(p *domain.Payment) { p.Amount = -10 }, wantErr: domain.ErrInvalidPayment},
+		{name: "amount rounding to 0 cents", mutate: func(p *domain.Payment) { p.Amount = 0.004 }, wantErr: domain.ErrInvalidPayment},
+		{name: "amount above the storable maximum", mutate: func(p *domain.Payment) { p.Amount = 10000000000.00 }, wantErr: domain.ErrInvalidPayment},
 		{name: "missing school_id", mutate: func(p *domain.Payment) { p.SchoolID = "" }, wantErr: domain.ErrInvalidPayment},
 		{name: "blank invoice_id", mutate: func(p *domain.Payment) { p.InvoiceID = " " }, wantErr: domain.ErrInvalidPayment},
 		{name: "missing student_id", mutate: func(p *domain.Payment) { p.StudentID = "" }, wantErr: domain.ErrInvalidPayment},
