@@ -52,27 +52,34 @@ func TestFeeStructureRepository_CreateAndGet(t *testing.T) {
 		{name: "another school cannot read it", schoolID: schoolB, id: "fs-full", wantErr: domain.ErrFeeStructureNotFound},
 		{name: "an unknown id is not found", schoolID: schoolA, id: "fs-missing", wantErr: domain.ErrFeeStructureNotFound},
 	}
+	// The locked read is the same tenant-scoped read with the row held until the transaction ends.
+	readers := map[string]func(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error){
+		"GetFeeStructure":          repo.GetFeeStructure,
+		"GetFeeStructureForUpdate": repo.GetFeeStructureForUpdate,
+	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := repo.GetFeeStructure(ctx, tt.schoolID, tt.id)
-			if tt.wantErr != nil {
-				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("GetFeeStructure() error = %v, want %v", err, tt.wantErr)
+		for readerName, read := range readers {
+			t.Run(readerName+": "+tt.name, func(t *testing.T) {
+				got, err := read(ctx, tt.schoolID, tt.id)
+				if tt.wantErr != nil {
+					if !errors.Is(err, tt.wantErr) {
+						t.Fatalf("%s() error = %v, want %v", readerName, err, tt.wantErr)
+					}
+					return
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("GetFeeStructure() error: %v", err)
-			}
-			w := tt.want
-			if got.ID != w.ID || got.SchoolID != w.SchoolID || got.AcademicYearID != w.AcademicYearID || got.ClassID != w.ClassID ||
-				got.Name != w.Name || got.FeeHeadType != w.FeeHeadType || got.Amount != w.Amount || got.Cycle != w.Cycle ||
-				got.DueDayOffset != w.DueDayOffset || got.LateFineType != w.LateFineType || got.LateFineValue != w.LateFineValue ||
-				got.LateFineGraceDays != w.LateFineGraceDays || got.EarlyBirdDiscountPercentage != w.EarlyBirdDiscountPercentage ||
-				got.EarlyBirdDiscountDeadlineDays != w.EarlyBirdDiscountDeadlineDays || got.IsActive != w.IsActive {
-				t.Errorf("GetFeeStructure() = %+v\nwant %+v", got, w)
-			}
-		})
+				if err != nil {
+					t.Fatalf("%s() error: %v", readerName, err)
+				}
+				w := tt.want
+				if got.ID != w.ID || got.SchoolID != w.SchoolID || got.AcademicYearID != w.AcademicYearID || got.ClassID != w.ClassID ||
+					got.Name != w.Name || got.FeeHeadType != w.FeeHeadType || got.Amount != w.Amount || got.Cycle != w.Cycle ||
+					got.DueDayOffset != w.DueDayOffset || got.LateFineType != w.LateFineType || got.LateFineValue != w.LateFineValue ||
+					got.LateFineGraceDays != w.LateFineGraceDays || got.EarlyBirdDiscountPercentage != w.EarlyBirdDiscountPercentage ||
+					got.EarlyBirdDiscountDeadlineDays != w.EarlyBirdDiscountDeadlineDays || got.IsActive != w.IsActive {
+					t.Errorf("%s() = %+v\nwant %+v", readerName, got, w)
+				}
+			})
+		}
 	}
 }
 
@@ -280,25 +287,31 @@ func TestStudentDiscountRepository_CreateAndGet(t *testing.T) {
 		{name: "another school cannot read it", schoolID: schoolB, id: "sd-scoped", wantErr: domain.ErrStudentDiscountNotFound},
 		{name: "an unknown id is not found", schoolID: schoolA, id: "sd-missing", wantErr: domain.ErrStudentDiscountNotFound},
 	}
+	readers := map[string]func(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error){
+		"GetStudentDiscount":          repo.GetStudentDiscount,
+		"GetStudentDiscountForUpdate": repo.GetStudentDiscountForUpdate,
+	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := repo.GetStudentDiscount(ctx, tt.schoolID, tt.id)
-			if tt.wantErr != nil {
-				if !errors.Is(err, tt.wantErr) {
-					t.Fatalf("GetStudentDiscount() error = %v, want %v", err, tt.wantErr)
+		for readerName, read := range readers {
+			t.Run(readerName+": "+tt.name, func(t *testing.T) {
+				got, err := read(ctx, tt.schoolID, tt.id)
+				if tt.wantErr != nil {
+					if !errors.Is(err, tt.wantErr) {
+						t.Fatalf("%s() error = %v, want %v", readerName, err, tt.wantErr)
+					}
+					return
 				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("GetStudentDiscount() error: %v", err)
-			}
-			w := tt.want
-			if got.ID != w.ID || got.SchoolID != w.SchoolID || got.StudentID != w.StudentID || got.Name != w.Name ||
-				got.Type != w.Type || got.Value != w.Value || got.Reason != w.Reason ||
-				got.ApplicableFeeHeadType != w.ApplicableFeeHeadType || got.AcademicYearID != w.AcademicYearID || got.IsActive != w.IsActive {
-				t.Errorf("GetStudentDiscount() = %+v\nwant %+v", got, w)
-			}
-		})
+				if err != nil {
+					t.Fatalf("%s() error: %v", readerName, err)
+				}
+				w := tt.want
+				if got.ID != w.ID || got.SchoolID != w.SchoolID || got.StudentID != w.StudentID || got.Name != w.Name ||
+					got.Type != w.Type || got.Value != w.Value || got.Reason != w.Reason ||
+					got.ApplicableFeeHeadType != w.ApplicableFeeHeadType || got.AcademicYearID != w.AcademicYearID || got.IsActive != w.IsActive {
+					t.Errorf("%s() = %+v\nwant %+v", readerName, got, w)
+				}
+			})
+		}
 	}
 }
 

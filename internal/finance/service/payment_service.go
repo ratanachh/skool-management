@@ -123,6 +123,12 @@ func (s *PaymentService) InitiateOnlinePayment(ctx context.Context, schoolID str
 
 // ConfirmOnlinePayment applies a gateway callback result to a previously initiated online payment.
 // Only on CONFIRMED does the amount get applied to the invoice's balance; FAILED leaves it unpaid.
+//
+// A CONFIRMED result the invoice can no longer take (it was cancelled, or the amount now exceeds
+// the amount due because another payment settled it first) is not applied: the payment is marked
+// FAILED in the same transaction, and the error says why. FAILED is final, as in billing: any later
+// confirmation of it is refused with ErrInvalidPaymentStatus. The gateway has collected that
+// money, so it has to be refunded outside this service.
 func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID string, paymentID string, dto ConfirmOnlinePaymentDTO) (*domain.Payment, error) {
 	if dto.Status != domain.PaymentStatusConfirmed && dto.Status != domain.PaymentStatusFailed {
 		return nil, domain.ErrInvalidPaymentStatus
@@ -136,12 +142,13 @@ func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID stri
 		return nil, fmt.Errorf("payment is already %s, cannot re-confirm: %w", p.Status, domain.ErrInvalidPaymentStatus)
 	}
 
-	eventType := domain.EventPaymentFailed
+	var rejected error
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
 		// Lock the invoice first: every payment change on it queues here, so the status re-read
 		// below sees any concurrent confirmation of this same payment (a retried gateway webhook)
-		// and it is applied once, not twice.
-		if _, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, p.InvoiceID); err != nil {
+		// and it is applied once, not twice; and the amount due checked below stays true until commit.
+		inv, err := txRepo.GetInvoiceForUpdate(ctx, schoolID, p.InvoiceID)
+		if err != nil {
 			return err
 		}
 		current, err := txRepo.GetPayment(ctx, schoolID, paymentID)
@@ -151,13 +158,21 @@ func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID stri
 		if current.Status != domain.PaymentStatusRecorded {
 			return fmt.Errorf("payment is already %s, cannot re-confirm: %w", current.Status, domain.ErrInvalidPaymentStatus)
 		}
-		if dto.Status == domain.PaymentStatusConfirmed {
-			eventType = domain.EventPaymentConfirmed
-			if err := applyPaymentToInvoice(ctx, txRepo, schoolID, p.InvoiceID, p.Amount); err != nil {
-				return err
+
+		status := dto.Status
+		eventType := domain.EventPaymentFailed
+		if status == domain.PaymentStatusConfirmed {
+			if err := inv.ApplyPayment(p.Amount); err != nil {
+				rejected = err
+				status = domain.PaymentStatusFailed
+			} else {
+				eventType = domain.EventPaymentConfirmed
+				if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
+					return fmt.Errorf("failed to apply payment to invoice: %w", err)
+				}
 			}
 		}
-		if err := txRepo.UpdatePaymentStatus(ctx, schoolID, paymentID, dto.Status); err != nil {
+		if err := txRepo.UpdatePaymentStatus(ctx, schoolID, paymentID, status); err != nil {
 			return err
 		}
 		return publishFinanceEvent(ctx, s.outbox, tx, eventType, schoolID, domain.PaymentChangedPayload{
@@ -166,6 +181,9 @@ func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, schoolID stri
 	})
 	if err != nil {
 		return nil, err
+	}
+	if rejected != nil {
+		return nil, fmt.Errorf("payment %s of %.2f on invoice %s not applied and marked FAILED: %w", paymentID, p.Amount, p.InvoiceID, rejected)
 	}
 	return s.repo.GetPayment(ctx, schoolID, paymentID)
 }

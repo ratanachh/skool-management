@@ -101,6 +101,15 @@ func TestStudentDiscount_ComputeAmount(t *testing.T) {
 			lineAmount: 150,
 			want:       150,
 		},
+		// Percentages round once to the cent, half away from zero, on exact cents (not floats).
+		{name: "10 percent of 33.35 is 3.335, rounded half up to 3.34", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 10}, lineAmount: 33.35, want: 3.34},
+		{name: "12.5 percent of 99.99 is 12.49875, rounded to 12.50", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 12.5}, lineAmount: 99.99, want: 12.50},
+		{name: "15 percent of 0.10 is 0.015, rounded half up to 0.02", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 15}, lineAmount: 0.10, want: 0.02},
+		{name: "33.33 percent of 120.45 is 40.146, rounded down to 40.15", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 33.33}, lineAmount: 120.45, want: 40.15},
+		{name: "50 percent of 30.01 is 15.005, rounded half up to 15.01", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 50}, lineAmount: 30.01, want: 15.01},
+		{name: "50 percent of 2.05 is 1.025, rounded half up to 1.03", discount: domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 50}, lineAmount: 2.05, want: 1.03},
+		{name: "a flat discount is clamped to a cent line amount", discount: domain.StudentDiscount{Type: domain.DiscountTypeFlat, Value: 30.10}, lineAmount: 30.05, want: 30.05},
+		{name: "a flat discount is a whole number of cents", discount: domain.StudentDiscount{Type: domain.DiscountTypeFlat, Value: 0.30000000000000004}, lineAmount: 10, want: 0.30},
 	}
 
 	for _, tt := range tests {

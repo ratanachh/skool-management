@@ -123,6 +123,11 @@ func (m *mockFinanceRepository) GetFeeStructure(ctx context.Context, schoolID st
 	return &cp, nil
 }
 
+// GetFeeStructureForUpdate takes no row lock in memory; see GetInvoiceForUpdate.
+func (m *mockFinanceRepository) GetFeeStructureForUpdate(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
+	return m.GetFeeStructure(ctx, schoolID, id)
+}
+
 func (m *mockFinanceRepository) ListFeeStructures(ctx context.Context, schoolID string, academicYearID string, classID string, activeOnly bool) ([]*domain.FeeStructure, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -179,6 +184,11 @@ func (m *mockFinanceRepository) GetStudentDiscount(ctx context.Context, schoolID
 	}
 	cp := *d
 	return &cp, nil
+}
+
+// GetStudentDiscountForUpdate takes no row lock in memory; see GetInvoiceForUpdate.
+func (m *mockFinanceRepository) GetStudentDiscountForUpdate(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
+	return m.GetStudentDiscount(ctx, schoolID, id)
 }
 
 func (m *mockFinanceRepository) ListStudentDiscounts(ctx context.Context, schoolID string, studentID string, activeOnly bool) ([]*domain.StudentDiscount, error) {
@@ -557,6 +567,66 @@ func TestInvoiceService_GenerateBatchInvoices(t *testing.T) {
 		}
 	})
 
+	t.Run("happy - each percentage discount is rounded to the cent before the next applies", func(t *testing.T) {
+		tests := []struct {
+			name         string
+			amount       float64
+			earlyBird    float64
+			discount     domain.StudentDiscount
+			wantDiscount float64
+			wantNet      float64
+		}{
+			{
+				// 10% of 33.35 = 3.335 -> 3.34, leaving 30.01; 50% of 30.01 = 15.005 -> 15.01.
+				name: "early-bird then a percentage scholarship", amount: 33.35, earlyBird: 10,
+				discount:     domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 50},
+				wantDiscount: 18.35, wantNet: 15.00,
+			},
+			{
+				// 12.5% of 99.99 = 12.49875 -> 12.50, leaving 87.49; flat 0.30 on top.
+				name: "early-bird then a flat discount", amount: 99.99, earlyBird: 12.5,
+				discount:     domain.StudentDiscount{Type: domain.DiscountTypeFlat, Value: 0.30},
+				wantDiscount: 12.80, wantNet: 87.19,
+			},
+			{
+				// 33.33% of 120.45 = 40.146... -> 40.15, no early-bird.
+				name: "a percentage scholarship alone", amount: 120.45,
+				discount:     domain.StudentDiscount{Type: domain.DiscountTypePercentage, Value: 33.33},
+				wantDiscount: 40.15, wantNet: 80.30,
+			},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				repo := newMockFinanceRepository()
+				fs := &domain.FeeStructure{Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: tt.amount}
+				if tt.earlyBird > 0 {
+					fs.EarlyBirdDiscountPercentage, fs.EarlyBirdDiscountDeadlineDays = tt.earlyBird, 30
+				}
+				tuition := seedFeeStructure(t, repo, fs)
+				d := tt.discount
+				d.ID, d.SchoolID, d.StudentID, d.Reason, d.IsActive = "disc-1", testSchoolID, "std-1", domain.DiscountReasonMerit, true
+				if err := repo.CreateStudentDiscount(context.Background(), &d); err != nil {
+					t.Fatalf("failed to seed discount: %v", err)
+				}
+				svc := newTestInvoiceService(t, repo, []memberclient.Student{{ID: "std-1", FirstName: "Alex", LastName: "Morgan", ClassID: "cls-g10"}})
+
+				result, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+					AcademicYearID: testAcademicYearID, ClassID: "cls-g10", FeeStructureIDs: []string{tuition.ID},
+					PeriodLabel: "Term 1 2026-27", IssueDate: time.Now(),
+				})
+				if err != nil || len(result.Created) != 1 {
+					t.Fatalf("GenerateBatchInvoices() = %v, %v; want one invoice", result, err)
+				}
+				inv := result.Created[0]
+				li := inv.LineItems[0]
+				if inv.DiscountTotal != tt.wantDiscount || inv.TotalAmount != tt.wantNet || li.DiscountAmount != tt.wantDiscount || li.NetAmount != tt.wantNet {
+					t.Errorf("discount=%v (line %v) total=%v (line net %v); want discount %v and net %v",
+						inv.DiscountTotal, li.DiscountAmount, inv.TotalAmount, li.NetAmount, tt.wantDiscount, tt.wantNet)
+				}
+			})
+		}
+	})
+
 	t.Run("unhappy - rejects a request with no fee structures", func(t *testing.T) {
 		repo := newMockFinanceRepository()
 		svc := newTestInvoiceService(t, repo, nil)
@@ -732,6 +802,26 @@ func TestInvoiceService_RefreshOverdueInvoices(t *testing.T) {
 			name: "a deleted fee structure adds no late fine", fineType: domain.LateFineTypeFlat, fineValue: 25, deleteFS: true,
 			dueDaysAgo: 10, amount: 1000, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
 			wantLateFine: 0, wantTotal: 1000, wantDue: 1000,
+		},
+		{
+			name: "a percentage late fine is exact to the cent", fineType: domain.LateFineTypePercentage, fineValue: 10,
+			dueDaysAgo: 10, amount: 33.35, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 3.34, wantTotal: 36.69, wantDue: 36.69,
+		},
+		{
+			name: "a percentage late fine rounds half a cent up", fineType: domain.LateFineTypePercentage, fineValue: 10,
+			dueDaysAgo: 10, amount: 1.45, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 0.15, wantTotal: 1.60, wantDue: 1.60,
+		},
+		{
+			name: "a late fine on 120.45 is the same 6.02 however long it is overdue", fineType: domain.LateFineTypePercentage, fineValue: 5,
+			dueDaysAgo: 40, amount: 120.45, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 6.02, wantTotal: 126.47, wantDue: 126.47,
+		},
+		{
+			name: "discount and late fine combined are exact to the cent", fineType: domain.LateFineTypePercentage, fineValue: 5,
+			dueDaysAgo: 10, amount: 120.45, discount: 12.05, paid: 50.10, wantRefreshed: 1, wantStatus: domain.InvoiceStatusOverdue,
+			wantLateFine: 5.42, wantTotal: 113.82, wantDue: 63.72,
 		},
 		{
 			name: "an invoice not yet due is left alone", fineType: domain.LateFineTypeFlat, fineValue: 25,

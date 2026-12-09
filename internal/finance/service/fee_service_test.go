@@ -3,7 +3,10 @@ package service_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/finance/domain"
@@ -407,6 +410,169 @@ func TestFeeService_UpdateStudentDiscount(t *testing.T) {
 			}
 			if events := eventTypes(ob); len(events) != 2 || events[1] != domain.EventStudentDiscountUpdated {
 				t.Errorf("events = %v, want create then %s", events, domain.EventStudentDiscountUpdated)
+			}
+		})
+	}
+}
+
+// rowLockTxRunner models Postgres row locks for the in-memory repository: every transaction holds
+// one lock from start to commit, so a read made inside a transaction stays true until its write,
+// exactly as SELECT ... FOR UPDATE keeps it. A read made outside a transaction gets no such hold.
+type rowLockTxRunner struct {
+	mu   sync.Mutex
+	repo domain.FinanceRepository
+}
+
+func (r *rowLockTxRunner) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return fn(ctx, r.repo, nil)
+}
+
+// interleavingRepo runs a competing update once, right after the first fee structure or student
+// discount read (locked or not), and gives it up to a moment to finish before that read returns.
+// When the read is made under the row lock, the competing update waits for the lock instead, and
+// runs after the first update has committed.
+type interleavingRepo struct {
+	*mockFinanceRepository
+	started atomic.Bool
+	compete func()
+	done    chan struct{}
+}
+
+func (r *interleavingRepo) interleave() {
+	if !r.started.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer close(r.done)
+		r.compete()
+	}()
+	select {
+	case <-r.done:
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func (r *interleavingRepo) GetFeeStructure(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
+	fs, err := r.mockFinanceRepository.GetFeeStructure(ctx, schoolID, id)
+	r.interleave()
+	return fs, err
+}
+
+func (r *interleavingRepo) GetFeeStructureForUpdate(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
+	fs, err := r.mockFinanceRepository.GetFeeStructureForUpdate(ctx, schoolID, id)
+	r.interleave()
+	return fs, err
+}
+
+func (r *interleavingRepo) GetStudentDiscount(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
+	d, err := r.mockFinanceRepository.GetStudentDiscount(ctx, schoolID, id)
+	r.interleave()
+	return d, err
+}
+
+func (r *interleavingRepo) GetStudentDiscountForUpdate(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
+	d, err := r.mockFinanceRepository.GetStudentDiscountForUpdate(ctx, schoolID, id)
+	r.interleave()
+	return d, err
+}
+
+// Two updates of the same row at once: one deactivates it, the other renames it and leaves
+// is_active out (so it keeps whatever is stored). Whichever commits second must build on the
+// first, so the row always ends inactive; a read outside the row lock lets the rename write back
+// the is_active it read before the deactivation committed.
+func TestFeeService_ConcurrentUpdatesDoNotLoseEachOther(t *testing.T) {
+	t.Parallel()
+	inactive := false
+
+	tests := []struct {
+		name string
+		seed func(t *testing.T, repo *mockFinanceRepository) string
+		// deactivate and rename are the two competing updates of row id.
+		deactivate func(svc *service.FeeService, id string) error
+		rename     func(svc *service.FeeService, id string) error
+		// stored reports the row's name and is_active after both have run.
+		stored func(t *testing.T, repo *mockFinanceRepository, id string) (string, bool)
+	}{
+		{
+			name: "fee structure",
+			seed: func(t *testing.T, repo *mockFinanceRepository) string {
+				t.Helper()
+				return seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 500, IsActive: true}).ID
+			},
+			deactivate: func(svc *service.FeeService, id string) error {
+				_, err := svc.UpdateFeeStructure(context.Background(), testSchoolID, id, service.UpdateFeeStructureDTO{
+					Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 500, Cycle: domain.FeeCycleTermly, DueDayOffset: 14, IsActive: &inactive,
+				})
+				return err
+			},
+			rename: func(svc *service.FeeService, id string) error {
+				_, err := svc.UpdateFeeStructure(context.Background(), testSchoolID, id, service.UpdateFeeStructureDTO{
+					Name: "Tuition 2026", FeeHeadType: domain.FeeHeadTuition, Amount: 500, Cycle: domain.FeeCycleTermly, DueDayOffset: 14,
+				})
+				return err
+			},
+			stored: func(t *testing.T, repo *mockFinanceRepository, id string) (string, bool) {
+				t.Helper()
+				fs, err := repo.GetFeeStructure(context.Background(), testSchoolID, id)
+				if err != nil {
+					t.Fatalf("GetFeeStructure() error: %v", err)
+				}
+				return fs.Name, fs.IsActive
+			},
+		},
+		{
+			name: "student discount",
+			seed: func(t *testing.T, repo *mockFinanceRepository) string {
+				t.Helper()
+				d := &domain.StudentDiscount{ID: "disc-race", SchoolID: testSchoolID, StudentID: "std-1", Name: "Merit", Type: domain.DiscountTypePercentage, Value: 10, Reason: domain.DiscountReasonMerit, IsActive: true}
+				if err := repo.CreateStudentDiscount(context.Background(), d); err != nil {
+					t.Fatalf("CreateStudentDiscount() error: %v", err)
+				}
+				return d.ID
+			},
+			deactivate: func(svc *service.FeeService, id string) error {
+				_, err := svc.UpdateStudentDiscount(context.Background(), testSchoolID, id, service.UpdateStudentDiscountDTO{
+					Name: "Merit", Type: domain.DiscountTypePercentage, Value: 10, Reason: domain.DiscountReasonMerit, IsActive: &inactive,
+				})
+				return err
+			},
+			rename: func(svc *service.FeeService, id string) error {
+				_, err := svc.UpdateStudentDiscount(context.Background(), testSchoolID, id, service.UpdateStudentDiscountDTO{
+					Name: "Merit 2026", Type: domain.DiscountTypePercentage, Value: 10, Reason: domain.DiscountReasonMerit,
+				})
+				return err
+			},
+			stored: func(t *testing.T, repo *mockFinanceRepository, id string) (string, bool) {
+				t.Helper()
+				d, err := repo.GetStudentDiscount(context.Background(), testSchoolID, id)
+				if err != nil {
+					t.Fatalf("GetStudentDiscount() error: %v", err)
+				}
+				return d.Name, d.IsActive
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			mem := newMockFinanceRepository()
+			id := tt.seed(t, mem)
+			repo := &interleavingRepo{mockFinanceRepository: mem, done: make(chan struct{})}
+			svc := service.NewFeeService(repo, &rowLockTxRunner{repo: repo}, newOutboxAppender())
+			var competeErr error
+			repo.compete = func() { competeErr = tt.deactivate(svc, id) }
+
+			if err := tt.rename(svc, id); err != nil {
+				t.Fatalf("rename error: %v", err)
+			}
+			<-repo.done
+			if competeErr != nil {
+				t.Fatalf("deactivate error: %v", competeErr)
+			}
+			if name, active := tt.stored(t, mem, id); active {
+				t.Errorf("stored row %q is active; the concurrent deactivation was lost", name)
 			}
 		})
 	}

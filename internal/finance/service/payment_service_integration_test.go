@@ -59,6 +59,15 @@ func TestPaymentService_ConcurrentPaymentsNeverCollectMoreThanTheInvoiceTotal(t 
 			return err
 		})
 		assertExactlyOnePaymentApplied(t, repo, schoolID, inv, errs)
+		for i, id := range ids {
+			p, err := repo.GetPayment(ctx, schoolID, id)
+			if err != nil {
+				t.Fatalf("GetPayment() error: %v", err)
+			}
+			if errs[i] != nil && p.Status != domain.PaymentStatusFailed {
+				t.Errorf("refused payment %s status = %s; want FAILED", id, p.Status)
+			}
+		}
 	})
 
 	t.Run("the same online payment confirmed twice at once", func(t *testing.T) {
@@ -130,6 +139,13 @@ func TestPaymentService_ConcurrentPaymentsNeverCollectMoreThanTheInvoiceTotal(t 
 		default: // cancelled first, so the confirmation must have been refused
 			if !errors.Is(errs[0], domain.ErrInvoiceNotPayable) || got.Status != domain.InvoiceStatusCancelled || got.AmountPaid != 0 {
 				t.Errorf("cancel won: confirm error=%v status=%s paid=%v; want ErrInvoiceNotPayable, CANCELLED, 0", errs[0], got.Status, got.AmountPaid)
+			}
+			refused, err := repo.GetPayment(ctx, schoolID, p.ID)
+			if err != nil {
+				t.Fatalf("GetPayment() error: %v", err)
+			}
+			if refused.Status != domain.PaymentStatusFailed {
+				t.Errorf("cancel won: payment status = %s; want FAILED", refused.Status)
 			}
 		}
 	})
