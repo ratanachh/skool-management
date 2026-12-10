@@ -123,7 +123,6 @@ func TestStaffRecord_TeacherSeesNoPersonalDocuments(t *testing.T) {
 	})
 
 	t.Run("a teacher sees no identity documents, birth date, emergency contact or login of a colleague", func(t *testing.T) {
-		t.Skip("known bug: teachers can read personal fields of other staff members")
 		for _, path := range []string{"/api/v1/staff/stf-private", "/api/v1/staff", "/api/v1/staff?page=1"} {
 			status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path, role: "TEACHER", userID: "kc-teacher"})
 			if status != 200 {

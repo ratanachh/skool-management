@@ -62,7 +62,7 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 4. Apply and Approve Leave Request in Real Postgres
-	leave, err := svc.ApplyLeave(ctx, schoolID, newTeacher.ID, service.ApplyLeaveDTO{
+	leave, err := svc.ApplyLeave(ctx, adminCaller(schoolID), newTeacher.ID, service.ApplyLeaveDTO{
 		LeaveType: domain.LeaveTypeCasual,
 		StartDate: time.Now(),
 		EndDate:   time.Now().AddDate(0, 0, 2),

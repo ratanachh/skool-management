@@ -79,7 +79,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Search and list parents and guardians registered in the school",
+                "description": "Search and list guardians. School admins get every guardian of the school; a teacher gets the\ncontact of guardians of students of their own classes only.",
                 "produces": [
                     "application/json"
                 ],
@@ -104,6 +104,12 @@ const docTemplatemember = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -173,7 +179,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve guardian profile details",
+                "description": "Guardian profile. School admins get the full record; a teacher gets the contact of a guardian of\na student of their own classes; any other guardian is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -205,6 +211,12 @@ const docTemplatemember = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -491,6 +503,71 @@ const docTemplatemember = `{
                 }
             }
         },
+        "/internal/students": {
+            "get": {
+                "description": "Full, unpaged student records of the service token's school for other services\n(pkg/memberclient). Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] List a school's students",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Class ID filter",
+                        "name": "class_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID filter",
+                        "name": "section_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Enrollment status filter",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/students/authorized": {
             "get": {
                 "description": "Service-to-service endpoint used by other microservices (assessment, academic) to\nverify which student records a caller (identified by their verified JWT user_id) may access.\nRequires an X-Service-Token from another internal service; the school comes from that token.",
@@ -551,6 +628,60 @@ const docTemplatemember = `{
                 }
             }
         },
+        "/internal/students/{id}": {
+            "get": {
+                "description": "The full student record of the service token's school for other services (pkg/memberclient).\nNot routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a student by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Student ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/leave-requests": {
             "get": {
                 "security": [
@@ -558,7 +689,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin queue of submitted student leave requests, optionally filtered by status",
+                "description": "Queue of submitted student leave requests, optionally filtered by student and status. A school\nadmin sees every request of the school; a teacher only those of students of their own classes\n(ADR-004 grants). 503 when a teacher's class assignments cannot be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -592,6 +723,12 @@ const docTemplatemember = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -603,7 +740,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin reviews a submitted student leave/absence excuse request",
+                "description": "Decides a PENDING student leave request; the reviewer is the caller. A teacher may decide only\nrequests of students of their own classes (others are 404). A request already decided is 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -659,6 +796,12 @@ const docTemplatemember = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1576,7 +1719,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin confirms, declines, or completes a requested PTM appointment",
+                "description": "The teacher the appointment is addressed to, or a school admin, confirms, declines, or completes\nit. For any other teacher the appointment is 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1894,7 +2037,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get directory of school teachers and administrative staff with optional filtering",
+                "description": "Get directory of school teachers and administrative staff with optional filtering. School admins\nget full records; everyone else gets work details only (no identity documents, date of birth,\nemergency contact, login or bank details).",
                 "produces": [
                     "application/json"
                 ],
@@ -2030,7 +2173,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Administrative officer reviews and approves/rejects a pending leave request",
+                "description": "Approves or rejects a PENDING leave. The approver is the caller (never the body); nobody may\ndecide their own leave (403). A leave already decided is 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2068,6 +2211,12 @@ const docTemplatemember = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2283,7 +2432,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve detailed employee profile and qualifications",
+                "description": "Retrieve an employee profile. School admins get the full record; everyone else gets work details\nonly (no identity documents, date of birth, emergency contact, login or bank details).",
                 "produces": [
                     "application/json"
                 ],
@@ -2441,7 +2590,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get leave request history for a staff member",
+                "description": "Get leave request history for a staff member. A teacher may read only their own (any other id\nis 404); school admins may read anyone's.",
                 "produces": [
                     "application/json"
                 ],
@@ -2471,6 +2620,12 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -2485,7 +2640,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Employee applies for annual, sick, or casual time off",
+                "description": "Employee applies for annual, sick, or casual time off. A teacher may file only their own leave\n(the id must be their staff record; any other is 404). School admins may file for anyone.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2523,6 +2678,12 @@ const docTemplatemember = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2587,7 +2748,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add an annual/periodic performance evaluation with 1-5 rating and goals",
+                "description": "Add an annual/periodic performance evaluation with 1-5 rating and goals. The reviewer is the\ncaller (never the body); nobody may review their own staff record (403).",
                 "consumes": [
                     "application/json"
                 ],
@@ -2625,6 +2786,12 @@ const docTemplatemember = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2783,7 +2950,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve student directory filtered by class, section, or status",
+                "description": "Retrieve the student directory filtered by class, section, or status. School admins get full\nrecords; a teacher gets only the students of their own classes (ADR-004 grants), as name,\nclass and photo. 503 when a teacher's class assignments cannot be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -2809,6 +2976,24 @@ const docTemplatemember = `{
                         "description": "Enrollment status filter",
                         "name": "status",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search name or admission number",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number. Sending page, page_size or q returns a paginated response",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "page_size",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -2818,8 +3003,26 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2834,7 +3037,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "End-of-year batch promotion tool to advance students from source class/section to target class/section",
+                "description": "End-of-year batch promotion tool to advance students from source class/section to target class/section.\nsource_class_id is required; named student_ids must all be in it, or nothing changes. The processor is the caller.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2864,7 +3067,13 @@ const docTemplatemember = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "No source class",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "A named student is not in the source class of this school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2946,7 +3155,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve complete profile and guardian details for a student",
+                "description": "A school admin gets the complete profile. A teacher gets name, class and photo of a student of\ntheir own classes (ADR-004 grants); any other student is 404, as if it did not exist.",
                 "produces": [
                     "application/json"
                 ],
@@ -2970,6 +3179,18 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -2978,6 +3199,12 @@ const docTemplatemember = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3060,7 +3287,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve parent and guardian profiles mapped to a specific student",
+                "description": "Guardians of a student. School admins get full records; a teacher gets name, relationship and\ncontact for a student of their own classes (ADR-004 grants); any other student is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -3084,8 +3311,20 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3098,7 +3337,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Associate an existing parent/guardian profile with a student",
+                "description": "Associate an existing parent/guardian profile with a student. Both must be of the caller's\nschool; otherwise 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3162,7 +3401,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve history of promotions, retentions, and transfers",
+                "description": "Retrieve history of promotions, retentions, and transfers. A teacher may read it only for a\nstudent of their own classes (others are 404).",
                 "produces": [
                     "application/json"
                 ],
@@ -3186,8 +3425,20 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3330,7 +3581,7 @@ const docTemplatemember = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Find sibling pupils sharing parents/guardians with the student",
+                "description": "Find sibling pupils sharing parents/guardians with the student. A teacher sees only siblings in\ntheir own classes, as name, class and photo; a student outside their classes is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -3354,8 +3605,20 @@ const docTemplatemember = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3591,7 +3854,8 @@ const docTemplatemember = `{
                 "UNPAID_LEAVE",
                 "BONUS",
                 "OVERTIME",
-                "ADJUSTMENT"
+                "ADJUSTMENT",
+                "DEDUCTION_SHORTFALL"
             ],
             "x-enum-comments": {
                 "LineItemAdjustment": "manual correction, positive or negative"
@@ -3602,7 +3866,8 @@ const docTemplatemember = `{
                 "",
                 "",
                 "",
-                "manual correction, positive or negative"
+                "manual correction, positive or negative",
+                ""
             ],
             "x-enum-varnames": [
                 "LineItemAllowance",
@@ -3610,7 +3875,8 @@ const docTemplatemember = `{
                 "LineItemUnpaidLeave",
                 "LineItemBonus",
                 "LineItemOvertime",
-                "LineItemAdjustment"
+                "LineItemAdjustment",
+                "LineItemDeductionShortfall"
             ]
         },
         "domain.PortalStudent": {
@@ -3993,9 +4259,6 @@ const docTemplatemember = `{
                 "notes": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "source_academic_year_id": {
                     "type": "string"
                 },
@@ -4070,12 +4333,6 @@ const docTemplatemember = `{
                     "type": "integer"
                 },
                 "review_date": {
-                    "type": "string"
-                },
-                "reviewer_id": {
-                    "type": "string"
-                },
-                "reviewer_name": {
                     "type": "string"
                 }
             }
@@ -4203,9 +4460,6 @@ const docTemplatemember = `{
                 "notes": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "target_academic_year_id": {
                     "type": "string"
                 },
@@ -4259,9 +4513,6 @@ const docTemplatemember = `{
                 "class_id": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "reason": {
                     "type": "string"
                 },
@@ -4273,9 +4524,6 @@ const docTemplatemember = `{
         "service.ReviewLeaveDTO": {
             "type": "object",
             "properties": {
-                "approved_by": {
-                    "type": "string"
-                },
                 "rejection_reason": {
                     "type": "string"
                 },
@@ -4476,9 +4724,6 @@ const docTemplatemember = `{
         "service.WithdrawStudentDTO": {
             "type": "object",
             "properties": {
-                "processed_by": {
-                    "type": "string"
-                },
                 "reason": {
                     "type": "string"
                 },

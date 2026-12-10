@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/infrastructure"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
@@ -14,6 +15,13 @@ import (
 
 // newMemberRepo starts (or reuses) the package's PostgreSQL container and returns a repository.
 func newMemberRepo(t *testing.T) *infrastructure.PostgresMemberRepository {
+	t.Helper()
+	repo, _ := newMemberRepoAndPool(t)
+	return repo
+}
+
+// newMemberRepoAndPool is newMemberRepo that also returns the pool, for tests that need raw SQL.
+func newMemberRepoAndPool(t *testing.T) (*infrastructure.PostgresMemberRepository, *pgxpool.Pool) {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
@@ -24,7 +32,7 @@ func newMemberRepo(t *testing.T) *infrastructure.PostgresMemberRepository {
 	if err != nil {
 		t.Fatalf("Failed to initialize repository: %v", err)
 	}
-	return repo
+	return repo, pool
 }
 
 // addStaff stores a staff member of school with the given login.
@@ -109,7 +117,6 @@ func TestPostgresStaffRepository_SchoolScoping(t *testing.T) {
 	})
 
 	t.Run("one login cannot be linked to two staff records", func(t *testing.T) {
-		t.Skip("known bug: one login can be linked to two staff records of a school")
 		second, err := repo.GetStaff(ctx, schoolA, "stf-a2")
 		if err != nil {
 			t.Fatalf("GetStaff: %v", err)
@@ -117,6 +124,82 @@ func TestPostgresStaffRepository_SchoolScoping(t *testing.T) {
 		second.UserID = "user-a1"
 		if err := repo.UpdateStaff(ctx, second); err == nil {
 			t.Errorf("a second staff record took a login already linked to stf-a1")
+		}
+	})
+}
+
+// TestUniqueMemberLoginsMigration proves migration 000008 both ways: up refuses a second staff or
+// guardian record with a school's login, down lifts that again, and up fails while a duplicate
+// exists (the PR's pre-check query finds those first).
+func TestUniqueMemberLoginsMigration(t *testing.T) {
+	_, pool := newMemberRepoAndPool(t)
+	ctx := context.Background()
+	read := func(name string) string {
+		t.Helper()
+		sql, err := memberMigrations.MigrationFiles.ReadFile(name)
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		return string(sql)
+	}
+	up, down := read("000008_unique_member_logins.up.sql"), read("000008_unique_member_logins.down.sql")
+	insertStaff := func(id string, school string, login string) error {
+		_, err := pool.Exec(ctx, `INSERT INTO staff_members (id, school_id, user_id, employee_code, first_name, last_name, email, role, status)
+			VALUES ($1::text, $2, $3, $1::text, 'Mig', 'Test', $1::text || '@example.com', 'TEACHER', 'ACTIVE')`, id, school, login)
+		return err
+	}
+	insertGuardian := func(id string, school string, login string) error {
+		_, err := pool.Exec(ctx, `INSERT INTO guardians (id, school_id, user_id, first_name, last_name) VALUES ($1, $2, $3, 'Mig', 'Test')`, id, school, login)
+		return err
+	}
+
+	t.Run("up: one login per school for staff and for guardians", func(t *testing.T) {
+		if err := insertStaff("mig-s1", "mig-a", "login-1"); err != nil {
+			t.Fatalf("first staff: %v", err)
+		}
+		if err := insertStaff("mig-s2", "mig-a", "login-1"); err == nil {
+			t.Errorf("a second staff record took the same login in one school")
+		}
+		if err := insertStaff("mig-s3", "mig-b", "login-1"); err != nil {
+			t.Errorf("the same login in another school was refused: %v", err)
+		}
+		if err := insertGuardian("mig-g1", "mig-a", "login-2"); err != nil {
+			t.Fatalf("first guardian: %v", err)
+		}
+		if err := insertGuardian("mig-g2", "mig-a", "login-2"); err == nil {
+			t.Errorf("a second guardian record took the same login in one school")
+		}
+		for _, id := range []string{"mig-s4", "mig-s5"} {
+			if _, err := pool.Exec(ctx, `INSERT INTO staff_members (id, school_id, employee_code, first_name, last_name, email, role, status)
+				VALUES ($1::text, 'mig-a', $1::text, 'No', 'Login', $1::text || '@example.com', 'TEACHER', 'ACTIVE')`, id); err != nil {
+				t.Errorf("a record without a login was refused: %v", err)
+			}
+		}
+	})
+
+	t.Run("down lifts the limit; up then fails on the duplicate until it is removed", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, down); err != nil {
+			t.Fatalf("down: %v", err)
+		}
+		if err := insertStaff("mig-s2", "mig-a", "login-1"); err != nil {
+			t.Fatalf("after down, a duplicate login was refused: %v", err)
+		}
+		if _, err := pool.Exec(ctx, up); err == nil {
+			t.Fatalf("up succeeded over a duplicate login")
+		}
+		var duplicates int
+		if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM (SELECT school_id, user_id FROM staff_members
+			WHERE user_id IS NOT NULL GROUP BY school_id, user_id HAVING COUNT(*) > 1) d`).Scan(&duplicates); err != nil || duplicates != 1 {
+			t.Fatalf("pre-check found %d duplicates (%v), want 1", duplicates, err)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM staff_members WHERE id = 'mig-s2'`); err != nil {
+			t.Fatalf("remove duplicate: %v", err)
+		}
+		if _, err := pool.Exec(ctx, up); err != nil {
+			t.Fatalf("up after removing the duplicate: %v", err)
+		}
+		if err := insertStaff("mig-s2", "mig-a", "login-1"); err == nil {
+			t.Errorf("after up again, a duplicate login was accepted")
 		}
 	})
 }

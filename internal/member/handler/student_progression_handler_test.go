@@ -3,6 +3,7 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -72,7 +73,7 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 		if err != nil || got.ClassID != "cls-g8" || got.AcademicYearID != "ay-2027" || got.Status != domain.StudentStatusPromoted {
 			t.Fatalf("student = %+v (%v), want promoted into cls-g8 for ay-2027", got, err)
 		}
-		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/students/std-g7-1/progressions", role: "TEACHER", userID: "kc-teacher"})
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/students/std-g7-1/progressions"})
 		if status != 200 {
 			t.Fatalf("progressions = %d (%s)", status, body)
 		}
@@ -149,7 +150,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a batch with no source class and no students is refused", func(t *testing.T) {
-		t.Skip("known bug: a batch promotion with no source class promotes every enrolled student of the school")
 		repo := newMockMemberRepository()
 		seedProgressionStudents(t, repo)
 		app := setupTestMemberApp(repo)
@@ -164,7 +164,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a processor is the caller, not a name in the body", func(t *testing.T) {
-		t.Skip("known bug: the progression processor is taken from the request body")
 		repo := newMockMemberRepository()
 		seedProgressionStudents(t, repo)
 		app := setupTestMemberApp(repo)
@@ -192,6 +191,49 @@ func TestStudentProgressionRoutes_FailuresHideInternalDetail(t *testing.T) {
 		t.Run(call.method+" "+call.path, func(t *testing.T) {
 			status, body := doMemberCall(t, app, call)
 			assertGenericFailure(t, status, body)
+		})
+	}
+}
+
+func TestBatchPromote_RefusesStudentsOfAnotherSchool(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{name: "only another school's student", body: `{"source_class_id":"cls-g7","target_academic_year_id":"ay-2027","target_class_id":"cls-g8","student_ids":["std-foreign"]}`, wantStatus: 404},
+		{name: "own students mixed with another school's", body: `{"source_class_id":"cls-g7","target_academic_year_id":"ay-2027","target_class_id":"cls-g8","student_ids":["std-g7-1","std-foreign"]}`, wantStatus: 404},
+		{name: "a student of another class", body: `{"source_class_id":"cls-g7","target_academic_year_id":"ay-2027","target_class_id":"cls-g8","student_ids":["std-g7-1","std-g9-1"]}`, wantStatus: 404},
+		{name: "named students without a source class", body: `{"target_academic_year_id":"ay-2027","target_class_id":"cls-g8","student_ids":["std-g7-1"]}`, wantStatus: 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockMemberRepository()
+			seedProgressionStudents(t, repo)
+			app := setupTestMemberApp(repo)
+			status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/students/batch-promote", body: tt.body})
+			if status != tt.wantStatus {
+				t.Errorf("status = %d (%s), want %d", status, body, tt.wantStatus)
+			}
+			if strings.Contains(string(body), "Eve") {
+				t.Errorf("the refusal names another school's student: %s", body)
+			}
+			// All or nothing: no student moved, no history written, in either school.
+			for _, id := range []string{"std-g7-1", "std-g9-1"} {
+				if s, _ := repo.GetStudent(context.Background(), testSchoolID, id); s.ClassID == "cls-g8" {
+					t.Errorf("%s was promoted by a refused batch", id)
+				}
+			}
+			if s, _ := repo.GetStudent(context.Background(), otherSchoolID, "std-foreign"); s.ClassID != "cls-g7" || s.Status != domain.StudentStatusEnrolled {
+				t.Errorf("another school's student changed: %+v", s)
+			}
+			if len(repo.progressions) != 0 {
+				t.Errorf("%d progression rows written by a refused batch", len(repo.progressions))
+			}
+			status, body = doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/students/std-foreign/progressions"})
+			if status == 200 && strings.Contains(string(body), "Eve") {
+				t.Errorf("another school's student is readable through progressions: %s", body)
+			}
 		})
 	}
 }

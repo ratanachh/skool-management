@@ -154,7 +154,7 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyStudentLeave() failed in real postgres: %v", err)
 	}
-	reviewedLeave, err := svc.ReviewStudentLeaveRequest(ctx, schoolID, leave.ID, teacher.ID, service.ReviewStudentLeaveDTO{
+	reviewedLeave, err := svc.ReviewStudentLeaveRequest(ctx, reviewerCaller(schoolID, teacher.ID), leave.ID, service.ReviewStudentLeaveDTO{
 		Status: domain.LeaveRequestStatusApproved,
 	})
 	if err != nil || reviewedLeave.Status != domain.LeaveRequestStatusApproved {
@@ -170,7 +170,7 @@ func TestPostgresMemberPortalIntegration_WithTestcontainers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RequestPTMAppointment() failed in real postgres: %v", err)
 	}
-	confirmed, err := svc.RespondPTMAppointment(ctx, schoolID, appointment.ID, service.RespondPTMAppointmentDTO{
+	confirmed, err := svc.RespondPTMAppointment(ctx, adminCaller(schoolID), appointment.ID, service.RespondPTMAppointmentDTO{
 		Status: domain.PTMStatusConfirmed,
 	})
 	if err != nil || confirmed.Status != domain.PTMStatusConfirmed {

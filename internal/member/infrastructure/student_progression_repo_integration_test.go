@@ -9,7 +9,7 @@ import (
 )
 
 func TestPostgresStudentProgressionRepository_SchoolScoping(t *testing.T) {
-	repo := newMemberRepo(t)
+	repo, pool := newMemberRepoAndPool(t)
 	ctx := context.Background()
 	const schoolA, schoolB = "prog-school-a", "prog-school-b"
 	addBareStudent(t, repo, "ps-a1", schoolA, "c7")
@@ -59,9 +59,13 @@ func TestPostgresStudentProgressionRepository_SchoolScoping(t *testing.T) {
 	})
 
 	t.Run("a progression cannot be recorded on another school's student", func(t *testing.T) {
-		t.Skip("known bug: student progression records are not checked against the caller's school")
 		if err := record("pg-cross", schoolA, "ps-b1", base); err == nil {
 			t.Errorf("a school A progression was stored on school B's student")
+		}
+		// A row stored under school A on school B's student before rows were school-checked.
+		if _, err := pool.Exec(ctx, `INSERT INTO student_progressions (id, school_id, student_id, action, created_at)
+			VALUES ('pg-legacy', $1, 'ps-b1', $2, NOW())`, schoolA, string(domain.ProgressionActionPromoted)); err != nil {
+			t.Fatalf("insert legacy row: %v", err)
 		}
 		list, err := repo.ListStudentProgressions(ctx, schoolA, "ps-b1")
 		if err != nil {

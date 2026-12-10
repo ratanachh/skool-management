@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func linkGuardian(t *testing.T, repo *infrastructure.PostgresMemberRepository, i
 }
 
 func TestPostgresGuardianRepository_SchoolScoping(t *testing.T) {
-	repo := newMemberRepo(t)
+	repo, pool := newMemberRepoAndPool(t)
 	ctx := context.Background()
 	const schoolA, schoolB = "grd-school-a", "grd-school-b"
 	addGuardian(t, repo, "g-a1", schoolA, "parent-a1", "Lim")
@@ -125,7 +126,6 @@ func TestPostgresGuardianRepository_SchoolScoping(t *testing.T) {
 	})
 
 	t.Run("a link cannot join or change records of another school", func(t *testing.T) {
-		t.Skip("known bug: guardian links are not checked against the caller's school")
 		now := time.Now()
 		crossing := []*domain.StudentGuardian{
 			{ID: "gl-cross-1", SchoolID: schoolA, StudentID: "gs-b1", GuardianID: "g-a1", CreatedAt: now, UpdatedAt: now},
@@ -139,8 +139,47 @@ func TestPostgresGuardianRepository_SchoolScoping(t *testing.T) {
 		}
 	})
 
+	t.Run("a link of another school is never updated through this school", func(t *testing.T) {
+		// A link stored under school B before links were school-checked, joining school A records.
+		if _, err := pool.Exec(ctx, `INSERT INTO student_guardians (id, school_id, student_id, guardian_id, relationship, is_primary)
+			VALUES ('gl-legacy', $1, 'gs-a2', 'g-a2', 'MOTHER', FALSE)`, schoolB); err != nil {
+			t.Fatalf("insert legacy link: %v", err)
+		}
+		now := time.Now()
+		err := repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{ID: "gl-upsert", SchoolID: schoolA, StudentID: "gs-a2", GuardianID: "g-a2",
+			Relationship: "STRANGER", IsPrimary: true, CreatedAt: now, UpdatedAt: now})
+		if err == nil {
+			t.Errorf("the upsert reported success on another school's link")
+		}
+		var school, relationship string
+		var primary bool
+		if err := pool.QueryRow(ctx, `SELECT school_id, relationship, is_primary FROM student_guardians WHERE student_id = 'gs-a2' AND guardian_id = 'g-a2'`).
+			Scan(&school, &relationship, &primary); err != nil {
+			t.Fatalf("read link: %v", err)
+		}
+		if school != schoolB || relationship != "MOTHER" || primary {
+			t.Errorf("school B's link became %s/%s/%v", school, relationship, primary)
+		}
+	})
+
+	t.Run("guardians of students are listed once each, within the school", func(t *testing.T) {
+		got, err := repo.ListGuardiansOfStudents(ctx, schoolA, []string{"gs-a1", "gs-a2", "gs-b1"})
+		if err != nil {
+			t.Fatalf("ListGuardiansOfStudents: %v", err)
+		}
+		ids := make([]string, 0, len(got))
+		for _, g := range got {
+			ids = append(ids, g.ID)
+		}
+		if strings.Join(ids, ",") != "g-a1" {
+			t.Errorf("guardians = %v, want only g-a1 (once)", ids)
+		}
+		if none, err := repo.ListGuardiansOfStudents(ctx, schoolA, nil); err != nil || len(none) != 0 {
+			t.Errorf("no students = %v, %v; want none", none, err)
+		}
+	})
+
 	t.Run("one login cannot be linked to guardian records twice", func(t *testing.T) {
-		t.Skip("known bug: one login can be linked to two guardian records of a school")
 		second, err := repo.GetGuardian(ctx, schoolA, "g-a2")
 		if err != nil {
 			t.Fatalf("GetGuardian: %v", err)

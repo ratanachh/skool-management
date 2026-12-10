@@ -39,7 +39,7 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 	}
 	apply := func(t *testing.T, school string, staffID string, start time.Time) *domain.StaffLeave {
 		t.Helper()
-		leave, err := svc.ApplyLeave(ctx, school, staffID, service.ApplyLeaveDTO{
+		leave, err := svc.ApplyLeave(ctx, adminCaller(school), staffID, service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveType("CASUAL"), StartDate: start, EndDate: start.AddDate(0, 0, 2), Reason: "family",
 		})
 		if err != nil {
@@ -68,14 +68,14 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("another school's staff cannot be given leave", func(t *testing.T) {
-		if _, err := svc.ApplyLeave(ctx, schoolA, "lsv-b", service.ApplyLeaveDTO{StartDate: start, EndDate: start}); err == nil {
+		if _, err := svc.ApplyLeave(ctx, adminCaller(schoolA), "lsv-b", service.ApplyLeaveDTO{StartDate: start, EndDate: start}); err == nil {
 			t.Errorf("school A filed leave for school B's staff member")
 		}
 	})
 
 	t.Run("another school's leave cannot be reviewed", func(t *testing.T) {
 		leave := apply(t, schoolB, "lsv-b", start)
-		if _, err := svc.ReviewLeave(ctx, schoolA, leave.ID, service.ReviewLeaveDTO{Status: domain.LeaveStatusApproved}); err == nil {
+		if _, err := svc.ReviewLeave(ctx, schoolA, leave.ID, service.ReviewLeaveDTO{ApprovedBy: "test-admin", Status: domain.LeaveStatusApproved}); err == nil {
 			t.Errorf("school A reviewed school B's leave")
 		}
 		if got, _ := repo.GetLeave(ctx, schoolB, leave.ID); got.Status != domain.LeaveStatusPending {
@@ -84,7 +84,6 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("parallel reviews of one leave: one decision and one event", func(t *testing.T) {
-		t.Skip("known bug: an approved or rejected staff leave can be reviewed again")
 		leave := apply(t, schoolA, "lsv-a", start.AddDate(0, 1, 0))
 		const reviewers = 6
 		var wg sync.WaitGroup
@@ -98,7 +97,7 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 				if i%2 == 1 {
 					status = domain.LeaveStatusRejected
 				}
-				if _, err := svc.ReviewLeave(ctx, schoolA, leave.ID, service.ReviewLeaveDTO{Status: status}); err == nil {
+				if _, err := svc.ReviewLeave(ctx, schoolA, leave.ID, service.ReviewLeaveDTO{ApprovedBy: "test-admin", Status: status}); err == nil {
 					mu.Lock()
 					wins++
 					mu.Unlock()
@@ -117,7 +116,7 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 	t.Run("an overlapping leave is refused", func(t *testing.T) {
 		t.Skip("known bug: a staff leave overlapping one already filed is accepted")
 		apply(t, schoolA, "lsv-a", start.AddDate(0, 2, 0))
-		if _, err := svc.ApplyLeave(ctx, schoolA, "lsv-a", service.ApplyLeaveDTO{
+		if _, err := svc.ApplyLeave(ctx, adminCaller(schoolA), "lsv-a", service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveType("SICK"), StartDate: start.AddDate(0, 2, 1), EndDate: start.AddDate(0, 2, 5),
 		}); err == nil {
 			t.Errorf("an overlapping leave was filed")

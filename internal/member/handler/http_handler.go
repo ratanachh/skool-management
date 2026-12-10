@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
@@ -70,12 +71,43 @@ func (h *MemberHTTPHandler) RegisterRoutes(router fiber.Router) {
 	router.Get("/students/:id/progressions", read, h.ListStudentProgressions)
 }
 
+// callerOf is the verified identity of the request, from the token (pkg/middleware accessors).
+func callerOf(c *fiber.Ctx) service.Caller {
+	return service.Caller{
+		SchoolID:  middleware.TenantID(c),
+		UserID:    middleware.UserID(c),
+		Role:      middleware.UserRole(c),
+		CanManage: middleware.HasPermission(c, rbac.PermMemberWrite),
+	}
+}
+
+// failureStatus picks the status for a failed member request: a record that does not exist in the
+// caller's school, or that the caller may not see, is 404; deciding on one's own record is 403; a
+// decision on a record already decided is 409; unreadable teacher assignments are 503 (fail
+// closed). Anything else keeps fallback.
+func failureStatus(err error, fallback int) int {
+	switch {
+	case errors.Is(err, domain.ErrTeacherScopeUnavailable):
+		return fiber.StatusServiceUnavailable
+	case errors.Is(err, domain.ErrStaffNotFound), errors.Is(err, domain.ErrStudentNotFound),
+		errors.Is(err, domain.ErrGuardianNotFound), errors.Is(err, domain.ErrLeaveNotFound),
+		errors.Is(err, domain.ErrLeaveRequestNotFound), errors.Is(err, domain.ErrPTMAppointmentNotFound):
+		return fiber.StatusNotFound
+	case errors.Is(err, domain.ErrSelfDecision):
+		return fiber.StatusForbidden
+	case errors.Is(err, domain.ErrLeaveAlreadyDecided), errors.Is(err, domain.ErrLeaveRequestAlreadyDecided):
+		return fiber.StatusConflict
+	default:
+		return fallback
+	}
+}
+
 // RegisterInternalRoutes mounts the student reads other services make through pkg/memberclient.
 // router must already require a service token (middleware.RequireServiceToken), which also
 // supplies the tenant.
 func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
-	router.Get("/students", h.ListStudents)
-	router.Get("/students/:id", h.GetStudent)
+	router.Get("/students", h.ListStudentsInternal)
+	router.Get("/students/:id", h.GetStudentInternal)
 	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", h.LinkGuardianUser)
 	router.Get("/staff/by-user/:userId", h.GetStaffByUser)

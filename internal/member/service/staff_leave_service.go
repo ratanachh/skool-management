@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -15,7 +16,13 @@ import (
 // Staff Leaves
 // -------------------------------------------------------------
 
-func (s *MemberService) ApplyLeave(ctx context.Context, schoolID string, staffID string, dto ApplyLeaveDTO) (*domain.StaffLeave, error) {
+// ApplyLeave files a leave for staffID. A caller who does not manage staff may only file their own
+// leave: any other staffID is domain.ErrStaffNotFound, as if it did not exist.
+func (s *MemberService) ApplyLeave(ctx context.Context, caller Caller, staffID string, dto ApplyLeaveDTO) (*domain.StaffLeave, error) {
+	schoolID := caller.SchoolID
+	if err := s.ownStaffRecord(ctx, caller, staffID); err != nil {
+		return nil, err
+	}
 	staff, err := s.repo.GetStaff(ctx, schoolID, staffID)
 	if err != nil {
 		return nil, err
@@ -70,17 +77,43 @@ func (s *MemberService) GetLeave(ctx context.Context, schoolID string, id string
 	return s.repo.GetLeave(ctx, schoolID, id)
 }
 
-func (s *MemberService) ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*domain.StaffLeave, error) {
-	return s.repo.ListLeaves(ctx, schoolID, staffID, status)
+// ListLeaves lists staffID's leave. A caller who does not manage staff may only list their own:
+// any other staffID is domain.ErrStaffNotFound.
+func (s *MemberService) ListLeaves(ctx context.Context, caller Caller, staffID string, status string) ([]*domain.StaffLeave, error) {
+	if err := s.ownStaffRecord(ctx, caller, staffID); err != nil {
+		return nil, err
+	}
+	if _, err := s.repo.GetStaff(ctx, caller.SchoolID, staffID); err != nil {
+		return nil, err
+	}
+	return s.repo.ListLeaves(ctx, caller.SchoolID, staffID, status)
 }
 
+// ReviewLeave approves or rejects a PENDING leave. The approver is dto.ApprovedBy, which the
+// handler sets to the caller; nobody may decide their own leave (domain.ErrSelfDecision). The
+// decision is a guarded update (see MemberRepository.UpdateLeaveStatus): of parallel decisions
+// exactly one wins, and a decided leave is domain.ErrLeaveAlreadyDecided.
 func (s *MemberService) ReviewLeave(ctx context.Context, schoolID string, id string, dto ReviewLeaveDTO) (*domain.StaffLeave, error) {
 	if dto.Status != domain.LeaveStatusApproved && dto.Status != domain.LeaveStatusRejected {
 		return nil, apperr.New("invalid review status: must be APPROVED or REJECTED")
 	}
+	if dto.ApprovedBy == "" {
+		return nil, apperr.New("the approver is required")
+	}
+	current, err := s.repo.GetLeave(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	applicant, err := s.repo.GetStaff(ctx, schoolID, current.StaffID)
+	if err != nil && !errors.Is(err, domain.ErrStaffNotFound) {
+		return nil, err
+	}
+	if applicant != nil && applicant.UserID != "" && applicant.UserID == dto.ApprovedBy {
+		return nil, domain.ErrSelfDecision
+	}
 
 	var updated *domain.StaffLeave
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
 		if err := txRepo.UpdateLeaveStatus(ctx, schoolID, id, dto.Status, dto.ApprovedBy, dto.RejectionReason); err != nil {
 			return err
 		}
