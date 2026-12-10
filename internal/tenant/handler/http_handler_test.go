@@ -423,7 +423,7 @@ func TestRegisterTenantRoute(t *testing.T) {
 		{name: "invalid primary color", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","primary_color":"red;}"}`, want: http.StatusBadRequest,
 			bug: "registration accepts a primary color that settings validation rejects"},
 		{name: "custom domain that is another school's subdomain", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","custom_domain":"school-b"}`, want: http.StatusBadRequest,
-			bug: "registration accepts any custom domain, including another school's subdomain"},
+			bug: "tenant lookup can match the wrong school"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -548,9 +548,9 @@ func TestGetPublicTenantRoute(t *testing.T) {
 		{name: "subdomain is case insensitive", subdomain: "SCHOOL-A", status: domain.StatusActive, want: 200},
 		{name: "unknown subdomain", subdomain: "nowhere", status: domain.StatusActive, want: 404},
 		{name: "suspended school does not resolve", subdomain: "school-a", status: domain.StatusSuspended, want: 404,
-			bug: "a suspended school still resolves publicly and nothing downstream checks its status"},
+			bug: "suspended schools still resolve"},
 		{name: "deactivated school does not resolve", subdomain: "school-a", status: domain.StatusDeactivated, want: 404,
-			bug: "a deactivated school still resolves publicly and nothing downstream checks its status"},
+			bug: "deactivated schools still resolve"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

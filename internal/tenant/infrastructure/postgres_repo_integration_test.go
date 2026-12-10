@@ -546,7 +546,7 @@ func TestFindBySubdomain_OnPostgres(t *testing.T) {
 		}
 	})
 	t.Run("blank lookup matches no school", func(t *testing.T) {
-		t.Skip("known bug: a blank lookup matches the first school without a custom domain")
+		t.Skip("known bug: tenant lookup accepts a blank name")
 		got, err := f.repo.FindBySubdomain(ctx, "   ")
 		if !errors.Is(err, domain.ErrTenantNotFound) {
 			t.Errorf("FindBySubdomain(blank) = %v, %v, want ErrTenantNotFound", got, err)
@@ -561,7 +561,7 @@ func TestFindBySubdomain_OnPostgres(t *testing.T) {
 		}
 	})
 	t.Run("a custom domain never captures another school's subdomain", func(t *testing.T) {
-		t.Skip("known bug: a school whose custom domain is another school's subdomain can take over its resolution")
+		t.Skip("known bug: tenant lookup can match the wrong school")
 		withDomain(t, "epsilon", "zeta")
 		zeta := withDomain(t, "zeta", "")
 		got, err := f.repo.FindBySubdomain(ctx, "zeta")
@@ -570,7 +570,7 @@ func TestFindBySubdomain_OnPostgres(t *testing.T) {
 		}
 	})
 	t.Run("two schools cannot share a custom domain", func(t *testing.T) {
-		t.Skip("known bug: custom_domain has no uniqueness check, so two schools can claim one domain")
+		t.Skip("known bug: tenant lookup can match the wrong school")
 		withDomain(t, "eta", "shared.example.edu")
 		_, err := f.svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "Theta", Subdomain: "theta", AdminEmail: "a@theta.edu", CustomDomain: "shared.example.edu"})
 		if err == nil {

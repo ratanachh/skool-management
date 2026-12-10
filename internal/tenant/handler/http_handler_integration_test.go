@@ -313,13 +313,13 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 			t.Errorf("school B stopped resolving after A was suspended: %d (%s)", status, raw)
 		}
 		t.Run("it no longer resolves", func(t *testing.T) {
-			t.Skip("known bug: a suspended school still resolves publicly and nothing downstream checks its status")
+			t.Skip("known bug: suspended schools still resolve")
 			if status, raw := tenantCall(t, app, http.MethodGet, "/api/v1/tenants/public/alpha", "", "", ""); status != http.StatusNotFound {
 				t.Errorf("status = %d, want 404 (%s)", status, raw)
 			}
 		})
 		t.Run("its admin can no longer change settings", func(t *testing.T) {
-			t.Skip("known bug: suspension blocks nothing, a suspended school's admin can still save settings")
+			t.Skip("known bug: suspension is not enforced")
 			if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Still here"}`); status == http.StatusOK {
 				t.Errorf("status = %d, want a refusal (%s)", status, raw)
 			}
