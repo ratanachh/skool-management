@@ -2,8 +2,10 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 )
 
@@ -32,5 +34,60 @@ func TestSalaryService_RejectsUnknownOrCrossTenantStaff(t *testing.T) {
 	}
 	if _, err := f.salary.CreateSalaryStructure(context.Background(), school, service.CreateSalaryStructureDTO{StaffID: "st-1", BaseSalary: 0}); err == nil {
 		t.Error("zero base salary should fail validation")
+	}
+}
+
+func TestSalaryService_GetUpdateDelete(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.giveSalary(t, "st-1", 1000)
+	list, _ := f.salary.ListSalaryStructures(ctx, school, "st-1", true)
+	id := list[0].ID
+
+	if got, err := f.salary.GetSalaryStructure(ctx, school, id); err != nil || got.BaseSalary != 1000 {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	if _, err := f.salary.GetSalaryStructure(ctx, "other", id); !errors.Is(err, domain.ErrSalaryStructureNotFound) {
+		t.Errorf("get from another school err = %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		school  string
+		id      string
+		dto     service.UpdateSalaryStructureDTO
+		wantErr error
+	}{
+		{name: "another school", school: "other", id: id, dto: service.UpdateSalaryStructureDTO{BaseSalary: 1}, wantErr: domain.ErrSalaryStructureNotFound},
+		{name: "unknown id", school: school, id: "missing", dto: service.UpdateSalaryStructureDTO{BaseSalary: 1}, wantErr: domain.ErrSalaryStructureNotFound},
+		{name: "zero base salary", school: school, id: id, dto: service.UpdateSalaryStructureDTO{}, wantErr: domain.ErrInvalidSalaryStructure},
+		{name: "percentage above 100", school: school, id: id,
+			dto: service.UpdateSalaryStructureDTO{BaseSalary: 1000, Deductions: []domain.DeductionItem{{Type: domain.DeductionTax, Amount: 101, IsPercentage: true}}}, wantErr: domain.ErrInvalidComponentAmount},
+		{name: "valid update", school: school, id: id,
+			dto: service.UpdateSalaryStructureDTO{BaseSalary: 1234.56, Allowances: []domain.AllowanceItem{{Type: domain.AllowanceTransport, Amount: 0.1}}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := f.salary.UpdateSalaryStructure(ctx, tt.school, tt.id, tt.dto)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr == nil && (got.BaseSalary != 1234.56 || cents(got.ComputeGross()) != 123466) {
+				t.Errorf("updated = %+v, gross %v", got, got.ComputeGross())
+			}
+		})
+	}
+
+	if err := f.salary.DeleteSalaryStructure(ctx, "other", id); !errors.Is(err, domain.ErrSalaryStructureNotFound) {
+		t.Errorf("delete from another school err = %v", err)
+	}
+	if _, err := f.salary.GetSalaryStructure(ctx, school, id); err != nil {
+		t.Fatalf("structure gone after a refused delete: %v", err)
+	}
+	if err := f.salary.DeleteSalaryStructure(ctx, school, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.salary.GetSalaryStructure(ctx, school, id); !errors.Is(err, domain.ErrSalaryStructureNotFound) {
+		t.Errorf("get after delete err = %v", err)
 	}
 }

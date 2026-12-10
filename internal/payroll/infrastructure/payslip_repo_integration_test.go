@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -165,5 +167,136 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 	}
 	if list, err := payrollSvc.GetMyPayslips(ctx, otherSchool, outsider.UserID); err != nil || len(list) != 1 {
 		t.Errorf("outsider should see only their own school's payslip: %v %d", err, len(list))
+	}
+}
+
+// TestPayrollIntegration_ParallelAdjustmentsOnOnePayslip forces two adjustment requests to read the
+// same payslip before either saves; both must end up on the payslip.
+func TestPayrollIntegration_ParallelAdjustmentsOnOnePayslip(t *testing.T) {
+	t.Skip("known bug: AddPayslipAdjustment reads the payslip outside its transaction without a row lock, so the second save overwrites the first adjustment (lost update) while both calls return 200")
+	e := newPayrollEnv(t)
+	ctx := context.Background()
+	schoolID := "school-" + uuid.NewString()
+	e.staffWithSalary(t, schoolID, 1000, nil)
+	run, slips := e.generate(t, schoolID, "September 2026")
+
+	b := newBarrier(2)
+	var reads atomic.Int32
+	svc := e.withRepos(&pausingRepo{PayrollRepository: e.repo, afterGetPayslip: func() {
+		if reads.Add(1) <= 2 {
+			b.wait()
+		}
+	}}, e.repo)
+
+	amounts := []float64{100, 0.25}
+	errs := make([]error, len(amounts))
+	var wg sync.WaitGroup
+	for i, amt := range amounts {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = svc.AddPayslipAdjustment(ctx, schoolID, slips[0].ID, service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: fmt.Sprintf("bonus %d", i), Amount: amt})
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("adjustment %d: %v", i, err)
+		}
+	}
+	got, _ := e.repo.GetPayslip(ctx, schoolID, slips[0].ID)
+	if len(got.LineItems) != 2 || cents(got.NetAmount) != 110025 {
+		t.Errorf("payslip has %d line items, net %v; want both bonuses and 1100.25", len(got.LineItems), got.NetAmount)
+	}
+	stored, _ := e.repo.GetPayrollRun(ctx, schoolID, run.ID)
+	if cents(stored.TotalNetAmount) != 110025 {
+		t.Errorf("run net = %v, want 1100.25", stored.TotalNetAmount)
+	}
+}
+
+// TestPayrollIntegration_AdjustmentWhileRunIsApproved lets an adjustment read a DRAFT run, then
+// submits and approves the run before the adjustment saves.
+func TestPayrollIntegration_AdjustmentWhileRunIsApproved(t *testing.T) {
+	t.Skip("known bug: AddPayslipAdjustment checks the run is DRAFT outside its transaction, so an adjustment racing an approval changes an APPROVED payslip's net pay and resets its status to DRAFT")
+	e := newPayrollEnv(t)
+	ctx := context.Background()
+	schoolID := "school-" + uuid.NewString()
+	e.staffWithSalary(t, schoolID, 1000, nil)
+	run, slips := e.generate(t, schoolID, "September 2026")
+
+	read, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	svc := e.withRepos(&pausingRepo{PayrollRepository: e.repo, afterGetPayrollRun: func() {
+		once.Do(func() { close(read); <-release })
+	}}, e.repo)
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := svc.AddPayslipAdjustment(ctx, schoolID, slips[0].ID, service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "late", Amount: 500})
+		errCh <- err
+	}()
+	<-read
+	if _, err := e.payroll.SubmitForApproval(ctx, schoolID, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.payroll.ApprovePayrollRun(ctx, schoolID, run.ID, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+
+	if err := <-errCh; !errors.Is(err, domain.ErrPayrollRunNotEditable) {
+		t.Errorf("adjustment err = %v, want ErrPayrollRunNotEditable", err)
+	}
+	got, _ := e.repo.GetPayslip(ctx, schoolID, slips[0].ID)
+	if cents(got.NetAmount) != 100000 || got.Status != domain.PayrollRunStatusApproved {
+		t.Errorf("approved payslip changed: net %v, status %s", got.NetAmount, got.Status)
+	}
+}
+
+// TestPayslipRepository_ScopedBySchool proves every payslip query ignores another school's rows.
+func TestPayslipRepository_ScopedBySchool(t *testing.T) {
+	e := newPayrollEnv(t)
+	ctx := context.Background()
+	schoolA, schoolB := "school-"+uuid.NewString(), "school-"+uuid.NewString()
+	staff := e.staffWithSalary(t, schoolA, 1000, nil)
+	e.staffWithSalary(t, schoolB, 2000, nil)
+	run, slips := e.generate(t, schoolA, "September 2026")
+	e.generate(t, schoolB, "September 2026")
+	for _, step := range []func() (*domain.PayrollRun, error){
+		func() (*domain.PayrollRun, error) { return e.payroll.SubmitForApproval(ctx, schoolA, run.ID) },
+		func() (*domain.PayrollRun, error) { return e.payroll.ApprovePayrollRun(ctx, schoolA, run.ID, "admin") },
+	} {
+		if _, err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	slip := slips[0]
+
+	if got, err := e.repo.GetPayslipByRunAndStaff(ctx, schoolA, run.ID, staff.ID); err != nil || got.ID != slip.ID {
+		t.Fatalf("own school GetPayslipByRunAndStaff = %v, %v", got, err)
+	}
+	if _, err := e.repo.GetPayslip(ctx, schoolB, slip.ID); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("GetPayslip from B err = %v", err)
+	}
+	if _, err := e.repo.GetPayslipByRunAndStaff(ctx, schoolB, run.ID, staff.ID); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("GetPayslipByRunAndStaff from B err = %v", err)
+	}
+	if got, err := e.repo.ListPayslipsByRun(ctx, schoolB, run.ID); err != nil || len(got) != 0 {
+		t.Errorf("ListPayslipsByRun from B = %d rows, %v", len(got), err)
+	}
+	if got, err := e.repo.ListPayslipsByStaff(ctx, schoolB, staff.ID); err != nil || len(got) != 0 {
+		t.Errorf("ListPayslipsByStaff from B = %d rows, %v", len(got), err)
+	}
+	forged := *slip
+	forged.SchoolID = schoolB
+	forged.NetAmount = 999999
+	if err := e.repo.UpdatePayslip(ctx, &forged); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("UpdatePayslip from B err = %v", err)
+	}
+	if _, err := e.payroll.AddPayslipAdjustment(ctx, schoolB, slip.ID, service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 1}); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("AddPayslipAdjustment from B err = %v", err)
+	}
+	if got, _ := e.repo.GetPayslip(ctx, schoolA, slip.ID); cents(got.NetAmount) != 100000 {
+		t.Errorf("school A payslip net = %v after B's writes, want 1000", got.NetAmount)
 	}
 }
