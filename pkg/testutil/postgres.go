@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -78,29 +79,34 @@ func sharedPostgres() (string, error) {
 		tcpostgres.WithDatabase("skool_test_db"),
 		tcpostgres.WithUsername("testuser"),
 		tcpostgres.WithPassword("testpassword"),
-		testcontainers.WithWaitStrategy(
-			// The log line appears twice: once for the init script's server, once for the real one.
-			// Waiting for the mapped port too means ConnectionString can't race Docker publishing it.
-			wait.ForAll(
-				wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
-				wait.ForListeningPort("5432/tcp"),
-			).WithStartupTimeoutDefault(startupTimeout).WithDeadline(startupTimeout),
-		),
+		testcontainers.WithWaitStrategy(PostgresReady()),
 	)
 	if err != nil {
 		if container != nil {
 			_ = container.Terminate(context.Background())
 		}
-		return "", fmt.Errorf("start postgres container: %w", err)
+		return "", fmt.Errorf("start postgres container for %s (waited up to %s; Docker is overloaded or down, "+
+			"rerun with fewer parallel packages, e.g. VERIFY_PARALLEL=2 make verify, or go test -p 2): %w", testPackage(), startupTimeout, err)
 	}
 	adminURL, err := container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		_ = container.Terminate(context.Background())
-		return "", fmt.Errorf("postgres connection string: %w", err)
+		return "", fmt.Errorf("postgres connection string for %s: %w", testPackage(), err)
 	}
 	shared.container = container
 	shared.adminURL = adminURL
 	return adminURL, nil
+}
+
+// PostgresReady is the wait strategy for every PostgreSQL container a test starts, including one a
+// test starts itself with tcpostgres.Run. The log line appears twice: once for the init script's
+// server, once for the real one. Waiting for the mapped port too means ConnectionString can't race
+// Docker publishing it ("port 5432/tcp not found"). The limit allows for a busy Docker.
+func PostgresReady() wait.Strategy {
+	return wait.ForAll(
+		wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
+		wait.ForListeningPort("5432/tcp"),
+	).WithStartupTimeoutDefault(startupTimeout).WithDeadline(startupTimeout)
 }
 
 // Main runs a package's tests and then stops the package's shared container, so it doesn't outlive
@@ -185,6 +191,29 @@ func adminExec(ctx context.Context, adminURL string, sql string) error {
 		return fmt.Errorf("exec: %w", err)
 	}
 	return nil
+}
+
+// testPackage names the package under test for error messages: go test runs each test binary in its
+// package's directory, so this is that directory relative to the module root.
+func testPackage() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "this package"
+	}
+	for root := dir; ; {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			if rel, err := filepath.Rel(root, dir); err == nil {
+				return "package ./" + filepath.ToSlash(rel)
+			}
+			break
+		}
+		parent := filepath.Dir(root)
+		if parent == root {
+			break
+		}
+		root = parent
+	}
+	return "package " + dir
 }
 
 // withDatabase returns connStr pointing at the named database.

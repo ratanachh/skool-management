@@ -40,3 +40,11 @@ func TestDockerUnavailable(t *testing.T) {
 		})
 	}
 }
+
+// A start failure names the package whose tests could not get a database: go test runs each binary
+// in its package directory.
+func TestStartErrorNamesThePackage(t *testing.T) {
+	if got, want := testutil.TestPackage(), "package ./pkg/testutil"; got != want {
+		t.Errorf("TestPackage() = %q, want %q", got, want)
+	}
+}

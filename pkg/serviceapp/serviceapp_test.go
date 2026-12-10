@@ -53,12 +53,7 @@ func startInfra(t *testing.T) infra {
 	ctx := context.Background()
 	pg, err := tcpostgres.Run(ctx, "postgres:16-alpine",
 		tcpostgres.WithDatabase("app"), tcpostgres.WithUsername("u"), tcpostgres.WithPassword("p"),
-		// The log line appears twice: once for the init script's server, once for the real one. Waiting
-		// for the mapped port too means ConnectionString can't race Docker publishing it.
-		testcontainers.WithWaitStrategy(wait.ForAll(
-			wait.ForLog("database system is ready to accept connections").WithOccurrence(2),
-			wait.ForListeningPort("5432/tcp"),
-		).WithStartupTimeoutDefault(containerStartup).WithDeadline(containerStartup)),
+		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 	)
 	if err != nil {
 		testutil.DockerUnavailable(t, err)

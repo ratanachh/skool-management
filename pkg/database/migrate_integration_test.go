@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
@@ -20,7 +19,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
-	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 //go:embed testdata/broken/*.sql
@@ -48,11 +46,7 @@ func TestRunMigrations(t *testing.T) {
 		tcpostgres.WithDatabase("admin"),
 		tcpostgres.WithUsername("testuser"),
 		tcpostgres.WithPassword("testpassword"),
-		testcontainers.WithWaitStrategy(
-			wait.ForLog("database system is ready to accept connections").
-				WithOccurrence(2).
-				WithStartupTimeout(30*time.Second),
-		),
+		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 	)
 	if err != nil {
 		testutil.DockerUnavailable(t, err)
