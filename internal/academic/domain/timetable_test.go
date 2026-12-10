@@ -1,0 +1,121 @@
+package domain_test
+
+import (
+	"testing"
+
+	"github.com/ratanachh/skool-management/internal/academic/domain"
+)
+
+func TestIsValidDayOfWeek(t *testing.T) {
+	t.Parallel()
+	for day, want := range map[domain.DayOfWeek]bool{
+		"MONDAY": true, "sunday": true, "Friday": true, "ALL": true,
+		"": false, "MON": false, "HOLIDAY": false, " MONDAY": false,
+	} {
+		if got := domain.IsValidDayOfWeek(day); got != want {
+			t.Errorf("IsValidDayOfWeek(%q) = %v, want %v", day, got, want)
+		}
+	}
+}
+
+func TestTimetablePeriodValidate(t *testing.T) {
+	t.Parallel()
+	valid := func() domain.TimetablePeriod {
+		return domain.TimetablePeriod{Name: "Period 1", StartTime: "08:00", EndTime: "08:50"}
+	}
+	tests := []struct {
+		name    string
+		edit    func(p *domain.TimetablePeriod)
+		wantErr error
+	}{
+		{name: "a morning period is valid", edit: func(*domain.TimetablePeriod) {}},
+		{name: "a one-minute period is valid", edit: func(p *domain.TimetablePeriod) { p.StartTime, p.EndTime = "08:00", "08:01" }},
+		{name: "a named weekday is valid", edit: func(p *domain.TimetablePeriod) { p.DayOfWeek = domain.DayFriday }},
+		{name: "a blank name is refused", edit: func(p *domain.TimetablePeriod) { p.Name = " " }, wantErr: domain.ErrInvalidPeriodName},
+		{name: "a missing start is refused", edit: func(p *domain.TimetablePeriod) { p.StartTime = "" }, wantErr: domain.ErrInvalidTimeRange},
+		{name: "a missing end is refused", edit: func(p *domain.TimetablePeriod) { p.EndTime = "" }, wantErr: domain.ErrInvalidTimeRange},
+		{name: "an end equal to the start is refused", edit: func(p *domain.TimetablePeriod) { p.EndTime = p.StartTime }, wantErr: domain.ErrInvalidTimeRange},
+		{name: "an end before the start is refused", edit: func(p *domain.TimetablePeriod) { p.StartTime, p.EndTime = "09:00", "08:00" }, wantErr: domain.ErrInvalidTimeRange},
+		{name: "an unknown day is refused", edit: func(p *domain.TimetablePeriod) { p.DayOfWeek = "FUNDAY" }, wantErr: domain.ErrInvalidDayOfWeek},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := valid()
+			tt.edit(&p)
+			assertValidation(t, p.Validate(), tt.wantErr, "")
+		})
+	}
+
+	t.Run("defaults fill an empty type and day", func(t *testing.T) {
+		t.Parallel()
+		p := valid()
+		if err := p.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if p.Type != domain.PeriodTypeLesson || p.DayOfWeek != domain.DayAll {
+			t.Errorf("type %q, day %q; want LESSON, ALL", p.Type, p.DayOfWeek)
+		}
+	})
+	t.Run("times without a leading zero compare as clock times", func(t *testing.T) {
+		t.Skip("known bug: period times are compared as strings, so 9:00-10:00 is refused and 25:99 or letters are accepted")
+		p := valid()
+		p.StartTime, p.EndTime = "9:00", "10:00"
+		if err := p.Validate(); err != nil {
+			t.Errorf("9:00-10:00: Validate() = %v, want nil", err)
+		}
+		p.StartTime, p.EndTime = "aa", "zz"
+		if err := p.Validate(); err == nil {
+			t.Error("aa-zz: Validate() = nil, want an error")
+		}
+	})
+	t.Run("an unknown period type is refused", func(t *testing.T) {
+		t.Skip("known bug: period validation accepts any period type string although ErrInvalidPeriodType exists")
+		p := valid()
+		p.Type = "NAP"
+		if err := p.Validate(); err == nil {
+			t.Error("Validate() = nil, want ErrInvalidPeriodType")
+		}
+	})
+}
+
+func TestTimetableSlotValidate(t *testing.T) {
+	t.Parallel()
+	valid := func() domain.TimetableSlot {
+		return domain.TimetableSlot{SchoolID: "s1", AcademicYearID: "y1", ClassID: "c1", SubjectID: "sub-1", PeriodID: "p1", DayOfWeek: domain.DayMonday}
+	}
+	tests := []struct {
+		name    string
+		edit    func(s *domain.TimetableSlot)
+		wantErr error
+		wantMsg string
+	}{
+		{name: "a complete slot is valid", edit: func(*domain.TimetableSlot) {}},
+		{name: "a slot with no teacher or room is valid", edit: func(s *domain.TimetableSlot) { s.TeacherID, s.RoomNumber = "", "" }},
+		{name: "a missing school is refused", edit: func(s *domain.TimetableSlot) { s.SchoolID = "" }, wantMsg: "are required"},
+		{name: "a missing year is refused", edit: func(s *domain.TimetableSlot) { s.AcademicYearID = "" }, wantMsg: "are required"},
+		{name: "a missing class is refused", edit: func(s *domain.TimetableSlot) { s.ClassID = "" }, wantMsg: "are required"},
+		{name: "a missing subject is refused", edit: func(s *domain.TimetableSlot) { s.SubjectID = "" }, wantMsg: "are required"},
+		{name: "a missing period is refused", edit: func(s *domain.TimetableSlot) { s.PeriodID = "" }, wantMsg: "are required"},
+		{name: "an unknown day is refused", edit: func(s *domain.TimetableSlot) { s.DayOfWeek = "MON" }, wantErr: domain.ErrInvalidDayOfWeek},
+		{name: "an empty day is refused", edit: func(s *domain.TimetableSlot) { s.DayOfWeek = "" }, wantErr: domain.ErrInvalidDayOfWeek},
+		{name: "ALL is refused: a slot is on one day", edit: func(s *domain.TimetableSlot) { s.DayOfWeek = domain.DayAll }, wantErr: domain.ErrInvalidDayOfWeek},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := valid()
+			tt.edit(&s)
+			assertValidation(t, s.Validate(), tt.wantErr, tt.wantMsg)
+		})
+	}
+
+	t.Run("lower-case all is refused like ALL", func(t *testing.T) {
+		t.Skip("known bug: slot validation refuses ALL but accepts all, and does not upper-case the day it accepts")
+		s := valid()
+		s.DayOfWeek = "all"
+		if err := s.Validate(); err == nil {
+			t.Error("Validate() = nil, want ErrInvalidDayOfWeek")
+		}
+	})
+}

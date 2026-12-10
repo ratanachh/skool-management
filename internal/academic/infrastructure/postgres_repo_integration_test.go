@@ -657,3 +657,53 @@ func TestAcademicCreates_AcceptEveryAgreeingCombination(t *testing.T) {
 		})
 	}
 }
+
+// addTeaching stores, for a school added with addSchool, what a teacher is given: a current year, a
+// mapping, a head-teacher section, a Monday slot in room R1, and a study material, all for the
+// school's "-staff" teacher. Every school uses room R1, so a room clash across schools would show.
+func (s *parentStack) addTeaching(t *testing.T, school string) {
+	t.Helper()
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = $1::text || '-year'`, school)
+	s.exec(t, `UPDATE sections SET head_teacher_id = $1::text || '-staff' WHERE id = $1::text || '-section'`, school)
+	s.exec(t, `INSERT INTO class_subject_mappings (id, school_id, class_id, section_id, subject_id, teacher_id)
+		VALUES ($1::text || '-mapping', $1, $1::text || '-class', $1::text || '-section', $1::text || '-subject', $1::text || '-staff')`, school)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week, room_number)
+		VALUES ($1::text || '-slot', $1, $1::text || '-year', $1::text || '-class', $1::text || '-section', $1::text || '-subject',
+			$1::text || '-staff', $1::text || '-period', 'MONDAY', 'R1')`, school)
+	s.exec(t, `INSERT INTO study_materials (id, school_id, teacher_id, class_id, subject_id, title, file_url)
+		VALUES ($1::text || '-material', $1, $1::text || '-staff', $1::text || '-class', $1::text || '-subject', 'Material', 'https://example.test/m')`, school)
+}
+
+// twoSchools is a stack holding schools "a" and "b", each with every parent and teaching row.
+func twoSchools(t *testing.T) *parentStack {
+	t.Helper()
+	s := newParentStack(t)
+	for _, school := range []string{"a", "b"} {
+		s.addSchool(t, school)
+		s.addTeaching(t, school)
+	}
+	return s
+}
+
+// assertOnlySchool fails unless every ID is one of school's ("<school>-...").
+func assertOnlySchool(t *testing.T, what string, school string, ids []string) {
+	t.Helper()
+	if len(ids) == 0 {
+		t.Errorf("%s: none listed, want school %s's", what, school)
+	}
+	for _, id := range ids {
+		if !strings.HasPrefix(id, school+"-") {
+			t.Errorf("%s: %s listed for school %s", what, id, school)
+		}
+	}
+}
+
+// count returns the number of rows a query counts.
+func (s *parentStack) count(t *testing.T, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return n
+}

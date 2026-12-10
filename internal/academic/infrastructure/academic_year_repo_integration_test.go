@@ -2,6 +2,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
 
 func TestAcademicCreates_SlotAndSetActiveDoNotDeadlock(t *testing.T) {
@@ -201,5 +204,109 @@ func TestAcademicYears_ConcurrentSetActiveWithCreates(t *testing.T) {
 	var deadlocks int
 	if err := s.pool.QueryRow(context.Background(), `SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()`).Scan(&deadlocks); err != nil || deadlocks != 0 {
 		t.Errorf("deadlocks = %d (%v), want 0", deadlocks, err)
+	}
+}
+
+// School B reads, lists, changes and activates none of school A's years and terms.
+func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+
+	if _, err := s.repo.GetAcademicYear(ctx, "b", "a-year"); !errors.Is(err, domain.ErrAcademicYearNotFound) {
+		t.Errorf("get another school's year: %v, want not found", err)
+	}
+	if active, err := s.repo.GetActiveAcademicYear(ctx, "b"); err != nil || active.ID != "b-year" {
+		t.Errorf("school B's active year = %v, %v; want b-year", active, err)
+	}
+	years, err := s.repo.ListAcademicYears(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, y := range years {
+		ids = append(ids, y.ID)
+	}
+	assertOnlySchool(t, "years", "b", ids)
+
+	year, err := s.repo.GetAcademicYear(ctx, "a", "a-year")
+	if err != nil {
+		t.Fatal(err)
+	}
+	year.SchoolID, year.Name = "b", "Taken over"
+	if err := s.repo.UpdateAcademicYear(ctx, year); !errors.Is(err, domain.ErrAcademicYearNotFound) {
+		t.Errorf("update another school's year: %v, want not found", err)
+	}
+
+	if _, err := s.repo.GetAcademicTerm(ctx, "b", "a-term"); !errors.Is(err, domain.ErrAcademicTermNotFound) {
+		t.Errorf("get another school's term: %v, want not found", err)
+	}
+	terms, err := s.repo.ListAcademicTerms(ctx, "b", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = ids[:0]
+	for _, term := range terms {
+		ids = append(ids, term.ID)
+	}
+	assertOnlySchool(t, "terms", "b", ids)
+	if terms, _ := s.repo.ListAcademicTerms(ctx, "b", "a-year"); len(terms) != 0 {
+		t.Errorf("school B lists %d terms of school A's year", len(terms))
+	}
+	term, err := s.repo.GetAcademicTerm(ctx, "a", "a-term")
+	if err != nil {
+		t.Fatal(err)
+	}
+	term.SchoolID, term.Name = "b", "Taken over"
+	if err := s.repo.UpdateAcademicTerm(ctx, term); !errors.Is(err, domain.ErrAcademicTermNotFound) {
+		t.Errorf("update another school's term: %v, want not found", err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years y JOIN academic_terms t ON t.academic_year_id = y.id
+		WHERE y.id = 'a-year' AND y.name = '-year' AND y.is_current AND t.id = 'a-term' AND t.name = 'T'`); n != 1 {
+		t.Error("school A's year or term was changed")
+	}
+}
+
+// Activating another school's year is refused and leaves both schools' active years as they were:
+// the clearing of school B's flag is rolled back with the failed activation.
+func TestSetActiveYear_AnotherSchoolsYearChangesNothing(t *testing.T) {
+	s := twoSchools(t)
+	status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/years/a-year/set-active", nil)
+	if status < 400 || status >= 500 || !strings.Contains(answer, "academic year not found") {
+		t.Errorf("answer = %d %s, want a refusal", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE is_current AND id IN ('a-year', 'b-year')`); n != 2 {
+		t.Errorf("%d of the two schools' active years are still active, want 2", n)
+	}
+}
+
+func TestCreateAcademicYear_DuplicateNameIsAConflict(t *testing.T) {
+	t.Skip("known bug: two academic years with the same name are accepted in one school (no unique rule, duplicate error never used)")
+	s := newParentStack(t)
+	body := map[string]any{"name": "2030", "start_date": "2030-01-01T00:00:00Z", "end_date": "2030-12-31T00:00:00Z"}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", body); status >= 300 {
+		t.Fatalf("first = %d %s", status, answer)
+	}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", body); status != http.StatusConflict {
+		t.Errorf("second = %d %s, want 409", status, answer)
+	}
+}
+
+// Two admins creating overlapping terms in one year at the same moment: at most one may succeed.
+func TestCreateAcademicTerm_ConcurrentOverlappingTerms(t *testing.T) {
+	t.Skip("known bug: overlapping terms in one academic year are accepted, sequentially and in parallel")
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	s.exec(t, `DELETE FROM academic_terms`)
+	bodies := []map[string]any{
+		{"academic_year_id": "a-year", "name": "Term 1", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z"},
+		{"academic_year_id": "a-year", "name": "Term 1b", "start_date": "2026-11-01T00:00:00Z", "end_date": "2027-02-28T00:00:00Z"},
+	}
+	var wg sync.WaitGroup
+	for _, body := range bodies {
+		wg.Go(func() { _, _, _ = s.send("a", "SCHOOL_ADMIN", "/terms", body) })
+	}
+	wg.Wait()
+	if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = 'a-year'`); n != 1 {
+		t.Errorf("%d overlapping terms stored, want 1", n)
 	}
 }

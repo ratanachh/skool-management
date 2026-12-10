@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -753,6 +754,239 @@ func TestAcademicHandler_StaffLookupFailureIsUnavailable(t *testing.T) {
 			}
 			if resp.StatusCode != fiber.StatusServiceUnavailable || !bytes.Contains(answer, []byte("staff records are temporarily unavailable")) || bytes.Contains(answer, []byte("refused")) {
 				t.Errorf("answer = %d %s, want 503 without the cause", resp.StatusCode, answer)
+			}
+		})
+	}
+}
+
+// teacherFixture is two schools with teachers who each own one lesson plan and one study material:
+// in school A, teacher A1 teaches math in class c-a and teacher A2 science; teacher B1 teaches in
+// school B. A user's ID is "u-" plus the teacher's key, the staff ID "stf-" plus it.
+const (
+	fixSchoolA = "school-a"
+	fixSchoolB = "school-b"
+)
+
+func seedTeacherFixture(repo *mockAcademicRepository) {
+	for _, school := range []struct{ id, key string }{{fixSchoolA, "a"}, {fixSchoolB, "b"}} {
+		repo.years["y-"+school.key] = &domain.AcademicYear{ID: "y-" + school.key, SchoolID: school.id, Name: "2026"}
+		repo.classes["c-"+school.key] = &domain.GradeClass{ID: "c-" + school.key, SchoolID: school.id, Name: "Grade 1", Code: "G1"}
+		repo.subjects["math-"+school.key] = &domain.Subject{ID: "math-" + school.key, SchoolID: school.id, Code: "MATH", Name: "Math"}
+		repo.subjects["sci-"+school.key] = &domain.Subject{ID: "sci-" + school.key, SchoolID: school.id, Code: "SCI", Name: "Science"}
+	}
+	plan := func(id string, school string, teacher string, class string, subject string) {
+		repo.plans[id] = &domain.LessonPlan{ID: id, SchoolID: school, TeacherID: teacher, AcademicYearID: "y-a", ClassID: class,
+			SubjectID: subject, Title: "Plan of " + teacher, Status: domain.LessonPlanStatusInProgress, CompletionPercentage: 60, DurationPeriods: 1}
+	}
+	plan("plan-a1", fixSchoolA, "stf-a1", "c-a", "math-a")
+	plan("plan-a2", fixSchoolA, "stf-a2", "c-a", "sci-a")
+	plan("plan-b1", fixSchoolB, "stf-b1", "c-b", "math-b")
+	material := func(id string, school string, teacher string, class string, subject string, status domain.MaterialStatus) {
+		repo.materials[id] = &domain.StudyMaterial{ID: id, SchoolID: school, TeacherID: teacher, ClassID: class, SubjectID: subject,
+			Title: "Material of " + teacher, FileURL: "https://example.test/" + id, MaterialType: domain.MaterialTypeDocument, Status: status}
+	}
+	material("mat-a1", fixSchoolA, "stf-a1", "c-a", "math-a", domain.MaterialStatusPublished)
+	material("mat-a2", fixSchoolA, "stf-a2", "c-a", "sci-a", domain.MaterialStatusPublished)
+	material("mat-a1-draft", fixSchoolA, "stf-a1", "c-a", "math-a", domain.MaterialStatusDraft)
+	material("mat-b1", fixSchoolB, "stf-b1", "c-b", "math-b", domain.MaterialStatusPublished)
+}
+
+// fixtureStaff knows the fixture's teachers, each only in their own school.
+func fixtureStaff() *mockStaffDirectory {
+	schoolOf := map[string]string{"a1": fixSchoolA, "a2": fixSchoolA, "b1": fixSchoolB}
+	return &mockStaffDirectory{
+		exists: func(schoolID string, staffID string) bool {
+			key, ok := strings.CutPrefix(staffID, "stf-")
+			return ok && schoolOf[key] == schoolID
+		},
+		byUser: func(schoolID string, userID string) string {
+			if key, ok := strings.CutPrefix(userID, "u-"); ok && schoolOf[key] == schoolID {
+				return "stf-" + key
+			}
+			return ""
+		},
+	}
+}
+
+// setupScopedAcademicApp serves repo with the teacher-scope resolver wired in, as cmd/academic-service
+// does. A request's school, user and role are its X-Tenant-ID, X-Test-User and X-Test-Role headers.
+func setupScopedAcademicApp(repo *mockAcademicRepository, grants *fakeGrantRepo) *fiber.App {
+	staff := fixtureStaff()
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff))
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		// Clone: fiber reuses the header buffer, and the mock repository keeps the strings it gets.
+		c.Locals("tenant_id", strings.Clone(c.Get("X-Tenant-ID")))
+		c.Locals("user_id", strings.Clone(c.Get("X-Test-User")))
+		c.Locals("user_role", strings.Clone(c.Get("X-Test-Role")))
+		return c.Next()
+	})
+	scope := service.NewTeacherScopeService(grants, repo, staff)
+	handler.NewAcademicHTTPHandler(svc, handler.WithTeacherScope(scope)).RegisterRoutes(app.Group("/api/v1"))
+	return app
+}
+
+// caller is who sends a request: a school, a user and a role.
+type caller struct{ school, user, role string }
+
+var (
+	adminA   = caller{fixSchoolA, "u-admin-a", "SCHOOL_ADMIN"}
+	teachA1  = caller{fixSchoolA, "u-a1", "TEACHER"}
+	teachA2  = caller{fixSchoolA, "u-a2", "TEACHER"}
+	teachB1  = caller{fixSchoolB, "u-b1", "TEACHER"}
+	studentA = caller{fixSchoolA, "u-st", "STUDENT"}
+	parentA  = caller{fixSchoolA, "u-pa", "PARENT"}
+)
+
+// send makes one request as who and returns the status and body of the answer.
+func send(t *testing.T, app *fiber.App, who caller, method string, path string, body string) (int, string) {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, "/api/v1/academic"+path, reader)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", who.school)
+	req.Header.Set("X-Test-User", who.user)
+	req.Header.Set("X-Test-Role", who.role)
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(raw)
+}
+
+// internalDetail is text an error body must never carry.
+var internalDetail = []string{"SQLSTATE", "pgx", "relation", "dial tcp", "secret-host", "ERROR:", "violates"}
+
+func assertNoInternalDetail(t *testing.T, body string) {
+	t.Helper()
+	for _, leak := range internalDetail {
+		if strings.Contains(body, leak) {
+			t.Errorf("answer leaks %q: %s", leak, body)
+		}
+	}
+}
+
+// brokenRepo is a repository whose database is down: every read and write fails with a driver-like
+// error that names internals.
+type brokenRepo struct{ *mockAcademicRepository }
+
+var errDatabaseDown = errors.New(`dial tcp secret-host:5432: pgx: relation "lesson_plans" SQLSTATE 08006`)
+
+func (brokenRepo) ListAcademicYears(context.Context, string) ([]*domain.AcademicYear, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetAcademicYear(context.Context, string, string) (*domain.AcademicYear, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListAcademicTerms(context.Context, string, string) ([]*domain.AcademicTerm, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListSubjects(context.Context, string) ([]*domain.Subject, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetSubject(context.Context, string, string) (*domain.Subject, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListClassSubjectMappings(context.Context, string, string, string) ([]*domain.ClassSubjectMapping, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListPeriods(context.Context, string, string) ([]*domain.TimetablePeriod, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetPeriod(context.Context, string, string) (*domain.TimetablePeriod, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListSlots(context.Context, string, string, string, string, string) ([]*domain.TimetableSlot, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetSlot(context.Context, string, string) (*domain.TimetableSlot, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListLessonPlans(context.Context, string, string, string, string, string) ([]*domain.LessonPlan, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetLessonPlan(context.Context, string, string) (*domain.LessonPlan, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) ListStudyMaterials(context.Context, string, string, string, string, string) ([]*domain.StudyMaterial, error) {
+	return nil, errDatabaseDown
+}
+func (brokenRepo) GetStudyMaterial(context.Context, string, string) (*domain.StudyMaterial, error) {
+	return nil, errDatabaseDown
+}
+
+// TestAcademicHandler_DatabaseFailureLeaksNothing: when the database fails, every read answers 500
+// with the generic message, never a not-found and never the driver's text.
+func TestAcademicHandler_DatabaseFailureLeaksNothing(t *testing.T) {
+	t.Parallel()
+	repo := brokenRepo{newMockAcademicRepository()}
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", fixSchoolA)
+		c.Locals("user_id", "u-admin-a")
+		c.Locals("user_role", "SCHOOL_ADMIN")
+		return c.Next()
+	})
+	handler.NewAcademicHTTPHandler(newAcademicServiceForTest(repo)).RegisterRoutes(app.Group("/api/v1"))
+	for _, path := range []string{
+		"/years", "/years/y1", "/terms", "/subjects", "/subjects/s1", "/curriculum/mappings",
+		"/timetable/periods", "/timetable/periods/p1", "/timetable/slots", "/timetable/slots/s1",
+		"/lesson-plans", "/lesson-plans/l1", "/materials", "/materials/m1",
+	} {
+		t.Run(path, func(t *testing.T) {
+			status, body := send(t, app, adminA, "GET", path, "")
+			if status != fiber.StatusInternalServerError {
+				t.Errorf("status = %d, want 500: %s", status, body)
+			}
+			assertNoInternalDetail(t, body)
+		})
+	}
+}
+
+// TestAcademicRoutes_TeacherWritesOnlyPlansAndMaterials lists every academic write route: a teacher
+// is refused on all but lesson plans and study materials, which they author.
+func TestAcademicRoutes_TeacherWritesOnlyPlansAndMaterials(t *testing.T) {
+	t.Parallel()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	app := setupScopedAcademicApp(repo, fixtureGrants())
+	tests := []struct {
+		method, path string
+		teacherMay   bool
+	}{
+		{"POST", "/years", false},
+		{"POST", "/years/y-a/set-active", false},
+		{"POST", "/terms", false},
+		{"POST", "/classes", false},
+		{"POST", "/sections", false},
+		{"POST", "/subjects", false},
+		{"POST", "/curriculum/mappings", false},
+		{"DELETE", "/curriculum/mappings/m1", false},
+		{"POST", "/timetable/periods", false},
+		{"PUT", "/timetable/periods/p1", false},
+		{"DELETE", "/timetable/periods/p1", false},
+		{"POST", "/timetable/slots", false},
+		{"DELETE", "/timetable/slots/s1", false},
+		{"POST", "/lesson-plans", true},
+		{"PUT", "/lesson-plans/plan-a1", true},
+		{"DELETE", "/lesson-plans/plan-a1", true},
+		{"POST", "/materials", true},
+		{"PUT", "/materials/mat-a1", true},
+		{"DELETE", "/materials/mat-a1", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			status, body := send(t, app, teachA1, tt.method, tt.path, `{}`)
+			if refused := status == fiber.StatusForbidden; refused == tt.teacherMay {
+				t.Errorf("teacher %s %s = %d (teacher may write: %v): %s", tt.method, tt.path, status, tt.teacherMay, body)
 			}
 		})
 	}
