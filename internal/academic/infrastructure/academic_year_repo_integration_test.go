@@ -170,7 +170,9 @@ func TestAcademicYears_ConcurrentSetActiveWithCreates(t *testing.T) {
 							switch {
 							case err == nil && (status == http.StatusOK || status == http.StatusCreated):
 								created.Add(1)
-							case err == nil && status == http.StatusBadRequest:
+							case err == nil && (status == http.StatusBadRequest || status == http.StatusConflict):
+								// Repeated creates clash with the earlier ones (an overlapping term, a
+								// double booking): a refusal, not a failure.
 								refused.Add(1)
 							default:
 								failed.Add(1)
@@ -261,7 +263,7 @@ func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
 		t.Errorf("update another school's term: %v, want not found", err)
 	}
 	if n := s.count(t, `SELECT count(*) FROM academic_years y JOIN academic_terms t ON t.academic_year_id = y.id
-		WHERE y.id = 'a-year' AND y.name = '-year' AND y.is_current AND t.id = 'a-term' AND t.name = 'T'`); n != 1 {
+		WHERE y.id = 'a-year' AND y.name = 'a-year' AND y.is_current AND t.id = 'a-term' AND t.name = 'T'`); n != 1 {
 		t.Error("school A's year or term was changed")
 	}
 }
@@ -280,33 +282,68 @@ func TestSetActiveYear_AnotherSchoolsYearChangesNothing(t *testing.T) {
 }
 
 func TestCreateAcademicYear_DuplicateNameIsAConflict(t *testing.T) {
-	t.Skip("known bug: two academic years with the same name are accepted in one school (no unique rule, duplicate error never used)")
 	s := newParentStack(t)
-	body := map[string]any{"name": "2030", "start_date": "2030-01-01T00:00:00Z", "end_date": "2030-12-31T00:00:00Z"}
-	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", body); status >= 300 {
-		t.Fatalf("first = %d %s", status, answer)
+	year := func(name string) map[string]any {
+		return map[string]any{"name": name, "start_date": "2030-01-01T00:00:00Z", "end_date": "2030-12-31T00:00:00Z"}
 	}
-	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", body); status != http.StatusConflict {
-		t.Errorf("second = %d %s, want 409", status, answer)
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", year("Year 2030")); status != http.StatusCreated {
+		t.Fatalf("first = %d %s, want 201", status, answer)
+	}
+	for _, name := range []string{"Year 2030", "year 2030", "  YEAR 2030 "} {
+		status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", year(name))
+		if status != http.StatusConflict || !strings.Contains(answer, "academic year with this name already exists") {
+			t.Errorf("%q = %d %s, want 409 with the duplicate-year message", name, status, answer)
+		}
+	}
+	if status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/years", year("Year 2030")); status != http.StatusCreated {
+		t.Errorf("the same name in another school = %d %s, want 201", status, answer)
 	}
 }
 
 // Two admins creating overlapping terms in one year at the same moment: at most one may succeed.
 func TestCreateAcademicTerm_ConcurrentOverlappingTerms(t *testing.T) {
-	t.Skip("known bug: overlapping terms in one academic year are accepted, sequentially and in parallel")
 	s := newParentStack(t)
 	s.addSchool(t, "a")
-	s.exec(t, `DELETE FROM academic_terms`)
 	bodies := []map[string]any{
 		{"academic_year_id": "a-year", "name": "Term 1", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z"},
 		{"academic_year_id": "a-year", "name": "Term 1b", "start_date": "2026-11-01T00:00:00Z", "end_date": "2027-02-28T00:00:00Z"},
 	}
-	var wg sync.WaitGroup
-	for _, body := range bodies {
-		wg.Go(func() { _, _, _ = s.send("a", "SCHOOL_ADMIN", "/terms", body) })
+	const rounds = 15
+	for round := range rounds {
+		s.exec(t, `DELETE FROM academic_terms`)
+		var wg sync.WaitGroup
+		for _, body := range bodies {
+			wg.Go(func() { _, _, _ = s.send("a", "SCHOOL_ADMIN", "/terms", body) })
+		}
+		wg.Wait()
+		if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = 'a-year'`); n != 1 {
+			t.Errorf("round %d: %d overlapping terms stored, want 1", round, n)
+		}
 	}
-	wg.Wait()
-	if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = 'a-year'`); n != 1 {
-		t.Errorf("%d overlapping terms stored, want 1", n)
+}
+
+func TestCreateAcademicTerm_DatesFitTheYearAndOtherTerms(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a") // a-year runs 2026-09-01 to 2027-08-31 and holds a-term, 2026-09-01 to 2026-12-31
+	term := func(start string, end string) map[string]any {
+		return map[string]any{"academic_year_id": "a-year", "name": "T " + start, "start_date": start + "T00:00:00Z", "end_date": end + "T00:00:00Z"}
+	}
+	tests := []struct {
+		name       string
+		start, end string
+		want       int
+	}{
+		{"a term starting before its year is refused", "2026-08-31", "2026-10-01", http.StatusBadRequest},
+		{"a term ending after its year is refused", "2027-06-01", "2027-09-01", http.StatusBadRequest},
+		{"a term sharing its first day with another term's last is refused", "2026-12-31", "2027-02-28", http.StatusConflict},
+		{"a term inside another term is refused", "2026-10-01", "2026-10-31", http.StatusConflict},
+		{"a term after the other term, inside the year, is stored", "2027-01-01", "2027-08-31", http.StatusCreated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/terms", term(tt.start, tt.end)); status != tt.want {
+				t.Errorf("answer = %d %s, want %d", status, answer, tt.want)
+			}
+		})
 	}
 }

@@ -122,7 +122,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 
 	period, err := h.svc.UpdatePeriod(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, period)
 }
@@ -236,7 +236,7 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 
 	slot, err := h.svc.AssignSlot(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, createStatus(err), err)
+		return response.FromError(c, conflictStatus(err, createStatus(err)), err)
 	}
 	return response.Created(c, slot)
 }

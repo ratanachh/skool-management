@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,7 +31,7 @@ func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID strin
 	year := &domain.AcademicYear{
 		ID:        uuid.New().String(),
 		SchoolID:  schoolID,
-		Name:      dto.Name,
+		Name:      strings.TrimSpace(dto.Name),
 		StartDate: dto.StartDate,
 		EndDate:   dto.EndDate,
 		IsCurrent: dto.IsCurrent,
@@ -80,7 +82,7 @@ func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID strin
 		ID:             uuid.New().String(),
 		SchoolID:       schoolID,
 		AcademicYearID: dto.AcademicYearID,
-		Name:           dto.Name,
+		Name:           strings.TrimSpace(dto.Name),
 		StartDate:      dto.StartDate,
 		EndDate:        dto.EndDate,
 		ExamStartDate:  dto.ExamStartDate,
@@ -98,6 +100,14 @@ func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID strin
 		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{AcademicYearID: term.AcademicYearID}); err != nil {
 			return err
 		}
+		// One term change per year at a time, so that two terms created together are each checked
+		// against the other.
+		if err := txRepo.LockSchoolKey(ctx, schoolID, domain.AcademicTermsKey(term.AcademicYearID)); err != nil {
+			return err
+		}
+		if err := checkTermFits(ctx, txRepo, term); err != nil {
+			return err
+		}
 		if err := txRepo.CreateAcademicTerm(ctx, term); err != nil {
 			return err
 		}
@@ -109,4 +119,26 @@ func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID strin
 		return nil, err
 	}
 	return term, nil
+}
+
+// checkTermFits refuses a term that lies outside its academic year or shares a day with another
+// term of that year. Run it in the transaction, after LockSchoolKey(AcademicTermsKey).
+func checkTermFits(ctx context.Context, repo domain.AcademicRepository, term *domain.AcademicTerm) error {
+	year, err := repo.GetAcademicYear(ctx, term.SchoolID, term.AcademicYearID)
+	if err != nil {
+		return err
+	}
+	if !term.FitsIn(year) {
+		return domain.ErrTermOutsideYear
+	}
+	terms, err := repo.ListAcademicTerms(ctx, term.SchoolID, term.AcademicYearID)
+	if err != nil {
+		return fmt.Errorf("list the year's terms: %w", err)
+	}
+	for _, other := range terms {
+		if other.ID != term.ID && term.Overlaps(other) {
+			return domain.ErrTermOverlap
+		}
+	}
+	return nil
 }

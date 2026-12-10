@@ -82,7 +82,7 @@ func TestCheckSlotConflict_OnlyWithinTheSchool(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conflict, err := s.repo.CheckSlotConflict(ctx, tt.school, "MONDAY", tt.period, tt.teacher, tt.room, tt.class, "", "")
+			conflict, err := s.repo.CheckSlotConflict(ctx, tt.school, tt.school+"-year", "", "MONDAY", tt.period, tt.teacher, tt.room, tt.class, "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,6 @@ func TestAssignSlot_DayCaseDoesNotBypassConflicts(t *testing.T) {
 		t.Errorf("upper-case day = %d %s, want the teacher clash", status, answer)
 	}
 	t.Run("a lower-case day clashes too", func(t *testing.T) {
-		t.Skip("known bug: a slot day in lower case is stored as sent and escapes the teacher, room and class clash checks")
 		status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/slots", slotRequest("a", "-class2", "monday"))
 		if status != http.StatusConflict && status != http.StatusBadRequest {
 			t.Errorf("lower-case day = %d %s, want a refusal", status, answer)
@@ -114,7 +113,6 @@ func TestAssignSlot_DayCaseDoesNotBypassConflicts(t *testing.T) {
 }
 
 func TestAssignSlot_OverlappingPeriodsClash(t *testing.T) {
-	t.Skip("known bug: clash checks compare period IDs, so a teacher can be booked in two periods whose times overlap")
 	s := twoSchools(t)
 	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
 		VALUES ('a-period-late', 'a', 'P1b', 2, '08:30', '09:20', 'MONDAY')`)
@@ -128,7 +126,6 @@ func TestAssignSlot_OverlappingPeriodsClash(t *testing.T) {
 // Two admins booking one teacher into the same period and day for two classes at the same moment:
 // only one booking may be stored. Two requests at a time, so the pool is never exhausted.
 func TestAssignSlot_ConcurrentBookingsOfOneTeacher(t *testing.T) {
-	t.Skip("known bug: the clash check and the insert are not serialized, so parallel bookings can double-book a teacher")
 	s := twoSchools(t)
 	const rounds = 15
 	for round := range rounds {
@@ -142,6 +139,120 @@ func TestAssignSlot_ConcurrentBookingsOfOneTeacher(t *testing.T) {
 		wg.Wait()
 		if n := s.count(t, `SELECT count(*) FROM timetable_slots WHERE teacher_id = 'a-staff' AND day_of_week = 'TUESDAY'`); n != 1 {
 			t.Errorf("round %d: %d bookings of the teacher in the slot, want exactly 1", round, n)
+		}
+	}
+
+	// Two different periods whose times overlap: the unique index cannot see this clash, so only
+	// the per-day lock keeps the check and the insert of one booking from interleaving with the other.
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-late', 'a', 'P1b', 2, '08:30', '09:20', 'ALL')`)
+	for round := range rounds {
+		s.exec(t, `DELETE FROM timetable_slots`)
+		var wg sync.WaitGroup
+		for i, class := range []string{"-class", "-class2"} {
+			body := slotRequest("a", class, "WEDNESDAY")
+			body["period_id"] = []string{"a-period", "a-period-late"}[i]
+			wg.Go(func() { _, _, _ = s.send("a", "SCHOOL_ADMIN", "/timetable/slots", body) })
+		}
+		wg.Wait()
+		if n := s.count(t, `SELECT count(*) FROM timetable_slots WHERE teacher_id = 'a-staff' AND day_of_week = 'WEDNESDAY'`); n != 1 {
+			t.Errorf("round %d: %d bookings of the teacher in overlapping periods, want exactly 1", round, n)
+		}
+	}
+}
+
+func TestAssignSlot_DayIsStoredUpperCase(t *testing.T) {
+	s := twoSchools(t)
+	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/slots", slotRequest("a", "-class2", "friday"))
+	if status != http.StatusCreated || !strings.Contains(answer, `"day_of_week":"FRIDAY"`) {
+		t.Fatalf("lower-case day = %d %s, want 201 with FRIDAY", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_slots WHERE class_id = 'a-class2' AND day_of_week = 'FRIDAY'`); n != 1 {
+		t.Errorf("%d slots stored as FRIDAY, want 1", n)
+	}
+}
+
+func TestAssignSlot_PeriodsThatOnlyTouchDoNotClash(t *testing.T) {
+	s := twoSchools(t)
+	// a-period is 08:00-08:50; this one starts as it ends.
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-next', 'a', 'P2', 2, '08:50', '09:40', 'MONDAY')`)
+	body := slotRequest("a", "-class2", "MONDAY")
+	body["period_id"] = "a-period-next"
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/slots", body); status != http.StatusCreated {
+		t.Errorf("the next period = %d %s, want 201", status, answer)
+	}
+}
+
+// A write that bypasses the clash check still cannot double-book: the unique rules answer with the
+// clash's own error. a-slot books a-staff, room R1 and a-class/a-section on MONDAY in a-period.
+func TestCreateSlot_UniqueRuleIsATeacherConflict(t *testing.T) {
+	s := twoSchools(t)
+	slot := func(id string, class string, section string, teacher string, room string) *domain.TimetableSlot {
+		return &domain.TimetableSlot{ID: id, SchoolID: "a", AcademicYearID: "a-year", ClassID: class, SectionID: section,
+			SubjectID: "a-subject", TeacherID: teacher, PeriodID: "a-period", DayOfWeek: domain.DayMonday, RoomNumber: room}
+	}
+	tests := []struct {
+		name string
+		slot *domain.TimetableSlot
+		want error
+	}{
+		{"the same teacher", slot("t", "a-class2", "", "a-staff", ""), domain.ErrTeacherConflict},
+		{"the same room", slot("r", "a-class2", "", "", "R1"), domain.ErrRoomConflict},
+		{"the same class and section", slot("c", "a-class", "a-section", "", ""), domain.ErrClassSlotConflict},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := s.repo.CreateSlot(context.Background(), tt.slot); !errors.Is(err, tt.want) {
+				t.Errorf("CreateSlot = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+// Each academic year and term has its own timetable: a booking clashes only with slots of the same
+// year whose term can run at the same time. A whole-year slot runs in every term.
+// a-slot books a-staff for the whole of a-year on MONDAY in a-period.
+func TestAssignSlot_ClashesOnlyWithinTheYearAndOverlappingTerms(t *testing.T) {
+	s := twoSchools(t)
+	s.exec(t, `INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date)
+		VALUES ('a-term-b', 'a', 'a-year', 'T2', '2027-01-01', '2027-04-30')`)
+	book := func(year string, term string) (int, string) {
+		body := slotRequest("a", "-class2", "MONDAY")
+		body["academic_year_id"] = year
+		if term != "" {
+			body["academic_term_id"] = term
+		}
+		return s.post(t, "a", "SCHOOL_ADMIN", "/timetable/slots", body)
+	}
+	steps := []struct {
+		name       string
+		year, term string
+		want       int
+	}{
+		{"another year's timetable is free", "a-year2", "", http.StatusCreated},
+		{"a term of the year clashes with the whole-year slot", "a-year", "a-term", http.StatusConflict},
+	}
+	for _, st := range steps {
+		if status, answer := book(st.year, st.term); status != st.want {
+			t.Errorf("%s: %d %s, want %d", st.name, status, answer, st.want)
+		}
+	}
+
+	s.exec(t, `DELETE FROM timetable_slots WHERE id = 'a-slot'`)
+	steps = []struct {
+		name       string
+		year, term string
+		want       int
+	}{
+		{"one term is booked", "a-year", "a-term", http.StatusCreated},
+		{"another term of the year is free", "a-year", "a-term-b", http.StatusCreated},
+		{"the same term again clashes", "a-year", "a-term", http.StatusConflict},
+		{"the whole year clashes with its terms", "a-year", "", http.StatusConflict},
+	}
+	for _, st := range steps {
+		if status, answer := book(st.year, st.term); status != st.want {
+			t.Errorf("%s: %d %s, want %d", st.name, status, answer, st.want)
 		}
 	}
 }

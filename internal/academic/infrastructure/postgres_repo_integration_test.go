@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/golang-migrate/migrate/v4"
+	_ "github.com/golang-migrate/migrate/v4/database/postgres"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -120,7 +123,7 @@ func (s *parentStack) exec(t *testing.T, sql string, args ...any) {
 func (s *parentStack) addSchool(t *testing.T, school string) {
 	t.Helper()
 	s.exec(t, `INSERT INTO academic_years (id, school_id, name, start_date, end_date)
-		SELECT $1::text || x, $1, x, '2026-09-01', '2027-08-31' FROM unnest(ARRAY['-year', '-year2']) x`, school)
+		SELECT $1::text || x, $1, $1::text || x, '2026-09-01', '2027-08-31' FROM unnest(ARRAY['-year', '-year2']) x`, school)
 	s.exec(t, `INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date)
 		SELECT $1::text || '-term' || x, $1, $1::text || '-year' || x, 'T', '2026-09-01', '2026-12-31' FROM unnest(ARRAY['', '2']) x`, school)
 	s.exec(t, `INSERT INTO classes (id, school_id, name, code, grade_level)
@@ -394,6 +397,9 @@ func TestAcademicCreates_AcceptOnlyOwnParents(t *testing.T) {
 			}
 			if create.name == "slot" {
 				body["day_of_week"], body["room_number"] = "TUESDAY", ""
+			}
+			if create.name == "term" { // after the term the subtest above stored
+				body["start_date"], body["end_date"] = "2027-04-01T00:00:00Z", "2027-06-30T00:00:00Z"
 			}
 			if status, answer := s.post(t, "b", create.role, create.path, body); status != http.StatusOK && status != http.StatusCreated {
 				t.Fatalf("answer = %d %s", status, answer)
@@ -709,4 +715,96 @@ func (s *parentStack) count(t *testing.T, sql string, args ...any) int {
 		t.Fatalf("%s: %v", sql, err)
 	}
 	return n
+}
+
+// Migration 000005 upper-cases the days already stored, and adds the unique rules for a teacher,
+// room or class booked twice in one period and day, and for a year name used twice in a school.
+// Its down migration removes them again.
+func TestTimetableAndYearUniqueRulesMigration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, academicMigrations.MigrationFiles)
+	defer cleanup()
+	source, err := iofs.New(academicMigrations.MigrationFiles, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.Close() }()
+	exec := func(t *testing.T, sql string) error {
+		t.Helper()
+		_, err := pool.Exec(ctx, sql)
+		return err
+	}
+	if err := m.Migrate(4); err != nil {
+		t.Fatalf("down to 4: %v", err)
+	}
+	if err := exec(t, `
+		INSERT INTO academic_years (id, school_id, name, start_date, end_date) VALUES ('y1', 's', 'Year', '2026-09-01', '2027-08-31');
+		INSERT INTO classes (id, school_id, name, code, grade_level) VALUES ('c1', 's', 'C1', 'C1', 1), ('c2', 's', 'C2', 'C2', 1);
+		INSERT INTO subjects (id, school_id, code, name) VALUES ('sub', 's', 'SUB', 'Sub');
+		INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+			VALUES ('p1', 's', 'P1', 1, '08:00', '08:50', 'monday');
+		INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, subject_id, teacher_id, period_id, day_of_week, room_number)
+			VALUES ('old', 's', 'y1', 'c1', 'sub', 't1', 'p1', 'monday', 'R1');`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	var periodDay, slotDay string
+	if err := pool.QueryRow(ctx, `SELECT p.day_of_week, s.day_of_week FROM timetable_periods p, timetable_slots s
+		WHERE p.id = 'p1' AND s.id = 'old'`).Scan(&periodDay, &slotDay); err != nil {
+		t.Fatal(err)
+	}
+	if periodDay != "MONDAY" || slotDay != "MONDAY" {
+		t.Errorf("days after up = %q, %q, want MONDAY", periodDay, slotDay)
+	}
+
+	slot := func(id string, class string, teacher string, room string) string {
+		return fmt.Sprintf(`INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, subject_id, teacher_id, period_id, day_of_week, room_number)
+			VALUES ('%s', 's', 'y1', '%s', 'sub', NULLIF('%s', ''), 'p1', 'MONDAY', NULLIF('%s', ''))`, id, class, teacher, room)
+	}
+	duplicates := []struct {
+		name, sql, constraint string
+	}{
+		{"the same teacher", slot("dup-teacher", "c2", "t1", ""), "uq_timetable_slots_teacher"},
+		{"the same room", slot("dup-room", "c2", "", "R1"), "uq_timetable_slots_room"},
+		{"the same class", slot("dup-class", "c1", "t2", "R2"), "uq_timetable_slots_class"},
+		{"the same year name, in other case and spacing", `INSERT INTO academic_years (id, school_id, name, start_date, end_date)
+			VALUES ('y2', 's', ' YEAR ', '2027-09-01', '2028-08-31')`, "uq_academic_years_school_name"},
+	}
+	for _, d := range duplicates {
+		t.Run("up refuses "+d.name, func(t *testing.T) {
+			var pgErr *pgconn.PgError
+			if err := exec(t, d.sql); !errors.As(err, &pgErr) || pgErr.Code != "23505" || pgErr.ConstraintName != d.constraint {
+				t.Errorf("insert = %v, want a unique violation of %s", err, d.constraint)
+			}
+		})
+	}
+	t.Run("up keeps slots without a teacher or room apart", func(t *testing.T) {
+		if err := exec(t, slot("free", "c2", "", "")); err != nil {
+			t.Errorf("a second class with no teacher or room: %v", err)
+		}
+		if err := exec(t, `INSERT INTO academic_years (id, school_id, name, start_date, end_date)
+			VALUES ('y-other', 'other-school', 'Year', '2026-09-01', '2027-08-31')`); err != nil {
+			t.Errorf("the same year name in another school: %v", err)
+		}
+	})
+
+	if err := m.Migrate(4); err != nil {
+		t.Fatalf("down to 4: %v", err)
+	}
+	for _, d := range duplicates {
+		t.Run("down allows "+d.name+" again", func(t *testing.T) {
+			if err := exec(t, d.sql); err != nil {
+				t.Errorf("insert after down = %v, want nil", err)
+			}
+		})
+	}
 }

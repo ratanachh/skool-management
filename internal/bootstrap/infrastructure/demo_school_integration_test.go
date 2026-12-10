@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
@@ -63,14 +65,33 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		return n
 	}
 	academicURL, memberURL := newDB("academic"), newDB("member")
+	// The demo logins: sarah's email in another case, and a login of another school with the email
+	// of a demo school staff member, which must not be linked.
+	users := domain.SeededUsers{}
+	users.Add(infrastructure.DemoTenantID, "Sarah.Jenkins@Greenwood.EDU", "user-sarah")
+	users.Add("tenant-oakridge-uuid-002", "marcus.vance@greenwood.edu", "user-marcus-elsewhere")
+	staffUsers := func() string {
+		t.Helper()
+		pool, err := pgxpool.New(ctx, memberURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		var links string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(id || '=' || COALESCE(user_id, '') || '@' || updated_at::text, ',' ORDER BY id)
+			FROM staff_members WHERE school_id = $1`, infrastructure.DemoTenantID).Scan(&links); err != nil {
+			t.Fatal(err)
+		}
+		return links
+	}
 
 	t.Run("empty URLs are skipped", func(t *testing.T) {
-		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "", ""); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	})
 	t.Run("seeds empty databases, migrating them first", func(t *testing.T) {
-		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL, users); err != nil {
 			t.Fatal(err)
 		}
 		if count(academicURL, "classes") == 0 {
@@ -79,18 +100,58 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		if count(memberURL, "staff_members") == 0 || count(memberURL, "students") == 0 {
 			t.Error("no demo staff or students")
 		}
+		links := staffUsers()
+		if !strings.Contains(links, "staff-sarah=user-sarah@") {
+			t.Errorf("staff = %s, want staff-sarah linked to her login", links)
+		}
+		if !strings.Contains(links, "staff-marcus=@") {
+			t.Errorf("staff = %s, want staff-marcus unlinked: the login with his email is another school's", links)
+		}
 	})
 	t.Run("running it again changes nothing", func(t *testing.T) {
 		classes, staff, students := count(academicURL, "classes"), count(memberURL, "staff_members"), count(memberURL, "students")
-		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL); err != nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL, users); err != nil {
+			t.Fatal(err)
+		}
+		links := staffUsers()
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL, users); err != nil {
 			t.Fatal(err)
 		}
 		if count(academicURL, "classes") != classes || count(memberURL, "staff_members") != staff || count(memberURL, "students") != students {
 			t.Error("a second run changed the demo data")
 		}
+		if after := staffUsers(); after != links {
+			t.Errorf("a second run changed the staff links:\n%s\nwant\n%s", after, links)
+		}
+	})
+	t.Run("a linked staff member keeps their login", func(t *testing.T) {
+		other := domain.SeededUsers{}
+		other.Add(infrastructure.DemoTenantID, "sarah.jenkins@greenwood.edu", "user-impostor")
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL, other); err != nil {
+			t.Fatal(err)
+		}
+		if links := staffUsers(); !strings.Contains(links, "staff-sarah=user-sarah@") {
+			t.Errorf("staff = %s, want staff-sarah still linked to user-sarah", links)
+		}
+	})
+	t.Run("an unlinked seeded staff member is linked on a later run", func(t *testing.T) {
+		pool, err := pgxpool.New(ctx, memberURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		if _, err := pool.Exec(ctx, `UPDATE staff_members SET user_id = NULL WHERE id = 'staff-sarah'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, academicURL, memberURL, users); err != nil {
+			t.Fatal(err)
+		}
+		if links := staffUsers(); !strings.Contains(links, "staff-sarah=user-sarah@") {
+			t.Errorf("staff = %s, want staff-sarah linked again", links)
+		}
 	})
 	t.Run("an unreachable database is reported", func(t *testing.T) {
-		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "postgres://u:p@127.0.0.1:1/x?sslmode=disable", ""); err == nil {
+		if err := (infrastructure.Seeds{}).EnsureDemoSchoolData(ctx, "postgres://u:p@127.0.0.1:1/x?sslmode=disable", "", nil); err == nil {
 			t.Error("expected an error")
 		}
 	})

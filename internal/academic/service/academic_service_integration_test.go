@@ -199,7 +199,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 
 	// Update completion percentage
 	updatedLP, err := svc.UpdateLessonPlan(ctx, schoolID, asAdmin, lessonPlan.ID, service.UpdateLessonPlanDTO{
-		CompletionPercentage: 100,
+		CompletionPercentage: new(100),
 	})
 	if err != nil || updatedLP.Status != domain.LessonPlanStatusCompleted {
 		t.Fatalf("UpdateLessonPlan() failed: status=%s (err: %v)", updatedLP.Status, err)

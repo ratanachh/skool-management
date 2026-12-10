@@ -64,7 +64,7 @@ func TestAcademicService_LessonPlanningAndSyllabusProgress(t *testing.T) {
 
 	// 3. Update Progress to 100% (should auto-complete)
 	updated, err := svc.UpdateLessonPlan(ctx, schoolID, asAdmin, plan.ID, service.UpdateLessonPlanDTO{
-		CompletionPercentage: 100,
+		CompletionPercentage: new(100),
 	})
 	if err != nil {
 		t.Fatalf("UpdateLessonPlan() failed: %v", err)
@@ -102,7 +102,7 @@ func TestLessonPlanAndMaterialAccess_FailsClosedForTeachers(t *testing.T) {
 			return err
 		},
 		"update plan": func(svc *service.AcademicService, who service.Caller) error {
-			_, err := svc.UpdateLessonPlan(context.Background(), school, who, "plan-1", service.UpdateLessonPlanDTO{Title: "Changed", CompletionPercentage: -1})
+			_, err := svc.UpdateLessonPlan(context.Background(), school, who, "plan-1", service.UpdateLessonPlanDTO{Title: "Changed", CompletionPercentage: new(-1)})
 			return err
 		},
 		"delete plan": func(svc *service.AcademicService, who service.Caller) error {

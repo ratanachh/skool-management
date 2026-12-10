@@ -1,6 +1,8 @@
 package domain_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -58,7 +60,6 @@ func TestTimetablePeriodValidate(t *testing.T) {
 		}
 	})
 	t.Run("times without a leading zero compare as clock times", func(t *testing.T) {
-		t.Skip("known bug: period times are compared as strings, so 9:00-10:00 is refused and 25:99 or letters are accepted")
 		p := valid()
 		p.StartTime, p.EndTime = "9:00", "10:00"
 		if err := p.Validate(); err != nil {
@@ -70,7 +71,6 @@ func TestTimetablePeriodValidate(t *testing.T) {
 		}
 	})
 	t.Run("an unknown period type is refused", func(t *testing.T) {
-		t.Skip("known bug: period validation accepts any period type string although ErrInvalidPeriodType exists")
 		p := valid()
 		p.Type = "NAP"
 		if err := p.Validate(); err == nil {
@@ -111,11 +111,68 @@ func TestTimetableSlotValidate(t *testing.T) {
 	}
 
 	t.Run("lower-case all is refused like ALL", func(t *testing.T) {
-		t.Skip("known bug: slot validation refuses ALL but accepts all, and does not upper-case the day it accepts")
 		s := valid()
 		s.DayOfWeek = "all"
 		if err := s.Validate(); err == nil {
 			t.Error("Validate() = nil, want ErrInvalidDayOfWeek")
 		}
 	})
+}
+
+func TestTimetablePeriodValidate_Normalises(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		start, end         string
+		periodType         domain.PeriodType
+		day                domain.DayOfWeek
+		wantStart, wantEnd string
+		wantType           domain.PeriodType
+		wantDay            domain.DayOfWeek
+	}{
+		{"a one-digit hour is stored with two", "9:00", "9:45", "", "", "09:00", "09:45", domain.PeriodTypeLesson, domain.DayAll},
+		{"a lower-case type and day are stored upper-case", "08:00", "08:20", "break", "monday", "08:00", "08:20", domain.PeriodTypeBreak, domain.DayMonday},
+		{"lower-case all is ALL", "13:00", "14:00", "Assembly", "all", "13:00", "14:00", domain.PeriodTypeAssembly, domain.DayAll},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := domain.TimetablePeriod{Name: "P", StartTime: tt.start, EndTime: tt.end, Type: tt.periodType, DayOfWeek: tt.day}
+			if err := p.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if p.StartTime != tt.wantStart || p.EndTime != tt.wantEnd || p.Type != tt.wantType || p.DayOfWeek != tt.wantDay {
+				t.Errorf("got %s-%s %s %s, want %s-%s %s %s", p.StartTime, p.EndTime, p.Type, p.DayOfWeek,
+					tt.wantStart, tt.wantEnd, tt.wantType, tt.wantDay)
+			}
+		})
+	}
+	for _, times := range [][2]string{{"25:00", "26:00"}, {"08:60", "09:00"}, {"8", "9"}, {"08:00", "07:59"}, {"10:00", "9:00"}} {
+		p := domain.TimetablePeriod{Name: "P", StartTime: times[0], EndTime: times[1]}
+		if err := p.Validate(); !errors.Is(err, domain.ErrInvalidTimeRange) {
+			t.Errorf("%s-%s: Validate() = %v, want ErrInvalidTimeRange", times[0], times[1], err)
+		}
+	}
+	long := domain.TimetablePeriod{Name: strings.Repeat("p", 101), StartTime: "08:00", EndTime: "09:00"}
+	if err := long.Validate(); err == nil || !strings.Contains(err.Error(), "name must be at most 100") {
+		t.Errorf("a 101-character name: Validate() = %v, want the length error", err)
+	}
+}
+
+func TestTimetableSlotValidate_StoresTheDayUpperCase(t *testing.T) {
+	t.Parallel()
+	s := domain.TimetableSlot{SchoolID: "s1", AcademicYearID: "y1", ClassID: "c1", SubjectID: "sub-1", PeriodID: "p1", DayOfWeek: "wednesday"}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if s.DayOfWeek != domain.DayWednesday {
+		t.Errorf("day = %q, want WEDNESDAY", s.DayOfWeek)
+	}
+	s.RoomNumber = strings.Repeat("r", 51)
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "room_number must be at most 50") {
+		t.Errorf("a 51-character room: Validate() = %v, want the length error", err)
+	}
+	if got := domain.TimetableDayKey("friday"); got != domain.TimetableDayKey(domain.DayFriday) {
+		t.Errorf("TimetableDayKey(friday) = %q, want the FRIDAY key", got)
+	}
 }

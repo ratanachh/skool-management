@@ -214,7 +214,7 @@ func TestSubjectRoutes_AdminLifecycle(t *testing.T) {
 	app, _ := newSubjectApp(t)
 
 	status, body := send(t, app, adminA, "POST", "/subjects", subjectBody)
-	if status != 200 && status != 201 {
+	if status != fiber.StatusCreated {
 		t.Fatalf("create = %d: %s", status, body)
 	}
 	var created struct {
@@ -234,7 +234,7 @@ func TestSubjectRoutes_AdminLifecycle(t *testing.T) {
 	}
 
 	status, body = send(t, app, adminA, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a","teacher_id":"stf-a1"}`)
-	if status != 200 && status != 201 {
+	if status != fiber.StatusCreated {
 		t.Fatalf("map = %d: %s", status, body)
 	}
 	var mapping struct {

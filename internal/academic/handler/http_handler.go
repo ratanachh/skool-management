@@ -109,6 +109,32 @@ func createStatus(err error) int {
 	return fiber.StatusBadRequest
 }
 
+// conflictStatus answers 409 for a request that clashes with a stored record (a double booking,
+// an overlapping term, a duplicate year name), otherwise fallback. A missing parent the request
+// names stays fallback (a bad request), so use it for creates.
+func conflictStatus(err error, fallback int) int {
+	switch {
+	case errors.Is(err, domain.ErrTeacherConflict), errors.Is(err, domain.ErrRoomConflict),
+		errors.Is(err, domain.ErrClassSlotConflict), errors.Is(err, domain.ErrTermOverlap),
+		errors.Is(err, domain.ErrDuplicateAcademicYear):
+		return fiber.StatusConflict
+	default:
+		return fallback
+	}
+}
+
+// academicStatus is conflictStatus for a request on an existing record (an update or an
+// activation): 404 when that record is missing or another school's, 409 on a clash, otherwise
+// fallback.
+func academicStatus(err error, fallback int) int {
+	switch {
+	case errors.Is(err, domain.ErrAcademicYearNotFound), errors.Is(err, domain.ErrPeriodNotFound):
+		return fiber.StatusNotFound
+	default:
+		return conflictStatus(err, fallback)
+	}
+}
+
 // callerOf is the verified user and role of the request, for the service's ownership checks.
 func callerOf(c *fiber.Ctx) service.Caller {
 	return service.Caller{UserID: middleware.UserID(c), Role: middleware.UserRole(c)}

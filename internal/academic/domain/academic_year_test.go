@@ -83,7 +83,6 @@ func TestAcademicTermValidate(t *testing.T) {
 	}
 
 	t.Run("an exam window outside the term is refused", func(t *testing.T) {
-		t.Skip("known bug: term validation accepts an exam window that lies outside the term's dates")
 		term := valid()
 		term.ExamStartDate, term.ExamEndDate = dayPtr("2027-03-01"), dayPtr("2027-03-10")
 		if err := term.Validate(); err == nil {
@@ -108,6 +107,77 @@ func assertValidation(t *testing.T, err error, wantErr error, wantMsg string) {
 	default:
 		if err != nil {
 			t.Errorf("Validate() = %v, want nil", err)
+		}
+	}
+}
+
+func TestAcademicYearAndTermValidate_NameLengthMatchesTheColumn(t *testing.T) {
+	t.Parallel()
+	for _, n := range []struct {
+		length  int
+		wantErr bool
+	}{{100, false}, {101, true}} {
+		name := strings.Repeat("ក", n.length) // a column limit counts characters, not bytes
+		year := domain.AcademicYear{Name: name, StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+		term := domain.AcademicTerm{Name: name, AcademicYearID: "y1", StartDate: day("2026-09-01"), EndDate: day("2026-12-20")}
+		for what, err := range map[string]error{"year": year.Validate(), "term": term.Validate()} {
+			if (err != nil) != n.wantErr || (err != nil && !strings.Contains(err.Error(), "name must be at most 100 characters")) {
+				t.Errorf("%s name of %d characters: Validate() = %v, want error %v", what, n.length, err, n.wantErr)
+			}
+		}
+	}
+}
+
+func TestAcademicTermValidate_ExamWindowInsideTheTerm(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		start, end *time.Time
+		wantErr    error
+	}{
+		{"exams on the term's first and last days are valid", dayPtr("2026-09-01"), dayPtr("2026-12-20"), nil},
+		{"an exam start before the term is refused", dayPtr("2026-08-31"), dayPtr("2026-12-10"), domain.ErrExamOutsideTerm},
+		{"an exam end after the term is refused", dayPtr("2026-12-01"), dayPtr("2026-12-21"), domain.ErrExamOutsideTerm},
+		{"an exam start alone after the term is refused", dayPtr("2027-01-05"), nil, domain.ErrExamOutsideTerm},
+		{"an exam end alone before the term is refused", nil, dayPtr("2026-08-01"), domain.ErrExamOutsideTerm},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			term := domain.AcademicTerm{Name: "T", AcademicYearID: "y1", StartDate: day("2026-09-01"), EndDate: day("2026-12-20"),
+				ExamStartDate: tt.start, ExamEndDate: tt.end}
+			assertValidation(t, term.Validate(), tt.wantErr, "")
+		})
+	}
+}
+
+func TestAcademicTermFitsInAndOverlaps(t *testing.T) {
+	t.Parallel()
+	year := &domain.AcademicYear{StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+	term := func(start string, end string) *domain.AcademicTerm {
+		return &domain.AcademicTerm{StartDate: day(start), EndDate: day(end)}
+	}
+	fits := map[*domain.AcademicTerm]bool{
+		term("2026-09-01", "2027-08-31"): true,
+		term("2026-08-31", "2026-12-20"): false,
+		term("2027-01-01", "2027-09-01"): false,
+	}
+	for tm, want := range fits {
+		if got := tm.FitsIn(year); got != want {
+			t.Errorf("%s..%s FitsIn = %v, want %v", tm.StartDate.Format(time.DateOnly), tm.EndDate.Format(time.DateOnly), got, want)
+		}
+	}
+	first := term("2026-09-01", "2026-12-20")
+	overlaps := map[*domain.AcademicTerm]bool{
+		term("2026-12-20", "2027-03-01"): true, // shares the last day
+		term("2026-10-01", "2026-10-31"): true, // inside
+		term("2026-08-01", "2026-09-01"): true, // shares the first day
+		term("2026-12-21", "2027-03-01"): false,
+		term("2026-08-01", "2026-08-31"): false,
+	}
+	for tm, want := range overlaps {
+		if got := tm.Overlaps(first); got != want || first.Overlaps(tm) != want {
+			t.Errorf("%s..%s Overlaps = %v, want %v both ways", tm.StartDate.Format(time.DateOnly), tm.EndDate.Format(time.DateOnly), got, want)
 		}
 	}
 }

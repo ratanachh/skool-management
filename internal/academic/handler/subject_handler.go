@@ -145,8 +145,7 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, subject)
+	return response.Created(c, subject)
 }
 
 // -------------------------------------------------------------
@@ -207,8 +206,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, createStatus(err), err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, mapping)
+	return response.Created(c, mapping)
 }
 
 // DeleteClassSubjectMapping godoc

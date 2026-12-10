@@ -30,7 +30,7 @@ func TestAcademicYearRoutes_AdminLifecycle(t *testing.T) {
 		t.Errorf("active before any is set = %d, want 404: %s", status, body)
 	}
 	status, body := send(t, app, adminA, "POST", "/years", strings.Replace(yearBody, `"name"`, `"is_current":true,"name"`, 1))
-	if status != 200 && status != 201 {
+	if status != fiber.StatusCreated {
 		t.Fatalf("create = %d: %s", status, body)
 	}
 	var created struct {
@@ -58,7 +58,7 @@ func TestAcademicYearRoutes_AdminLifecycle(t *testing.T) {
 		t.Errorf("school B lists school A's years: %s", body)
 	}
 
-	if status, body := send(t, app, adminA, "POST", "/terms", termBody); status != 200 && status != 201 {
+	if status, body := send(t, app, adminA, "POST", "/terms", termBody); status != fiber.StatusCreated {
 		t.Fatalf("create term = %d: %s", status, body)
 	}
 	if status, body := send(t, app, parentA, "GET", "/terms?academic_year_id=y-a", ""); status != 200 || !strings.Contains(body, "Term 1") {
@@ -69,7 +69,6 @@ func TestAcademicYearRoutes_AdminLifecycle(t *testing.T) {
 	}
 
 	t.Run("a create answers 201 as documented", func(t *testing.T) {
-		t.Skip("known bug: creating a year, term, subject or curriculum mapping answers 200, not the documented 201")
 		app, _ := newYearApp(t)
 		if status, _ := send(t, app, adminA, "POST", "/years", yearBody); status != fiber.StatusCreated {
 			t.Errorf("status = %d, want 201", status)
@@ -114,7 +113,6 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 	}
 
 	t.Run("switching to a missing year is not found", func(t *testing.T) {
-		t.Skip("known bug: setting a missing or other school's year active answers 400 instead of 404")
 		app, _ := newYearApp(t)
 		if status, body := send(t, app, adminA, "POST", "/years/y-b/set-active", ""); status != 404 {
 			t.Errorf("status = %d, want 404: %s", status, body)
@@ -125,7 +123,6 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 func TestAcademicTermRoutes_DatesFitTheYear(t *testing.T) {
 	t.Parallel()
 	t.Run("a term outside its year is refused", func(t *testing.T) {
-		t.Skip("known bug: a term's dates are never checked against its academic year")
 		app, repo := newYearApp(t)
 		repo.years["y-a"].StartDate, repo.years["y-a"].EndDate = mustDay(t, "2026-09-01"), mustDay(t, "2027-08-31")
 		body := strings.NewReplacer("2026-09-01", "2030-01-01", "2026-12-20", "2030-03-01").Replace(termBody)
@@ -134,7 +131,6 @@ func TestAcademicTermRoutes_DatesFitTheYear(t *testing.T) {
 		}
 	})
 	t.Run("a term overlapping another term of the year is refused", func(t *testing.T) {
-		t.Skip("known bug: overlapping terms in one academic year are accepted")
 		app, _ := newYearApp(t)
 		if status, body := send(t, app, adminA, "POST", "/terms", termBody); status >= 300 {
 			t.Fatalf("first term = %d: %s", status, body)

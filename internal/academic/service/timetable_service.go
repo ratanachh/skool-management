@@ -89,7 +89,7 @@ func (s *AcademicService) GetPeriod(ctx context.Context, schoolID string, id str
 }
 
 func (s *AcademicService) ListPeriods(ctx context.Context, schoolID string, dayOfWeek string) ([]*domain.TimetablePeriod, error) {
-	return s.repo.ListPeriods(ctx, schoolID, dayOfWeek)
+	return s.repo.ListPeriods(ctx, schoolID, string(domain.NormalizeDayOfWeek(domain.DayOfWeek(dayOfWeek))))
 }
 
 func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id string, dto UpdatePeriodDTO) (*domain.TimetablePeriod, error) {
@@ -152,7 +152,7 @@ func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id 
 // -------------------------------------------------------------
 
 func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot *domain.TimetableSlot) error {
-	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, "")
+	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, slot.AcademicYearID, slot.AcademicTermID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, "")
 	if err != nil {
 		return fmt.Errorf("failed checking schedule conflicts: %w", err)
 	}
@@ -201,6 +201,11 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto A
 	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		// One booking per school and day at a time: the clash check below and the insert after it
+		// must not interleave with another booking's, or both could pass the check.
+		if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetableDayKey(slot.DayOfWeek)); err != nil {
+			return err
+		}
 		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
 			AcademicYearID: slot.AcademicYearID, TermID: slot.AcademicTermID, ClassID: slot.ClassID,
 			SectionID: slot.SectionID, SubjectID: slot.SubjectID, PeriodID: slot.PeriodID,
@@ -235,7 +240,7 @@ func (s *AcademicService) GetSlot(ctx context.Context, schoolID string, id strin
 }
 
 func (s *AcademicService) ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*domain.TimetableSlot, error) {
-	return s.repo.ListSlots(ctx, schoolID, classID, sectionID, teacherID, dayOfWeek)
+	return s.repo.ListSlots(ctx, schoolID, classID, sectionID, teacherID, string(domain.NormalizeDayOfWeek(domain.DayOfWeek(dayOfWeek))))
 }
 
 func (s *AcademicService) DeleteSlot(ctx context.Context, schoolID string, id string) error {

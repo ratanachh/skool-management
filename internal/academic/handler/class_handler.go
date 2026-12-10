@@ -86,8 +86,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, class)
+	return response.Created(c, class)
 }
 
 // ListSections godoc
@@ -166,6 +165,5 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 	if err != nil {
 		return response.FromError(c, createStatus(err), err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, section)
+	return response.Created(c, section)
 }

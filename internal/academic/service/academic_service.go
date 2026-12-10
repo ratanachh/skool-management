@@ -90,17 +90,18 @@ type CreateLessonPlanDTO struct {
 }
 
 type UpdateLessonPlanDTO struct {
-	Title                string                  `json:"title,omitempty"`
-	UnitChapter          string                  `json:"unit_chapter,omitempty"`
-	Topic                string                  `json:"topic,omitempty"`
-	LearningObjectives   string                  `json:"learning_objectives,omitempty"`
-	PlannedActivities    string                  `json:"planned_activities,omitempty"`
-	ResourcesNeeded      string                  `json:"resources_needed,omitempty"`
-	DurationPeriods      int                     `json:"duration_periods,omitempty"`
-	TargetDate           *time.Time              `json:"target_date,omitempty"`
-	CompletedDate        *time.Time              `json:"completed_date,omitempty"`
-	Status               domain.LessonPlanStatus `json:"status,omitempty"`
-	CompletionPercentage int                     `json:"completion_percentage,omitempty"`
+	Title              string                  `json:"title,omitempty"`
+	UnitChapter        string                  `json:"unit_chapter,omitempty"`
+	Topic              string                  `json:"topic,omitempty"`
+	LearningObjectives string                  `json:"learning_objectives,omitempty"`
+	PlannedActivities  string                  `json:"planned_activities,omitempty"`
+	ResourcesNeeded    string                  `json:"resources_needed,omitempty"`
+	DurationPeriods    int                     `json:"duration_periods,omitempty"`
+	TargetDate         *time.Time              `json:"target_date,omitempty"`
+	CompletedDate      *time.Time              `json:"completed_date,omitempty"`
+	Status             domain.LessonPlanStatus `json:"status,omitempty"`
+	// CompletionPercentage is nil when the request leaves it out: the stored progress is kept.
+	CompletionPercentage *int `json:"completion_percentage,omitempty"`
 }
 
 type CreateStudyMaterialDTO struct {

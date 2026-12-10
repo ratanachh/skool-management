@@ -40,6 +40,17 @@ const (
 	DayAll       DayOfWeek = "ALL"
 )
 
+// NormalizeDayOfWeek returns the canonical upper-case form of a day, so that clash checks, lists and
+// the teacher dashboard always compare the stored value with the same spelling.
+func NormalizeDayOfWeek(d DayOfWeek) DayOfWeek {
+	return DayOfWeek(strings.ToUpper(string(d)))
+}
+
+// TimetableDayKey is the LockSchoolKey key that serializes the bookings of a school on one day.
+func TimetableDayKey(d DayOfWeek) string {
+	return "timetable:" + string(NormalizeDayOfWeek(d))
+}
+
 func IsValidDayOfWeek(d DayOfWeek) bool {
 	switch strings.ToUpper(string(d)) {
 	case string(DayMonday), string(DayTuesday), string(DayWednesday),
@@ -65,15 +76,38 @@ type TimetablePeriod struct {
 	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
+// clockLayout is the stored form of a period time. Parsing also accepts a one-digit hour ("9:00").
+const clockLayout = "15:04"
+
+// ParseClock reads a period time such as "08:00" or "9:00" as a time of day.
+func ParseClock(value string) (time.Time, bool) {
+	t, err := time.Parse(clockLayout, strings.TrimSpace(value))
+	return t, err == nil
+}
+
+// Validate checks the period and normalises it: times are stored as HH:MM so that they compare
+// as clock times, and the type and day are stored upper-case.
 func (p *TimetablePeriod) Validate() error {
 	if strings.TrimSpace(p.Name) == "" {
 		return ErrInvalidPeriodName
 	}
-	if p.StartTime == "" || p.EndTime == "" || p.StartTime >= p.EndTime {
+	if err := checkLengths(field{"name", p.Name, maxNameLen}); err != nil {
+		return err
+	}
+	start, okStart := ParseClock(p.StartTime)
+	end, okEnd := ParseClock(p.EndTime)
+	if !okStart || !okEnd || !end.After(start) {
 		return ErrInvalidTimeRange
 	}
-	if p.Type == "" {
+	p.StartTime, p.EndTime = start.Format(clockLayout), end.Format(clockLayout)
+
+	p.Type = PeriodType(strings.ToUpper(string(p.Type)))
+	switch p.Type {
+	case "":
 		p.Type = PeriodTypeLesson
+	case PeriodTypeLesson, PeriodTypeBreak, PeriodTypeAssembly:
+	default:
+		return ErrInvalidPeriodType
 	}
 	if p.DayOfWeek == "" {
 		p.DayOfWeek = DayAll
@@ -81,6 +115,7 @@ func (p *TimetablePeriod) Validate() error {
 	if !IsValidDayOfWeek(p.DayOfWeek) {
 		return ErrInvalidDayOfWeek
 	}
+	p.DayOfWeek = NormalizeDayOfWeek(p.DayOfWeek)
 	return nil
 }
 
@@ -109,14 +144,16 @@ type TimetableSlot struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// Validate checks the slot and stores its day upper-case: a slot is on one weekday, never ALL.
 func (s *TimetableSlot) Validate() error {
 	if s.SchoolID == "" || s.AcademicYearID == "" || s.ClassID == "" || s.SubjectID == "" || s.PeriodID == "" {
 		return apperr.New("school_id, academic_year_id, class_id, subject_id, and period_id are required")
 	}
+	s.DayOfWeek = NormalizeDayOfWeek(s.DayOfWeek)
 	if !IsValidDayOfWeek(s.DayOfWeek) || s.DayOfWeek == DayAll {
 		return ErrInvalidDayOfWeek
 	}
-	return nil
+	return checkLengths(field{"room_number", s.RoomNumber, maxShortNameLen})
 }
 
 // SlotConflict captures details of any schedule conflict
