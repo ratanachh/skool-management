@@ -26,6 +26,9 @@ import (
 
 // mockWarnings returns the startup warnings for the mock settings: one line when MOCK_API is on,
 // otherwise one line when MOCK_FALLBACK is on, and none in the default (real data only) setup.
+// debugWarning is logged at start when debug mode is on.
+const debugWarning = "WARNING: debug mode is on - every gateway call is logged, with credentials masked; set DEBUG=false or APP_ENV=production to turn it off"
+
 func mockWarnings(cfg *config.Config) []string {
 	switch {
 	case cfg.MockMode:
@@ -248,7 +251,13 @@ func main() {
 
 	// Load Config
 	cfg := config.LoadConfig()
+	if err := cfg.Validate(); err != nil {
+		log.Fatalf("Invalid configuration: %v", err)
+	}
 	gatewayClient := setupApp(app, cfg)
+	if cfg.DebugMode {
+		log.Println(debugWarning)
+	}
 
 	for _, warning := range mockWarnings(cfg) {
 		log.Println(warning)

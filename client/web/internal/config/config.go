@@ -2,13 +2,15 @@ package config
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"strings"
 )
 
 type Config struct {
 	GatewayURL    string
-	DebugMode     bool
+	Environment   string // APP_ENV, trimmed and lower-cased
+	DebugMode     bool   // Logs every gateway call, sensitive values masked; never in production
 	DefaultTenant string
 	DefaultColor  string
 	DefaultLogo   string
@@ -89,7 +91,8 @@ func LoadConfig() *Config {
 		gatewayURL = "http://localhost:8000"
 	}
 
-	debugMode := os.Getenv("APP_ENV") != "production" && os.Getenv("DEBUG") != "false"
+	environment := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
+	debugMode := !isProduction(environment) && os.Getenv("DEBUG") != "false"
 
 	defaultTenant := os.Getenv("DEFAULT_TENANT")
 	if defaultTenant == "" {
@@ -112,6 +115,7 @@ func LoadConfig() *Config {
 
 	return &Config{
 		GatewayURL:    gatewayURL,
+		Environment:   environment,
 		DebugMode:     debugMode,
 		DefaultTenant: defaultTenant,
 		DefaultColor:  defaultColor,
@@ -119,4 +123,24 @@ func LoadConfig() *Config {
 		MockMode:      mockMode,
 		MockFallback:  mockFallback,
 	}
+}
+
+// ErrDebugInProduction stops the web client starting with debug logging in production.
+var ErrDebugInProduction = errors.New("debug mode must not be on when APP_ENV is production")
+
+func isProduction(environment string) bool {
+	return environment == "production" || environment == "prod"
+}
+
+// IsProduction reports whether the environment is production.
+func (c *Config) IsProduction() bool {
+	return isProduction(strings.ToLower(strings.TrimSpace(c.Environment)))
+}
+
+// Validate refuses settings the web client must not start with.
+func (c *Config) Validate() error {
+	if c.DebugMode && c.IsProduction() {
+		return ErrDebugInProduction
+	}
+	return nil
 }
