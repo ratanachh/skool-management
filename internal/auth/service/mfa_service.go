@@ -105,10 +105,18 @@ func (s *AuthService) openMFAChallenge(token string) (*mfaChallenge, error) {
 }
 
 // StartMFAEnrollment registers a new authenticator app for a user who passed their password but has
-// none yet. It refuses when one exists, so a stolen password can't replace a user's authenticator.
+// none yet. It refuses when one exists, so a stolen password can't replace a user's authenticator,
+// and when the user's school was suspended since the password step.
 func (s *AuthService) StartMFAEnrollment(ctx context.Context, dto MFAEnrollDTO) (*MFAEnrollment, error) {
 	challenge, err := s.openMFAChallenge(dto.Challenge)
 	if err != nil {
+		return nil, err
+	}
+	user, err := s.userRepo.FindByID(ctx, challenge.UserID)
+	if err != nil {
+		return nil, domain.ErrMFAChallengeInvalid
+	}
+	if err := s.checkSchoolInService(ctx, user); err != nil {
 		return nil, err
 	}
 	enrolled, err := s.identityClient.HasTOTP(ctx, challenge.ExternalID)
@@ -126,7 +134,8 @@ func (s *AuthService) StartMFAEnrollment(ctx context.Context, dto MFAEnrollDTO) 
 }
 
 // CompleteMFALogin verifies the user's code and only then releases their tokens. A user still
-// enrolling activates their authenticator with the same code.
+// enrolling activates their authenticator with the same code. The school is checked again after the
+// code, as sign-in checks it after the password: it may have been suspended during the challenge.
 func (s *AuthService) CompleteMFALogin(ctx context.Context, dto MFALoginDTO, ipAddress string, userAgent string) (*AuthResponseDTO, error) {
 	challenge, err := s.openMFAChallenge(dto.Challenge)
 	if err != nil {
@@ -160,6 +169,9 @@ func (s *AuthService) CompleteMFALogin(ctx context.Context, dto MFALoginDTO, ipA
 			return nil, domain.ErrInvalidMFACode
 		}
 		return nil, fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
+	}
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return nil, err
 	}
 
 	return s.finishLogin(ctx, user, &iamclaims.TokenResponse{
