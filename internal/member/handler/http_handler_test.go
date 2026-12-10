@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -995,5 +996,117 @@ func TestStaffExists_AnswersForTheTokensSchoolOnly(t *testing.T) {
 				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
 			}
 		})
+	}
+}
+
+// memberRequest is one call through the member routes. An empty tenantID means the Greenwood
+// tenant, an empty role a school admin; userID "none" sends no identity.
+type memberRequest struct {
+	method   string
+	path     string
+	body     string
+	tenantID string
+	userID   string
+	role     string
+}
+
+// doMemberCall sends call through app and returns the status and the raw body.
+func doMemberCall(t *testing.T, app *fiber.App, call memberRequest) (int, []byte) {
+	t.Helper()
+	var req *http.Request
+	if call.body != "" {
+		req = httptest.NewRequest(call.method, call.path, strings.NewReader(call.body))
+		req.Header.Set("Content-Type", "application/json")
+	} else {
+		req = httptest.NewRequest(call.method, call.path, nil)
+	}
+	if call.tenantID != "" {
+		req.Header.Set("X-Tenant-ID", call.tenantID)
+	}
+	if call.userID != "" {
+		req.Header.Set("X-User-ID", call.userID)
+	}
+	if call.role != "" {
+		req.Header.Set("X-User-Role", call.role)
+	}
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", call.method, call.path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return resp.StatusCode, body
+}
+
+// errorMessage returns the "error" member of a failure envelope.
+func errorMessage(t *testing.T, body []byte) string {
+	t.Helper()
+	var env struct {
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		t.Fatalf("decode error envelope %q: %v", body, err)
+	}
+	if env.Success {
+		t.Fatalf("envelope %s reports success, want a failure", body)
+	}
+	return env.Error
+}
+
+// internalDetail is what a database failure carries; it must never reach a client.
+const internalDetail = `pq: relation "secret_table" does not exist (SQLSTATE 42P01) at 10.0.0.7:5432`
+
+// failingMemberRepository answers the list reads with an error that carries internal detail.
+type failingMemberRepository struct {
+	*mockMemberRepository
+}
+
+func (f *failingMemberRepository) ListLeaves(_ context.Context, _ string, _ string, _ string) ([]*domain.StaffLeave, error) {
+	return nil, errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) ListReviews(_ context.Context, _ string, _ string) ([]*domain.PerformanceReview, error) {
+	return nil, errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) ListGuardians(_ context.Context, _ string, _ string) ([]*domain.Guardian, error) {
+	return nil, errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) ListStudentGuardians(_ context.Context, _ string, _ string) ([]*domain.Guardian, error) {
+	return nil, errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) ListStudentProgressions(_ context.Context, _ string, _ string) ([]*domain.StudentProgression, error) {
+	return nil, errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) RecordProgression(_ context.Context, _ *domain.StudentProgression) error {
+	return errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) CreateLeave(_ context.Context, _ *domain.StaffLeave) error {
+	return errors.New(internalDetail)
+}
+
+func (f *failingMemberRepository) CreateReview(_ context.Context, _ *domain.PerformanceReview) error {
+	return errors.New(internalDetail)
+}
+
+// assertGenericFailure checks a 500 answer carries the generic message and no internal detail.
+func assertGenericFailure(t *testing.T, status int, body []byte) {
+	t.Helper()
+	if status != fiber.StatusInternalServerError {
+		t.Fatalf("status = %d (%s), want 500", status, body)
+	}
+	if strings.Contains(string(body), "SQLSTATE") || strings.Contains(string(body), "secret_table") || strings.Contains(string(body), "10.0.0.7") {
+		t.Fatalf("error body leaks internal detail: %s", body)
+	}
+	if msg := errorMessage(t, body); msg != "Something went wrong on our side, please try again" {
+		t.Fatalf("error = %q, want the generic message", msg)
 	}
 }
