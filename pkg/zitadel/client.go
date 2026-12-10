@@ -181,8 +181,11 @@ func (c *Client) beginAuthRequest(ctx context.Context, p *pkce) (string, error) 
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("unexpected authorize response (status %d): %s", resp.StatusCode, string(body))
+		body, err := ReadErrorBody(resp.Body)
+		if err != nil {
+			return "", fmt.Errorf("unexpected authorize response (status %d): %w", resp.StatusCode, err)
+		}
+		return "", fmt.Errorf("unexpected authorize response (status %d): %s", resp.StatusCode, body)
 	}
 
 	location := resp.Header.Get("Location")
@@ -384,14 +387,21 @@ func (c *Client) doToken(ctx context.Context, form url.Values) (*iamclaims.Token
 	}
 	defer resp.Body.Close()
 
-	bodyBytes, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
+		body, err := ReadErrorBody(resp.Body)
+		if err != nil {
+			return nil, fmt.Errorf("zitadel token request failed (status %d): %w", resp.StatusCode, err)
+		}
 		var errResp struct {
 			Error       string `json:"error"`
 			Description string `json:"error_description"`
 		}
-		_ = json.Unmarshal(bodyBytes, &errResp)
+		_ = json.Unmarshal([]byte(body), &errResp) // a cut body fails to parse and leaves errResp empty
 		return nil, &tokenEndpointError{statusCode: resp.StatusCode, code: errResp.Error, description: errResp.Description}
+	}
+	bodyBytes, err := ReadResponseBody(resp.Body, MaxTokenResponseBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read zitadel token response: %w", err)
 	}
 
 	var tokenResp iamclaims.TokenResponse
@@ -717,9 +727,16 @@ func (c *Client) doJSON(ctx context.Context, method string, path string, body an
 	}
 	defer resp.Body.Close()
 
-	respBytes, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return newAPIError(method, path, resp.StatusCode, respBytes)
+		body, err := ReadErrorBody(resp.Body)
+		if err != nil {
+			return fmt.Errorf("zitadel %s %s failed (status %d): %w", method, path, resp.StatusCode, err)
+		}
+		return newAPIError(method, path, resp.StatusCode, body)
+	}
+	respBytes, err := ReadResponseBody(resp.Body, MaxAPIResponseBytes)
+	if err != nil {
+		return fmt.Errorf("failed to read response from zitadel %s %s: %w", method, path, err)
 	}
 	if out == nil || len(respBytes) == 0 {
 		return nil
@@ -728,6 +745,56 @@ func (c *Client) doJSON(ctx context.Context, method string, path string, body an
 		return fmt.Errorf("failed to decode response from %s %s: %w", method, path, err)
 	}
 	return nil
+}
+
+// Limits on how much of a Zitadel response is read. A misbehaving or hostile endpoint must not
+// make a service read without end, and a body cut short must never be parsed as if it were whole.
+const (
+	// MaxTokenResponseBytes bounds token-endpoint and JWKS responses. A token response holds three
+	// JWTs of a few KiB each and a JWKS a handful of RSA keys of under 1 KiB each, so 1 MiB is
+	// hundreds of times what a real answer needs.
+	MaxTokenResponseBytes = 1 << 20
+	// MaxAPIResponseBytes bounds Zitadel API JSON responses. Most are a single object of a few
+	// KiB, but ListUsers is unpaged and Zitadel answers up to its maximum query limit of 1000
+	// users of 1-3 KiB each, so 4 MiB leaves room for that without allowing an unbounded read.
+	MaxAPIResponseBytes = 4 << 20
+	// MaxErrorBodyBytes bounds the part of a non-2xx body kept for an error message or log.
+	// Zitadel's own error bodies are a few hundred bytes. Such messages are for logs only: they
+	// never go to a client (response.FromError hides anything not made with pkg/apperr).
+	MaxErrorBodyBytes = 4 << 10
+)
+
+// ErrResponseTooLarge means a response body was larger than the limit it was read with.
+var ErrResponseTooLarge = errors.New("response body is larger than the limit")
+
+// truncatedMark ends an error body that was cut at MaxErrorBodyBytes.
+const truncatedMark = "…(truncated)"
+
+// ReadResponseBody reads all of r, at most limit bytes. It fails when the read fails or the body
+// is larger than limit, so a body it returns is always whole.
+func ReadResponseBody(r io.Reader, limit int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response body: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w of %d bytes", ErrResponseTooLarge, limit)
+	}
+	return data, nil
+}
+
+// ReadErrorBody reads at most MaxErrorBodyBytes of a non-2xx response body, for an error message.
+// A longer body is cut and ends with a mark that is not JSON, so parsing a cut body always fails
+// instead of yielding a partial value. It fails when the read fails.
+func ReadErrorBody(r io.Reader) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(r, MaxErrorBodyBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("failed to read error response body: %w", err)
+	}
+	if len(data) > MaxErrorBodyBytes {
+		return string(data[:MaxErrorBodyBytes]) + truncatedMark, nil
+	}
+	return string(data), nil
 }
 
 // APIError is a non-2xx Zitadel API response. Zitadel's error body is
@@ -746,15 +813,17 @@ func (e *APIError) Error() string {
 	return fmt.Sprintf("zitadel %s %s failed (status %d): %s", e.Method, e.Path, e.StatusCode, e.Body)
 }
 
-func newAPIError(method string, path string, statusCode int, body []byte) *APIError {
-	apiErr := &APIError{Method: method, Path: path, StatusCode: statusCode, Body: string(body)}
+// newAPIError makes an APIError of a non-2xx response. A body cut by ReadErrorBody does not parse,
+// so its code and ID stay empty and it is kept for the message alone.
+func newAPIError(method string, path string, statusCode int, body string) *APIError {
+	apiErr := &APIError{Method: method, Path: path, StatusCode: statusCode, Body: body}
 	var parsed struct {
 		Code    int `json:"code"`
 		Details []struct {
 			ID string `json:"id"`
 		} `json:"details"`
 	}
-	if json.Unmarshal(body, &parsed) == nil {
+	if json.Unmarshal([]byte(body), &parsed) == nil {
 		apiErr.Code = parsed.Code
 		if len(parsed.Details) > 0 {
 			apiErr.ID = parsed.Details[0].ID
