@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -83,5 +84,60 @@ func TestLoadConfigLoadsMockSettings(t *testing.T) {
 	// Verify that default tenant or loaded tenant is populated
 	if cfg.DefaultTenant == "" {
 		t.Error("expected default tenant to be populated")
+	}
+}
+
+// Debug logging is off in production, whatever the case or spacing of APP_ENV. Any other APP_ENV,
+// staging or none included, leaves it on unless DEBUG=false.
+func TestLoadConfig_DebugModeIsOffInProduction(t *testing.T) {
+	tests := []struct {
+		appEnv    string
+		debug     string
+		wantDebug bool
+	}{
+		{appEnv: "development", debug: "", wantDebug: true},
+		{appEnv: "development", debug: "false", wantDebug: false},
+		{appEnv: "production", debug: "true", wantDebug: false},
+		{appEnv: " Production ", debug: "true", wantDebug: false},
+		{appEnv: "PROD", debug: "", wantDebug: false},
+		// Staging and an unset APP_ENV are not production: debug stays on unless DEBUG=false.
+		{appEnv: "staging", debug: "", wantDebug: true},
+		{appEnv: "staging", debug: "false", wantDebug: false},
+		{appEnv: "", debug: "", wantDebug: true},
+		{appEnv: "", debug: "false", wantDebug: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.appEnv+"/"+tt.debug, func(t *testing.T) {
+			t.Setenv("APP_ENV", tt.appEnv)
+			t.Setenv("DEBUG", tt.debug)
+			cfg := LoadConfig()
+			if cfg.DebugMode != tt.wantDebug {
+				t.Errorf("DebugMode = %v, want %v", cfg.DebugMode, tt.wantDebug)
+			}
+			if err := cfg.Validate(); err != nil {
+				t.Errorf("Validate() = %v for loaded settings", err)
+			}
+		})
+	}
+}
+
+// The web client refuses to start with debug logging in production.
+func TestConfigValidate_RefusesDebugModeInProduction(t *testing.T) {
+	tests := []struct {
+		name    string
+		cfg     Config
+		wantErr error
+	}{
+		{name: "debug in production", cfg: Config{Environment: "production", DebugMode: true}, wantErr: ErrDebugInProduction},
+		{name: "debug in prod, any case", cfg: Config{Environment: "Prod", DebugMode: true}, wantErr: ErrDebugInProduction},
+		{name: "production without debug", cfg: Config{Environment: "production"}},
+		{name: "debug in development", cfg: Config{Environment: "development", DebugMode: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.cfg.Validate(); !errors.Is(err, tt.wantErr) {
+				t.Errorf("Validate() = %v, want %v", err, tt.wantErr)
+			}
+		})
 	}
 }

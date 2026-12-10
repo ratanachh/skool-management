@@ -870,11 +870,17 @@ func TestFinanceFeesHandler_TokenIsReleasedOnlyWhenFinanceRefusesTheInput(t *tes
 		name        string
 		status      int    // gateway reply; 0 when the transport fails instead
 		transport   error  // error the transport returns instead of reaching the gateway
+		emptyBody   bool   // the gateway reply has no body, so no message
 		wantMessage string // message shown for the first submit
 		wantRetryOK bool   // whether the same token works again
 	}{
 		{name: "400 refusal with a message", status: http.StatusBadRequest, wantMessage: refusal, wantRetryOK: true},
 		{name: "422 refusal with a message", status: http.StatusUnprocessableEntity, wantMessage: refusal, wantRetryOK: true},
+		{name: "404 refusal with a message", status: http.StatusNotFound, wantMessage: refusal, wantRetryOK: true},
+		{name: "409 refusal with a message", status: http.StatusConflict, wantMessage: refusal, wantRetryOK: true},
+		{name: "400 with an empty body", status: http.StatusBadRequest, emptyBody: true, wantMessage: saveFailed},
+		{name: "409 with an empty body", status: http.StatusConflict, emptyBody: true, wantMessage: saveFailed},
+		{name: "500 from finance with an empty body", status: http.StatusInternalServerError, emptyBody: true, wantMessage: saveFailed},
 		{name: "500 from finance", status: http.StatusInternalServerError, wantMessage: saveFailed},
 		{name: "503 from finance", status: http.StatusServiceUnavailable, wantMessage: saveFailed},
 		{name: "timeout", transport: context.DeadlineExceeded, wantMessage: saveFailed},
@@ -886,8 +892,12 @@ func TestFinanceFeesHandler_TokenIsReleasedOnlyWhenFinanceRefusesTheInput(t *tes
 			t.Run(fc.name+"/"+oc.name, func(t *testing.T) {
 				gw := newFakeFinanceGateway()
 				if oc.status != 0 {
-					status := oc.status
+					status, emptyBody := oc.status, oc.emptyBody
 					gw.overrides[fc.backend] = func(w http.ResponseWriter, _ *http.Request) {
+						if emptyBody {
+							w.WriteHeader(status)
+							return
+						}
 						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(status)
 						_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": refusal})

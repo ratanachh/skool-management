@@ -141,7 +141,8 @@ func (c *GatewayClient) ResolveLoginHint(ctx context.Context, tenantID string, s
 
 	resp, err := c.Do(req)
 	if err != nil {
-		return "", err
+		// The URL carries the hint token: the error must not.
+		return "", fmt.Errorf("login hint lookup failed: %w", redactURLError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
