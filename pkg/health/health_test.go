@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,24 +186,29 @@ func TestReadyTimesOutCheckThatIgnoresContext(t *testing.T) {
 }
 
 func TestReadyRunsChecksConcurrently(t *testing.T) {
-	slow := func(name string) health.Check {
+	// Each check passes only once all three are running at the same time. Run one after another,
+	// the first would wait for the others until its timeout and be reported down.
+	const checks = 3
+	var entered atomic.Int32
+	allRunning := make(chan struct{})
+	waitForTheOthers := func(name string) health.Check {
 		return health.Check{Name: name, Fn: func(ctx context.Context) error {
+			if entered.Add(1) == checks {
+				close(allRunning)
+			}
 			select {
-			case <-time.After(200 * time.Millisecond):
+			case <-allRunning:
 				return nil
 			case <-ctx.Done():
 				return ctx.Err()
 			}
 		}}
 	}
-	h := health.NewHandler("svc", slow("a"), slow("b"), slow("c"))
+	h := health.NewHandler("svc", waitForTheOthers("a"), waitForTheOthers("b"), waitForTheOthers("c")).
+		WithCheckTimeout(5 * time.Second)
 
-	start := time.Now()
 	report := h.Evaluate(context.Background())
-	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
-		t.Errorf("checks ran sequentially: took %v", elapsed)
-	}
 	if report.Status != health.StatusReady {
-		t.Errorf("expected ready, got %+v", report)
+		t.Errorf("checks did not run concurrently: %+v", report)
 	}
 }

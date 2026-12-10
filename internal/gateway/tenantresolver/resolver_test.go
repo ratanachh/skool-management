@@ -61,7 +61,10 @@ func TestResolver_ReloadsFromDatabaseAfterTTLExpiry(t *testing.T) {
 	var hits atomic.Int32
 	var id atomic.Value
 	id.Store("tenant-1")
-	r := tenantresolver.New(fakeTenantService(t, &hits, &id).URL, 50*time.Millisecond)
+	r := tenantresolver.New(fakeTenantService(t, &hits, &id).URL, time.Minute)
+	var elapsed atomic.Int64 // the clock moves only when the test moves it
+	start := time.Now()
+	r.SetClock(func() time.Time { return start.Add(time.Duration(elapsed.Load())) })
 
 	if got, _ := r.ResolveTenantID(context.Background(), "greenwood"); got != "tenant-1" {
 		t.Fatalf("got %q", got)
@@ -70,7 +73,11 @@ func TestResolver_ReloadsFromDatabaseAfterTTLExpiry(t *testing.T) {
 	if got, _ := r.ResolveTenantID(context.Background(), "greenwood"); got != "tenant-1" {
 		t.Fatalf("within TTL the cached value must be served, got %q", got)
 	}
-	time.Sleep(80 * time.Millisecond)
+	elapsed.Store(int64(59 * time.Second))
+	if got, _ := r.ResolveTenantID(context.Background(), "greenwood"); got != "tenant-1" {
+		t.Fatalf("just before the TTL ends the cached value must still be served, got %q", got)
+	}
+	elapsed.Store(int64(time.Minute + time.Second))
 	if got, _ := r.ResolveTenantID(context.Background(), "greenwood"); got != "tenant-2" {
 		t.Fatalf("after TTL the value must be reloaded from the database, got %q", got)
 	}

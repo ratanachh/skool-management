@@ -36,3 +36,6 @@ func (r *Resolver) ShareLoad(subdomain string, answer Tenant, err error, release
 		return answer, err
 	})
 }
+
+// SetClock has the resolver's cache read the time from now. Call it before the first lookup.
+func (r *Resolver) SetClock(now func() time.Time) { r.cache.now = now }

@@ -127,17 +127,14 @@ func proxyGet(t *testing.T, app *fiber.App, path string) *http.Response {
 }
 
 func TestProxyTimeoutReturnsGatewayTimeout(t *testing.T) {
+	// The service would answer only after a minute, so only the 100ms proxy timeout can produce an
+	// answer within proxyGet's 5 s, and that answer must be the 504.
 	member := newFakeBackend(t)
-	member.delay.Store(int64(time.Second))
+	member.delay.Store(int64(time.Minute))
 	app, _ := newResilientProxy(t, config.ProxyConfig{Timeout: 100 * time.Millisecond}, member, nil)
 
-	start := time.Now()
-	resp := proxyGet(t, app, "/api/v1/students")
-	if resp.StatusCode != fiber.StatusGatewayTimeout {
+	if resp := proxyGet(t, app, "/api/v1/students"); resp.StatusCode != fiber.StatusGatewayTimeout {
 		t.Fatalf("status = %d, want 504", resp.StatusCode)
-	}
-	if elapsed := time.Since(start); elapsed > 800*time.Millisecond {
-		t.Errorf("gateway waited %v; the 100ms proxy timeout was not enforced", elapsed)
 	}
 }
 

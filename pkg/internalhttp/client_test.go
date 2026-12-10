@@ -206,34 +206,92 @@ func TestTimeouts(t *testing.T) {
 	}
 
 	t.Run("a stalled attempt is retried", func(t *testing.T) {
-		baseURL, calls := hanging(t)
-		_, err := newClient(t, baseURL, internalhttp.WithTimeouts(20*time.Millisecond, 5*time.Second)).Get(context.Background(), tenant, "/x", nil)
-		if !errors.Is(err, internalhttp.ErrUnavailable) {
-			t.Errorf("err = %v", err)
+		t.Parallel()
+		// The first request to arrive stalls until the client gives up on it; the next one answers.
+		var calls atomic.Int32
+		cutOff, release := make(chan struct{}), make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				select {
+				case <-r.Context().Done():
+					close(cutOff)
+				case <-release:
+				}
+				return
+			}
+			_, _ = w.Write([]byte(`{"success":true,"data":"ok"}`))
+		}))
+		t.Cleanup(func() {
+			close(release)
+			srv.Close()
+		})
+
+		client := newClient(t, srv.URL, internalhttp.WithTimeouts(reach, time.Hour))
+		var resp *internalhttp.Response
+		err := within(t, func() (err error) {
+			resp, err = client.Get(context.Background(), tenant, "/x", nil)
+			return err
+		})
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("err = %v, want the retry's answer", err)
 		}
-		if calls.Load() != 3 {
-			t.Errorf("calls = %d, want 3", calls.Load())
+		select {
+		case <-cutOff:
+		case <-time.After(watchdog):
+			t.Fatal("the stalled attempt was never cut off")
+		}
+		if calls.Load() != 2 {
+			t.Errorf("calls = %d, want the stalled one and its retry", calls.Load())
 		}
 	})
 	t.Run("the whole call is bounded, including retries", func(t *testing.T) {
-		baseURL, _ := hanging(t)
-		start := time.Now()
-		_, err := newClient(t, baseURL, internalhttp.WithTimeouts(time.Second, 50*time.Millisecond)).Get(context.Background(), tenant, "/x", nil)
-		if !errors.Is(err, internalhttp.ErrUnavailable) {
-			t.Errorf("err = %v", err)
+		t.Parallel()
+		tests := []struct {
+			name     string
+			statuses []int
+			opts     []internalhttp.Option
+		}{
+			// Each attempt alone could run for an hour: only the call's total can end it.
+			{name: "an attempt in flight", opts: []internalhttp.Option{internalhttp.WithTimeouts(time.Hour, 50*time.Millisecond)}},
+			// The 503 comes straight back and the retry waits an hour: only the total can end the wait.
+			{name: "a wait between attempts", statuses: []int{503}, opts: []internalhttp.Option{
+				internalhttp.WithRetryDelays(time.Hour, time.Hour), internalhttp.WithTimeouts(time.Hour, 200*time.Millisecond),
+			}},
 		}
-		if elapsed := time.Since(start); elapsed > 900*time.Millisecond {
-			t.Errorf("took %s, want it cut off near the 50ms total", elapsed)
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				var baseURL string
+				if tt.statuses != nil {
+					baseURL, _ = server(t, tt.statuses...)
+				} else {
+					baseURL, _ = hanging(t)
+				}
+				client := newClient(t, baseURL, tt.opts...)
+				err := within(t, func() error {
+					_, err := client.Get(context.Background(), tenant, "/x", nil)
+					return err
+				})
+				if !errors.Is(err, internalhttp.ErrUnavailable) {
+					t.Errorf("err = %v", err)
+				}
+			})
 		}
 	})
-	t.Run("a POST is bounded too", func(t *testing.T) {
+	t.Run("a POST is bounded too, and not retried", func(t *testing.T) {
+		t.Parallel()
 		baseURL, calls := hanging(t)
-		_, err := newClient(t, baseURL, internalhttp.WithTimeouts(20*time.Millisecond, time.Second)).Post(context.Background(), tenant, "/x", nil)
+		client := newClient(t, baseURL, internalhttp.WithTimeouts(reach, time.Hour))
+		err := within(t, func() error {
+			_, err := client.Post(context.Background(), tenant, "/x", nil)
+			return err
+		})
 		if !errors.Is(err, internalhttp.ErrUnavailable) || calls.Load() != 1 {
 			t.Errorf("err = %v, calls = %d, want unavailable after one call", err, calls.Load())
 		}
 	})
 	t.Run("a body that stalls counts against the deadline", func(t *testing.T) {
+		t.Parallel()
 		release := make(chan struct{})
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(200)
@@ -244,36 +302,83 @@ func TestTimeouts(t *testing.T) {
 			case <-r.Context().Done():
 			}
 		}))
-		defer func() {
+		t.Cleanup(func() {
 			close(release)
 			srv.Close()
-		}()
-		_, err := newClient(t, srv.URL, internalhttp.WithRetryDelays(), internalhttp.WithTimeouts(30*time.Millisecond, time.Second)).Get(context.Background(), tenant, "/x", nil)
-		if !errors.Is(err, internalhttp.ErrUnavailable) {
-			t.Errorf("err = %v, want unavailable", err)
+		})
+		client := newClient(t, srv.URL, internalhttp.WithRetryDelays(), internalhttp.WithTimeouts(reach, time.Hour))
+		err := within(t, func() error {
+			_, err := client.Get(context.Background(), tenant, "/x", nil)
+			return err
+		})
+		// The headers arrived in time: the deadline has to have cut the body read.
+		if !errors.Is(err, internalhttp.ErrUnavailable) || !strings.Contains(err.Error(), "failed to read response") {
+			t.Errorf("err = %v, want unavailable while reading the body", err)
 		}
 	})
 	t.Run("a caller cancelling stops waiting for a retry", func(t *testing.T) {
-		baseURL, calls := server(t, 503)
+		t.Parallel()
+		var calls atomic.Int32
+		answered := make(chan struct{}, 1)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = http.NewResponseController(w).Flush() // the whole answer is on the wire before the caller cancels
+			select {
+			case answered <- struct{}{}:
+			default:
+			}
+		}))
+		t.Cleanup(srv.Close)
+
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
-		// Cancel only once the first call has reached the server, however slow the machine is.
 		go func() {
-			for calls.Load() == 0 && ctx.Err() == nil {
-				time.Sleep(time.Millisecond)
+			select {
+			case <-answered:
+				// Give the client a moment to read the 503 and start its retry wait, so the cancel
+				// usually lands there. Where it lands never decides the result.
+				time.Sleep(20 * time.Millisecond)
+				cancel()
+			case <-ctx.Done():
 			}
-			time.Sleep(20 * time.Millisecond)
-			cancel()
 		}()
-		start := time.Now()
-		_, err := newClient(t, baseURL, internalhttp.WithRetryDelays(time.Hour)).Get(ctx, tenant, "/x", nil)
-		if err == nil || time.Since(start) > 2*time.Second {
-			t.Errorf("err = %v after %s", err, time.Since(start))
+		// Only the caller's cancel can end the hour-long wait: the call's own total is an hour too.
+		client := newClient(t, srv.URL, internalhttp.WithRetryDelays(time.Hour), internalhttp.WithTimeouts(time.Hour, time.Hour))
+		err := within(t, func() error {
+			_, err := client.Get(ctx, tenant, "/x", nil)
+			return err
+		})
+		if err == nil {
+			t.Error("expected an error")
 		}
 		if calls.Load() != 1 {
 			t.Errorf("calls = %d, want 1", calls.Load())
 		}
 	})
+}
+
+const (
+	// reach bounds an attempt that must not run out before its request reaches the fake server,
+	// however loaded the machine is.
+	reach = time.Second
+	// watchdog only catches a call that nothing bounds, so it sits far above every deadline a
+	// test sets.
+	watchdog = 10 * time.Second
+)
+
+// within runs call and fails the test if it is still running after the watchdog.
+func within(t *testing.T, call func() error) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(watchdog):
+		t.Fatalf("call still running after %s: nothing bounds it", watchdog)
+		return nil
+	}
 }
 
 func TestCircuitBreaker(t *testing.T) {
