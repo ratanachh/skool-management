@@ -72,7 +72,8 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 	for i, st := range statuses {
 		run := &domain.PayrollRun{
 			ID: uuid.NewString(), SchoolID: schoolID, PeriodLabel: fmt.Sprintf("2026-%02d %s", i+1, st),
-			PeriodStart: now, PeriodEnd: now, Status: st, CreatedAt: now, UpdatedAt: now,
+			// One day each, a month apart: active runs of one school may not share a day.
+			PeriodStart: now.AddDate(0, i, 0), PeriodEnd: now.AddDate(0, i, 0), Status: st, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := repo.CreatePayrollRun(ctx, run); err != nil {
 			t.Fatalf("create %s run: %v", st, err)
@@ -104,7 +105,7 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	draftRun := &domain.PayrollRun{ID: uuid.NewString(), SchoolID: schoolID, PeriodLabel: "2026-draft draft",
-		PeriodStart: now, PeriodEnd: now, Status: domain.PayrollRunStatusDraft, CreatedAt: now, UpdatedAt: now}
+		PeriodStart: now.AddDate(0, len(statuses), 0), PeriodEnd: now.AddDate(0, len(statuses), 0), Status: domain.PayrollRunStatusDraft, CreatedAt: now, UpdatedAt: now}
 	if err := repo.CreatePayrollRun(ctx, draftRun); err != nil {
 		t.Fatal(err)
 	}
@@ -173,20 +174,25 @@ func TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns(t *testing.T) {
 // TestPayrollIntegration_ParallelAdjustmentsOnOnePayslip forces two adjustment requests to read the
 // same payslip before either saves; both must end up on the payslip.
 func TestPayrollIntegration_ParallelAdjustmentsOnOnePayslip(t *testing.T) {
-	t.Skip("known bug: AddPayslipAdjustment reads the payslip outside its transaction without a row lock, so the second save overwrites the first adjustment (lost update) while both calls return 200")
 	e := newPayrollEnv(t)
 	ctx := context.Background()
 	schoolID := "school-" + uuid.NewString()
 	e.staffWithSalary(t, schoolID, 1000, nil)
 	run, slips := e.generate(t, schoolID, "September 2026")
 
-	b := newBarrier(2)
-	var reads atomic.Int32
+	// Both requests read the payslip before either saves, outside the transaction and again
+	// inside it; with the row locks the second waits in the database instead.
+	b, locked := newBarrier(2), newBarrier(2)
+	var reads, lockedReads atomic.Int32
 	svc := e.withRepos(&pausingRepo{PayrollRepository: e.repo, afterGetPayslip: func() {
 		if reads.Add(1) <= 2 {
 			b.wait()
 		}
-	}}, e.repo)
+	}}, &pausingTx{repo: e.repo, afterGetPayslip: func() {
+		if lockedReads.Add(1) <= 2 {
+			locked.wait()
+		}
+	}})
 
 	amounts := []float64{100, 0.25}
 	errs := make([]error, len(amounts))
@@ -217,7 +223,6 @@ func TestPayrollIntegration_ParallelAdjustmentsOnOnePayslip(t *testing.T) {
 // TestPayrollIntegration_AdjustmentWhileRunIsApproved lets an adjustment read a DRAFT run, then
 // submits and approves the run before the adjustment saves.
 func TestPayrollIntegration_AdjustmentWhileRunIsApproved(t *testing.T) {
-	t.Skip("known bug: AddPayslipAdjustment checks the run is DRAFT outside its transaction, so an adjustment racing an approval changes an APPROVED payslip's net pay and resets its status to DRAFT")
 	e := newPayrollEnv(t)
 	ctx := context.Background()
 	schoolID := "school-" + uuid.NewString()
@@ -277,6 +282,9 @@ func TestPayslipRepository_ScopedBySchool(t *testing.T) {
 	}
 	if _, err := e.repo.GetPayslip(ctx, schoolB, slip.ID); !errors.Is(err, domain.ErrPayslipNotFound) {
 		t.Errorf("GetPayslip from B err = %v", err)
+	}
+	if _, err := e.repo.GetPayslipForUpdate(ctx, schoolB, slip.ID); !errors.Is(err, domain.ErrPayslipNotFound) {
+		t.Errorf("GetPayslipForUpdate from B err = %v", err)
 	}
 	if _, err := e.repo.GetPayslipByRunAndStaff(ctx, schoolB, run.ID, staff.ID); !errors.Is(err, domain.ErrPayslipNotFound) {
 		t.Errorf("GetPayslipByRunAndStaff from B err = %v", err)

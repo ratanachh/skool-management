@@ -306,8 +306,27 @@ func (r *pausingRepo) GetPayrollRun(ctx context.Context, schoolID string, id str
 	return run, err
 }
 
-func (r *pausingRepo) ExistsPayrollRunForPeriod(ctx context.Context, schoolID string, periodLabel string) (bool, error) {
-	ok, err := r.PayrollRepository.ExistsPayrollRunForPeriod(ctx, schoolID, periodLabel)
+// GetPayslipForUpdate runs afterGetPayslip too: with a working row lock the second caller waits
+// in the database, never reaches the barrier, and the barrier's timeout lets the first go on.
+func (r *pausingRepo) GetPayslipForUpdate(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
+	p, err := r.PayrollRepository.GetPayslipForUpdate(ctx, schoolID, id)
+	if r.afterGetPayslip != nil {
+		r.afterGetPayslip()
+	}
+	return p, err
+}
+
+// GetPayrollRunForUpdate runs afterGetPayrollRun too (see GetPayslipForUpdate).
+func (r *pausingRepo) GetPayrollRunForUpdate(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
+	run, err := r.PayrollRepository.GetPayrollRunForUpdate(ctx, schoolID, id)
+	if r.afterGetPayrollRun != nil {
+		r.afterGetPayrollRun()
+	}
+	return run, err
+}
+
+func (r *pausingRepo) ExistsActivePayrollRunForPeriod(ctx context.Context, schoolID string, periodLabel string, start time.Time, end time.Time) (bool, error) {
+	ok, err := r.PayrollRepository.ExistsActivePayrollRunForPeriod(ctx, schoolID, periodLabel, start, end)
 	if r.afterExists != nil {
 		r.afterExists()
 	}
@@ -319,11 +338,13 @@ func (r *pausingRepo) ExistsPayrollRunForPeriod(ctx context.Context, schoolID st
 type pausingTx struct {
 	repo               *infrastructure.PostgresPayrollRepository
 	afterGetPayrollRun func()
+	afterGetPayslip    func()
+	afterExists        func()
 }
 
 func (p *pausingTx) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error) error {
 	return p.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
-		return fn(ctx, &pausingRepo{PayrollRepository: txRepo, afterGetPayrollRun: p.afterGetPayrollRun}, tx)
+		return fn(ctx, &pausingRepo{PayrollRepository: txRepo, afterGetPayrollRun: p.afterGetPayrollRun, afterGetPayslip: p.afterGetPayslip, afterExists: p.afterExists}, tx)
 	})
 }
 
@@ -337,7 +358,6 @@ func TestPayrollIntegration_MoneyThroughNumericColumns(t *testing.T) {
 	tax := []domain.DeductionItem{{Type: domain.DeductionTax, Amount: 7.5, IsPercentage: true}}
 
 	t.Run("run total equals the sum of payslips after generation", func(t *testing.T) {
-		t.Skip("known bug: run totals are summed from unrounded payslip figures and rounded once, so the stored run total differs from the stored payslips (1850.59 vs 1850.60)")
 		e := newPayrollEnv(t)
 		schoolID := "school-" + uuid.NewString()
 		e.staffWithSalary(t, schoolID, 1000.32, tax)
@@ -396,7 +416,6 @@ func TestPayrollIntegration_MoneyThroughNumericColumns(t *testing.T) {
 	})
 
 	t.Run("salary above the column limit is refused before the insert", func(t *testing.T) {
-		t.Skip("known bug: no upper bound on base_salary, so 1e10 passes validation and fails the NUMERIC(12,2) insert as a 500")
 		e := newPayrollEnv(t)
 		schoolID := "school-" + uuid.NewString()
 		s := e.staffWithSalary(t, schoolID, 1000, nil)

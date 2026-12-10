@@ -6,7 +6,11 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
+	"github.com/ratanachh/skool-management/internal/payroll/infrastructure"
+	"github.com/ratanachh/skool-management/internal/payroll/service"
+	"github.com/ratanachh/skool-management/pkg/outbox"
 )
 
 // TestSalaryRepository_ScopedBySchool proves every salary structure query ignores another school's rows.
@@ -61,5 +65,52 @@ func TestSalaryRepository_ScopedBySchool(t *testing.T) {
 	}
 	if _, err := e.repo.GetSalaryStructure(ctx, schoolA, own.ID); !errors.Is(err, domain.ErrSalaryStructureNotFound) {
 		t.Errorf("get after delete err = %v", err)
+	}
+}
+
+// insertFailsTx runs real transactions but makes every salary structure insert inside them fail,
+// after whatever the transaction already wrote.
+type insertFailsTx struct {
+	repo *infrastructure.PostgresPayrollRepository
+}
+
+type insertFailsRepo struct {
+	domain.PayrollRepository
+}
+
+var errInsertSalary = errors.New("insert refused")
+
+func (insertFailsRepo) CreateSalaryStructure(context.Context, *domain.SalaryStructure) error {
+	return errInsertSalary
+}
+
+func (f *insertFailsTx) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error) error {
+	return f.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
+		return fn(ctx, insertFailsRepo{txRepo}, tx)
+	})
+}
+
+// TestSalaryService_FailedSupersedeKeepsPreviousActive makes the new structure's insert fail
+// after the old one was deactivated: the transaction must roll the deactivation back.
+func TestSalaryService_FailedSupersedeKeepsPreviousActive(t *testing.T) {
+	e := newPayrollEnv(t)
+	ctx := context.Background()
+	schoolID := "school-" + uuid.NewString()
+	staff := e.staffWithSalary(t, schoolID, 1000, nil)
+	old, err := e.repo.GetActiveSalaryStructureByStaff(ctx, schoolID, staff.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc := service.NewSalaryService(e.repo, e.members, &insertFailsTx{repo: e.repo}, outbox.NewStore())
+	if _, err := svc.CreateSalaryStructure(ctx, schoolID, service.CreateSalaryStructureDTO{StaffID: staff.ID, BaseSalary: 2000}); !errors.Is(err, errInsertSalary) {
+		t.Fatalf("err = %v, want the insert error", err)
+	}
+	active, err := e.repo.GetActiveSalaryStructureByStaff(ctx, schoolID, staff.ID)
+	if err != nil || active.ID != old.ID {
+		t.Fatalf("active structure after a failed supersede = %+v, %v; want the old one", active, err)
+	}
+	if all, _ := e.repo.ListSalaryStructures(ctx, schoolID, staff.ID, false); len(all) != 1 {
+		t.Errorf("%d structures stored, want 1", len(all))
 	}
 }

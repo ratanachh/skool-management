@@ -23,11 +23,16 @@ const (
 	LineItemBonus       PayslipLineItemCategory = "BONUS"
 	LineItemOvertime    PayslipLineItemCategory = "OVERTIME"
 	LineItemAdjustment  PayslipLineItemCategory = "ADJUSTMENT" // manual correction, positive or negative
+	// LineItemDeductionShortfall is written only by RecalculateTotals: when deductions exceed
+	// gross pay plus additions, deductions are capped at that amount (net pay is never negative)
+	// and this positive line records the part that was not deducted, so it can be recovered later.
+	LineItemDeductionShortfall PayslipLineItemCategory = "DEDUCTION_SHORTFALL"
 )
 
 func IsValidLineItemCategory(c PayslipLineItemCategory) bool {
 	switch c {
-	case LineItemAllowance, LineItemDeduction, LineItemUnpaidLeave, LineItemBonus, LineItemOvertime, LineItemAdjustment:
+	case LineItemAllowance, LineItemDeduction, LineItemUnpaidLeave, LineItemBonus, LineItemOvertime, LineItemAdjustment,
+		LineItemDeductionShortfall:
 		return true
 	default:
 		return false
@@ -104,39 +109,78 @@ func (p *Payslip) Validate() error {
 
 // RecalculateTotals recomputes GrossAmount/TotalDeductions/TotalAdditions/NetAmount from
 // BaseSalary and LineItems. Call after mutating LineItems (e.g. adding a bonus/overtime/adjustment).
+//
+// Every figure is computed in whole cents, and each line is rounded once to cents. Deductions
+// above gross pay plus additions are capped: net pay is never negative, TotalDeductions holds
+// only what was actually deducted, and a DEDUCTION_SHORTFALL line records the remainder. So
+// GrossAmount + TotalAdditions - TotalDeductions == NetAmount == BaseSalary + sum(LineItems),
+// exactly, on every payslip.
 func (p *Payslip) RecalculateTotals() {
-	gross := p.BaseSalary
-	var deductions, additions float64
+	items := make([]PayslipLineItem, 0, len(p.LineItems)+1)
+	gross := ToCents(p.BaseSalary)
+	var deductions, additions int64
 
 	for _, li := range p.LineItems {
+		if li.Category == LineItemDeductionShortfall {
+			continue // recomputed below from the current lines
+		}
+		amount := ToCents(li.Amount)
+		li.Amount = FromCents(amount)
+		items = append(items, li)
 		switch li.Category {
 		case LineItemAllowance:
 			// Folded into GrossAmount only — kept out of TotalAdditions so the two figures never
 			// double-count the same allowance (GrossAmount = BaseSalary + allowances already).
-			gross += li.Amount
+			gross += amount
 		case LineItemDeduction, LineItemUnpaidLeave:
-			deductions += -li.Amount // stored negative; accumulate as a positive total
+			deductions += -amount // stored negative; accumulate as a positive total
 		case LineItemBonus, LineItemOvertime:
-			additions += li.Amount
+			additions += amount
 		case LineItemAdjustment:
-			if li.Amount >= 0 {
-				additions += li.Amount
+			if amount >= 0 {
+				additions += amount
 			} else {
-				deductions += -li.Amount
+				deductions += -amount
 			}
 		}
 	}
 
-	p.GrossAmount = gross
-	p.TotalDeductions = deductions
-	p.TotalAdditions = additions
-
-	net := p.BaseSalary
-	for _, li := range p.LineItems {
-		net += li.Amount
-	}
+	net := gross + additions - deductions
 	if net < 0 {
+		shortfall := -net
+		items = append(items, PayslipLineItem{
+			Category: LineItemDeductionShortfall, Name: "Deductions above pay, not deducted", Amount: FromCents(shortfall),
+		})
+		deductions -= shortfall
 		net = 0
 	}
-	p.NetAmount = net
+
+	p.LineItems = items
+	p.GrossAmount = FromCents(gross)
+	p.TotalDeductions = FromCents(deductions)
+	p.TotalAdditions = FromCents(additions)
+	p.NetAmount = FromCents(net)
+}
+
+// FitsMoneyColumns reports whether every payslip total fits its NUMERIC(12,2) column, so a save
+// is refused as invalid input instead of failing with a numeric overflow.
+func (p *Payslip) FitsMoneyColumns() bool {
+	for _, v := range []float64{p.GrossAmount, p.TotalDeductions, p.TotalAdditions, p.NetAmount} {
+		if ToCents(v) > MaxMoneyCents {
+			return false
+		}
+	}
+	return true
+}
+
+// DeductionShortfall returns the amount of deductions that did not fit in this payslip's pay
+// (zero when everything was deducted).
+func (p *Payslip) DeductionShortfall() float64 {
+	var cents int64
+	for _, li := range p.LineItems {
+		if li.Category == LineItemDeductionShortfall {
+			cents += ToCents(li.Amount)
+		}
+	}
+	return FromCents(cents)
 }

@@ -25,6 +25,38 @@ func TestSalaryService_SupersedesPreviousActiveStructure(t *testing.T) {
 	}
 }
 
+func TestSalaryService_RefusedSupersedeKeepsPreviousActive(t *testing.T) {
+	tests := []struct {
+		name       string
+		base       float64
+		failLookup bool
+		wantErr    error
+	}{
+		{name: "invalid new structure", base: 1000.005, wantErr: domain.ErrInvalidSalaryStructure},
+		{name: "salary above the column maximum", base: 1e10, wantErr: domain.ErrInvalidSalaryStructure},
+		{name: "database error loading the active structure", base: 2000, failLookup: true, wantErr: errSalaryLookup},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newFixture(t)
+			f.giveSalary(t, "st-1", 1000)
+			svc := f.salary
+			if tt.failLookup {
+				repo := salaryLookupFailsRepo{f.repo}
+				svc = service.NewSalaryService(repo, f.members, &fakeTxRunner{repo: repo}, f.outbox)
+			}
+			if _, err := svc.CreateSalaryStructure(ctx, school, service.CreateSalaryStructureDTO{StaffID: "st-1", BaseSalary: tt.base}); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			all, _ := f.salary.ListSalaryStructures(ctx, school, "st-1", false)
+			if len(all) != 1 || !all[0].IsActive || all[0].BaseSalary != 1000 {
+				t.Errorf("structures after a refused create = %+v, want the old one, still active", all)
+			}
+		})
+	}
+}
+
 func TestSalaryService_RejectsUnknownOrCrossTenantStaff(t *testing.T) {
 	f := newFixture(t)
 	for _, id := range []string{"missing", "st-x"} {
