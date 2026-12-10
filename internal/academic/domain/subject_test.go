@@ -1,6 +1,7 @@
 package domain_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -33,6 +34,27 @@ func TestSubjectValidate(t *testing.T) {
 			s := valid()
 			tt.edit(&s)
 			assertValidation(t, s.Validate(), tt.wantErr, "")
+		})
+	}
+}
+
+func TestSubjectValidate_LengthsMatchTheColumns(t *testing.T) {
+	t.Parallel()
+	subject := func(code string, name string) domain.Subject {
+		return domain.Subject{Code: code, Name: name, CreditHours: 1, WeeklyPeriods: 1, MaxMarks: 100}
+	}
+	for _, tt := range []struct {
+		name    string
+		subject domain.Subject
+		wantMsg string
+	}{
+		{"a 50-character code and 100-character name are valid", subject(strings.Repeat("c", 50), strings.Repeat("n", 100)), ""},
+		{"a 51-character code is refused", subject(strings.Repeat("c", 51), "M"), "code must be at most 50"},
+		{"a 101-character name is refused", subject("M", strings.Repeat("n", 101)), "name must be at most 100"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertValidation(t, tt.subject.Validate(), nil, tt.wantMsg)
 		})
 	}
 }

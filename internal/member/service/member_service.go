@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -224,14 +225,19 @@ type WithdrawStudentDTO struct {
 // SyncInitialStaffAndStudents is a demo-seed helper, not a user-triggered lifecycle action — it
 // intentionally does not publish events (it would spam the bus with seed noise on every
 // empty-tenant boot), and writes directly through s.repo rather than s.txs.
-func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolID string) error {
+//
+// userIDs maps the email of each demo login of schoolID to its user ID in the identity provider.
+// A seeded staff member whose email matches one, ignoring case, is linked to that login, so the
+// login resolves to the staff row; a staff member already linked keeps their user ID. Running it
+// again changes nothing.
+func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolID string, userIDs map[string]string) error {
 	if schoolID == "" {
 		schoolID = "tenant-greenwood-uuid-001"
 	}
 
 	existing, err := s.repo.ListStaff(ctx, schoolID, "", "", "", "")
 	if err == nil && len(existing) > 0 {
-		return nil
+		return s.linkSeededStaff(ctx, existing, userIDs)
 	}
 
 	joining := time.Date(2023, 8, 15, 0, 0, 0, 0, time.UTC)
@@ -302,5 +308,31 @@ func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolI
 		UpdatedAt:       time.Now(),
 	})
 
+	seeded, err := s.repo.ListStaff(ctx, schoolID, "", "", "", "")
+	if err != nil {
+		return fmt.Errorf("list the seeded staff: %w", err)
+	}
+	return s.linkSeededStaff(ctx, seeded, userIDs)
+}
+
+// linkSeededStaff sets the user ID of each staff member without one whose email is a key of
+// userIDs, compared without case or surrounding spaces. The caller passes one school's staff and
+// that school's logins only.
+func (s *MemberService) linkSeededStaff(ctx context.Context, staff []*domain.StaffMember, userIDs map[string]string) error {
+	byEmail := make(map[string]string, len(userIDs))
+	for email, userID := range userIDs {
+		byEmail[strings.ToLower(strings.TrimSpace(email))] = userID
+	}
+	for _, member := range staff {
+		userID := byEmail[strings.ToLower(strings.TrimSpace(member.Email))]
+		if member.UserID != "" || userID == "" {
+			continue
+		}
+		member.UserID = userID
+		member.UpdatedAt = time.Now()
+		if err := s.repo.UpdateStaff(ctx, member); err != nil {
+			return fmt.Errorf("link staff %s to their login: %w", member.ID, err)
+		}
+	}
 	return nil
 }

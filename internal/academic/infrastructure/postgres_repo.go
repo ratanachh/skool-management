@@ -55,6 +55,29 @@ func (r *PostgresAcademicRepository) RunInTx(ctx context.Context, fn func(ctx co
 	return nil
 }
 
+// LockSchoolKey takes a transaction-scoped advisory lock on (school, key). Every transaction that
+// locks the same pair waits for the one holding it to commit or roll back, so a check and the
+// write that follows it are serialized: a timetable day before a clash check and booking, an
+// academic year before a term's overlap check and insert.
+func (r *PostgresAcademicRepository) LockSchoolKey(ctx context.Context, schoolID string, key string) error {
+	if _, ok := r.db.(pgx.Tx); !ok {
+		return errors.New("lock school key: must run inside a transaction")
+	}
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.' || $1 || ':' || $2, 0))`, key, schoolID); err != nil {
+		return fmt.Errorf("failed to lock %s: %w", key, err)
+	}
+	return nil
+}
+
+// uniqueViolation returns the name of the unique index or constraint err violates, if it is one.
+func uniqueViolation(err error) (string, bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return pgErr.ConstraintName, true
+	}
+	return "", false
+}
+
 // -------------------------------------------------------------
 // Parent checks
 // -------------------------------------------------------------

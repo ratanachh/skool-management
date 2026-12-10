@@ -245,8 +245,8 @@ func (s *AcademicService) UpdateLessonPlan(ctx context.Context, schoolID string,
 	if dto.Status != "" {
 		existing.Status = dto.Status
 	}
-	if dto.CompletionPercentage >= 0 {
-		existing.CompletionPercentage = dto.CompletionPercentage
+	if dto.CompletionPercentage != nil {
+		existing.CompletionPercentage = *dto.CompletionPercentage
 		if existing.CompletionPercentage == 100 && existing.Status != domain.LessonPlanStatusCompleted {
 			existing.Status = domain.LessonPlanStatusCompleted
 			now := time.Now()

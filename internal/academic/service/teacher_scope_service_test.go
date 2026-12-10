@@ -220,7 +220,6 @@ func TestFilterScheduleByDate_KeepsTheDaysSlots(t *testing.T) {
 		}
 	}
 	t.Run("a slot stored with a lower-case day is kept", func(t *testing.T) {
-		t.Skip("known bug: a slot day in lower case is stored as sent, so the teacher's dashboard drops it")
 		lower := &domain.TeacherSchedule{Slots: []*domain.TimetableSlot{{ID: "mon", DayOfWeek: "monday"}}}
 		if got := service.FilterScheduleByDate(lower, time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)); len(got.Slots) != 1 {
 			t.Errorf("slots = %d, want the Monday slot", len(got.Slots))

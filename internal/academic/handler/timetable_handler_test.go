@@ -196,7 +196,6 @@ func TestTimetableRoutes_RefusedRequests(t *testing.T) {
 	}
 
 	t.Run("updating a missing period is not found", func(t *testing.T) {
-		t.Skip("known bug: updating a missing or other school's timetable period answers 400 instead of 404")
 		app, _ := newTimetableApp(t)
 		if status, body := send(t, app, adminB, "PUT", "/timetable/periods/p-a", `{"name":"x"}`); status != 404 {
 			t.Errorf("status = %d, want 404: %s", status, body)
@@ -237,7 +236,6 @@ func TestAssignSlot_RefusesDoubleBooking(t *testing.T) {
 		}
 	})
 	t.Run("a double booking answers 409", func(t *testing.T) {
-		t.Skip("known bug: a timetable double booking answers 400, not 409 Conflict")
 		app, _ := newTimetableApp(t)
 		if status, _ := send(t, app, adminA, "POST", "/timetable/slots", slotBody("c-a2", "stf-a1", "R9", "MONDAY")); status != 409 {
 			t.Errorf("status = %d, want 409", status)

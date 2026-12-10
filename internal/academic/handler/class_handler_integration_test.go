@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,8 +64,26 @@ func TestErrorResponses_AgainstRealPostgres(t *testing.T) {
 	const class = `{"name":"Grade 1","code":"G1","grade_level":1}`
 
 	t.Run("a valid request succeeds", func(t *testing.T) {
-		if status, body := do(t, http.MethodPost, "/api/v1/academic/classes", class); status != http.StatusOK {
+		if status, body := do(t, http.MethodPost, "/api/v1/academic/classes", class); status != http.StatusCreated {
 			t.Fatalf("status = %d: %s", status, body)
+		}
+	})
+	t.Run("a section of the class is created with 201", func(t *testing.T) {
+		status, body := do(t, http.MethodPost, "/api/v1/academic/classes", `{"name":"Grade 2","code":"G2","grade_level":2}`)
+		if status != http.StatusCreated {
+			t.Fatalf("class = %d: %s", status, body)
+		}
+		var created struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &created); err != nil {
+			t.Fatal(err)
+		}
+		section := `{"name":"A","class_id":"` + created.Data.ID + `","capacity":30}`
+		if status, body := do(t, http.MethodPost, "/api/v1/academic/sections", section); status != http.StatusCreated {
+			t.Errorf("section = %d: %s", status, body)
 		}
 	})
 	t.Run("a duplicate is a conflict, without the database's text", func(t *testing.T) {

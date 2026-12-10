@@ -13,6 +13,9 @@ import (
 // Academic Years
 // -------------------------------------------------------------
 
+// yearNameUnique is the index that keeps a year's name unique in its school (migration 000005).
+const yearNameUnique = "uq_academic_years_school_name"
+
 func (r *PostgresAcademicRepository) CreateAcademicYear(ctx context.Context, year *domain.AcademicYear) error {
 	query := `
 		INSERT INTO academic_years (id, school_id, name, start_date, end_date, is_current, created_at, updated_at)
@@ -22,6 +25,9 @@ func (r *PostgresAcademicRepository) CreateAcademicYear(ctx context.Context, yea
 		year.ID, year.SchoolID, year.Name, year.StartDate, year.EndDate, year.IsCurrent, year.CreatedAt, year.UpdatedAt,
 	)
 	if err != nil {
+		if constraint, ok := uniqueViolation(err); ok && constraint == yearNameUnique {
+			return domain.ErrDuplicateAcademicYear
+		}
 		return fmt.Errorf("failed to insert academic year: %w", err)
 	}
 	return nil
@@ -98,6 +104,9 @@ func (r *PostgresAcademicRepository) UpdateAcademicYear(ctx context.Context, yea
 	`
 	tag, err := r.db.Exec(ctx, query, year.ID, year.Name, year.StartDate, year.EndDate, year.IsCurrent, year.SchoolID)
 	if err != nil {
+		if constraint, ok := uniqueViolation(err); ok && constraint == yearNameUnique {
+			return domain.ErrDuplicateAcademicYear
+		}
 		return fmt.Errorf("failed to update academic year: %w", err)
 	}
 	if tag.RowsAffected() == 0 {

@@ -264,7 +264,8 @@ func FilterScheduleByDate(schedule *domain.TeacherSchedule, date time.Time) *dom
 	day := dayOfWeek(date)
 	out := &domain.TeacherSchedule{TeacherID: schedule.TeacherID, Slots: []*domain.TimetableSlot{}}
 	for _, slot := range schedule.Slots {
-		if slot.DayOfWeek == day || slot.DayOfWeek == domain.DayAll {
+		// A row stored before days were normalised may be lower-case.
+		if slotDay := domain.NormalizeDayOfWeek(slot.DayOfWeek); slotDay == day || slotDay == domain.DayAll {
 			out.Slots = append(out.Slots, slot)
 		}
 	}

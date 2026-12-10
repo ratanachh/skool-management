@@ -117,6 +117,11 @@ type mockAcademicRepository struct {
 	lockErr       error
 }
 
+// LockSchoolKey is a no-op: concurrency is tested on PostgreSQL, not on this mock.
+func (m *mockAcademicRepository) LockSchoolKey(_ context.Context, _ string, _ string) error {
+	return nil
+}
+
 func (m *mockAcademicRepository) LockParents(_ context.Context, _ string, refs domain.ParentRefs) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -504,7 +509,7 @@ func (m *mockAcademicRepository) DeleteSlot(ctx context.Context, schoolID string
 	return nil
 }
 
-func (m *mockAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
+func (m *mockAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, _ string, _ string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

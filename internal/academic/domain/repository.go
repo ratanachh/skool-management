@@ -8,6 +8,9 @@ type AcademicRepository interface {
 	// each other, and keeps them unchanged until the transaction ends. Call it inside RunInTx, before
 	// the insert. An unknown, malformed or other school's ID is that record's not-found error.
 	LockParents(ctx context.Context, schoolID string, refs ParentRefs) error
+	// LockSchoolKey serializes the transactions of a school that lock the same key until each
+	// commits or rolls back. Call it inside RunInTx, before a check and the write it guards.
+	LockSchoolKey(ctx context.Context, schoolID string, key string) error
 
 	// Academic Years
 	CreateAcademicYear(ctx context.Context, year *AcademicYear) error
@@ -61,7 +64,7 @@ type AcademicRepository interface {
 	GetSlot(ctx context.Context, schoolID string, id string) (*TimetableSlot, error)
 	ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*TimetableSlot, error)
 	DeleteSlot(ctx context.Context, schoolID string, id string) error
-	CheckSlotConflict(ctx context.Context, schoolID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*SlotConflict, error)
+	CheckSlotConflict(ctx context.Context, schoolID string, academicYearID string, academicTermID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*SlotConflict, error)
 
 	// Lesson Plans & Curriculum Tracking
 	CreateLessonPlan(ctx context.Context, plan *LessonPlan) error

@@ -61,7 +61,6 @@ func TestLessonPlanValidate(t *testing.T) {
 		}
 	})
 	t.Run("an unknown status is refused", func(t *testing.T) {
-		t.Skip("known bug: lesson plan validation accepts any status string, not only the defined statuses")
 		p := valid()
 		p.Status = "SHREDDED"
 		if err := p.Validate(); err == nil {
@@ -69,7 +68,6 @@ func TestLessonPlanValidate(t *testing.T) {
 		}
 	})
 	t.Run("a title longer than the column is refused before the database", func(t *testing.T) {
-		t.Skip("known bug: validation has no length limits; an overlong title reaches the database and fails with a generic message")
 		p := valid()
 		p.Title = strings.Repeat("x", 201)
 		if err := p.Validate(); err == nil {
@@ -114,7 +112,6 @@ func TestStudyMaterialValidate(t *testing.T) {
 		}
 	})
 	t.Run("an unknown type or status is refused", func(t *testing.T) {
-		t.Skip("known bug: study material validation accepts any material type and status string")
 		m := valid()
 		m.MaterialType, m.Status = "EXECUTABLE", "LEAKED"
 		if err := m.Validate(); err == nil {
@@ -153,4 +150,56 @@ func TestStudyMaterialVisibleToLearners(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLessonPlanAndMaterialValidate_EnumsAndLengths(t *testing.T) {
+	t.Parallel()
+	plan := func(edit func(p *domain.LessonPlan)) error {
+		p := domain.LessonPlan{Title: "Fractions", TeacherID: "stf-1", SubjectID: "sub-1", ClassID: "c1", AcademicYearID: "y1"}
+		edit(&p)
+		return p.Validate()
+	}
+	material := func(edit func(m *domain.StudyMaterial)) error {
+		m := domain.StudyMaterial{Title: "Worksheet", FileURL: "https://example.test/w.pdf", SubjectID: "sub-1", TeacherID: "stf-1"}
+		edit(&m)
+		return m.Validate()
+	}
+	tests := []struct {
+		name    string
+		err     error
+		wantErr error
+		wantMsg string
+	}{
+		{"every plan status is accepted", plan(func(p *domain.LessonPlan) { p.Status = domain.LessonPlanStatusCancelled }), nil, ""},
+		{"a lower-case plan status is accepted", plan(func(p *domain.LessonPlan) { p.Status = "in_progress" }), nil, ""},
+		{"an unknown plan status is refused", plan(func(p *domain.LessonPlan) { p.Status = "DONE" }), domain.ErrInvalidLessonPlanStatus, ""},
+		{"a 200-character title is accepted", plan(func(p *domain.LessonPlan) { p.Title = strings.Repeat("t", 200) }), nil, ""},
+		{"a 101-character topic is refused", plan(func(p *domain.LessonPlan) { p.Topic = strings.Repeat("t", 101) }), nil, "topic must be at most 100"},
+		{"a 101-character unit is refused", plan(func(p *domain.LessonPlan) { p.UnitChapter = strings.Repeat("u", 101) }), nil, "unit_chapter must be at most 100"},
+		{"overlong objectives are refused", plan(func(p *domain.LessonPlan) { p.LearningObjectives = strings.Repeat("o", 10001) }), nil, "learning_objectives must be at most"},
+		{"every material type is accepted", material(func(m *domain.StudyMaterial) { m.MaterialType = domain.MaterialTypeVideoLink }), nil, ""},
+		{"an unknown material type is refused", material(func(m *domain.StudyMaterial) { m.MaterialType = "EXECUTABLE" }), domain.ErrInvalidMaterialType, ""},
+		{"an unknown material status is refused", material(func(m *domain.StudyMaterial) { m.Status = "LEAKED" }), domain.ErrInvalidMaterialStatus, ""},
+		{"a lower-case material status is accepted", material(func(m *domain.StudyMaterial) { m.Status = "draft" }), nil, ""},
+		{"a 201-character material title is refused", material(func(m *domain.StudyMaterial) { m.Title = strings.Repeat("t", 201) }), nil, "title must be at most 200"},
+		{"an overlong file URL is refused", material(func(m *domain.StudyMaterial) { m.FileURL = "https://x.test/" + strings.Repeat("a", 2048) }), nil, "file_url must be at most"},
+		{"an overlong MIME type is refused", material(func(m *domain.StudyMaterial) { m.MimeType = strings.Repeat("m", 101) }), nil, "mime_type must be at most 100"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assertValidation(t, tt.err, tt.wantErr, tt.wantMsg)
+		})
+	}
+	t.Run("statuses and types are stored upper-case", func(t *testing.T) {
+		t.Parallel()
+		p := domain.LessonPlan{Title: "F", TeacherID: "s", SubjectID: "s", ClassID: "c", AcademicYearID: "y", Status: "completed"}
+		m := domain.StudyMaterial{Title: "W", FileURL: "u", SubjectID: "s", TeacherID: "t", MaterialType: "worksheet", Status: "scheduled"}
+		if p.Validate() != nil || m.Validate() != nil {
+			t.Fatal("valid values refused")
+		}
+		if p.Status != domain.LessonPlanStatusCompleted || m.MaterialType != domain.MaterialTypeWorksheet || m.Status != domain.MaterialStatusScheduled {
+			t.Errorf("stored %q, %q, %q; want upper case", p.Status, m.MaterialType, m.Status)
+		}
+	})
 }

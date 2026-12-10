@@ -109,6 +109,11 @@ type mockAcademicRepository struct {
 	lockErr       error
 }
 
+// LockSchoolKey is a no-op: concurrency is tested on PostgreSQL, not on this mock.
+func (m *mockAcademicRepository) LockSchoolKey(_ context.Context, _ string, _ string) error {
+	return nil
+}
+
 func (m *mockAcademicRepository) LockParents(_ context.Context, _ string, refs domain.ParentRefs) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -496,7 +501,7 @@ func (m *mockAcademicRepository) DeleteSlot(ctx context.Context, schoolID string
 	return nil
 }
 
-func (m *mockAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
+func (m *mockAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, _ string, _ string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -796,7 +801,8 @@ const (
 
 func seedTeacherFixture(repo *mockAcademicRepository) {
 	for _, school := range []struct{ id, key string }{{fixSchoolA, "a"}, {fixSchoolB, "b"}} {
-		repo.years["y-"+school.key] = &domain.AcademicYear{ID: "y-" + school.key, SchoolID: school.id, Name: "2026"}
+		repo.years["y-"+school.key] = &domain.AcademicYear{ID: "y-" + school.key, SchoolID: school.id, Name: "2026",
+			StartDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 12, 31, 0, 0, 0, 0, time.UTC)}
 		repo.classes["c-"+school.key] = &domain.GradeClass{ID: "c-" + school.key, SchoolID: school.id, Name: "Grade 1", Code: "G1"}
 		repo.subjects["math-"+school.key] = &domain.Subject{ID: "math-" + school.key, SchoolID: school.id, Code: "MATH", Name: "Math"}
 		repo.subjects["sci-"+school.key] = &domain.Subject{ID: "sci-" + school.key, SchoolID: school.id, Code: "SCI", Name: "Science"}

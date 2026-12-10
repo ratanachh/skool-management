@@ -107,10 +107,9 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 
 	year, err := h.svc.CreateAcademicYear(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, year)
+	return response.Created(c, year)
 }
 
 // SetActiveAcademicYear godoc
@@ -122,6 +121,7 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/{id}/set-active [post]
@@ -133,7 +133,7 @@ func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 	defer cancel()
 
 	if err := h.svc.SetActiveAcademicYear(ctx, schoolID, yearID); err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, fiber.Map{"message": "Active academic year updated successfully"})
 }
@@ -187,8 +187,7 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 
 	term, err := h.svc.CreateAcademicTerm(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
-	c.Status(fiber.StatusCreated)
-	return response.Success(c, term)
+	return response.Created(c, term)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -146,9 +147,31 @@ func (r *PostgresAcademicRepository) CreateSlot(ctx context.Context, slot *domai
 		slot.CreatedAt, slot.UpdatedAt,
 	)
 	if err != nil {
+		if conflict := slotConflictFor(err); conflict != nil {
+			return conflict
+		}
 		return fmt.Errorf("failed to insert timetable slot: %w", err)
 	}
 	return nil
+}
+
+// slotConflictFor maps a violation of one of the slot unique indexes (migration 000005) to the
+// clash error the conflict check would have given, or returns nil.
+func slotConflictFor(err error) error {
+	constraint, ok := uniqueViolation(err)
+	if !ok {
+		return nil
+	}
+	switch constraint {
+	case "uq_timetable_slots_teacher":
+		return domain.ErrTeacherConflict
+	case "uq_timetable_slots_room":
+		return domain.ErrRoomConflict
+	case "uq_timetable_slots_class":
+		return domain.ErrClassSlotConflict
+	default:
+		return nil
+	}
 }
 
 func (r *PostgresAcademicRepository) GetSlot(ctx context.Context, schoolID string, id string) (*domain.TimetableSlot, error) {
@@ -241,20 +264,45 @@ func (r *PostgresAcademicRepository) DeleteSlot(ctx context.Context, schoolID st
 	return nil
 }
 
-func (r *PostgresAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
+// overlappingPeriodSQL joins a slot (ts) to its period and keeps it only when that period's times
+// overlap those of the period asked about ($3), both in school $1. Two periods clash when one starts
+// before the other ends, compared as times of day, so 08:30-09:20 clashes with 08:00-08:50 although
+// they are different periods.
+// sameYearAndTermSQL keeps a slot (ts) only when it is in the academic year asked about ($Y) and
+// could run at the same time as the term asked about ($T): a whole-year slot, or a booking for the
+// whole year, overlaps every term; two different terms do not.
+const sameYearAndTermSQL = `
+			AND ts.academic_year_id = $Y AND (ts.academic_term_id IS NULL OR $T = '' OR ts.academic_term_id = $T)`
+
+// yearAndTerm is sameYearAndTermSQL with the year and term as parameters $year and $term.
+func yearAndTerm(year int, term int) string {
+	return strings.NewReplacer("$Y", fmt.Sprintf("$%d", year), "$T", fmt.Sprintf("$%d", term)).Replace(sameYearAndTermSQL)
+}
+
+const overlappingPeriodSQL = `
+			INNER JOIN timetable_periods p ON p.id = ts.period_id AND p.school_id = ts.school_id
+			INNER JOIN timetable_periods asked ON asked.id = $3 AND asked.school_id = $1
+				AND p.start_time::time < asked.end_time::time AND asked.start_time::time < p.end_time::time`
+
+// CheckSlotConflict looks for a slot of the school on the day, in the same academic year and a term
+// that can run at the same time, whose period overlaps periodID in time and that has the same
+// teacher, the same room, or the same class (a whole-class slot clashes with any of its sections).
+// Call it after LockSchoolKey(domain.TimetableDayKey(day)) so that the check and the booking that
+// follows are serialized.
+func (r *PostgresAcademicRepository) CheckSlotConflict(ctx context.Context, schoolID string, academicYearID string, academicTermID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*domain.SlotConflict, error) {
 	// 1. Check Teacher Conflict
 	if teacherID != "" {
 		var existingClass, existingSection string
 		qTeacher := `
 			SELECT c.name, COALESCE(sec.name, '')
-			FROM timetable_slots ts
+			FROM timetable_slots ts` + overlappingPeriodSQL + `
 			INNER JOIN classes c ON ts.class_id = c.id
 			LEFT JOIN sections sec ON ts.section_id = sec.id
-			WHERE ts.school_id = $1 AND ts.day_of_week = $2 AND ts.period_id = $3
-			  AND ts.teacher_id = $4 AND (ts.id != $5 OR $5 = '')
+			WHERE ts.school_id = $1 AND ts.day_of_week = $2
+			  AND ts.teacher_id = $4 AND (ts.id != $5 OR $5 = '')` + yearAndTerm(6, 7) + `
 			LIMIT 1
 		`
-		err := r.db.QueryRow(ctx, qTeacher, schoolID, dayOfWeek, periodID, teacherID, excludeSlotID).Scan(&existingClass, &existingSection)
+		err := r.db.QueryRow(ctx, qTeacher, schoolID, dayOfWeek, periodID, teacherID, excludeSlotID, academicYearID, academicTermID).Scan(&existingClass, &existingSection)
 		if err == nil {
 			msg := fmt.Sprintf("Teacher is already assigned to %s %s on %s in this period", existingClass, existingSection, dayOfWeek)
 			return &domain.SlotConflict{HasConflict: true, ConflictType: "TEACHER", Message: msg}, nil
@@ -268,14 +316,14 @@ func (r *PostgresAcademicRepository) CheckSlotConflict(ctx context.Context, scho
 		var existingClass, existingSection string
 		qRoom := `
 			SELECT c.name, COALESCE(sec.name, '')
-			FROM timetable_slots ts
+			FROM timetable_slots ts` + overlappingPeriodSQL + `
 			INNER JOIN classes c ON ts.class_id = c.id
 			LEFT JOIN sections sec ON ts.section_id = sec.id
-			WHERE ts.school_id = $1 AND ts.day_of_week = $2 AND ts.period_id = $3
-			  AND ts.room_number = $4 AND (ts.id != $5 OR $5 = '')
+			WHERE ts.school_id = $1 AND ts.day_of_week = $2
+			  AND ts.room_number = $4 AND (ts.id != $5 OR $5 = '')` + yearAndTerm(6, 7) + `
 			LIMIT 1
 		`
-		err := r.db.QueryRow(ctx, qRoom, schoolID, dayOfWeek, periodID, roomNumber, excludeSlotID).Scan(&existingClass, &existingSection)
+		err := r.db.QueryRow(ctx, qRoom, schoolID, dayOfWeek, periodID, roomNumber, excludeSlotID, academicYearID, academicTermID).Scan(&existingClass, &existingSection)
 		if err == nil {
 			msg := fmt.Sprintf("Room %s is already occupied by %s %s on %s in this period", roomNumber, existingClass, existingSection, dayOfWeek)
 			return &domain.SlotConflict{HasConflict: true, ConflictType: "ROOM", Message: msg}, nil
@@ -289,14 +337,14 @@ func (r *PostgresAcademicRepository) CheckSlotConflict(ctx context.Context, scho
 		var existingSubject string
 		qClass := `
 			SELECT sub.name
-			FROM timetable_slots ts
+			FROM timetable_slots ts` + overlappingPeriodSQL + `
 			INNER JOIN subjects sub ON ts.subject_id = sub.id
-			WHERE ts.school_id = $1 AND ts.day_of_week = $2 AND ts.period_id = $3
+			WHERE ts.school_id = $1 AND ts.day_of_week = $2
 			  AND ts.class_id = $4 AND (ts.section_id = $5 OR $5 = '' OR ts.section_id IS NULL)
-			  AND (ts.id != $6 OR $6 = '')
+			  AND (ts.id != $6 OR $6 = '')` + yearAndTerm(7, 8) + `
 			LIMIT 1
 		`
-		err := r.db.QueryRow(ctx, qClass, schoolID, dayOfWeek, periodID, classID, sectionID, excludeSlotID).Scan(&existingSubject)
+		err := r.db.QueryRow(ctx, qClass, schoolID, dayOfWeek, periodID, classID, sectionID, excludeSlotID, academicYearID, academicTermID).Scan(&existingSubject)
 		if err == nil {
 			msg := fmt.Sprintf("Class already has subject '%s' scheduled on %s in this period", existingSubject, dayOfWeek)
 			return &domain.SlotConflict{HasConflict: true, ConflictType: "CLASS", Message: msg}, nil

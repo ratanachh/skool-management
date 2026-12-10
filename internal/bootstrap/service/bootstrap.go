@@ -66,8 +66,8 @@ type Zitadel interface {
 
 // Seeds writes seed data. Satisfied by infrastructure.Seeds.
 type Seeds interface {
-	EnsureSeedUsers(ctx context.Context, users domain.UserEnsurer) error
-	EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string) error
+	EnsureSeedUsers(ctx context.Context, users domain.UserEnsurer) (domain.SeededUsers, error)
+	EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string, users domain.SeededUsers) error
 	EnsureTenantDatabase(ctx context.Context, dbURL string, demoData bool) error
 }
 
@@ -158,10 +158,12 @@ func Run(ctx context.Context, cfg Config, deps Deps) error {
 		return errors.New("refusing SEED_DEMO_DATA=true in production: the demo users' passwords are public")
 	}
 	if demoData {
-		if err := deps.Seeds.EnsureSeedUsers(ctx, deps.Users(projectID)); err != nil {
+		seeded, err := deps.Seeds.EnsureSeedUsers(ctx, deps.Users(projectID))
+		if err != nil {
 			log.Printf("bootstrap-service: warning: failed to ensure seed users: %v", err)
 		}
-		if err := deps.Seeds.EnsureDemoSchoolData(ctx, cfg.AcademicDBURL, cfg.MemberDBURL); err != nil {
+		// The demo school's staff are linked to the logins just ensured, by email.
+		if err := deps.Seeds.EnsureDemoSchoolData(ctx, cfg.AcademicDBURL, cfg.MemberDBURL, seeded); err != nil {
 			log.Printf("bootstrap-service: warning: failed to ensure demo school data: %v", err)
 		}
 	} else {

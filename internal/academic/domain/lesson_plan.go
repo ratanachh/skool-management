@@ -11,7 +11,10 @@ var (
 	ErrLessonPlanNotFound          = apperr.New("lesson plan not found")
 	ErrInvalidLessonPlanTitle      = apperr.New("lesson plan title, teacher, subject, class, and academic year are required")
 	ErrInvalidCompletionPercentage = apperr.New("completion percentage must be between 0 and 100")
+	ErrInvalidLessonPlanStatus     = apperr.New("lesson plan status must be DRAFT, PLANNED, IN_PROGRESS, COMPLETED or CANCELLED")
 	ErrMaterialNotFound            = apperr.New("study material not found")
+	ErrInvalidMaterialType         = apperr.New("material type must be DOCUMENT, PRESENTATION, WORKSHEET, VIDEO_LINK or EXTERNAL_LINK")
+	ErrInvalidMaterialStatus       = apperr.New("material status must be DRAFT, PUBLISHED or SCHEDULED")
 	ErrInvalidMaterialTitle        = apperr.New("study material title, file URL, subject, and teacher are required")
 	// ErrNotLessonAuthor means a teacher tried to add a lesson plan or study material in another
 	// teacher's name, or for a class, section or subject they do not teach.
@@ -81,8 +84,24 @@ func (l *LessonPlan) Validate() error {
 	if l.CompletionPercentage < 0 || l.CompletionPercentage > 100 {
 		return ErrInvalidCompletionPercentage
 	}
-	if l.Status == "" {
+	if err := checkLengths(
+		field{"title", l.Title, maxTitleLen},
+		field{"unit_chapter", l.UnitChapter, maxUnitTopicLen},
+		field{"topic", l.Topic, maxUnitTopicLen},
+		field{"learning_objectives", l.LearningObjectives, maxTextLen},
+		field{"planned_activities", l.PlannedActivities, maxTextLen},
+		field{"resources_needed", l.ResourcesNeeded, maxTextLen},
+	); err != nil {
+		return err
+	}
+	l.Status = LessonPlanStatus(strings.ToUpper(string(l.Status)))
+	switch l.Status {
+	case "":
 		l.Status = LessonPlanStatusPlanned
+	case LessonPlanStatusDraft, LessonPlanStatusPlanned, LessonPlanStatusInProgress,
+		LessonPlanStatusCompleted, LessonPlanStatusCancelled:
+	default:
+		return ErrInvalidLessonPlanStatus
 	}
 	if l.DurationPeriods <= 0 {
 		l.DurationPeriods = 1
@@ -122,11 +141,31 @@ func (m *StudyMaterial) Validate() error {
 	if strings.TrimSpace(m.Title) == "" || strings.TrimSpace(m.FileURL) == "" || m.SubjectID == "" || m.TeacherID == "" {
 		return ErrInvalidMaterialTitle
 	}
-	if m.MaterialType == "" {
-		m.MaterialType = MaterialTypeDocument
+	if err := checkLengths(
+		field{"title", m.Title, maxTitleLen},
+		field{"description", m.Description, maxTextLen},
+		field{"file_url", m.FileURL, maxURLLen},
+		field{"mime_type", m.MimeType, maxMimeTypeLen},
+		field{"unit_chapter", m.UnitChapter, maxUnitTopicLen},
+		field{"topic", m.Topic, maxUnitTopicLen},
+	); err != nil {
+		return err
 	}
-	if m.Status == "" {
+	m.MaterialType = MaterialType(strings.ToUpper(string(m.MaterialType)))
+	switch m.MaterialType {
+	case "":
+		m.MaterialType = MaterialTypeDocument
+	case MaterialTypeDocument, MaterialTypePresentation, MaterialTypeWorksheet, MaterialTypeVideoLink, MaterialTypeExternalLink:
+	default:
+		return ErrInvalidMaterialType
+	}
+	m.Status = MaterialStatus(strings.ToUpper(string(m.Status)))
+	switch m.Status {
+	case "":
 		m.Status = MaterialStatusPublished
+	case MaterialStatusDraft, MaterialStatusPublished, MaterialStatusScheduled:
+	default:
+		return ErrInvalidMaterialStatus
 	}
 	return nil
 }

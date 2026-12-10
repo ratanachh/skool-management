@@ -284,3 +284,23 @@ func TestStudyMaterialRoutes_LearnersSeeOnlyPublishedMaterials(t *testing.T) {
 		t.Errorf("a hidden draft's download count = %d, want 0", n)
 	}
 }
+
+// An update body that names another teacher or class changes neither: the owner and class are
+// fixed when the material is created.
+func TestUpdateStudyMaterial_IgnoresTeacherAndClassInTheBody(t *testing.T) {
+	t.Parallel()
+	for _, who := range []caller{teachA1, adminA} {
+		t.Run(who.role, func(t *testing.T) {
+			t.Parallel()
+			app, repo := newMaterialApp(t)
+			status, body := send(t, app, who, "PUT", "/materials/mat-a1", `{"title":"Renamed","teacher_id":"stf-a2","class_id":"c-b"}`)
+			if status != 200 {
+				t.Fatalf("status = %d: %s", status, body)
+			}
+			m := repo.materials["mat-a1"]
+			if m.Title != "Renamed" || m.TeacherID != "stf-a1" || m.ClassID != "c-a" {
+				t.Errorf("title %q, teacher %q, class %q; want Renamed, stf-a1, c-a", m.Title, m.TeacherID, m.ClassID)
+			}
+		})
+	}
+}

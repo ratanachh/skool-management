@@ -289,9 +289,28 @@ func TestUpdateLessonPlan_KeepsFieldsTheRequestLeavesOut(t *testing.T) {
 		t.Errorf("plan = %+v, want title and status kept, topic set", p)
 	}
 	t.Run("progress is kept too", func(t *testing.T) {
-		t.Skip("known bug: an update without completion_percentage resets the plan's progress to 0")
 		if p.CompletionPercentage != 60 {
 			t.Errorf("completion = %d, want 60 kept", p.CompletionPercentage)
 		}
 	})
+}
+
+// An update body that names another teacher or class changes neither: the owner and class are
+// fixed when the plan is created.
+func TestUpdateLessonPlan_IgnoresTeacherAndClassInTheBody(t *testing.T) {
+	t.Parallel()
+	for _, who := range []caller{teachA1, adminA} {
+		t.Run(who.role, func(t *testing.T) {
+			t.Parallel()
+			app, repo := newLessonPlanApp(t)
+			status, body := send(t, app, who, "PUT", "/lesson-plans/plan-a1", `{"title":"Renamed","teacher_id":"stf-a2","class_id":"c-b"}`)
+			if status != 200 {
+				t.Fatalf("status = %d: %s", status, body)
+			}
+			p := repo.plans["plan-a1"]
+			if p.Title != "Renamed" || p.TeacherID != "stf-a1" || p.ClassID != "c-a" {
+				t.Errorf("title %q, teacher %q, class %q; want Renamed, stf-a1, c-a", p.Title, p.TeacherID, p.ClassID)
+			}
+		})
+	}
 }

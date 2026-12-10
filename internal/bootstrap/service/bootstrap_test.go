@@ -32,6 +32,7 @@ type fakeRun struct {
 	output      map[string]string
 	users       []string
 	tenantDemo  *bool
+	schoolUsers domain.SeededUsers // the users EnsureDemoSchoolData was given
 }
 
 func (f *fakeRun) step(name string) error {
@@ -82,10 +83,15 @@ func (f *fakeRun) EnsureAccessTokenRoleAssertion(context.Context, string, string
 func (f *fakeRun) EnsureProjectRole(context.Context, string, string, string) error {
 	return f.step("role")
 }
-func (f *fakeRun) EnsureSeedUsers(context.Context, domain.UserEnsurer) error {
-	return f.step("seed users")
+func (f *fakeRun) EnsureSeedUsers(context.Context, domain.UserEnsurer) (domain.SeededUsers, error) {
+	seeded := domain.SeededUsers{}
+	seeded.Add("tenant-1", "Teacher@School.test", "user-teacher")
+	return seeded, f.step("seed users")
 }
-func (f *fakeRun) EnsureDemoSchoolData(context.Context, string, string) error {
+func (f *fakeRun) EnsureDemoSchoolData(_ context.Context, _ string, _ string, users domain.SeededUsers) error {
+	f.mu.Lock()
+	f.schoolUsers = users
+	f.mu.Unlock()
 	return f.step("demo school data")
 }
 func (f *fakeRun) EnsureTenantDatabase(_ context.Context, _ string, demoData bool) error {
@@ -211,6 +217,21 @@ func TestRun(t *testing.T) {
 				t.Errorf("steps = %v\nwant    %v", f.steps, tt.wantSteps)
 			}
 		})
+	}
+}
+
+// The demo school's records are seeded with the user IDs of the demo logins just ensured, so its
+// staff can be linked to them.
+func TestRun_PassesTheSeededUsersToTheDemoSchool(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig()
+	cfg.SeedDemoData = "true"
+	f := &fakeRun{}
+	if err := service.Run(context.Background(), cfg, f.deps()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.schoolUsers.ForTenant("tenant-1")["teacher@school.test"]; got != "user-teacher" {
+		t.Errorf("demo school data got %v, want teacher@school.test linked to user-teacher", f.schoolUsers)
 	}
 }
 

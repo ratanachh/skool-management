@@ -8,6 +8,7 @@ import (
 
 	academicInfra "github.com/ratanachh/skool-management/internal/academic/infrastructure"
 	academicService "github.com/ratanachh/skool-management/internal/academic/service"
+	bootstrapDomain "github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	memberInfra "github.com/ratanachh/skool-management/internal/member/infrastructure"
 	memberService "github.com/ratanachh/skool-management/internal/member/service"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
@@ -24,7 +25,7 @@ import (
 //
 // A database whose URL is empty is skipped. It applies migrations itself rather than waiting for the
 // service to: migrate serializes concurrent runs with a lock, and only the first one has anything to do.
-func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string) error {
+func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string, users bootstrapDomain.SeededUsers) error {
 	if academicDBURL != "" {
 		db, err := openMigrated(ctx, academicDBURL, academicMigrations.MigrationFiles)
 		if err != nil {
@@ -51,7 +52,7 @@ func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, mem
 			return fmt.Errorf("member repository: %w", err)
 		}
 		svc := memberService.NewMemberService(repo, repo, outbox.NewStore())
-		if err := svc.SyncInitialStaffAndStudents(ctx, DemoTenantID); err != nil {
+		if err := svc.SyncInitialStaffAndStudents(ctx, DemoTenantID, users.ForTenant(DemoTenantID)); err != nil {
 			return fmt.Errorf("failed to seed staff and students: %w", err)
 		}
 	}

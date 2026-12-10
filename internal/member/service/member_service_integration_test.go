@@ -31,8 +31,12 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// 1. Seed Initial Staff & Students
-	if err := svc.SyncInitialStaffAndStudents(ctx, schoolID); err != nil {
+	if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, map[string]string{"SARAH.Jenkins@greenwood.edu": "user-sarah"}); err != nil {
 		t.Fatalf("SyncInitialStaffAndStudents() failed: %v", err)
+	}
+	// The seeded teacher's login resolves to her staff row, as a teacher-scope check asks it.
+	if staffID, err := svc.StaffIDByUser(ctx, schoolID, "user-sarah"); err != nil || staffID != "staff-sarah" {
+		t.Errorf("StaffIDByUser(user-sarah) = %q, %v; want staff-sarah", staffID, err)
 	}
 
 	// 2. Query Seeded Staff

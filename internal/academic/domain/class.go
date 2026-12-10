@@ -47,7 +47,8 @@ func (c *GradeClass) Validate() error {
 	if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Code) == "" {
 		return ErrInvalidClassCode
 	}
-	return nil
+	return checkLengths(field{"code", c.Code, maxCodeLen}, field{"name", c.Name, maxNameLen},
+		field{"description", c.Description, maxTextLen})
 }
 
 // Validate validates section attributes
@@ -61,5 +62,5 @@ func (s *Section) Validate() error {
 	if s.Capacity <= 0 {
 		return ErrInvalidCapacity
 	}
-	return nil
+	return checkLengths(field{"name", s.Name, maxShortNameLen}, field{"room_number", s.RoomNumber, maxShortNameLen})
 }

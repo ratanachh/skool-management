@@ -13,13 +13,14 @@ import (
 // service databases.
 type Seeds struct{}
 
-// EnsureSeedUsers creates the demo users through users, each with its role. A user that fails is
-// logged and skipped.
-func (Seeds) EnsureSeedUsers(ctx context.Context, users domain.UserEnsurer) error {
+// EnsureSeedUsers creates the demo users through users, each with its role, and returns their user
+// IDs for linking the demo school's records. A user that fails is logged and skipped.
+func (Seeds) EnsureSeedUsers(ctx context.Context, users domain.UserEnsurer) (domain.SeededUsers, error) {
 	var records []SeedUserRecord
 	if err := json.Unmarshal(SeedUsersJSON, &records); err != nil {
-		return fmt.Errorf("failed to decode embedded seed users JSON: %w", err)
+		return nil, fmt.Errorf("failed to decode embedded seed users JSON: %w", err)
 	}
+	seeded := domain.SeededUsers{}
 
 	for _, u := range records {
 		attrs := map[string]any{
@@ -27,11 +28,15 @@ func (Seeds) EnsureSeedUsers(ctx context.Context, users domain.UserEnsurer) erro
 			"tenant_subdomain": u.Subdomain,
 			"role":             u.Role,
 		}
-		if _, err := users.EnsureUser(ctx, u.Username, u.Email, u.FirstName, u.LastName, u.Password, u.Role, attrs); err != nil {
+		userID, err := users.EnsureUser(ctx, u.Username, u.Email, u.FirstName, u.LastName, u.Password, u.Role, attrs)
+		if err != nil {
 			log.Printf("bootstrap-service: warning: failed to ensure seed user %s: %v", u.Username, err)
 			continue
 		}
+		if userID != "" {
+			seeded.Add(u.TenantID, u.Email, userID)
+		}
 		log.Printf("bootstrap-service: ensured seed user %s", u.Username)
 	}
-	return nil
+	return seeded, nil
 }
