@@ -309,6 +309,17 @@ func (m *mockTenantRepository) Update(ctx context.Context, tenant *domain.School
 	return m.Save(ctx, tenant)
 }
 
+func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, exists := m.tenants[id]
+	if !exists {
+		return domain.ErrTenantNotFound
+	}
+	t.Status = status
+	return nil
+}
+
 func (m *mockTenantRepository) Delete(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -421,7 +432,6 @@ func TestRegisterTenantRoute(t *testing.T) {
 		body     string
 		want     int
 		contains string
-		bug      string
 	}{
 		{name: "valid registration", body: `{"school_name":"Gamma","subdomain":" Gamma ","admin_email":"office@gamma.edu"}`, want: http.StatusCreated, contains: `"subdomain":"gamma"`},
 		{name: "malformed JSON", body: `{"school_name":`, want: http.StatusBadRequest, contains: "Invalid request payload"},
@@ -429,19 +439,13 @@ func TestRegisterTenantRoute(t *testing.T) {
 		{name: "missing admin email", body: `{"school_name":"Gamma","subdomain":"gamma"}`, want: http.StatusBadRequest, contains: "official admin email is required"},
 		{name: "subdomain with a dot", body: `{"school_name":"Gamma","subdomain":"gamma.evil","admin_email":"office@gamma.edu"}`, want: http.StatusBadRequest, contains: "subdomain must be"},
 		{name: "subdomain with a leading hyphen", body: `{"school_name":"Gamma","subdomain":"-gamma","admin_email":"office@gamma.edu"}`, want: http.StatusBadRequest, contains: "subdomain must be"},
-		{name: "subdomain already taken", body: `{"school_name":"Copy","subdomain":"SCHOOL-A","admin_email":"office@copy.edu"}`, want: http.StatusConflict, contains: "subdomain is already registered",
-			bug: "a taken subdomain answers 400, not the documented 409"},
-		{name: "invalid admin email", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"not-an-email"}`, want: http.StatusBadRequest,
-			bug: "registration accepts an invalid admin email, and the school then cannot save any setting"},
-		{name: "invalid primary color", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","primary_color":"red;}"}`, want: http.StatusBadRequest,
-			bug: "registration accepts a primary color that settings validation rejects"},
+		{name: "subdomain already taken", body: `{"school_name":"Copy","subdomain":"SCHOOL-A","admin_email":"office@copy.edu"}`, want: http.StatusConflict, contains: "subdomain is already registered"},
+		{name: "invalid admin email", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"not-an-email"}`, want: http.StatusBadRequest},
+		{name: "invalid primary color", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","primary_color":"red;}"}`, want: http.StatusBadRequest},
 		{name: "custom domain that is another school's subdomain", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","custom_domain":"school-b"}`, want: http.StatusBadRequest, contains: "custom domain must be"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.bug != "" {
-				t.Skip("known bug: " + tt.bug)
-			}
 			app, repo := setupTenantRoleApp(t)
 			before := len(repo.tenants)
 			status, raw := tenantCall(t, app, "POST", "/api/v1/tenants", "SUPER_ADMIN", "", tt.body)
@@ -473,21 +477,15 @@ func TestListTenantsRoute(t *testing.T) {
 		wantCount    int
 		wantPage     int
 		wantPageSize int
-		bug          string
 	}{
 		{name: "defaults", query: "", wantCount: 3, wantPage: 1, wantPageSize: 20},
 		{name: "status filter", query: "?status=SUSPENDED", wantCount: 2, wantPage: 1, wantPageSize: 20},
 		{name: "unknown status matches none", query: "?status=NOPE", wantCount: 0, wantPage: 1, wantPageSize: 20},
-		{name: "non-numeric paging falls back", query: "?page=abc&page_size=xyz", wantCount: 3, wantPage: 1, wantPageSize: 20,
-			bug: "meta reports page 0 and page_size 0 for non-numeric paging while the defaults were used"},
-		{name: "oversized page size is reported as used", query: "?page_size=1000", wantCount: 3, wantPage: 1, wantPageSize: 20,
-			bug: "meta echoes the requested page_size and page, not the clamped values the query used"},
+		{name: "non-numeric paging falls back", query: "?page=abc&page_size=xyz", wantCount: 3, wantPage: 1, wantPageSize: 20},
+		{name: "oversized page size is reported as used", query: "?page_size=1000", wantCount: 3, wantPage: 1, wantPageSize: 20},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.bug != "" {
-				t.Skip("known bug: " + tt.bug)
-			}
 			app, repo := setupTenantRoleApp(t)
 			repo.tenants[schoolA].Status = domain.StatusSuspended
 			repo.tenants[schoolB].Status = domain.StatusSuspended
@@ -516,23 +514,17 @@ func TestUpdateStatusRoute(t *testing.T) {
 		body       string
 		want       int
 		wantStatus domain.TenantStatus
-		bug        string
 	}{
 		{name: "suspended school is reactivated", target: schoolA, body: `{"status":"ACTIVE"}`, want: 200, wantStatus: domain.StatusActive},
 		{name: "suspended school is deactivated", target: schoolA, body: `{"status":"DEACTIVATED"}`, want: 200, wantStatus: domain.StatusDeactivated},
 		{name: "missing status", target: schoolA, body: `{}`, want: 400, wantStatus: domain.StatusSuspended},
 		{name: "malformed JSON", target: schoolA, body: `{"status":`, want: 400, wantStatus: domain.StatusSuspended},
 		{name: "unknown status value", target: schoolA, body: `{"status":"PAUSED"}`, want: 400, wantStatus: domain.StatusSuspended},
-		{name: "transition the lifecycle forbids", target: schoolA, body: `{"status":"TRIAL"}`, want: 409, wantStatus: domain.StatusSuspended,
-			bug: "a forbidden status transition answers 400, not the documented 409"},
-		{name: "unknown school", target: "no-such-school", body: `{"status":"ACTIVE"}`, want: 404,
-			bug: "an unknown school answers 400 tenant not found, not 404"},
+		{name: "transition the lifecycle forbids", target: schoolA, body: `{"status":"TRIAL"}`, want: 409, wantStatus: domain.StatusSuspended},
+		{name: "unknown school", target: "no-such-school", body: `{"status":"ACTIVE"}`, want: 404},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.bug != "" {
-				t.Skip("known bug: " + tt.bug)
-			}
 			app, repo := setupTenantRoleApp(t)
 			repo.tenants[schoolA].Status = domain.StatusSuspended
 			repo.tenants[schoolB].Status = domain.StatusSuspended
@@ -558,7 +550,6 @@ func TestGetPublicTenantRoute(t *testing.T) {
 		subdomain string
 		status    domain.TenantStatus
 		want      int
-		bug       string
 	}{
 		{name: "active school resolves", subdomain: "school-a", status: domain.StatusActive, want: 200},
 		{name: "subdomain is case insensitive", subdomain: "SCHOOL-A", status: domain.StatusActive, want: 200},
@@ -569,9 +560,6 @@ func TestGetPublicTenantRoute(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.bug != "" {
-				t.Skip("known bug: " + tt.bug)
-			}
 			app, repo := setupTenantRoleApp(t)
 			repo.tenants[schoolA].Status = tt.status
 			status, raw := tenantCall(t, app, "GET", "/api/v1/tenants/public/"+tt.subdomain, "", "", "")
@@ -707,6 +695,9 @@ func (r *failingTenantRepository) Update(context.Context, *domain.SchoolTenant) 
 	return r.err
 }
 func (r *failingTenantRepository) UpdateSettings(context.Context, *domain.SchoolTenant) error {
+	return r.err
+}
+func (r *failingTenantRepository) UpdateStatus(context.Context, string, domain.TenantStatus) error {
 	return r.err
 }
 func (r *failingTenantRepository) ExistsBySubdomain(context.Context, string) (bool, error) {

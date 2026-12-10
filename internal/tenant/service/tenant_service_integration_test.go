@@ -352,6 +352,22 @@ func (r *readHookRepository) FindByID(ctx context.Context, id string) (*domain.S
 	return tenant, err
 }
 
+// txStartHook runs beforeTx once, just before the first transaction begins: after anything the
+// service read outside a transaction, before anything it reads inside one.
+type txStartHook struct {
+	service.TxRunner
+	once     sync.Once
+	beforeTx func()
+}
+
+func (h *txStartHook) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error) error {
+	h.once.Do(h.beforeTx)
+	return h.TxRunner.RunInTx(ctx, fn)
+}
+
+// A status change must not write back what it read before a concurrent rename or onboarding step.
+// The competing writes land after any read the status change does outside its transaction and
+// before its transaction starts, which is where a stale read would undo them.
 func TestUpdateTenantStatus_KeepsAConcurrentSchoolChange(t *testing.T) {
 	repo, svc, _, cleanup := newPostgresTenantService(t)
 	defer cleanup()
@@ -361,7 +377,7 @@ func TestUpdateTenantStatus_KeepsAConcurrentSchoolChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	hooked := &readHookRepository{TenantRepository: repo, afterRead: func() {
+	concurrentChange := func() {
 		renamed := "Renamed while suspending"
 		if _, err := svc.UpdateSettings(ctx, school.ID, domain.TenantSettingsUpdate{Name: &renamed}); err != nil {
 			t.Errorf("UpdateSettings: %v", err)
@@ -369,9 +385,14 @@ func TestUpdateTenantStatus_KeepsAConcurrentSchoolChange(t *testing.T) {
 		if _, err := svc.CompleteOnboardingStep(ctx, school.ID, domain.StepAcademicCalendar); err != nil {
 			t.Errorf("CompleteOnboardingStep: %v", err)
 		}
-	}}
-	statusSvc := service.NewTenantService(hooked, repo, outbox.NewStore())
-	if _, err := statusSvc.UpdateTenantStatus(ctx, school.ID, domain.StatusSuspended); err != nil {
+	}
+	var changed sync.Once
+	change := func() { changed.Do(concurrentChange) }
+	hookedRepo := &readHookRepository{TenantRepository: repo, afterRead: change}
+	hookedTx := &txStartHook{TxRunner: repo, beforeTx: change}
+	statusSvc := service.NewTenantService(hookedRepo, hookedTx, outbox.NewStore())
+	updated, err := statusSvc.UpdateTenantStatus(ctx, school.ID, domain.StatusSuspended)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -383,15 +404,19 @@ func TestUpdateTenantStatus_KeepsAConcurrentSchoolChange(t *testing.T) {
 		t.Errorf("status = %s, want SUSPENDED", got.Status)
 	}
 	t.Run("name saved in between survives", func(t *testing.T) {
-		t.Skip("known bug: a status change rewrites the whole row from a stale read and undoes a concurrent rename")
 		if got.Name != "Renamed while suspending" {
 			t.Errorf("name = %q, the concurrent rename was lost", got.Name)
 		}
 	})
 	t.Run("onboarding step saved in between survives", func(t *testing.T) {
-		t.Skip("known bug: a status change rewrites the whole row from a stale read and lowers a concurrent onboarding step")
 		if got.OnboardingStep != domain.StepAcademicCalendar {
 			t.Errorf("onboarding step = %d, the concurrent step was lost", got.OnboardingStep)
+		}
+	})
+	t.Run("the answer shows the school as stored", func(t *testing.T) {
+		if updated.Name != got.Name || updated.OnboardingStep != got.OnboardingStep || updated.Status != got.Status {
+			t.Errorf("answer = %q step %d %s, stored = %q step %d %s",
+				updated.Name, updated.OnboardingStep, updated.Status, got.Name, got.OnboardingStep, got.Status)
 		}
 	})
 }
@@ -449,7 +474,6 @@ func TestRegisterTenant_SameSubdomainInParallel(t *testing.T) {
 		t.Fatalf("schools with the subdomain = %d (%v), want 1", rows, err)
 	}
 	t.Run("the losing registration is told the subdomain is taken", func(t *testing.T) {
-		t.Skip("known bug: the losing parallel registration gets a raw unique violation instead of ErrSubdomainAlreadyTaken")
 		if !errors.Is(loser, domain.ErrSubdomainAlreadyTaken) {
 			t.Errorf("err = %v, want ErrSubdomainAlreadyTaken", loser)
 		}

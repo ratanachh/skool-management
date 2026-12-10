@@ -99,6 +99,9 @@ func (r *PostgresTenantRepository) saveRow(ctx context.Context, tenant *domain.S
 		string(tenant.Status), tenant.PlanID, quotaBytes, int(tenant.OnboardingStep), tenant.TrialEndsAt, tenant.CreatedAt, tenant.UpdatedAt,
 	)
 	if err != nil {
+		if isConstraintViolation(err, subdomainUniqueKey) {
+			return fmt.Errorf("failed to insert tenant in postgres: %w", domain.ErrSubdomainAlreadyTaken)
+		}
 		if isConstraintViolation(err, customDomainUniqueIndex) {
 			return fmt.Errorf("failed to insert tenant in postgres: %w", domain.ErrCustomDomainTaken)
 		}
@@ -110,9 +113,11 @@ func (r *PostgresTenantRepository) saveRow(ctx context.Context, tenant *domain.S
 	return nil
 }
 
-// customDomainUniqueIndex keeps a custom domain to one school, and customDomainCheck keeps it a full
-// host name (migration 000013).
+// subdomainUniqueKey keeps a subdomain to one school (migration 000001), customDomainUniqueIndex
+// keeps a custom domain to one school, and customDomainCheck keeps it a full host name (migration
+// 000013). A registration that loses a race past checkNamesFree hits one of the unique ones.
 const (
+	subdomainUniqueKey      = "tenants_subdomain_key"
 	customDomainUniqueIndex = "idx_tenants_custom_domain_unique"
 	customDomainCheck       = "tenants_custom_domain_is_host_name"
 )
@@ -268,6 +273,22 @@ func (r *PostgresTenantRepository) applyConfigToAll(ctx context.Context, tenants
 // a copy read earlier can't undo a settings change saved in between.
 func (r *PostgresTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
 	return r.saveRow(ctx, tenant)
+}
+
+// UpdateStatus stores a school's new status and nothing else.
+func (r *PostgresTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {
+	query := `
+	UPDATE tenants SET status = $2, updated_at = NOW()
+	WHERE id = $1;
+	`
+	tag, err := r.db.Exec(ctx, query, id, string(status))
+	if err != nil {
+		return fmt.Errorf("failed to update tenant status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrTenantNotFound
+	}
+	return nil
 }
 
 // UpdateSettings stores what a school edits about itself: its profile and its configuration. It's two
