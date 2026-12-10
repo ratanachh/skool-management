@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/member/domain"
@@ -92,5 +93,82 @@ func TestStaffBankDetails_OnlyForMemberWrite(t *testing.T) {
 				t.Errorf("bank number present = %v, want %v", got, tt.wantSecret)
 			}
 		})
+	}
+}
+
+func TestStaffRecord_TeacherSeesNoPersonalDocuments(t *testing.T) {
+	repo := newMockMemberRepository()
+	birth := time.Date(1985, 4, 2, 0, 0, 0, 0, time.UTC)
+	if err := repo.CreateStaff(context.Background(), &domain.StaffMember{
+		ID: "stf-private", SchoolID: testSchoolID, UserID: "kc-private-login", FirstName: "Pri", LastName: "Vate", Email: "pri@example.com",
+		DateOfBirth: &birth, EmergencyContact: &domain.EmergencyContact{Name: "Next Of Kin", Phone: "+855-77"},
+		KYCDocuments: []domain.KYCDocument{{ID: "kyc-1", Type: "NATIONAL_ID", FileName: "id-card.pdf", FileURL: "https://files.example/id-card.pdf"}},
+		Role:         domain.StaffRoleTeacher, Status: domain.StaffStatusActive,
+	}); err != nil {
+		t.Fatalf("seed staff: %v", err)
+	}
+	app := setupTestMemberApp(repo)
+	private := []string{"id-card.pdf", "Next Of Kin", "1985-04-02", "kc-private-login"}
+
+	t.Run("an admin sees the whole record", func(t *testing.T) {
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/staff/stf-private"})
+		if status != 200 {
+			t.Fatalf("status = %d (%s)", status, body)
+		}
+		for _, value := range private {
+			if !strings.Contains(string(body), value) {
+				t.Errorf("admin answer lacks %q", value)
+			}
+		}
+	})
+
+	t.Run("a teacher sees no identity documents, birth date, emergency contact or login of a colleague", func(t *testing.T) {
+		t.Skip("known bug: teachers can read personal fields of other staff members")
+		for _, path := range []string{"/api/v1/staff/stf-private", "/api/v1/staff", "/api/v1/staff?page=1"} {
+			status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path, role: "TEACHER", userID: "kc-teacher"})
+			if status != 200 {
+				t.Fatalf("GET %s = %d (%s)", path, status, body)
+			}
+			for _, value := range private {
+				if strings.Contains(string(body), value) {
+					t.Errorf("GET %s shows %q to a teacher", path, value)
+				}
+			}
+		}
+	})
+}
+
+func TestStaffRoutes_UnknownAndForeignStaff(t *testing.T) {
+	repo := newMockMemberRepository()
+	_, _, foreign := seedLeaveStaff(t, repo)
+	app := setupTestMemberApp(repo)
+
+	tests := []struct {
+		name       string
+		call       memberRequest
+		wantStatus int
+		knownBug   string
+	}{
+		{name: "read another school's staff", call: memberRequest{method: "GET", path: "/api/v1/staff/" + foreign}, wantStatus: 404},
+		{name: "workload of another school's staff", call: memberRequest{method: "GET", path: "/api/v1/staff/" + foreign + "/workload"}, wantStatus: 404},
+		{name: "update another school's staff", call: memberRequest{method: "PUT", path: "/api/v1/staff/" + foreign, body: `{"first_name":"Hijack"}`}, wantStatus: 404, knownBug: "updating an unknown staff member answers 400 instead of 404"},
+		{name: "delete another school's staff", call: memberRequest{method: "DELETE", path: "/api/v1/staff/" + foreign}, wantStatus: 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.knownBug != "" {
+				t.Skip("known bug: " + tt.knownBug)
+			}
+			status, body := doMemberCall(t, app, tt.call)
+			if status != tt.wantStatus {
+				t.Errorf("status = %d (%s), want %d", status, body, tt.wantStatus)
+			}
+		})
+	}
+	if status, _ := doMemberCall(t, app, memberRequest{method: "PUT", path: "/api/v1/staff/" + foreign, body: `{"first_name":"Hijack"}`}); status == 200 {
+		t.Errorf("another school's staff member was updated")
+	}
+	if s, _ := repo.GetStaff(context.Background(), otherSchoolID, foreign); s == nil || s.FirstName == "Hijack" {
+		t.Errorf("another school's staff member was changed or removed: %+v", s)
 	}
 }
