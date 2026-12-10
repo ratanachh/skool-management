@@ -1,13 +1,20 @@
 package handler_test
 
 import (
+	"context"
+	"encoding/json"
 	"net/http/httptest"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/handler"
+	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 // The period-slot lookup needs assessment-service's own token. This app has no scope repository, so
@@ -83,6 +90,210 @@ func TestAcademicHandler_TeacherRoutesFailClosedWithoutResolver(t *testing.T) {
 		_ = resp.Body.Close()
 		if resp.StatusCode != tt.want {
 			t.Errorf("%s %s = %d, want %d", tt.role, tt.path, resp.StatusCode, tt.want)
+		}
+	}
+}
+
+// fakeGrantRepo answers the teacher-scope reads from fixed rows, keyed by school then staff ID.
+type fakeGrantRepo struct {
+	grants   map[string]map[string][]domain.TeacherGrant
+	sections map[string]map[string][]string
+	periods  map[string]map[string]*domain.PeriodSlots // school, period ID
+}
+
+func (f *fakeGrantRepo) ListTeacherGrants(_ context.Context, schoolID string, staffID string) ([]domain.TeacherGrant, error) {
+	return f.grants[schoolID][staffID], nil
+}
+
+func (f *fakeGrantRepo) ListSectionIDsByClass(_ context.Context, schoolID string, classIDs []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	for _, id := range classIDs {
+		if s, ok := f.sections[schoolID][id]; ok {
+			out[id] = s
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeGrantRepo) LookupPeriodSlots(_ context.Context, schoolID string, periodID string, _ string, _ string, _ time.Time) (*domain.PeriodSlots, error) {
+	if p, ok := f.periods[schoolID][periodID]; ok {
+		return p, nil
+	}
+	return &domain.PeriodSlots{Slots: []domain.PeriodSlot{}}, nil
+}
+
+// fixtureGrants gives each fixture teacher the class and subject of their own plan.
+func fixtureGrants() *fakeGrantRepo {
+	return &fakeGrantRepo{
+		grants: map[string]map[string][]domain.TeacherGrant{
+			fixSchoolA: {
+				"stf-a1": {{ClassID: "c-a", SubjectID: "math-a", Source: domain.GrantSourceMapping}},
+				"stf-a2": {{ClassID: "c-a", SubjectID: "sci-a", Source: domain.GrantSourceMapping}},
+			},
+			fixSchoolB: {"stf-b1": {{ClassID: "c-b", SubjectID: "math-b", Source: domain.GrantSourceMapping}}},
+		},
+		periods: map[string]map[string]*domain.PeriodSlots{
+			fixSchoolA: {"p-a": {PeriodExists: true, Slots: []domain.PeriodSlot{{TeacherID: "stf-a1"}}}},
+		},
+	}
+}
+
+// setupScopedInternalApp mounts the internal routes with the teacher-scope resolver.
+func setupScopedInternalApp(t *testing.T) *fiber.App {
+	t.Helper()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	staff := fixtureStaff()
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff))
+	app := fiber.New()
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("academic-service", "assessment-service")))
+	scope := service.NewTeacherScopeService(fixtureGrants(), repo, staff)
+	handler.NewAcademicHTTPHandler(svc, handler.WithTeacherScope(scope)).RegisterInternalRoutes(internal)
+	return app
+}
+
+func TestLookupTeacherScope_AnswersOnlyForTheTokensSchool(t *testing.T) {
+	t.Parallel()
+	app := setupScopedInternalApp(t)
+	tests := []struct {
+		name, school, user string
+		wantGrants         []string // class/subject of each grant
+	}{
+		{name: "a teacher gets their own grants", school: fixSchoolA, user: "u-a1", wantGrants: []string{"c-a/math-a"}},
+		{name: "another teacher of the school gets theirs", school: fixSchoolA, user: "u-a2", wantGrants: []string{"c-a/sci-a"}},
+		{name: "a teacher of another school gets nothing", school: fixSchoolA, user: "u-b1"},
+		{name: "a token for school B never shows school A's grants", school: fixSchoolB, user: "u-a1"},
+		{name: "an unknown user gets nothing", school: fixSchoolA, user: "u-nobody"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest("GET", "/api/v1/internal/teachers/by-user/"+tt.user+"/assignments", nil)
+			req.Header.Set(servicetoken.Header, signAs(t, "assessment-service", "academic-service", tt.school))
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			var out struct {
+				Data domain.TeacherScope `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != fiber.StatusOK {
+				t.Fatalf("status = %d", resp.StatusCode)
+			}
+			var got []string
+			for _, g := range out.Data.Grants {
+				got = append(got, g.ClassID+"/"+g.SubjectID)
+			}
+			if !slices.Equal(got, tt.wantGrants) {
+				t.Errorf("grants = %v, want %v", got, tt.wantGrants)
+			}
+		})
+	}
+}
+
+func TestLookupPeriodSlots_WithResolver(t *testing.T) {
+	t.Parallel()
+	app := setupScopedInternalApp(t)
+	tests := []struct {
+		name, school, query string
+		wantStatus          int
+		wantExists          bool
+	}{
+		{name: "a known period names its teacher", school: fixSchoolA, query: "period_id=p-a&class_id=c-a&date=2026-11-30", wantStatus: 200, wantExists: true},
+		{name: "another school's period looks unknown", school: fixSchoolB, query: "period_id=p-a&class_id=c-a&date=2026-11-30", wantStatus: 200},
+		{name: "a missing period is a bad request", school: fixSchoolA, query: "class_id=c-a&date=2026-11-30", wantStatus: 400},
+		{name: "a malformed date is a bad request", school: fixSchoolA, query: "period_id=p-a&class_id=c-a&date=30/11/2026", wantStatus: 400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest("GET", "/api/v1/internal/timetable/period-slots?"+tt.query, nil)
+			req.Header.Set(servicetoken.Header, signAs(t, "assessment-service", "academic-service", tt.school))
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+			if tt.wantStatus != 200 {
+				return
+			}
+			var out struct {
+				Data domain.PeriodSlots `json:"data"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+				t.Fatal(err)
+			}
+			if out.Data.PeriodExists != tt.wantExists {
+				t.Errorf("period_exists = %v, want %v", out.Data.PeriodExists, tt.wantExists)
+			}
+		})
+	}
+}
+
+// A teacher reads only their own schedule and dashboard; an admin reads any in their school.
+func TestTeacherRecords_OnlyTheTeacherOrAnAdmin(t *testing.T) {
+	t.Parallel()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	app := setupScopedAcademicApp(repo, fixtureGrants())
+	tests := []struct {
+		name string
+		who  caller
+		path string
+		want int
+	}{
+		{"a teacher reads their own timetable", teachA1, "/timetable/teachers/stf-a1", 200},
+		{"a teacher reads their own dashboard", teachA1, "/teachers/stf-a1/dashboard", 200},
+		{"a teacher reads their timetable through me", teachA1, "/timetable/teachers/me", 200},
+		{"a teacher can't read a colleague's timetable", teachA2, "/timetable/teachers/stf-a1", 403},
+		{"a teacher can't read a colleague's dashboard", teachA2, "/teachers/stf-a1/dashboard", 403},
+		{"a teacher of another school can't read the timetable", teachB1, "/timetable/teachers/stf-a1", 403},
+		{"a teacher of another school can't read the dashboard", teachB1, "/teachers/stf-a1/dashboard", 403},
+		{"an admin reads any teacher's timetable", adminA, "/timetable/teachers/stf-a2", 200},
+		{"a student can't read a teacher's timetable", studentA, "/timetable/teachers/stf-a1", 403},
+		{"an admin has no me scope", adminA, "/teachers/me/scope", 403},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if status, body := send(t, app, tt.who, "GET", tt.path, ""); status != tt.want {
+				t.Errorf("status = %d, want %d: %s", status, tt.want, body)
+			}
+		})
+	}
+}
+
+func TestMyTeacherScope_ListsOnlyOwnClasses(t *testing.T) {
+	t.Parallel()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	app := setupScopedAcademicApp(repo, fixtureGrants())
+	for who, want := range map[caller][]string{teachA1: {"math-a"}, teachA2: {"sci-a"}, teachB1: {"math-b"}} {
+		status, body := send(t, app, who, "GET", "/teachers/me/scope", "")
+		if status != 200 {
+			t.Fatalf("%s: status = %d: %s", who.user, status, body)
+		}
+		var out struct {
+			Data domain.TeacherScopeView `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, c := range out.Data.Classes {
+			for _, s := range c.Subjects {
+				got = append(got, s.SubjectID)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: subjects = %v, want %v", who.user, got, want)
 		}
 	}
 }

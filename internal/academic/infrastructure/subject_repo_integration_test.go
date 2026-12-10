@@ -2,6 +2,9 @@ package infrastructure_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +73,74 @@ func TestPostgresListSubjectsByIDs_TenantScoped(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// School B reads, lists, changes and unmaps none of school A's subjects and curriculum mappings.
+func TestSubjectRepo_ScopedToSchool(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+
+	if _, err := s.repo.GetSubject(ctx, "b", "a-subject"); !errors.Is(err, domain.ErrSubjectNotFound) {
+		t.Errorf("get another school's subject: %v, want not found", err)
+	}
+	subjects, err := s.repo.ListSubjects(ctx, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, sub := range subjects {
+		ids = append(ids, sub.ID)
+	}
+	assertOnlySchool(t, "subjects", "b", ids)
+	subject, err := s.repo.GetSubject(ctx, "a", "a-subject")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject.SchoolID, subject.Name = "b", "Taken over"
+	if err := s.repo.UpdateSubject(ctx, subject); !errors.Is(err, domain.ErrSubjectNotFound) {
+		t.Errorf("update another school's subject: %v, want not found", err)
+	}
+
+	mappings, err := s.repo.ListClassSubjectMappings(ctx, "b", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids = ids[:0]
+	for _, m := range mappings {
+		ids = append(ids, m.ID)
+	}
+	assertOnlySchool(t, "mappings", "b", ids)
+	if mappings, _ := s.repo.ListClassSubjectMappings(ctx, "b", "a-class", ""); len(mappings) != 0 {
+		t.Errorf("school B lists %d mappings of school A's class", len(mappings))
+	}
+	if err := s.repo.DeleteMapping(ctx, "b", "a-mapping"); !errors.Is(err, domain.ErrMappingNotFound) {
+		t.Errorf("delete another school's mapping: %v, want not found", err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM subjects s JOIN class_subject_mappings m ON m.subject_id = s.id
+		WHERE s.id = 'a-subject' AND s.name = '-subject' AND m.id = 'a-mapping'`); n != 1 {
+		t.Error("school A's subject or mapping was changed or deleted")
+	}
+}
+
+// A subject code is unique in its school only: a repeat is a 409 without database text, and another
+// school may use the same code.
+func TestCreateSubject_DuplicateCodeIsAConflict(t *testing.T) {
+	s := newParentStack(t)
+	body := map[string]any{"code": "MATH", "name": "Mathematics", "pass_marks": 40, "max_marks": 100}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects", body); status >= 300 {
+		t.Fatalf("first = %d %s", status, answer)
+	}
+	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects", body)
+	if status != http.StatusConflict {
+		t.Errorf("repeat = %d %s, want 409", status, answer)
+	}
+	for _, leak := range []string{"SQLSTATE", "uq_subjects", "duplicate key", "violates"} {
+		if strings.Contains(answer, leak) {
+			t.Errorf("answer leaks %q: %s", leak, answer)
+		}
+	}
+	if status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/subjects", body); status >= 300 {
+		t.Errorf("same code in another school = %d %s, want it accepted", status, answer)
 	}
 }

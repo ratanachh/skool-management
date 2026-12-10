@@ -199,3 +199,105 @@ func TestInternalSubjectLookup_NotOnUserRoutes(t *testing.T) {
 		t.Errorf("status = %d, want 404", resp.StatusCode)
 	}
 }
+
+const subjectBody = `{"code":"HIST","name":"History","type":"CORE","credit_hours":1,"weekly_periods":3,"pass_marks":40,"max_marks":100}`
+
+func newSubjectApp(t *testing.T) (*fiber.App, *mockAcademicRepository) {
+	t.Helper()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	return setupScopedAcademicApp(repo, fixtureGrants()), repo
+}
+
+func TestSubjectRoutes_AdminLifecycle(t *testing.T) {
+	t.Parallel()
+	app, _ := newSubjectApp(t)
+
+	status, body := send(t, app, adminA, "POST", "/subjects", subjectBody)
+	if status != 200 && status != 201 {
+		t.Fatalf("create = %d: %s", status, body)
+	}
+	var created struct {
+		Data domain.Subject `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := send(t, app, studentA, "GET", "/subjects/"+created.Data.ID, ""); status != 200 || !strings.Contains(body, "History") {
+		t.Errorf("get = %d: %s", status, body)
+	}
+	if status, body := send(t, app, teachA1, "GET", "/subjects", ""); status != 200 || strings.Count(body, `"code"`) != 3 {
+		t.Errorf("list = %d: %s, want school A's three subjects", status, body)
+	}
+	if _, body := send(t, app, teachB1, "GET", "/subjects", ""); strings.Contains(body, created.Data.ID) || strings.Contains(body, "math-a") {
+		t.Errorf("school B lists school A's subjects: %s", body)
+	}
+
+	status, body = send(t, app, adminA, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a","teacher_id":"stf-a1"}`)
+	if status != 200 && status != 201 {
+		t.Fatalf("map = %d: %s", status, body)
+	}
+	var mapping struct {
+		Data domain.ClassSubjectMapping `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &mapping); err != nil {
+		t.Fatal(err)
+	}
+	if status, body := send(t, app, parentA, "GET", "/curriculum/mappings?class_id=c-a", ""); status != 200 || !strings.Contains(body, mapping.Data.ID) {
+		t.Errorf("list mappings = %d: %s", status, body)
+	}
+	if _, body := send(t, app, teachB1, "GET", "/curriculum/mappings", ""); strings.Contains(body, mapping.Data.ID) {
+		t.Errorf("school B lists school A's mappings: %s", body)
+	}
+	if status, body := send(t, app, caller{fixSchoolB, "u-admin-b", "SCHOOL_ADMIN"}, "DELETE", "/curriculum/mappings/"+mapping.Data.ID, ""); status != 404 {
+		t.Errorf("school B deletes school A's mapping = %d, want 404: %s", status, body)
+	}
+	if status, body := send(t, app, adminA, "DELETE", "/curriculum/mappings/"+mapping.Data.ID, ""); status != 200 {
+		t.Errorf("delete mapping = %d: %s", status, body)
+	}
+}
+
+func TestSubjectRoutes_RefusedRequests(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		who      caller
+		method   string
+		path     string
+		body     string
+		want     int
+		wantText string
+	}{
+		{"a teacher can't create a subject", teachA1, "POST", "/subjects", subjectBody, 403, ""},
+		{"a teacher can't map a subject", teachA1, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a"}`, 403, ""},
+		{"a teacher can't delete a mapping", teachA1, "DELETE", "/curriculum/mappings/m1", "", 403, ""},
+		{"a malformed subject is a bad request", adminA, "POST", "/subjects", `{"code":`, 400, "Invalid request payload"},
+		{"a malformed mapping is a bad request", adminA, "POST", "/curriculum/mappings", `[]`, 400, "Invalid request payload"},
+		{"a subject without a code is refused", adminA, "POST", "/subjects", strings.Replace(subjectBody, "HIST", "", 1), 400, "code and name are required"},
+		{"max marks below pass marks are refused", adminA, "POST", "/subjects", strings.Replace(subjectBody, `"max_marks":100`, `"max_marks":30`, 1), 400, "invalid marks"},
+		{"a mapping to an unknown teacher is refused", adminA, "POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"math-a","teacher_id":"stf-b1"}`, 400, "staff member not found"},
+		{"a missing subject is not found", adminA, "GET", "/subjects/none", "", 404, "subject not found"},
+		{"another school's subject is not found", teachB1, "GET", "/subjects/math-a", "", 404, "subject not found"},
+		{"deleting a missing mapping is not found", adminA, "DELETE", "/curriculum/mappings/none", "", 404, "not found"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app, _ := newSubjectApp(t)
+			status, body := send(t, app, tt.who, tt.method, tt.path, tt.body)
+			if status != tt.want || !strings.Contains(body, tt.wantText) {
+				t.Errorf("answer = %d %s, want %d with %q", status, body, tt.want, tt.wantText)
+			}
+			assertNoInternalDetail(t, body)
+		})
+	}
+}
+
+func TestCreateSubject_DefaultsMissingCreditsAndPeriods(t *testing.T) {
+	t.Parallel()
+	app, _ := newSubjectApp(t)
+	status, body := send(t, app, adminA, "POST", "/subjects", `{"code":"ART","name":"Art","pass_marks":0,"max_marks":100}`)
+	if status >= 300 || !strings.Contains(body, `"credit_hours":1`) || !strings.Contains(body, `"weekly_periods":4`) {
+		t.Errorf("answer = %d %s, want 1 credit hour and 4 weekly periods", status, body)
+	}
+}
