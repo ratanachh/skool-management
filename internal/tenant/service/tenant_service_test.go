@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -122,6 +123,18 @@ func (m *mockTenantRepository) Delete(ctx context.Context, id string) error {
 	defer m.mu.Unlock()
 	delete(m.tenants, id)
 	return nil
+}
+
+func (m *mockTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	customDomain = strings.ToLower(strings.TrimSpace(customDomain))
+	for _, t := range m.tenants {
+		if t.CustomDomain != "" && strings.ToLower(t.CustomDomain) == customDomain {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
@@ -556,5 +569,105 @@ func TestUpdateSettings_UnknownTenantAndInvalidChange(t *testing.T) {
 	}
 	if len(outbox.appended) != 0 {
 		t.Errorf("%d events published for rejected changes", len(outbox.appended))
+	}
+}
+
+func TestRegisterTenant_EveryNameBelongsToOneSchool(t *testing.T) {
+	tests := []struct {
+		name         string
+		subdomain    string
+		customDomain string
+		wantErr      error
+		wantStored   string
+	}{
+		{name: "custom domain stored trimmed and lower case", subdomain: "gamma", customDomain: "  Portal.Gamma.EDU. ", wantStored: "portal.gamma.edu"},
+		{name: "no custom domain", subdomain: "gamma"},
+		{name: "custom domain another school uses, in another case", subdomain: "gamma", customDomain: "PORTAL.greenwood.edu", wantErr: domain.ErrCustomDomainTaken},
+		{name: "custom domain another school uses, with a trailing dot", subdomain: "gamma", customDomain: "portal.greenwood.edu.", wantErr: domain.ErrCustomDomainTaken},
+		{name: "custom domain that is another school's subdomain", subdomain: "gamma", customDomain: "greenwood", wantErr: domain.ErrInvalidCustomDomain},
+		{name: "custom domain that is not a host name", subdomain: "gamma", customDomain: "portal gamma.edu", wantErr: domain.ErrInvalidCustomDomain},
+		{name: "subdomain another school uses", subdomain: "Greenwood", wantErr: domain.ErrSubdomainAlreadyTaken},
+		{name: "subdomain that is a school's stored custom domain", subdomain: "legacy", wantErr: domain.ErrSubdomainAlreadyTaken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockTenantRepository()
+			repo.tenants["tenant-greenwood-uuid-001"].CustomDomain = "portal.greenwood.edu"
+			// A one-label custom domain from before custom domains were checked.
+			repo.tenants["tenant-legacy"] = &domain.SchoolTenant{ID: "tenant-legacy", Subdomain: "old-school", CustomDomain: "legacy", Status: domain.StatusActive}
+			before := len(repo.tenants)
+
+			got, err := newTenantServiceForTest(repo).RegisterTenant(context.Background(), service.RegisterTenantDTO{
+				SchoolName: "Gamma", Subdomain: tt.subdomain, AdminEmail: "office@gamma.edu", CustomDomain: tt.customDomain,
+			})
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("RegisterTenant = %v, %v, want %v", got, err, tt.wantErr)
+				}
+				if len(repo.tenants) != before {
+					t.Error("a refused registration stored a school")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("RegisterTenant failed: %v", err)
+			}
+			if stored := repo.tenants[got.ID].CustomDomain; stored != tt.wantStored {
+				t.Errorf("stored custom domain = %q, want %q", stored, tt.wantStored)
+			}
+		})
+	}
+}
+
+func TestSchoolOutOfService_NotFoundByNameAndCannotChangeItself(t *testing.T) {
+	const greenwood = "tenant-greenwood-uuid-001"
+	for _, status := range []domain.TenantStatus{domain.StatusSuspended, domain.StatusDeactivated} {
+		t.Run(string(status), func(t *testing.T) {
+			ctx := context.Background()
+			repo := newMockTenantRepository()
+			repo.tenants[greenwood].Email = "office@greenwood.edu"
+			repo.tenants[greenwood].OnboardingStep = domain.StepBrandingAndInfo
+			repo.tenants[greenwood].Regional = domain.TenantRegional{Country: "KH", Currency: "USD", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"}
+			outbox := &mockOutboxAppender{}
+			svc := service.NewTenantService(repo, &mockTxRunner{repo: repo}, outbox)
+
+			if _, err := svc.UpdateTenantStatus(ctx, greenwood, status); err != nil {
+				t.Fatalf("UpdateTenantStatus(%s) failed: %v", status, err)
+			}
+			if _, err := svc.GetTenantBySubdomain(ctx, "greenwood"); !errors.Is(err, domain.ErrTenantNotFound) {
+				t.Errorf("lookup by name = %v, want ErrTenantNotFound", err)
+			}
+			name := "Renamed"
+			if _, err := svc.UpdateSettings(ctx, greenwood, domain.TenantSettingsUpdate{Name: &name}); !errors.Is(err, domain.ErrSchoolSuspended) {
+				t.Errorf("UpdateSettings = %v, want ErrSchoolSuspended", err)
+			}
+			if _, err := svc.CompleteOnboardingStep(ctx, greenwood, domain.StepAcademicCalendar); !errors.Is(err, domain.ErrSchoolSuspended) {
+				t.Errorf("CompleteOnboardingStep = %v, want ErrSchoolSuspended", err)
+			}
+			if got := repo.tenants[greenwood]; got.Name == name || got.OnboardingStep != domain.StepBrandingAndInfo {
+				t.Errorf("a school out of service changed itself: %+v", got)
+			}
+			if got, err := svc.GetTenantByID(ctx, greenwood); err != nil || got.Status != status {
+				t.Errorf("the platform can't read the school by ID: %v, %v", got, err)
+			}
+
+			// The status change names the school, so caches keyed by name can drop it.
+			last := outbox.appended[len(outbox.appended)-1]
+			var payload domain.TenantStatusChangedPayload
+			if err := json.Unmarshal(last.Payload, &payload); err != nil || last.Type != domain.EventTenantStatusChanged ||
+				payload.TenantID != greenwood || payload.Subdomain != "greenwood" || payload.NewStatus != string(status) {
+				t.Errorf("status event = %s %s (%v), want it to name greenwood", last.Type, last.Payload, err)
+			}
+
+			if _, err := svc.UpdateTenantStatus(ctx, greenwood, domain.StatusActive); err != nil {
+				t.Fatalf("reactivate: %v", err)
+			}
+			if got, err := svc.GetTenantBySubdomain(ctx, "greenwood"); err != nil || got.ID != greenwood {
+				t.Errorf("after reactivation lookup = %v, %v, want greenwood", got, err)
+			}
+			if _, err := svc.UpdateSettings(ctx, greenwood, domain.TenantSettingsUpdate{Name: &name}); err != nil {
+				t.Errorf("after reactivation UpdateSettings = %v", err)
+			}
+		})
 	}
 }

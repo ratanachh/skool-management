@@ -313,17 +313,33 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 			t.Errorf("school B stopped resolving after A was suspended: %d (%s)", status, raw)
 		}
 		t.Run("it no longer resolves", func(t *testing.T) {
-			t.Skip("known bug: suspended schools still resolve")
 			if status, raw := tenantCall(t, app, http.MethodGet, "/api/v1/tenants/public/alpha", "", "", ""); status != http.StatusNotFound {
 				t.Errorf("status = %d, want 404 (%s)", status, raw)
 			}
 		})
 		t.Run("its admin can no longer change settings", func(t *testing.T) {
-			t.Skip("known bug: suspension is not enforced")
-			if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Still here"}`); status == http.StatusOK {
-				t.Errorf("status = %d, want a refusal (%s)", status, raw)
+			if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Still here"}`); status != http.StatusForbidden {
+				t.Errorf("status = %d, want 403 (%s)", status, raw)
 			}
 		})
+		t.Run("the platform still sees it", func(t *testing.T) {
+			if status, raw := tenantCall(t, app, http.MethodGet, "/api/v1/tenants/"+schoolA, "SUPER_ADMIN", "", ""); status != http.StatusOK || !strings.Contains(string(raw), `"status":"SUSPENDED"`) {
+				t.Errorf("status = %d, want 200 showing SUSPENDED (%s)", status, raw)
+			}
+		})
+	})
+
+	t.Run("reactivating a school", func(t *testing.T) {
+		if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/"+schoolA+"/status", "SUPER_ADMIN", "", `{"status":"ACTIVE"}`); status != http.StatusOK {
+			t.Fatalf("reactivate: %d (%s)", status, raw)
+		}
+		if status, raw := tenantCall(t, app, http.MethodGet, "/api/v1/tenants/public/alpha", "", "", ""); status != http.StatusOK {
+			t.Errorf("lookup after reactivation: %d (%s)", status, raw)
+		}
+		if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Back again"}`); status != http.StatusOK {
+			t.Errorf("settings after reactivation: %d (%s)", status, raw)
+		}
+		unchangedB(t)
 	})
 
 	t.Run("parallel registrations of one subdomain create one school", func(t *testing.T) {

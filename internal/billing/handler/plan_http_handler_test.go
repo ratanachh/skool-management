@@ -800,6 +800,9 @@ func (m *mockTenantRepository) FindByIDForUpdate(ctx context.Context, id string)
 func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenantDomain.SchoolTenant) error {
 	return nil
 }
+func (m *mockTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
+	return false, nil
+}
 func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
 	return false, nil
 }

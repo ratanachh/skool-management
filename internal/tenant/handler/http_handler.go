@@ -57,6 +57,7 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 // already require one (middleware.RequireServiceToken), which also supplies the tenant.
 func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/tenant/policies", h.GetTenantPolicies)
+	router.Get("/tenant/status", h.GetTenantStatus)
 }
 
 // GetMyTenant godoc
@@ -120,6 +121,8 @@ func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
 		return response.Success(c, tenant)
 	case errors.Is(err, domain.ErrTenantNotFound):
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.FromError(c, fiber.StatusForbidden, err)
 	case isSettingsValidationError(err):
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
@@ -162,6 +165,46 @@ func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
 	}
 	return response.Success(c, tenant.Policies)
+}
+
+// TenantStatus is what the internal status read answers: whether the school may be used.
+type TenantStatus struct {
+	ID        string              `json:"id"`
+	Status    domain.TenantStatus `json:"status"`
+	InService bool                `json:"in_service"`
+}
+
+// GetTenantStatus godoc
+// GetTenantStatus returns the lifecycle status of the tenant named by the service token, whatever it
+// is. Never routed by the gateway.
+// @Summary      [Internal] Get a school's status
+// @Description  Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=TenantStatus}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/tenant/status [get]
+func (h *TenantHandler) GetTenantStatus(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, TenantStatus{ID: tenant.ID, Status: tenant.Status, InService: tenant.Status.InService()})
 }
 
 // RegisterTenant godoc
@@ -332,6 +375,9 @@ func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 	}
 
 	updated, err := h.svc.CompleteOnboardingStep(ctx, id, domain.OnboardingStep(dto.Step))
+	if errors.Is(err, domain.ErrSchoolSuspended) {
+		return response.FromError(c, fiber.StatusForbidden, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

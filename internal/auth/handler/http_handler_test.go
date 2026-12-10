@@ -1325,17 +1325,26 @@ func TestLoginHintHandler(t *testing.T) {
 	}
 }
 
+// suspendedSchools answers every school as suspended.
+type suspendedSchools struct{}
+
+func (suspendedSchools) GetStatus(_ context.Context, tenantID string) (*tenantclient.Status, error) {
+	return &tenantclient.Status{ID: tenantID, Status: "SUSPENDED"}, nil
+}
+
 func TestLoginHandler_StatusCodes(t *testing.T) {
 	outage := errors.New("zitadel POST /v2/sessions failed (status 500)")
 	tests := []struct {
 		name       string
 		idpErr     error
 		locked     bool
+		suspended  bool
 		body       string
 		wantStatus int
 		wantError  string
 	}{
 		{name: "success", body: `{"username":"sarah.teacher","password":"TeacherSecret123!"}`, wantStatus: fiber.StatusOK},
+		{name: "suspended school", suspended: true, body: `{"username":"sarah.teacher","password":"TeacherSecret123!"}`, wantStatus: fiber.StatusForbidden, wantError: domain.ErrSchoolSuspended.Error()},
 		{name: "missing password", body: `{"username":"sarah.teacher"}`, wantStatus: fiber.StatusBadRequest, wantError: "Username and password are required"},
 		{name: "wrong password", body: `{"username":"sarah.teacher","password":"WrongPassword1!"}`, wantStatus: fiber.StatusUnauthorized, wantError: domain.ErrInvalidCredentials.Error()},
 		{name: "unknown user gets the same answer as a wrong password", body: `{"username":"ghost","password":"WrongPassword1!"}`, wantStatus: fiber.StatusUnauthorized, wantError: domain.ErrInvalidCredentials.Error()},
@@ -1359,8 +1368,12 @@ func TestLoginHandler_StatusCodes(t *testing.T) {
 			if tt.idpErr != nil {
 				idp = &failingIdP{newMockIdentityClient(), tt.idpErr}
 			}
+			svc := newAuthServiceForTest(&config.Config{}, idp, repo, newMockAuditLogRepository())
+			if tt.suspended {
+				svc.UseSchoolStatus(suspendedSchools{})
+			}
 			app := fiber.New()
-			handler.NewAuthHandler(newAuthServiceForTest(&config.Config{}, idp, repo, newMockAuditLogRepository())).RegisterRoutes(app.Group("/api/v1"))
+			handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
 
 			status, body := doJSON(t, app, "/api/v1/auth/login", tt.body, nil)
 			if status != tt.wantStatus {

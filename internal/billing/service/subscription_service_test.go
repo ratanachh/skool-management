@@ -525,6 +525,9 @@ func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenan
 	return nil
 }
 
+func (m *mockTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
+	return false, nil
+}
 func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
 	return false, nil
 }

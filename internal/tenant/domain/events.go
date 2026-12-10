@@ -26,6 +26,7 @@ type TenantOnboardingStepPayload struct {
 // TenantStatusChangedPayload backs EventTenantStatusChanged.
 type TenantStatusChangedPayload struct {
 	TenantID  string `json:"tenant_id"`
+	Subdomain string `json:"subdomain"`
 	NewStatus string `json:"new_status"`
 }
 

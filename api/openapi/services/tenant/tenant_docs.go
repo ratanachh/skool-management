@@ -1168,6 +1168,77 @@ const docTemplatetenant = `{
                 }
             }
         },
+        "/internal/tenant/status": {
+            "get": {
+                "description": "Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a school's status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.TenantStatus"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/plans": {
             "get": {
                 "security": [
@@ -3944,6 +4015,20 @@ const docTemplatetenant = `{
                 "currency": {
                     "type": "string",
                     "example": "KHR"
+                }
+            }
+        },
+        "handler.TenantStatus": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "in_service": {
+                    "type": "boolean"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.TenantStatus"
                 }
             }
         },

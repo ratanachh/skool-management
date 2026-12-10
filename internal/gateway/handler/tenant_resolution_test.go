@@ -1,7 +1,9 @@
 package handler_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -17,6 +19,8 @@ import (
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // Whatever schools share the gateway's connections, a request is for the school it names.
@@ -147,6 +151,75 @@ func TestExtractSubdomain(t *testing.T) {
 			t.Parallel()
 			if got := handler.ExtractSubdomain(tt.hostname); got != tt.want {
 				t.Errorf("ExtractSubdomain(%q) = %q, want %q", tt.hostname, got, tt.want)
+			}
+		})
+	}
+}
+
+// schoolStatuses answers TenantInService from a map; an unknown school is an error.
+type schoolStatuses struct {
+	inService map[string]bool
+	asked     []string
+}
+
+func (s *schoolStatuses) TenantInService(_ context.Context, tenantID string) (bool, error) {
+	s.asked = append(s.asked, tenantID)
+	inService, ok := s.inService[tenantID]
+	if !ok {
+		return false, errors.New("tenant-service down")
+	}
+	return inService, nil
+}
+
+func TestTenantStatusMiddleware(t *testing.T) {
+	tests := []struct {
+		name      string
+		path      string
+		tenantID  string
+		role      rbac.Role
+		want      int
+		wantAsked bool
+	}{
+		{name: "a school in service passes", path: "/api/v1/students", tenantID: "open", role: rbac.RoleTeacher, want: http.StatusOK, wantAsked: true},
+		{name: "a suspended school's admin is refused", path: "/api/v1/tenants/me", tenantID: "closed", role: rbac.RoleSchoolAdmin, want: http.StatusForbidden, wantAsked: true},
+		{name: "a suspended school's teacher is refused", path: "/api/v1/students", tenantID: "closed", role: rbac.RoleTeacher, want: http.StatusForbidden, wantAsked: true},
+		{name: "a status that can't be read refuses", path: "/api/v1/students", tenantID: "unknown", role: rbac.RoleTeacher, want: http.StatusInternalServerError, wantAsked: true},
+		{name: "the super admin still reaches a suspended school", path: "/api/v1/tenants/closed/status", tenantID: "closed", role: rbac.RoleSuperAdmin, want: http.StatusOK},
+		{name: "the platform's own tenant is not a school", path: "/api/v1/tenants", tenantID: rbac.PlatformTenantID, role: rbac.RoleTeacher, want: http.StatusOK},
+		{name: "no tenant, nothing to check", path: "/api/v1/students", role: rbac.RoleTeacher, want: http.StatusOK},
+		{name: "public routes are left to sign-in", path: "/api/v1/auth/login", tenantID: "closed", want: http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			statuses := &schoolStatuses{inService: map[string]bool{"open": true, "closed": false}}
+			app := fiber.New()
+			app.Use(func(c *fiber.Ctx) error {
+				if tt.tenantID != "" {
+					c.Locals(middleware.LocalTenantID, tt.tenantID)
+				}
+				c.Locals(middleware.LocalUserRole, string(tt.role))
+				return c.Next()
+			})
+			app.Use(handler.NewTenantStatusMiddleware(statuses))
+			app.All("/*", func(c *fiber.Ctx) error { return c.SendString("ok") })
+
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want {
+				t.Fatalf("status = %d (%s), want %d", resp.StatusCode, body, tt.want)
+			}
+			if tt.want == http.StatusForbidden && !strings.Contains(string(body), "suspended") {
+				t.Errorf("body = %s, want it to say the school is suspended", body)
+			}
+			if tt.want == http.StatusInternalServerError && strings.Contains(string(body), "tenant-service") {
+				t.Errorf("body leaks the cause: %s", body)
+			}
+			if asked := len(statuses.asked) > 0; asked != tt.wantAsked {
+				t.Errorf("asked for the status: %v, want %v", statuses.asked, tt.wantAsked)
 			}
 		})
 	}

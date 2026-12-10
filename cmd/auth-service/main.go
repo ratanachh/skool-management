@@ -64,8 +64,10 @@ func main() {
 	serviceSigner := rt.ServiceTokenSigner()
 	platformSettings := platformclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner)
 	registrationMailer := mailer.NewTenantDynamic(platformSettings.TenantMailerSource())
+	tenants := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner)
+	authSvc.UseSchoolStatus(tenants)
 	authSvc.UseAccessPolicies(
-		tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner),
+		tenants,
 		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),
 		registrationMailer,
 	)

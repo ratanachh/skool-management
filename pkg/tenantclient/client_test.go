@@ -59,6 +59,51 @@ func TestGetPolicies(t *testing.T) {
 	}
 }
 
+func TestGetStatus(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		body    string
+		want    tenantclient.Status
+		wantErr bool
+	}{
+		{name: "reads a school in service", status: 200, body: `{"success":true,"data":{"id":"t-1","status":"ACTIVE","in_service":true}}`, want: tenantclient.Status{ID: "t-1", Status: "ACTIVE", InService: true}},
+		{name: "reads a suspended school", status: 200, body: `{"success":true,"data":{"id":"t-1","status":"SUSPENDED","in_service":false}}`, want: tenantclient.Status{ID: "t-1", Status: "SUSPENDED"}},
+		{name: "an answer about another school is an error", status: 200, body: `{"success":true,"data":{"id":"t-2","status":"ACTIVE","in_service":true}}`, wantErr: true},
+		{name: "an unknown school is an error", status: 404, body: `{}`, wantErr: true},
+		{name: "a server error is an error", status: 500, body: `{}`, wantErr: true},
+		{name: "a malformed answer is an error", status: 200, body: `not json`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			verifier := servicetokentest.ServiceVerifier("tenant-service", "api-gateway")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/internal/tenant/status" {
+					t.Errorf("path = %s", r.URL.Path)
+				}
+				claims, err := verifier.Verify(r.Header.Get(servicetoken.Header))
+				if err != nil || claims.TenantID != "t-1" {
+					t.Errorf("service token: claims = %+v, err = %v", claims, err)
+				}
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+
+			got, err := tenantclient.NewClient(srv.URL, servicetokentest.ServiceSigner("api-gateway"), internalhttp.WithRetryDelays()).GetStatus(context.Background(), "t-1")
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("expected an error, got %+v", got)
+				}
+				return
+			}
+			if err != nil || *got != tt.want {
+				t.Fatalf("got %+v, err = %v, want %+v", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestGetPolicies_UnreachableIsAnError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	srv.Close()

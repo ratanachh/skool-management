@@ -35,7 +35,7 @@ func setupTenantApp(t *testing.T) (*fiber.App, *mockTenantRepository) {
 	for id, subdomain := range map[string]string{schoolA: "school-a", schoolB: "school-b"} {
 		repo.tenants[id] = &domain.SchoolTenant{
 			ID: id, Name: subdomain, Subdomain: subdomain, Email: "office@" + subdomain + ".edu", Phone: "+855 12 345 678",
-			Status: domain.StatusSuspended, PlanID: "growth", Quota: domain.TenantQuota{MaxStudents: 500},
+			Status: domain.StatusActive, PlanID: "growth", Quota: domain.TenantQuota{MaxStudents: 500},
 			Branding:    domain.TenantBranding{PrimaryColor: "#2563EB", AccentColor: "#3B82F6"},
 			Regional:    domain.TenantRegional{Country: "KH", Currency: "USD", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
 			TrialEndsAt: time.Now().Add(time.Hour),
@@ -100,7 +100,7 @@ func TestTenantRoutes_Access(t *testing.T) {
 func TestUpdateMyTenant_CannotChangePlatformFields(t *testing.T) {
 	app, repo := setupTenantApp(t)
 	req := httptest.NewRequest("PATCH", "/api/v1/tenants/me", strings.NewReader(
-		`{"name":"Renamed","subdomain":"stolen","status":"ACTIVE","plan_id":"enterprise","quota":{"max_students":99999},"require_staff_2fa":true}`))
+		`{"name":"Renamed","subdomain":"stolen","status":"TRIAL","plan_id":"enterprise","quota":{"max_students":99999},"require_staff_2fa":true}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-Tenant", schoolA)
 	resp, err := app.Test(req)
@@ -112,7 +112,7 @@ func TestUpdateMyTenant_CannotChangePlatformFields(t *testing.T) {
 	if got.Name != "Renamed" || !got.Policies.RequireStaff2FA {
 		t.Errorf("school fields weren't applied: %+v", got)
 	}
-	if got.Subdomain != "school-a" || got.Status != domain.StatusSuspended || got.PlanID != "growth" || got.Quota.MaxStudents != 500 {
+	if got.Subdomain != "school-a" || got.Status != domain.StatusActive || got.PlanID != "growth" || got.Quota.MaxStudents != 500 {
 		t.Errorf("platform fields changed: %+v", got)
 	}
 	if repo.tenants[schoolB].Name != "school-b" {
@@ -146,13 +146,14 @@ func TestGetPublicTenant_ExposesOnlyPublicFields(t *testing.T) {
 
 func TestOnboardingCompletion_DoesNotReactivateSuspendedSchool(t *testing.T) {
 	app, repo := setupTenantApp(t)
+	repo.tenants[schoolA].Status = domain.StatusSuspended
 	repo.tenants[schoolA].OnboardingStep = domain.StepAdminCredentials
 	req := httptest.NewRequest("POST", "/api/v1/tenants/"+schoolA+"/onboarding", strings.NewReader(`{"step":5}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Test-Tenant", schoolA)
 	resp, err := app.Test(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("status = %v, err = %v", resp.StatusCode, err)
+	if err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("status = %v, err = %v, want 403: a suspended school can't change itself", resp.StatusCode, err)
 	}
 	if got := repo.tenants[schoolA].Status; got != domain.StatusSuspended {
 		t.Errorf("status = %s, want it to stay SUSPENDED", got)
@@ -315,6 +316,18 @@ func (m *mockTenantRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
+func (m *mockTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	customDomain = strings.ToLower(strings.TrimSpace(customDomain))
+	for _, t := range m.tenants {
+		if t.CustomDomain != "" && strings.ToLower(t.CustomDomain) == customDomain {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -356,7 +369,7 @@ func TestTenantRoutes_RoleMatrix(t *testing.T) {
 		{"GET", "/api/v1/tenants/public/school-a", "", map[string]int{"SUPER_ADMIN": 200, "SCHOOL_ADMIN": 200, "TEACHER": 200, "STUDENT": 200, "PARENT": 200, noToken: 200}},
 		{"POST", "/api/v1/tenants", registration, only(http.StatusCreated, "SUPER_ADMIN")},
 		{"GET", "/api/v1/tenants", "", only(http.StatusOK, "SUPER_ADMIN")},
-		{"PATCH", "/api/v1/tenants/" + schoolA + "/status", `{"status":"ACTIVE"}`, only(http.StatusOK, "SUPER_ADMIN")},
+		{"PATCH", "/api/v1/tenants/" + schoolA + "/status", `{"status":"SUSPENDED"}`, only(http.StatusOK, "SUPER_ADMIN")},
 		{"GET", "/api/v1/tenants/me", "", only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
 		{"PATCH", "/api/v1/tenants/me", `{"name":"Renamed"}`, only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
 		// The currency route serves school members only, so it refuses a super admin itself.
@@ -422,8 +435,7 @@ func TestRegisterTenantRoute(t *testing.T) {
 			bug: "registration accepts an invalid admin email, and the school then cannot save any setting"},
 		{name: "invalid primary color", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","primary_color":"red;}"}`, want: http.StatusBadRequest,
 			bug: "registration accepts a primary color that settings validation rejects"},
-		{name: "custom domain that is another school's subdomain", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","custom_domain":"school-b"}`, want: http.StatusBadRequest,
-			bug: "tenant lookup can match the wrong school"},
+		{name: "custom domain that is another school's subdomain", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","custom_domain":"school-b"}`, want: http.StatusBadRequest, contains: "custom domain must be"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -476,7 +488,9 @@ func TestListTenantsRoute(t *testing.T) {
 			if tt.bug != "" {
 				t.Skip("known bug: " + tt.bug)
 			}
-			app, _ := setupTenantRoleApp(t)
+			app, repo := setupTenantRoleApp(t)
+			repo.tenants[schoolA].Status = domain.StatusSuspended
+			repo.tenants[schoolB].Status = domain.StatusSuspended
 			status, raw := tenantCall(t, app, "GET", "/api/v1/tenants"+tt.query, "SUPER_ADMIN", "", "")
 			if status != http.StatusOK {
 				t.Fatalf("status = %d (body: %s)", status, raw)
@@ -520,6 +534,8 @@ func TestUpdateStatusRoute(t *testing.T) {
 				t.Skip("known bug: " + tt.bug)
 			}
 			app, repo := setupTenantRoleApp(t)
+			repo.tenants[schoolA].Status = domain.StatusSuspended
+			repo.tenants[schoolB].Status = domain.StatusSuspended
 			status, raw := tenantCall(t, app, "PATCH", "/api/v1/tenants/"+tt.target+"/status", "SUPER_ADMIN", "", tt.body)
 			if status != tt.want {
 				t.Fatalf("status = %d, want %d (body: %s)", status, tt.want, raw)
@@ -547,10 +563,9 @@ func TestGetPublicTenantRoute(t *testing.T) {
 		{name: "active school resolves", subdomain: "school-a", status: domain.StatusActive, want: 200},
 		{name: "subdomain is case insensitive", subdomain: "SCHOOL-A", status: domain.StatusActive, want: 200},
 		{name: "unknown subdomain", subdomain: "nowhere", status: domain.StatusActive, want: 404},
-		{name: "suspended school does not resolve", subdomain: "school-a", status: domain.StatusSuspended, want: 404,
-			bug: "suspended schools still resolve"},
-		{name: "deactivated school does not resolve", subdomain: "school-a", status: domain.StatusDeactivated, want: 404,
-			bug: "deactivated schools still resolve"},
+		{name: "suspended school does not resolve", subdomain: "school-a", status: domain.StatusSuspended, want: 404},
+		{name: "deactivated school does not resolve", subdomain: "school-a", status: domain.StatusDeactivated, want: 404},
+		{name: "trial school resolves", subdomain: "school-a", status: domain.StatusTrial, want: 200},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -565,6 +580,46 @@ func TestGetPublicTenantRoute(t *testing.T) {
 			}
 			if status == 200 && !strings.Contains(string(raw), `"id":"`+schoolA+`"`) {
 				t.Errorf("resolved the wrong school: %s", raw)
+			}
+		})
+	}
+}
+
+func TestInternalTenantStatusRoute(t *testing.T) {
+	_, repo := setupTenantApp(t)
+	repo.tenants[schoolB].Status = domain.StatusSuspended
+	app := fiber.New()
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service", "api-gateway")))
+	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterInternalRoutes(internal)
+
+	tests := []struct {
+		name     string
+		caller   string
+		tenantID string
+		want     int
+		contains string
+	}{
+		{name: "a school in service", caller: "api-gateway", tenantID: schoolA, want: 200, contains: `"id":"` + schoolA + `","status":"ACTIVE","in_service":true`},
+		{name: "a suspended school is still answered, as out of service", caller: "auth-service", tenantID: schoolB, want: 200, contains: `"id":"` + schoolB + `","status":"SUSPENDED","in_service":false`},
+		{name: "an unknown school", caller: "api-gateway", tenantID: "no-such-school", want: 404},
+		{name: "a caller tenant-service does not trust", caller: "finance-service", tenantID: schoolA, want: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			token, err := servicetokentest.ServiceSigner(tt.caller).Sign("tenant-service", tt.tenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("GET", "/api/v1/internal/tenant/status", nil)
+			req.Header.Set(servicetoken.Header, token)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want || !strings.Contains(string(raw), tt.contains) {
+				t.Errorf("status = %d, body = %s, want %d containing %s", resp.StatusCode, raw, tt.want, tt.contains)
 			}
 		})
 	}
@@ -657,6 +712,9 @@ func (r *failingTenantRepository) UpdateSettings(context.Context, *domain.School
 func (r *failingTenantRepository) ExistsBySubdomain(context.Context, string) (bool, error) {
 	return false, nil
 }
+func (r *failingTenantRepository) ExistsByCustomDomain(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func TestTenantRoutes_StorageFailuresCarryNoInternalDetail(t *testing.T) {
 	const detail = `pq: relation "tenants" password=hunter2 at 10.0.0.7`
@@ -669,7 +727,7 @@ func TestTenantRoutes_StorageFailuresCarryNoInternalDetail(t *testing.T) {
 	}{
 		{"list schools", "GET", "/api/v1/tenants", "SUPER_ADMIN", "", "", http.StatusInternalServerError},
 		{"register school", "POST", "/api/v1/tenants", "SUPER_ADMIN", "", `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu"}`, http.StatusInternalServerError},
-		{"change status", "PATCH", "/api/v1/tenants/" + schoolA + "/status", "SUPER_ADMIN", "", `{"status":"ACTIVE"}`, http.StatusInternalServerError},
+		{"change status", "PATCH", "/api/v1/tenants/" + schoolB + "/status", "SUPER_ADMIN", "", `{"status":"SUSPENDED"}`, http.StatusInternalServerError},
 		{"save own settings", "PATCH", "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Renamed"}`, http.StatusInternalServerError},
 		{"advance onboarding", "POST", "/api/v1/tenants/" + schoolA + "/onboarding", "SCHOOL_ADMIN", schoolA, `{"step":1}`, http.StatusInternalServerError},
 	}

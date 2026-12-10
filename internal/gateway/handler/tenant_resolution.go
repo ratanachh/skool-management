@@ -4,9 +4,14 @@ import (
 	"context"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/response"
+	"go.uber.org/zap"
 )
 
 // ExtractSubdomain extracts the tenant subdomain from a host header, e.g. "greenwood" from
@@ -91,4 +96,42 @@ func tenantVerified(c *fiber.Ctx) bool {
 func dropClientTenantID(c *fiber.Ctx) {
 	c.Locals(middleware.LocalTenantID, nil)
 	c.Request().Header.Del("X-Tenant-ID")
+}
+
+// TenantStatusChecker reports whether a school may be used. Satisfied by *tenantresolver.Resolver.
+type TenantStatusChecker interface {
+	TenantInService(ctx context.Context, tenantID string) (bool, error)
+}
+
+// schoolSuspendedMessage is the answer to a signed-in user of a suspended or deactivated school.
+const schoolSuspendedMessage = "This school's account is suspended; contact the platform administrator"
+
+// NewTenantStatusMiddleware refuses every signed-in request made for a suspended or deactivated
+// school. It runs after NewAuthMiddleware, so the tenant is the verified one. A super admin is never
+// refused: the platform must still see and reactivate the school. Public routes are left alone: an
+// anonymous request names a school only through its subdomain, which a suspended school no longer
+// resolves, and sign-in refuses the school's users itself.
+//
+// A status that can't be read refuses the request (500, not 502/503, which the web client answers
+// from its mock API).
+func NewTenantStatusMiddleware(checker TenantStatusChecker) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		tenantID := middleware.TenantID(c)
+		if middleware.IsPublicRoute(c.Path()) || tenantID == "" || tenantID == rbac.PlatformTenantID ||
+			middleware.UserRole(c) == rbac.RoleSuperAdmin {
+			return c.Next()
+		}
+		ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+		defer cancel()
+
+		inService, err := checker.TenantInService(ctx, tenantID)
+		if err != nil {
+			logger.Error("School status could not be read: request refused", zap.String("tenant_id", tenantID), zap.Error(err))
+			return response.Error(c, fiber.StatusInternalServerError, "The school's status can't be checked right now. Please try again shortly.")
+		}
+		if !inService {
+			return response.Error(c, fiber.StatusForbidden, schoolSuspendedMessage)
+		}
+		return c.Next()
+	}
 }

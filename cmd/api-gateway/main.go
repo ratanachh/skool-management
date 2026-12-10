@@ -51,6 +51,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go server.WatchPermissionChanges(ctx, cfg.NATS.URL)
+	go server.WatchTenantStatusChanges(ctx, cfg.NATS.URL)
 	if err := gateway.Serve(ctx, app, fmt.Sprintf(":%d", cfg.Port)); err != nil {
 		log.Fatalf("API Gateway exited with error: %v", err)
 	}

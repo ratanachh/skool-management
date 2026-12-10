@@ -13,9 +13,21 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 )
 
-// tenantLookupTTL bounds how long a school's public branding is served from memory, matching the
-// gateway's own tenant cache, so a change made by the school reaches every instance.
-const tenantLookupTTL = 5 * time.Minute
+// tenantLookupTTL bounds how long a school's public branding is served from memory. It matches the
+// gateway's own tenant cache, so a change made by the school, or its suspension, reaches every
+// instance within a minute. The gateway enforces suspension on every request regardless.
+const tenantLookupTTL = time.Minute
+
+// Statuses in which a school may not be used, as the gateway reports them.
+const (
+	tenantStatusSuspended   = "SUSPENDED"
+	tenantStatusDeactivated = "DEACTIVATED"
+)
+
+// tenantInService reports whether a looked-up school may be used.
+func tenantInService(data *domain.TenantData) bool {
+	return data.Status != tenantStatusSuspended && data.Status != tenantStatusDeactivated
+}
 
 type tenantCacheEntry struct {
 	data      *domain.TenantData
@@ -33,7 +45,7 @@ func (c *GatewayClient) LookupTenant(ctx context.Context, subdomain string) (*do
 
 	// 1. Check in-memory cache
 	if val, ok := c.tenantCache.Load(clean); ok {
-		if entry, ok := val.(tenantCacheEntry); ok && isTenantFor(entry.data, clean) && time.Now().Before(entry.expiresAt) {
+		if entry, ok := val.(tenantCacheEntry); ok && isTenantFor(entry.data, clean) && tenantInService(entry.data) && time.Now().Before(entry.expiresAt) {
 			return entry.data, nil
 		}
 		c.tenantCache.Delete(clean)
@@ -67,6 +79,9 @@ func (c *GatewayClient) LookupTenant(ctx context.Context, subdomain string) (*do
 	}
 	if !isTenantFor(apiResp.Data, clean) {
 		return nil, fmt.Errorf("tenant lookup answered for another subdomain")
+	}
+	if !tenantInService(apiResp.Data) {
+		return nil, fmt.Errorf("tenant lookup answered a school that is not in service")
 	}
 
 	c.tenantCache.Store(clean, tenantCacheEntry{data: apiResp.Data, expiresAt: time.Now().Add(tenantLookupTTL)})

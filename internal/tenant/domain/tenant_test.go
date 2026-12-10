@@ -294,3 +294,70 @@ func TestPublic_LeavesOutPrivateFields(t *testing.T) {
 		t.Errorf("Public() = %+v, want %+v", got, want)
 	}
 }
+
+func TestNormalizeCustomDomain(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{name: "blank means none", raw: "   ", want: ""},
+		{name: "full host name", raw: "portal.school.edu", want: "portal.school.edu"},
+		{name: "trimmed and lower-cased", raw: "  Portal.School.EDU ", want: "portal.school.edu"},
+		{name: "trailing dot dropped", raw: "portal.school.edu.", want: "portal.school.edu"},
+		{name: "hyphens inside labels", raw: "my-school.example-mail.org", want: "my-school.example-mail.org"},
+		{name: "one label is a subdomain, not a custom domain", raw: "school-b", wantErr: true},
+		{name: "empty label", raw: "portal..edu", wantErr: true},
+		{name: "leading hyphen", raw: "-portal.school.edu", wantErr: true},
+		{name: "underscore", raw: "por_tal.school.edu", wantErr: true},
+		{name: "scheme", raw: "https://portal.school.edu", wantErr: true},
+		{name: "path", raw: "portal.school.edu/login", wantErr: true},
+		{name: "port", raw: "portal.school.edu:443", wantErr: true},
+		{name: "IP address", raw: "10.0.0.7", wantErr: true},
+		{name: "label over 63 characters", raw: strings.Repeat("a", 64) + ".edu", wantErr: true},
+		{name: "longer than a DNS name", raw: strings.Repeat("abcdefghi.", 26) + "edu", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := domain.NormalizeCustomDomain(tt.raw)
+			if tt.wantErr {
+				if !errors.Is(err, domain.ErrInvalidCustomDomain) {
+					t.Fatalf("NormalizeCustomDomain(%q) = %q, %v, want ErrInvalidCustomDomain", tt.raw, got, err)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("NormalizeCustomDomain(%q) = %q, %v, want %q", tt.raw, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestSchoolTenant_ValidateNormalizesCustomDomain(t *testing.T) {
+	tenant := &domain.SchoolTenant{Name: "Gamma", Email: "a@gamma.edu", Subdomain: "gamma", CustomDomain: " Portal.Gamma.EDU "}
+	if err := tenant.Validate(); err != nil || tenant.CustomDomain != "portal.gamma.edu" {
+		t.Fatalf("Validate() = %v, custom domain %q, want portal.gamma.edu", err, tenant.CustomDomain)
+	}
+	tenant.CustomDomain = "gamma"
+	if err := tenant.Validate(); !errors.Is(err, domain.ErrInvalidCustomDomain) {
+		t.Fatalf("Validate() with a one-label custom domain = %v, want ErrInvalidCustomDomain", err)
+	}
+}
+
+func TestTenantStatus_InService(t *testing.T) {
+	tests := []struct {
+		status domain.TenantStatus
+		want   bool
+	}{
+		{domain.StatusTrial, true},
+		{domain.StatusActive, true},
+		{domain.StatusSuspended, false},
+		{domain.StatusDeactivated, false},
+	}
+	for _, tt := range tests {
+		if got := tt.status.InService(); got != tt.want {
+			t.Errorf("%s.InService() = %v, want %v", tt.status, got, tt.want)
+		}
+	}
+}

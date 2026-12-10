@@ -77,24 +77,32 @@ func (l *PermissionChangeListener) HandleEvent(_ context.Context, evt eventbus.E
 // watch fails (NATS down, or auth-service hasn't created its stream yet) it retries every
 // PermissionWatchRetry; once watching, the connection reconnects by itself.
 func (l *PermissionChangeListener) Run(ctx context.Context, connect ConnectWatcher) {
+	watchEvents(ctx, connect, authEventsStream, permissionsGrantedSubjects, l.HandleEvent, l.retry,
+		"permission changes", "they apply when the metadata cache expires")
+}
+
+// watchEvents hands every new event on a stream's subjects to handle until ctx is cancelled. While
+// connecting or starting the watch fails it retries every retry; once watching, the connection
+// reconnects by itself. what names the events and fallback what happens meanwhile, for the logs.
+func watchEvents(ctx context.Context, connect ConnectWatcher, stream string, subjects string, handle func(ctx context.Context, evt eventbus.Event), retry time.Duration, what string, fallback string) {
 	for {
 		watcher, closeWatcher, err := connect()
 		if err == nil {
-			err = watcher.Watch(ctx, authEventsStream, permissionsGrantedSubjects, l.HandleEvent)
+			err = watcher.Watch(ctx, stream, subjects, handle)
 			if err == nil {
-				logger.Info("Watching for permission changes")
+				logger.Info("Watching for " + what)
 				<-ctx.Done()
 				closeWatcher()
 				return
 			}
 			closeWatcher()
 		}
-		logger.Warn("Can't watch for permission changes yet: they apply when the metadata cache expires",
-			zap.Duration("retry_in", l.retry), zap.Error(err))
+		logger.Warn("Can't watch for "+what+" yet: "+fallback,
+			zap.Duration("retry_in", retry), zap.Error(err))
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(l.retry):
+		case <-time.After(retry):
 		}
 	}
 }
