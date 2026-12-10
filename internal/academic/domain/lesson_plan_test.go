@@ -3,6 +3,7 @@ package domain_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
@@ -120,4 +121,36 @@ func TestStudyMaterialValidate(t *testing.T) {
 			t.Error("Validate() = nil, want an error for an unknown type and status")
 		}
 	})
+}
+
+func TestStudyMaterialVisibleToLearners(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	past, future := now.Add(-time.Hour), now.Add(time.Hour)
+	tests := []struct {
+		name      string
+		status    domain.MaterialStatus
+		publishAt *time.Time
+		want      bool
+	}{
+		{"published", domain.MaterialStatusPublished, nil, true},
+		{"published, publish time passed", domain.MaterialStatusPublished, &past, true},
+		{"published, publish time now", domain.MaterialStatusPublished, &now, true},
+		{"published, publish time ahead", domain.MaterialStatusPublished, &future, false},
+		{"scheduled, time passed", domain.MaterialStatusScheduled, &past, true},
+		{"scheduled, time ahead", domain.MaterialStatusScheduled, &future, false},
+		{"scheduled with no time", domain.MaterialStatusScheduled, nil, false},
+		{"draft", domain.MaterialStatusDraft, nil, false},
+		{"draft with a past time", domain.MaterialStatusDraft, &past, false},
+		{"unknown status", domain.MaterialStatus("ARCHIVED"), nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := domain.StudyMaterial{Status: tt.status, PublishAt: tt.publishAt}
+			if got := m.VisibleToLearners(now); got != tt.want {
+				t.Errorf("VisibleToLearners = %v, want %v", got, tt.want)
+			}
+		})
+	}
 }

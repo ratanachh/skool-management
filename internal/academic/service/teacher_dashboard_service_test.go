@@ -50,7 +50,7 @@ func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
 	})
 
 	// Create lesson plans
-	_, _ = svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
+	_, _ = svc.CreateLessonPlan(ctx, schoolID, asAdmin, service.CreateLessonPlanDTO{
 		TeacherID:       teacherID,
 		AcademicYearID:  year.ID,
 		ClassID:         class.ID,

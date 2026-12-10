@@ -173,6 +173,29 @@ func BuildTeacherScope(staffID string, grants []TeacherGrant, sectionsByClass ma
 	return scope
 }
 
+// CanTeach reports whether the teacher teaches subjectID in the class section. A grant with no section
+// covers every section; sectionID "" means the whole class, which needs the subject class-wide.
+func (s *TeacherScope) CanTeach(classID string, sectionID string, subjectID string) bool {
+	if s == nil || classID == "" || subjectID == "" {
+		return false
+	}
+	if sectionID == "" {
+		for _, cw := range s.ClassWide {
+			if cw.ClassID == classID && cw.SubjectID == subjectID {
+				return true
+			}
+		}
+		return false
+	}
+	for _, g := range s.Grants {
+		if g.Source != GrantSourceHeadTeacher && g.ClassID == classID && g.SubjectID == subjectID &&
+			(g.SectionID == "" || g.SectionID == sectionID) {
+			return true
+		}
+	}
+	return false
+}
+
 // ClassIDsOfGrants returns the distinct classes the grants touch.
 func ClassIDsOfGrants(grants []TeacherGrant) []string {
 	seen := make(map[string]struct{}, len(grants))

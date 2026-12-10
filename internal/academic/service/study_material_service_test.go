@@ -19,7 +19,7 @@ func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 	teacherID := "usr-teacher-john"
 
 	// 1. Upload study material
-	mat, err := svc.CreateStudyMaterial(ctx, schoolID, service.CreateStudyMaterialDTO{
+	mat, err := svc.CreateStudyMaterial(ctx, schoolID, asAdmin, service.CreateStudyMaterialDTO{
 		TeacherID:     teacherID,
 		ClassID:       class.ID,
 		SubjectID:     subj.ID,
@@ -41,7 +41,7 @@ func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 	}
 
 	// 2. Fetch and verify download count increments
-	fetched, err := svc.GetStudyMaterial(ctx, schoolID, mat.ID)
+	fetched, err := svc.GetStudyMaterial(ctx, schoolID, asAdmin, mat.ID)
 	if err != nil {
 		t.Fatalf("GetStudyMaterial() failed: %v", err)
 	}
@@ -50,7 +50,7 @@ func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 	}
 
 	// 3. List materials
-	list, err := svc.ListStudyMaterials(ctx, schoolID, teacherID, class.ID, subj.ID, "PUBLISHED")
+	list, err := svc.ListStudyMaterials(ctx, schoolID, asAdmin, teacherID, class.ID, subj.ID, "PUBLISHED")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Expected 1 published study material, got %d (err: %v)", len(list), err)
 	}

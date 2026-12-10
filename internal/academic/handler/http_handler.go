@@ -108,3 +108,33 @@ func createStatus(err error) int {
 	}
 	return fiber.StatusBadRequest
 }
+
+// callerOf is the verified user and role of the request, for the service's ownership checks.
+func callerOf(c *fiber.Ctx) service.Caller {
+	return service.Caller{UserID: middleware.UserID(c), Role: middleware.UserRole(c)}
+}
+
+// lessonCreateStatus maps the error of a lesson plan or study material create: 503 and 403 as in
+// lessonStatus, otherwise 400, since a parent it names that is not found is a bad request.
+func lessonCreateStatus(err error) int {
+	if errors.Is(err, domain.ErrLessonPlanNotFound) || errors.Is(err, domain.ErrMaterialNotFound) {
+		return fiber.StatusBadRequest
+	}
+	return lessonStatus(err, fiber.StatusBadRequest)
+}
+
+// lessonStatus maps a lesson plan or study material error: 503 when the teacher's scope or the staff
+// lookup could not answer, 403 when a teacher writes outside their own name or grants, 404 when the
+// record is missing or not the caller's to see, otherwise fallback.
+func lessonStatus(err error, fallback int) int {
+	switch {
+	case errors.Is(err, domain.ErrTeacherScopeUnavailable), errors.Is(err, domain.ErrStaffLookupUnavailable):
+		return fiber.StatusServiceUnavailable
+	case errors.Is(err, domain.ErrNotLessonAuthor):
+		return fiber.StatusForbidden
+	case errors.Is(err, domain.ErrLessonPlanNotFound), errors.Is(err, domain.ErrMaterialNotFound):
+		return fiber.StatusNotFound
+	default:
+		return fallback
+	}
+}

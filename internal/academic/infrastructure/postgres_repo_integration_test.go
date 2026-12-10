@@ -208,6 +208,9 @@ var parentMessages = map[string]string{
 	"head_teacher_id":  "staff member not found",
 }
 
+// parentCreates are posted as a school admin, who may name any teacher of the school: a teacher's
+// own-name and grant checks come first and are proven in the handler and service tests, while these
+// prove the parent checks every caller goes through.
 func parentCreates() []parentCreate {
 	return []parentCreate{
 		{name: "term", path: "/terms", role: "SCHOOL_ADMIN",
@@ -226,12 +229,12 @@ func parentCreates() []parentCreate {
 			ids: map[string]string{"academic_year_id": "-year", "academic_term_id": "-term", "class_id": "-class", "section_id": "-section",
 				"subject_id": "-subject", "teacher_id": "-staff", "period_id": "-period"},
 			optional: []string{"academic_term_id", "section_id", "teacher_id"}},
-		{name: "lesson plan", path: "/lesson-plans", role: "TEACHER",
+		{name: "lesson plan", path: "/lesson-plans", role: "SCHOOL_ADMIN",
 			fields: map[string]any{"title": "New"},
 			ids: map[string]string{"academic_year_id": "-year", "class_id": "-class", "section_id": "-section",
 				"subject_id": "-subject", "teacher_id": "-staff"},
 			optional: []string{"section_id"}},
-		{name: "material", path: "/materials", role: "TEACHER",
+		{name: "material", path: "/materials", role: "SCHOOL_ADMIN",
 			fields: map[string]any{"title": "New", "file_url": "https://example.test/a.pdf"},
 			ids: map[string]string{"class_id": "-class", "section_id": "-section", "subject_id": "-subject",
 				"lesson_plan_id": "-plan", "teacher_id": "-staff"},
