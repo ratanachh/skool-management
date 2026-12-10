@@ -443,3 +443,36 @@ func (f *fakeListUsersClient) SetPasswordWithCode(ctx context.Context, userID st
 func (f *fakeListUsersClient) ChangePassword(ctx context.Context, userID string, currentPassword string, newPassword string) error {
 	return errors.New("not implemented")
 }
+
+func TestPasswordReset_SchoolOutOfServiceIsRefused(t *testing.T) {
+	suspended := &fakeSchools{out: map[string]string{greenwoodTenant: "SUSPENDED"}}
+
+	t.Run("no reset email is sent, and the caller can't tell", func(t *testing.T) {
+		f := newPasswordFixture(t, nil)
+		f.svc.UseSchoolStatus(suspended)
+		if err := f.svc.RequestPasswordReset(context.Background(), greenwoodTenant, "", "sarah.jenkins@greenwood.edu", "10.0.0.1", "test-agent"); err != nil {
+			t.Fatalf("err = %v, want nil", err)
+		}
+		if resets := f.idp.resets(); len(resets) != 0 {
+			t.Errorf("reset emails = %+v, want none", resets)
+		}
+	})
+	t.Run("an emailed code no longer sets a password", func(t *testing.T) {
+		f := newPasswordFixture(t, nil)
+		f.svc.UseSchoolStatus(suspended)
+		dto := service.ResetPasswordDTO{UserID: "kc-student-uuid-004", Code: "ABC123", NewPassword: "N3w-Passw0rd!"}
+		if err := f.svc.ResetPassword(context.Background(), greenwoodTenant, "", dto, "10.0.0.1", "test-agent"); !errors.Is(err, domain.ErrSchoolSuspended) {
+			t.Fatalf("err = %v, want ErrSchoolSuspended", err)
+		}
+		if sets := f.idp.sets(); len(sets) != 0 {
+			t.Errorf("password sets = %+v, want none", sets)
+		}
+	})
+	t.Run("a school in service is unaffected", func(t *testing.T) {
+		f := newPasswordFixture(t, nil)
+		f.svc.UseSchoolStatus(&fakeSchools{})
+		if err := f.svc.RequestPasswordReset(context.Background(), greenwoodTenant, "", "sarah.jenkins@greenwood.edu", "10.0.0.1", "test-agent"); err != nil || len(f.idp.resets()) != 1 {
+			t.Errorf("err = %v, resets = %+v, want one email", err, f.idp.resets())
+		}
+	})
+}

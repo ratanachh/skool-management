@@ -49,6 +49,26 @@ func newConfigFixture(t *testing.T) (*configFixture, func()) {
 	return &configFixture{pool: pool, repo: repo, svc: service.NewTenantService(repo, repo, outbox.NewStore()), platform: platform}, cleanup
 }
 
+// liftNameCheck drops the database rule that keeps a custom domain a full host name until the test
+// ends, so the test can write a row from before the rule. The rule is put back after values that
+// break it are cleared.
+func liftNameCheck(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, "ALTER TABLE tenants DROP CONSTRAINT tenants_custom_domain_is_host_name"); err != nil {
+		t.Fatalf("drop name check: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, "UPDATE tenants SET custom_domain = NULL WHERE position('.' IN custom_domain) = 0"); err != nil {
+			t.Errorf("clear legacy custom domains: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `ALTER TABLE tenants ADD CONSTRAINT tenants_custom_domain_is_host_name
+			CHECK (custom_domain IS NULL OR (custom_domain = lower(custom_domain) AND position('.' IN custom_domain) > 0))`); err != nil {
+			t.Errorf("restore name check: %v", err)
+		}
+	})
+}
+
 func (f *configFixture) register(t *testing.T, subdomain string) *domain.SchoolTenant {
 	t.Helper()
 	tenant, err := f.svc.RegisterTenant(context.Background(), service.RegisterTenantDTO{SchoolName: "School " + subdomain, Subdomain: subdomain, AdminEmail: "a@" + subdomain + ".edu"})
@@ -546,14 +566,18 @@ func TestFindBySubdomain_OnPostgres(t *testing.T) {
 		}
 	})
 	t.Run("blank lookup matches no school", func(t *testing.T) {
-		t.Skip("known bug: tenant lookup accepts a blank name")
+		// Even a blank custom domain written before the name rules existed.
+		blank := withDomain(t, "blank-legacy", "")
+		liftNameCheck(t, f.pool)
+		if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = '' WHERE id = $1", blank.ID); err != nil {
+			t.Fatalf("write blank custom domain: %v", err)
+		}
 		got, err := f.repo.FindBySubdomain(ctx, "   ")
 		if !errors.Is(err, domain.ErrTenantNotFound) {
 			t.Errorf("FindBySubdomain(blank) = %v, %v, want ErrTenantNotFound", got, err)
 		}
 	})
 	t.Run("custom domain stored in mixed case still resolves", func(t *testing.T) {
-		t.Skip("known bug: custom domains are stored as typed and looked up in lower case")
 		delta := withDomain(t, "delta", "Portal.Delta.edu")
 		got, err := f.repo.FindBySubdomain(ctx, "portal.delta.edu")
 		if err != nil || got.ID != delta.ID {
@@ -561,16 +585,24 @@ func TestFindBySubdomain_OnPostgres(t *testing.T) {
 		}
 	})
 	t.Run("a custom domain never captures another school's subdomain", func(t *testing.T) {
-		t.Skip("known bug: tenant lookup can match the wrong school")
-		withDomain(t, "epsilon", "zeta")
+		// The service and the database refuse this state now; a row written before them is made
+		// here with the name check lifted, to prove the lookup still prefers the subdomain.
 		zeta := withDomain(t, "zeta", "")
+		legacy := withDomain(t, "epsilon", "")
+		liftNameCheck(t, f.pool)
+		if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = 'zeta' WHERE id = $1", legacy.ID); err != nil {
+			t.Fatalf("write legacy custom domain: %v", err)
+		}
+		// Rewritten last, so a scan meets the legacy row first and only the ordering picks zeta.
+		if _, err := f.pool.Exec(ctx, "UPDATE tenants SET name = name WHERE id = $1", zeta.ID); err != nil {
+			t.Fatalf("rewrite zeta: %v", err)
+		}
 		got, err := f.repo.FindBySubdomain(ctx, "zeta")
 		if err != nil || got.ID != zeta.ID {
 			t.Errorf("FindBySubdomain(zeta) = %v, %v, want school zeta %s", got, err, zeta.ID)
 		}
 	})
 	t.Run("two schools cannot share a custom domain", func(t *testing.T) {
-		t.Skip("known bug: tenant lookup can match the wrong school")
 		withDomain(t, "eta", "shared.example.edu")
 		_, err := f.svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "Theta", Subdomain: "theta", AdminEmail: "a@theta.edu", CustomDomain: "shared.example.edu"})
 		if err == nil {
@@ -712,4 +744,137 @@ func TestTenantConfig_NeverCarriesPlatformSecrets(t *testing.T) {
 	if n := f.rows(t, "tenant_id = $1 AND section = 'mail'", school.ID); n != 1 {
 		t.Errorf("school's mail settings rows = %d after a settings save, want 1", n)
 	}
+}
+
+// The database keeps every name to one school even when a write skips the service.
+func TestTenantNames_DatabaseKeepsEachNameToOneSchool(t *testing.T) {
+	f, cleanup := newConfigFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	owner := f.register(t, "owner")
+	if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = 'portal.owner.edu' WHERE id = $1", owner.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	newSchool := func(subdomain string, customDomain string) *domain.SchoolTenant {
+		now := time.Now()
+		return &domain.SchoolTenant{ID: "id-" + subdomain, Name: subdomain, Subdomain: subdomain, CustomDomain: customDomain, Email: "a@" + subdomain + ".edu",
+			Status: domain.StatusActive, PlanID: "standard", OnboardingStep: 1, TrialEndsAt: now, CreatedAt: now, UpdatedAt: now}
+	}
+	save := func(tenant *domain.SchoolTenant) error {
+		return f.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, _ pgx.Tx) error {
+			return txRepo.Save(ctx, tenant)
+		})
+	}
+
+	t.Run("a custom domain another school uses is refused, in any case", func(t *testing.T) {
+		if err := save(newSchool("copy", "Portal.Owner.EDU")); !errors.Is(err, domain.ErrCustomDomainTaken) {
+			t.Errorf("Save = %v, want ErrCustomDomainTaken", err)
+		}
+	})
+	t.Run("a custom domain without a dot is refused", func(t *testing.T) {
+		if err := save(newSchool("plain", "owner")); !errors.Is(err, domain.ErrInvalidCustomDomain) {
+			t.Errorf("Save = %v, want ErrInvalidCustomDomain", err)
+		}
+	})
+	t.Run("a custom domain is stored lower case", func(t *testing.T) {
+		if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = 'Portal.Owner.edu' WHERE id = $1", owner.ID); err == nil {
+			t.Error("the database stored a custom domain in mixed case")
+		}
+	})
+	t.Run("a subdomain with a dot is refused", func(t *testing.T) {
+		if err := save(newSchool("portal.owner.edu", "")); err == nil {
+			t.Error("the database stored a subdomain that could equal a custom domain")
+		}
+	})
+	t.Run("schools without a custom domain do not collide", func(t *testing.T) {
+		if err := save(newSchool("first", "")); err != nil {
+			t.Errorf("Save(first) = %v", err)
+		}
+		if err := save(newSchool("second", "  ")); err != nil {
+			t.Errorf("Save(second) = %v", err)
+		}
+		var nulls int
+		if err := f.pool.QueryRow(ctx, "SELECT count(*) FROM tenants WHERE id IN ('id-first', 'id-second') AND custom_domain IS NULL").Scan(&nulls); err != nil || nulls != 2 {
+			t.Errorf("blank custom domains stored as NULL: %d, %v", nulls, err)
+		}
+	})
+	t.Run("lookup finds the custom domain's school", func(t *testing.T) {
+		if got, err := f.repo.FindBySubdomain(ctx, "PORTAL.owner.edu."); err != nil || got.ID != owner.ID {
+			t.Errorf("FindBySubdomain = %v, %v, want %s", got, err, owner.ID)
+		}
+	})
+}
+
+// Custom domains saved before they were checked are cleaned up on the way in, and the rules come
+// off again on the way down.
+func TestSchoolNamesMigration_CleansStoredCustomDomains(t *testing.T) {
+	f, cleanup := newConfigFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+
+	source, err := iofs.New(tenantMigrations.MigrationFiles, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, f.pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	if err := m.Migrate(12); err != nil {
+		t.Fatalf("down to 12: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `
+		INSERT INTO tenants (id, name, subdomain, custom_domain, email, trial_ends_at) VALUES
+			('mixed', 'Mixed', 'mixed', '  Portal.Mixed.EDU. ', 'a@a.edu', NOW()),
+			('blank', 'Blank', 'blank', '   ', 'b@b.edu', NOW()),
+			('plain', 'Plain', 'plain', 'mixed', 'c@c.edu', NOW()),
+			('none', 'None', 'none', NULL, 'd@d.edu', NOW());
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	want := map[string]*string{"mixed": ptr("portal.mixed.edu"), "blank": nil, "plain": nil, "none": nil}
+	for id, wantDomain := range want {
+		var got *string
+		if err := f.pool.QueryRow(ctx, "SELECT custom_domain FROM tenants WHERE id = $1", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (wantDomain == nil) || (got != nil && *got != *wantDomain) {
+			t.Errorf("%s: custom domain = %v, want %v", id, deref(got), deref(wantDomain))
+		}
+	}
+	if got, err := f.repo.FindBySubdomain(ctx, "mixed"); err != nil || got.ID != "mixed" {
+		t.Errorf("the school whose name was a stored custom domain: %v, %v", got, err)
+	}
+	if got, err := f.repo.FindBySubdomain(ctx, "portal.mixed.edu"); err != nil || got.ID != "mixed" {
+		t.Errorf("mixed-case custom domain after the migration: %v, %v", got, err)
+	}
+
+	if err := m.Migrate(12); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = 'Portal.Mixed.EDU' WHERE id = 'none'"); err != nil {
+		t.Errorf("down left the name rules on: %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, "UPDATE tenants SET custom_domain = 'portal.mixed.edu' WHERE id = 'blank'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Up(); err == nil {
+		t.Error("up accepted two schools with one custom domain")
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func deref(s *string) string {
+	if s == nil {
+		return "<nil>"
+	}
+	return *s
 }

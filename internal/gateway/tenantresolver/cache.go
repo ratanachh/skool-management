@@ -87,3 +87,27 @@ func (c *tenantCache) evictLocked() {
 	}
 	delete(c.items, victim)
 }
+
+// forget drops the entry for name, and every entry for the school with tenantID when it is not "".
+func (c *tenantCache) forget(name string, tenantID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	delete(c.items, name)
+	if tenantID == "" {
+		return
+	}
+	for key, entry := range c.items {
+		if entry.tenant.TenantID == tenantID {
+			delete(c.items, key)
+		}
+	}
+}
+
+// clear drops every entry.
+func (c *tenantCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.items = make(map[string]cacheEntry)
+}

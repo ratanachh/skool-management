@@ -54,3 +54,31 @@ func (c *Client) GetPolicies(ctx context.Context, tenantID string) (*Policies, e
 	}
 	return &policies, nil
 }
+
+// Status is a school's lifecycle status, and whether the school may be used at all.
+type Status struct {
+	ID        string `json:"id"`
+	Status    string `json:"status"`
+	InService bool   `json:"in_service"`
+}
+
+// GetStatus returns a school's status. Callers refusing a suspended school must treat an error as
+// "can't tell", never as "in service".
+func (c *Client) GetStatus(ctx context.Context, tenantID string) (*Status, error) {
+	resp, err := c.http.Get(ctx, tenantID, "/tenant/status", nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tenant-service returned status %d for tenant status", resp.StatusCode)
+	}
+
+	var status Status
+	if err := resp.DecodeData(&status); err != nil {
+		return nil, fmt.Errorf("failed to read tenant status: %w", err)
+	}
+	if status.ID != tenantID {
+		return nil, fmt.Errorf("tenant-service answered the status of another school")
+	}
+	return &status, nil
+}

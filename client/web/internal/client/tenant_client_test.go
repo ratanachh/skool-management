@@ -196,3 +196,27 @@ func TestLookupTenant_SubdomainIsOneEncodedQueryValue(t *testing.T) {
 		}
 	}
 }
+
+func TestLookupTenant_ASchoolOutOfServiceIsNeitherUsedNorKept(t *testing.T) {
+	for _, status := range []string{"SUSPENDED", "DEACTIVATED"} {
+		t.Run(status, func(t *testing.T) {
+			queries := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				queries++
+				_ = json.NewEncoder(w).Encode(domain.TenantLookupResponse{Data: &domain.TenantData{
+					TenantID: "id-alpha", Subdomain: "alpha", SchoolName: "School alpha", Status: status,
+				}})
+			}))
+			t.Cleanup(server.Close)
+			gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+			for range 2 {
+				if got, err := gc.LookupTenant(context.Background(), "alpha"); err == nil {
+					t.Errorf("a %s school was used: %+v", status, got)
+				}
+			}
+			if queries != 2 {
+				t.Errorf("%d lookups reached the gateway, want 2: the answer must not be kept", queries)
+			}
+		})
+	}
+}

@@ -8,8 +8,10 @@ import (
 )
 
 var (
-	ErrUserNotFound            = apperr.New("user account not found")
-	ErrAccountLocked           = apperr.New("account is temporarily locked due to consecutive failed login attempts")
+	ErrUserNotFound  = apperr.New("user account not found")
+	ErrAccountLocked = apperr.New("account is temporarily locked due to consecutive failed login attempts")
+	// ErrSchoolSuspended refuses the users of a suspended or deactivated school.
+	ErrSchoolSuspended         = apperr.New("this school's account is suspended; contact the platform administrator")
 	ErrInvalidCredentials      = apperr.New("invalid username or password")
 	ErrIdentityProvider        = apperr.New("identity provider request failed")
 	ErrPermissionDenied        = apperr.New("permission denied: insufficient privileges for requested resource")

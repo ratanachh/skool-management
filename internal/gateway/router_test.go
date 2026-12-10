@@ -1214,6 +1214,10 @@ func startLimitedGateway(t testing.TB, uploadSetting int64) *limitedGateway {
 	t.Cleanup(identity.Close)
 	g.issuer = identity.URL
 	downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/internal/tenant/status" {
+			_, _ = io.WriteString(w, `{"success":true,"data":{"id":"school-1","status":"ACTIVE","in_service":true}}`)
+			return
+		}
 		n, _ := io.Copy(io.Discard, r.Body)
 		if r.Method == http.MethodPost {
 			g.forwarded.Add(1)
@@ -1237,6 +1241,7 @@ func startLimitedGateway(t testing.TB, uploadSetting int64) *limitedGateway {
 	cfg.Services.AuthService.URL = downstream.URL
 	cfg.Services.MemberService.URL = downstream.URL
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
 	cfg.Storage.MaxSmallUploadSize = uploadSetting
 	g.app = gateway.NewGatewayServerWithStorage(cfg, g.files).SetupRoutes()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

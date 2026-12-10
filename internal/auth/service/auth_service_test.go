@@ -20,6 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -1795,5 +1796,87 @@ func TestRefresh_RefusesATokenThatDoesNotVerify(t *testing.T) {
 	resp, err := svc.RefreshToken(context.Background(), "mock.refresh.sarah.teacher")
 	if err == nil {
 		t.Fatalf("expected an error, got %+v", resp)
+	}
+}
+
+// fakeSchools answers a school's status: in service unless named in out, or err for every school.
+type fakeSchools struct {
+	out   map[string]string
+	err   error
+	asked []string
+}
+
+func (f *fakeSchools) GetStatus(_ context.Context, tenantID string) (*tenantclient.Status, error) {
+	f.asked = append(f.asked, tenantID)
+	if f.err != nil {
+		return nil, f.err
+	}
+	if status, ok := f.out[tenantID]; ok {
+		return &tenantclient.Status{ID: tenantID, Status: status}, nil
+	}
+	return &tenantclient.Status{ID: tenantID, Status: "ACTIVE", InService: true}, nil
+}
+
+func TestLogin_SchoolOutOfServiceIsRefused(t *testing.T) {
+	tests := []struct {
+		name     string
+		schools  *fakeSchools
+		username string
+		role     rbac.Role
+		password string
+		wantErr  error
+	}{
+		{name: "teacher of a suspended school", schools: &fakeSchools{out: map[string]string{policyTenant: "SUSPENDED"}}, username: "teacher.a", role: rbac.RoleTeacher, wantErr: domain.ErrSchoolSuspended},
+		{name: "admin of a deactivated school", schools: &fakeSchools{out: map[string]string{policyTenant: "DEACTIVATED"}}, username: "admin.a", role: rbac.RoleSchoolAdmin, wantErr: domain.ErrSchoolSuspended},
+		{name: "a wrong password says nothing about the school", schools: &fakeSchools{out: map[string]string{policyTenant: "SUSPENDED"}}, username: "teacher.a", role: rbac.RoleTeacher, password: "Wrong!pass1", wantErr: domain.ErrInvalidCredentials},
+		{name: "a school whose status can't be read lets nobody in", schools: &fakeSchools{err: errors.New("tenant-service down")}, username: "student.a", role: rbac.RoleStudent, wantErr: domain.ErrPolicyUnavailable},
+		{name: "a school in service signs its users in", schools: &fakeSchools{}, username: "teacher.a", role: rbac.RoleTeacher},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPolicyFixture(t, tenantclient.Policies{})
+			f.svc.UseSchoolStatus(tt.schools)
+			f.addUser(t, tt.username, tt.role)
+			password := tt.password
+			if password == "" {
+				password = "Str0ng!Password"
+			}
+			resp, err := f.svc.LoginWithDirectGrant(context.Background(), service.LoginRequestDTO{Username: tt.username, Password: password}, "", "")
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || resp != nil {
+					t.Fatalf("login = %+v, %v, want %v and no tokens", resp, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || resp.AccessToken == "" {
+				t.Fatalf("login = %+v, %v, want tokens", resp, err)
+			}
+		})
+	}
+}
+
+func TestLogin_PlatformAccountsAreNeverCheckedForASchool(t *testing.T) {
+	f := newPolicyFixture(t, tenantclient.Policies{})
+	schools := &fakeSchools{err: errors.New("every school is out")}
+	f.svc.UseSchoolStatus(schools)
+	user := f.addUser(t, "platform.admin", rbac.RoleSuperAdmin)
+	user.TenantID = rbac.PlatformTenantID
+	if err := f.users.Update(context.Background(), user); err != nil {
+		t.Fatal(err)
+	}
+	if resp := f.login(t, "platform.admin"); resp.AccessToken == "" {
+		t.Fatalf("super admin got no tokens: %+v", resp)
+	}
+	if len(schools.asked) != 0 {
+		t.Errorf("asked for the status of %v for a platform account", schools.asked)
+	}
+}
+
+func TestRefreshToken_SchoolOutOfServiceIsRefused(t *testing.T) {
+	authSvc := newAuthServiceForTest(&config.Config{}, newMockIdentityClient(), newMockUserRepository(), newMockAuditLogRepository())
+	authSvc.UseSchoolStatus(&fakeSchools{out: map[string]string{policyTenant: "SUSPENDED"}})
+	resp, err := authSvc.RefreshToken(context.Background(), "mock.refresh.sarah.teacher")
+	if !errors.Is(err, domain.ErrSchoolSuspended) || resp != nil {
+		t.Fatalf("refresh = %+v, %v, want ErrSchoolSuspended and no tokens", resp, err)
 	}
 }

@@ -90,6 +90,10 @@ func (s *AuthService) RequestPasswordReset(ctx context.Context, tenantID string,
 		logger.Warn("Password reset requested for user with no linked identity", zap.String("user_id", user.ID))
 		return nil
 	}
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		logger.Info("Password reset refused: the school is not in service", zap.String("user_id", user.ID), zap.Error(err))
+		return nil
+	}
 	if !s.throttle.allow(user.ID, time.Now()) {
 		logger.Info("Password reset email suppressed by cooldown", zap.String("user_id", user.ID))
 		return nil
@@ -146,6 +150,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, tenantID string, subdom
 	}
 	if !belongsToRequestTenant(user, tenantID, subdomain) {
 		return domain.ErrInvalidResetCode
+	}
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return err
 	}
 
 	if err := s.checkPassword(ctx, user.TenantID, dto.NewPassword); err != nil {

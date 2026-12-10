@@ -15,16 +15,32 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"golang.org/x/sync/singleflight"
 )
 
+// DefaultTTL and DefaultStatusTTL bound how long a school stays cached. A status change drops the
+// school's entries at once (see Forget and the gateway's status listener); the TTLs only cover the
+// time the gateway can't hear those changes, so they are short.
 const (
-	DefaultTTL         = 5 * time.Minute
+	DefaultTTL         = time.Minute
 	DefaultNegativeTTL = 30 * time.Second
+	DefaultStatusTTL   = 30 * time.Second
 	fetchTimeout       = 3 * time.Second
 )
 
 var ErrTenantNotFound = errors.New("tenant subdomain not found")
+
+// Statuses in which a school may not be used. Mirrored from tenant-service's domain.
+const (
+	statusSuspended   = "SUSPENDED"
+	statusDeactivated = "DEACTIVATED"
+)
+
+// StatusSource reads a school's status by its ID. Satisfied by *tenantclient.Client.
+type StatusSource interface {
+	GetStatus(ctx context.Context, tenantID string) (*tenantclient.Status, error)
+}
 
 // Tenant is what the gateway keeps about a school.
 type Tenant struct {
@@ -41,8 +57,17 @@ type Tenant struct {
 	NotFound bool
 }
 
+// InService reports whether the school may be used: it is neither suspended nor deactivated.
+func (t Tenant) InService() bool {
+	return t.Status != statusSuspended && t.Status != statusDeactivated
+}
+
 type Resolver struct {
-	cache       *tenantCache
+	cache *tenantCache
+	// statuses keeps each school's status by tenant ID, in a Tenant whose Subdomain field is the ID.
+	statuses    *tenantCache
+	status      StatusSource
+	statusTTL   time.Duration
 	baseURL     string
 	client      *http.Client
 	ttl         time.Duration
@@ -58,11 +83,18 @@ func New(baseURL string, ttl time.Duration) *Resolver {
 	}
 	return &Resolver{
 		cache:       newTenantCache(defaultMaxCacheEntries, time.Now),
+		statuses:    newTenantCache(defaultMaxCacheEntries, time.Now),
+		statusTTL:   DefaultStatusTTL,
 		baseURL:     baseURL,
 		client:      &http.Client{Timeout: fetchTimeout},
 		ttl:         ttl,
 		negativeTTL: DefaultNegativeTTL,
 	}
+}
+
+// UseStatusSource lets the resolver check a school's status by its ID (TenantInService).
+func (r *Resolver) UseStatusSource(source StatusSource) {
+	r.status = source
 }
 
 // Resolve returns the tenant for a subdomain. fromCache reports whether the entry was served
@@ -72,7 +104,7 @@ func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item Tenant, 
 		return Tenant{}, false, ErrTenantNotFound
 	}
 	if cached, ok := r.cache.lookup(subdomain); ok {
-		if cached.NotFound {
+		if cached.NotFound || !cached.InService() {
 			return Tenant{}, true, ErrTenantNotFound
 		}
 		return cached, true, nil
@@ -101,6 +133,9 @@ func (r *Resolver) Resolve(ctx context.Context, subdomain string) (item Tenant, 
 		if res.Err != nil {
 			return Tenant{}, false, res.Err
 		}
+		if !item.InService() {
+			return Tenant{}, false, ErrTenantNotFound
+		}
 		return item, false, nil
 	}
 }
@@ -118,8 +153,8 @@ func (r *Resolver) ResolveTenantID(ctx context.Context, subdomain string) (strin
 const maxHostName = 253
 
 // canBeHostName reports whether name could be a stored subdomain or custom domain. It refuses only
-// what no host name contains: custom domains aren't checked when they are stored, so anything else
-// is looked up. The cache's entry limit, not this check, bounds how many names are kept.
+// what no host name contains; tenant-service checks the rest. The cache's entry limit, not this
+// check, bounds how many names are kept.
 func canBeHostName(name string) bool {
 	if name == "" || len(name) > maxHostName || !utf8.ValidString(name) {
 		return false
@@ -183,4 +218,62 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 	}
 	r.cache.store(item, r.ttl)
 	return item, nil
+}
+
+// TenantInService reports whether the school with this ID may be used: it exists and is neither
+// suspended nor deactivated. Answers are cached for the status TTL. An error means the status could
+// not be read, never that the school is in service.
+func (r *Resolver) TenantInService(ctx context.Context, tenantID string) (bool, error) {
+	if r.status == nil {
+		return false, errors.New("no tenant status source configured")
+	}
+	if cached, ok := r.statuses.lookup(tenantID); ok {
+		return !cached.NotFound && cached.InService(), nil
+	}
+	tenantID = strings.Clone(tenantID)
+	result := r.group.DoChan("status/"+tenantID, func() (any, error) {
+		return r.loadStatus(context.Background(), tenantID)
+	})
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case res := <-result:
+		item, _ := res.Val.(Tenant)
+		if res.Err != nil {
+			return false, res.Err
+		}
+		if item.TenantID != tenantID {
+			return false, errors.New("tenant status answered for another school")
+		}
+		return !item.NotFound && item.InService(), nil
+	}
+}
+
+// loadStatus asks tenant-service for a school's status and keeps the answer.
+func (r *Resolver) loadStatus(ctx context.Context, tenantID string) (Tenant, error) {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
+	defer cancel()
+	status, err := r.status.GetStatus(ctx, tenantID)
+	if err != nil {
+		return Tenant{}, fmt.Errorf("failed to read tenant status: %w", err)
+	}
+	item := Tenant{TenantID: tenantID, Subdomain: tenantID, Status: status.Status}
+	if !status.InService {
+		item.Status = statusSuspended
+	}
+	r.statuses.store(item, r.statusTTL)
+	return item, nil
+}
+
+// Forget drops what is cached about a school: its subdomain entry, any entry naming its tenant ID,
+// and its status. The next request loads it again.
+func (r *Resolver) Forget(tenantID string, subdomain string) {
+	r.cache.forget(subdomain, tenantID)
+	r.statuses.forget(tenantID, "")
+}
+
+// ForgetAll drops every cached school.
+func (r *Resolver) ForgetAll() {
+	r.cache.clear()
+	r.statuses.clear()
 }

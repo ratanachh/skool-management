@@ -19,6 +19,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -132,7 +133,9 @@ type AuthService struct {
 	hints          *LoginHintSigner
 	sealer         *tokenSealer
 	// Set by UseAccessPolicies. Without policies, no school policy is enforced.
-	policies         TenantPolicySource
+	policies TenantPolicySource
+	// Set by UseSchoolStatus.
+	schools          SchoolStatusSource
 	guardians        GuardianDirectory
 	registrationMail RegistrationMailer
 	// Set by UseSecurityPolicy.
@@ -147,6 +150,34 @@ func (s *AuthService) UseAccessPolicies(policies TenantPolicySource, guardians G
 	s.policies = policies
 	s.guardians = guardians
 	s.registrationMail = registrationMail
+}
+
+// SchoolStatusSource reads whether a school may be used. Satisfied by *tenantclient.Client.
+type SchoolStatusSource interface {
+	GetStatus(ctx context.Context, tenantID string) (*tenantclient.Status, error)
+}
+
+// UseSchoolStatus has sign-in, token refresh and password reset refuse the users of a suspended or
+// deactivated school.
+func (s *AuthService) UseSchoolStatus(schools SchoolStatusSource) {
+	s.schools = schools
+}
+
+// checkSchoolInService refuses a user whose school is suspended or deactivated. Platform accounts
+// belong to no school and are never refused. A status that can't be read refuses the user too: an
+// unreachable tenant-service must not let a suspended school back in.
+func (s *AuthService) checkSchoolInService(ctx context.Context, user *domain.UserAccount) error {
+	if s.schools == nil || user.TenantID == "" || user.TenantID == rbac.PlatformTenantID || user.Role == rbac.RoleSuperAdmin {
+		return nil
+	}
+	status, err := s.schools.GetStatus(ctx, user.TenantID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrPolicyUnavailable, err)
+	}
+	if !status.InService {
+		return domain.ErrSchoolSuspended
+	}
+	return nil
 }
 
 func NewAuthService(
@@ -277,6 +308,11 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 	// Guard against concurrent lockout
 	if s.clearExpiredLock(ctx, user) {
 		return nil, domain.ErrAccountLocked
+	}
+
+	// Only someone who knows the password learns that the school is suspended.
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return nil, err
 	}
 
 	// 5. A school requiring 2FA gets a challenge instead of the tokens, which stay sealed until the
@@ -741,6 +777,10 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve local account for refreshed token: %w", err)
 		}
+	}
+
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return nil, err
 	}
 
 	// 3. The session limit counts from the last sign-in, however often the tokens are refreshed.

@@ -23,6 +23,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -42,6 +43,8 @@ type GatewayServer struct {
 	auth         *service.AuthService
 	tenantLookup *service.TenantLookupService
 	tenantIDs    handler.TenantIDResolver
+	tenantStatus handler.TenantStatusChecker
+	tenantCache  service.TenantCache
 	// tokens is the token validator, whose cached user metadata permission changes drop.
 	tokens   *zitadel.JWTValidator
 	assets   *assetService.AssetService
@@ -131,6 +134,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	}
 	identitySigner := servicetoken.NewIdentitySigner(identityKey)
 	policies := service.NewPlatformPolicyService(platformclient.NewClient(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), serviceSigner))
+	resolver.UseStatusSource(tenantclient.NewClient(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), serviceSigner))
 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)
@@ -160,6 +164,8 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		tokens:       tokens,
 		tenantLookup: tenantLookup,
 		tenantIDs:    resolver,
+		tenantStatus: resolver,
+		tenantCache:  resolver,
 		assets:       assetSvc,
 
 		policies:       policies,
@@ -205,6 +211,20 @@ func (s *GatewayServer) WatchPermissionChanges(ctx context.Context, natsURL stri
 	})
 }
 
+// WatchTenantStatusChanges applies a school's suspension or reactivation as soon as tenant-service
+// publishes it, by dropping what the gateway caches about the school, until ctx is cancelled. Run it
+// in the background: it keeps retrying while NATS is unreachable, and the tenant cache TTLs cover
+// the time until it connects.
+func (s *GatewayServer) WatchTenantStatusChanges(ctx context.Context, natsURL string) {
+	service.NewTenantStatusListener(s.tenantCache).Run(ctx, func() (service.EventWatcher, func(), error) {
+		bus, err := eventbus.NewNATSBus(natsURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		return bus, bus.Close, nil
+	})
+}
+
 // SetupRoutes registers all public and protected gateway routes.
 func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(recover.New())
@@ -234,6 +254,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	// the response, so it records the identity auth verified and also requests auth rejected.
 	api.Use(handler.NewAccessLogMiddleware(logger.Log))
 	api.Use(handler.NewAuthMiddleware(s.auth))
+	api.Use(handler.NewTenantStatusMiddleware(s.tenantStatus))
 	api.Use(handler.NewMaintenanceMiddleware(s.policies))
 	api.Use(handler.NewParentPortalMiddleware(s.policies))
 	// Swagger's basePath is /api/v1, so the documented probe routes resolve here too.

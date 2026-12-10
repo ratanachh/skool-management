@@ -18,6 +18,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // fakeTenantService stands in for tenant-service's public discovery endpoint (the database).
@@ -416,4 +417,170 @@ func TestResolver_AnAnswerWithoutAnIDIsNotFoundAfterOneLoad(t *testing.T) {
 	if hits.Load() != 1 || r.Entries() != 0 {
 		t.Errorf("%d loads, %d entries kept, want 1 and 0", hits.Load(), r.Entries())
 	}
+}
+
+// statusTenantService answers greenwood with the status held in status, or 404 while it is "".
+func statusTenantService(t *testing.T, hits *atomic.Int32, status *atomic.Value) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		current, _ := status.Load().(string)
+		if r.URL.Path != "/api/v1/tenants/public/greenwood" || current == "" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"success":true,"data":{"id":"tenant-1","name":"Greenwood","subdomain":"greenwood","status":"` + current + `"}}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestResolver_ASchoolOutOfServiceNeverResolves(t *testing.T) {
+	for _, status := range []string{"SUSPENDED", "DEACTIVATED"} {
+		t.Run(status, func(t *testing.T) {
+			var hits atomic.Int32
+			var current atomic.Value
+			current.Store(status)
+			r := tenantresolver.New(statusTenantService(t, &hits, &current).URL, time.Minute)
+			for i := range 2 {
+				if item, _, err := r.Resolve(context.Background(), "greenwood"); !errors.Is(err, tenantresolver.ErrTenantNotFound) {
+					t.Fatalf("resolve %d = %+v, %v, want ErrTenantNotFound", i+1, item, err)
+				}
+			}
+			if hits.Load() != 1 {
+				t.Errorf("loads = %d, want 1: the second answer comes from the cached entry's status", hits.Load())
+			}
+			if _, ok := r.ResolveTenantID(context.Background(), "greenwood"); ok {
+				t.Error("ResolveTenantID found a school out of service")
+			}
+		})
+	}
+}
+
+func TestResolver_ForgetAppliesAStatusChangeAtOnce(t *testing.T) {
+	var hits atomic.Int32
+	var current atomic.Value
+	current.Store("ACTIVE")
+	r := tenantresolver.New(statusTenantService(t, &hits, &current).URL, time.Hour)
+	ctx := context.Background()
+	if _, _, err := r.Resolve(ctx, "greenwood"); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+
+	// Suspended: tenant-service stops answering for it, and the cached entry has to go.
+	current.Store("")
+	r.Forget("tenant-1", "greenwood")
+	if _, _, err := r.Resolve(ctx, "greenwood"); !errors.Is(err, tenantresolver.ErrTenantNotFound) {
+		t.Fatalf("after suspension: %v, want ErrTenantNotFound", err)
+	}
+
+	// Reactivated: the negative entry has to go too.
+	current.Store("ACTIVE")
+	r.Forget("tenant-1", "greenwood")
+	if item, _, err := r.Resolve(ctx, "greenwood"); err != nil || item.TenantID != "tenant-1" {
+		t.Fatalf("after reactivation: %+v, %v", item, err)
+	}
+
+	current.Store("")
+	r.ForgetAll()
+	if _, _, err := r.Resolve(ctx, "greenwood"); !errors.Is(err, tenantresolver.ErrTenantNotFound) {
+		t.Fatalf("after ForgetAll: %v, want a fresh load", err)
+	}
+}
+
+// fakeStatuses answers TenantInService's lookups by tenant ID.
+type fakeStatuses struct {
+	mu     sync.Mutex
+	calls  int
+	status map[string]string
+	err    error
+}
+
+func (f *fakeStatuses) GetStatus(_ context.Context, tenantID string) (*tenantclient.Status, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	status, ok := f.status[tenantID]
+	if !ok {
+		return nil, errors.New("tenant-service returned status 404 for tenant status")
+	}
+	return &tenantclient.Status{ID: tenantID, Status: status, InService: status != "SUSPENDED" && status != "DEACTIVATED"}, nil
+}
+
+func (f *fakeStatuses) set(tenantID string, status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status[tenantID] = status
+}
+
+func (f *fakeStatuses) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func TestResolver_TenantInService(t *testing.T) {
+	ctx := context.Background()
+	newResolver := func(statuses *fakeStatuses) *tenantresolver.Resolver {
+		r := tenantresolver.New("http://127.0.0.1:1", time.Minute)
+		r.UseStatusSource(statuses)
+		return r
+	}
+
+	t.Run("answers by status, cached", func(t *testing.T) {
+		statuses := &fakeStatuses{status: map[string]string{"active": "ACTIVE", "trial": "TRIAL", "suspended": "SUSPENDED", "deactivated": "DEACTIVATED"}}
+		r := newResolver(statuses)
+		for id, want := range map[string]bool{"active": true, "trial": true, "suspended": false, "deactivated": false} {
+			for range 2 {
+				if got, err := r.TenantInService(ctx, id); err != nil || got != want {
+					t.Errorf("TenantInService(%s) = %v, %v, want %v", id, got, err, want)
+				}
+			}
+		}
+		if statuses.count() != 4 {
+			t.Errorf("status reads = %d, want 4: one per school", statuses.count())
+		}
+	})
+	t.Run("a status change applies once the school is forgotten", func(t *testing.T) {
+		statuses := &fakeStatuses{status: map[string]string{"school": "ACTIVE"}}
+		r := newResolver(statuses)
+		if got, _ := r.TenantInService(ctx, "school"); !got {
+			t.Fatal("an active school is out of service")
+		}
+		statuses.set("school", "SUSPENDED")
+		r.Forget("school", "")
+		if got, err := r.TenantInService(ctx, "school"); err != nil || got {
+			t.Errorf("after suspension = %v, %v, want false", got, err)
+		}
+		statuses.set("school", "ACTIVE")
+		r.Forget("school", "")
+		if got, err := r.TenantInService(ctx, "school"); err != nil || !got {
+			t.Errorf("after reactivation = %v, %v, want true", got, err)
+		}
+	})
+	t.Run("an unreadable status is an error and is not kept", func(t *testing.T) {
+		statuses := &fakeStatuses{status: map[string]string{}, err: errors.New("tenant-service down")}
+		r := newResolver(statuses)
+		for range 2 {
+			if got, err := r.TenantInService(ctx, "school"); err == nil || got {
+				t.Errorf("TenantInService = %v, %v, want an error", got, err)
+			}
+		}
+		if statuses.count() != 2 {
+			t.Errorf("status reads = %d, want 2: errors are not cached", statuses.count())
+		}
+	})
+	t.Run("an unknown school is an error", func(t *testing.T) {
+		if got, err := newResolver(&fakeStatuses{status: map[string]string{}}).TenantInService(ctx, "nowhere"); err == nil || got {
+			t.Errorf("TenantInService = %v, %v, want an error", got, err)
+		}
+	})
+	t.Run("no status source is an error", func(t *testing.T) {
+		if got, err := tenantresolver.New("http://127.0.0.1:1", time.Minute).TenantInService(ctx, "school"); err == nil || got {
+			t.Errorf("TenantInService = %v, %v, want an error", got, err)
+		}
+	})
 }

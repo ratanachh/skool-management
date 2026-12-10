@@ -492,6 +492,15 @@ definitions:
         example: KHR
         type: string
     type: object
+  handler.TenantStatus:
+    properties:
+      id:
+        type: string
+      in_service:
+        type: boolean
+      status:
+        $ref: '#/definitions/domain.TenantStatus'
+    type: object
   response.APIResponse:
     properties:
       data: {}
@@ -1580,6 +1589,51 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Get a school''s access policies'
+      tags:
+      - internal
+  /internal/tenant/status:
+    get:
+      description: Status of the school named by the service token, and whether it
+        may be used. Callers are limited by servicetoken.AllowedCallers.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.TenantStatus'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get a school''s status'
       tags:
       - internal
   /plans:

@@ -61,6 +61,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login [post]
@@ -86,6 +87,8 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrInvalidCredentials.Error())
 	case errors.Is(err, domain.ErrAccountLocked):
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
 	default:
 		// Not 502/503: the web client's gateway transport answers those from its mock API, which
 		// would sign someone in with a mock session during a real login failure.
@@ -350,6 +353,7 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 // @Param        payload body service.ResetPasswordDTO true "Reset code and new password"
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Router       /auth/reset-password [post]
 func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
@@ -621,6 +625,8 @@ func passwordErrorResponse(c *fiber.Ctx, err error) error {
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidResetCode),
 		errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrInvalidPassword):
 		return response.FromError(c, fiber.StatusBadRequest, err)
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.FromError(c, fiber.StatusForbidden, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Could not update the password, please try again later")
 	}

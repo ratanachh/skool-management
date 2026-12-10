@@ -19,6 +19,12 @@ var (
 	// ErrOnboardingStepOutOfOrder rejects a request that skips an onboarding step.
 	ErrOnboardingStepOutOfOrder = apperr.New("complete the previous onboarding step first")
 	ErrUnknownPlan              = apperr.New("subscription plan does not exist or is no longer offered")
+	// ErrInvalidCustomDomain refuses a custom domain that is not a full host name. A custom domain
+	// always has a dot and a subdomain never has one, so no name can be both.
+	ErrInvalidCustomDomain = apperr.New("custom domain must be a full host name, such as portal.school.edu")
+	ErrCustomDomainTaken   = apperr.New("custom domain is already registered")
+	// ErrSchoolSuspended refuses the normal use of a suspended or deactivated school.
+	ErrSchoolSuspended = apperr.New("this school's account is suspended; contact the platform administrator")
 )
 
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -32,6 +38,41 @@ const (
 	StatusSuspended   TenantStatus = "SUSPENDED"
 	StatusDeactivated TenantStatus = "DEACTIVATED"
 )
+
+// InService reports whether a school in this status may be used: resolved by name, signed in to and
+// changed by its own staff. Only the platform can see or change a suspended or deactivated school.
+func (s TenantStatus) InService() bool {
+	return s != StatusSuspended && s != StatusDeactivated
+}
+
+// maxCustomDomain is the longest a DNS name can be.
+const maxCustomDomain = 253
+
+// NormalizeCustomDomain trims, lower-cases and checks a custom domain. A blank one is "" with no
+// error, meaning the school has none. Anything else must be a host name of at least two labels,
+// each like a subdomain, whose last label is not a number.
+func NormalizeCustomDomain(raw string) (string, error) {
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+	if name == "" {
+		return "", nil
+	}
+	if len(name) > maxCustomDomain {
+		return "", ErrInvalidCustomDomain
+	}
+	labels := strings.Split(name, ".")
+	if len(labels) < 2 {
+		return "", ErrInvalidCustomDomain
+	}
+	for _, label := range labels {
+		if !subdomainRegex.MatchString(label) {
+			return "", ErrInvalidCustomDomain
+		}
+	}
+	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return "", ErrInvalidCustomDomain
+	}
+	return name, nil
+}
 
 // OnboardingStep represents the step in the 4-stage school onboarding wizard
 type OnboardingStep int
@@ -140,6 +181,11 @@ func (t *SchoolTenant) Validate() error {
 	if !subdomainRegex.MatchString(t.Subdomain) {
 		return ErrInvalidSubdomain
 	}
+	customDomain, err := NormalizeCustomDomain(t.CustomDomain)
+	if err != nil {
+		return err
+	}
+	t.CustomDomain = customDomain
 	if t.OnboardingStep != 0 && !t.OnboardingStep.IsValid() {
 		return ErrInvalidOnboardingStep
 	}

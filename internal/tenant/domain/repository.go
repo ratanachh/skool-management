@@ -16,4 +16,6 @@ type TenantRepository interface {
 	UpdateSettings(ctx context.Context, tenant *SchoolTenant) error
 	Delete(ctx context.Context, id string) error
 	ExistsBySubdomain(ctx context.Context, subdomain string) (bool, error)
+	// ExistsByCustomDomain reports whether any school uses this custom domain, in any letter case.
+	ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error)
 }
