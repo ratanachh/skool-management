@@ -179,7 +179,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 12. Test Lesson Plan Creation & Syllabus Tracking in Real Postgres
-	lessonPlan, err := svc.CreateLessonPlan(ctx, schoolID, service.CreateLessonPlanDTO{
+	lessonPlan, err := svc.CreateLessonPlan(ctx, schoolID, asAdmin, service.CreateLessonPlanDTO{
 		TeacherID:          "usr-teacher-007",
 		AcademicYearID:     activeYear.ID,
 		ClassID:            newClass.ID,
@@ -198,7 +198,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// Update completion percentage
-	updatedLP, err := svc.UpdateLessonPlan(ctx, schoolID, lessonPlan.ID, service.UpdateLessonPlanDTO{
+	updatedLP, err := svc.UpdateLessonPlan(ctx, schoolID, asAdmin, lessonPlan.ID, service.UpdateLessonPlanDTO{
 		CompletionPercentage: 100,
 	})
 	if err != nil || updatedLP.Status != domain.LessonPlanStatusCompleted {
@@ -206,7 +206,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 13. Test Study Material Publishing & Download in Real Postgres
-	material, err := svc.CreateStudyMaterial(ctx, schoolID, service.CreateStudyMaterialDTO{
+	material, err := svc.CreateStudyMaterial(ctx, schoolID, asAdmin, service.CreateStudyMaterialDTO{
 		TeacherID:     "usr-teacher-007",
 		ClassID:       newClass.ID,
 		SubjectID:     newSubj.ID,
@@ -221,7 +221,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("CreateStudyMaterial() failed in real postgres: %v", err)
 	}
 
-	downloaded, err := svc.GetStudyMaterial(ctx, schoolID, material.ID)
+	downloaded, err := svc.GetStudyMaterial(ctx, schoolID, asAdmin, material.ID)
 	if err != nil || downloaded.DownloadCount != 1 {
 		t.Errorf("Expected download count 1, got %d (err: %v)", downloaded.DownloadCount, err)
 	}
@@ -266,11 +266,11 @@ func TestAcademicCreates_AskForStaffWithNoConnectionHeld(t *testing.T) {
 			return err
 		},
 		"lesson plan": func() error {
-			_, err := svc.CreateLessonPlan(ctx, "b", service.CreateLessonPlanDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", TeacherID: teacher, Title: "New"})
+			_, err := svc.CreateLessonPlan(ctx, "b", asAdmin, service.CreateLessonPlanDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", TeacherID: teacher, Title: "New"})
 			return err
 		},
 		"material": func() error {
-			_, err := svc.CreateStudyMaterial(ctx, "b", service.CreateStudyMaterialDTO{SubjectID: "b-subject", TeacherID: teacher, Title: "New", FileURL: "https://example.test/a.pdf"})
+			_, err := svc.CreateStudyMaterial(ctx, "b", asAdmin, service.CreateStudyMaterialDTO{SubjectID: "b-subject", TeacherID: teacher, Title: "New", FileURL: "https://example.test/a.pdf"})
 			return err
 		},
 	} {

@@ -13,6 +13,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // mockTxRunner runs fn directly against the wrapped mockAcademicRepository with a nil pgx.Tx —
@@ -93,6 +94,9 @@ func (d *mockStaffDirectory) ExistingStaff(_ context.Context, schoolID string, s
 	}
 	return existing, nil
 }
+
+// asAdmin is a school admin, who may act on every lesson plan and study material of the school.
+var asAdmin = service.Caller{UserID: "u-admin", Role: rbac.RoleSchoolAdmin}
 
 type mockAcademicRepository struct {
 	mu        sync.RWMutex
@@ -637,6 +641,32 @@ func (m *mockAcademicRepository) ListStudyMaterials(ctx context.Context, schoolI
 	return list, nil
 }
 
+// GetVisibleStudyMaterial mirrors the repository's SQL rule with domain.StudyMaterial.VisibleToLearners.
+func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+	mat, err := m.GetStudyMaterial(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !mat.VisibleToLearners(time.Now()) {
+		return nil, domain.ErrMaterialNotFound
+	}
+	return mat, nil
+}
+
+func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
+	all, err := m.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "")
+	if err != nil {
+		return nil, err
+	}
+	var list []*domain.StudyMaterial
+	for _, mat := range all {
+		if mat.VisibleToLearners(time.Now()) {
+			list = append(list, mat)
+		}
+	}
+	return list, nil
+}
+
 func (m *mockAcademicRepository) UpdateStudyMaterial(ctx context.Context, material *domain.StudyMaterial) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -683,11 +713,11 @@ func TestAcademicService_CreatesThatNameStaff(t *testing.T) {
 			return err
 		},
 		"lesson plan": func(svc *service.AcademicService, staffID string) error {
-			_, err := svc.CreateLessonPlan(context.Background(), school, service.CreateLessonPlanDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", Title: "T", TeacherID: staffID})
+			_, err := svc.CreateLessonPlan(context.Background(), school, asAdmin, service.CreateLessonPlanDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", Title: "T", TeacherID: staffID})
 			return err
 		},
 		"material": func(svc *service.AcademicService, staffID string) error {
-			_, err := svc.CreateStudyMaterial(context.Background(), school, service.CreateStudyMaterialDTO{SubjectID: "s", Title: "T", FileURL: "https://x", TeacherID: staffID})
+			_, err := svc.CreateStudyMaterial(context.Background(), school, asAdmin, service.CreateStudyMaterialDTO{SubjectID: "s", Title: "T", FileURL: "https://x", TeacherID: staffID})
 			return err
 		},
 	}
@@ -1041,7 +1071,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "HIS-101", Name: "History"})
 		outboxMock.appended = nil
 
-		plan, err := svc.CreateLessonPlan(context.Background(), eventsTestSchoolID, service.CreateLessonPlanDTO{
+		plan, err := svc.CreateLessonPlan(context.Background(), eventsTestSchoolID, asAdmin, service.CreateLessonPlanDTO{
 			TeacherID: "staff-1", AcademicYearID: year.ID, ClassID: class.ID, SubjectID: subject.ID, Title: "Intro",
 		})
 		if err != nil {
@@ -1054,7 +1084,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if _, err := svc.UpdateLessonPlan(context.Background(), eventsTestSchoolID, plan.ID, service.UpdateLessonPlanDTO{Title: "Intro (revised)"}); err != nil {
+		if _, err := svc.UpdateLessonPlan(context.Background(), eventsTestSchoolID, asAdmin, plan.ID, service.UpdateLessonPlanDTO{Title: "Intro (revised)"}); err != nil {
 			t.Fatalf("UpdateLessonPlan() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventLessonPlanUpdated, func(payload domain.LessonPlanChangedPayload) {
@@ -1064,7 +1094,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if err := svc.DeleteLessonPlan(context.Background(), eventsTestSchoolID, plan.ID); err != nil {
+		if err := svc.DeleteLessonPlan(context.Background(), eventsTestSchoolID, asAdmin, plan.ID); err != nil {
 			t.Fatalf("DeleteLessonPlan() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventLessonPlanDeleted, func(payload domain.LessonPlanChangedPayload) {
@@ -1076,7 +1106,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("Study material lifecycle emits created/updated/deleted events", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		material, err := svc.CreateStudyMaterial(context.Background(), eventsTestSchoolID, service.CreateStudyMaterialDTO{
+		material, err := svc.CreateStudyMaterial(context.Background(), eventsTestSchoolID, asAdmin, service.CreateStudyMaterialDTO{
 			TeacherID: "staff-2", SubjectID: "sub-1", Title: "Chapter 1 Notes", FileURL: "https://example.com/f.pdf",
 		})
 		if err != nil {
@@ -1089,7 +1119,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if _, err := svc.UpdateStudyMaterial(context.Background(), eventsTestSchoolID, material.ID, service.UpdateStudyMaterialDTO{Title: "Chapter 1 Notes (v2)"}); err != nil {
+		if _, err := svc.UpdateStudyMaterial(context.Background(), eventsTestSchoolID, asAdmin, material.ID, service.UpdateStudyMaterialDTO{Title: "Chapter 1 Notes (v2)"}); err != nil {
 			t.Fatalf("UpdateStudyMaterial() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventStudyMaterialUpdated, func(payload domain.StudyMaterialChangedPayload) {
@@ -1099,7 +1129,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if err := svc.DeleteStudyMaterial(context.Background(), eventsTestSchoolID, material.ID); err != nil {
+		if err := svc.DeleteStudyMaterial(context.Background(), eventsTestSchoolID, asAdmin, material.ID); err != nil {
 			t.Fatalf("DeleteStudyMaterial() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventStudyMaterialDeleted, func(payload domain.StudyMaterialChangedPayload) {

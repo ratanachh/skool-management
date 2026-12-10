@@ -25,7 +25,9 @@ import (
 // @Param        status query string false "Status filter (PUBLISHED, DRAFT, SCHEDULED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials [get]
 func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -37,9 +39,9 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.svc.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status)
+	list, err := h.svc.ListStudyMaterials(ctx, schoolID, callerOf(c), teacherID, classID, subjectID, status)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, lessonStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, list)
 }
@@ -53,7 +55,9 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials/{id} [get]
 func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -62,9 +66,9 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	material, err := h.svc.GetStudyMaterial(ctx, schoolID, id)
+	material, err := h.svc.GetStudyMaterial(ctx, schoolID, callerOf(c), id)
 	if err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, lessonStatus(err, fiber.StatusNotFound), err)
 	}
 	return response.Success(c, material)
 }
@@ -80,6 +84,7 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials [post]
@@ -93,9 +98,9 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	material, err := h.svc.CreateStudyMaterial(ctx, schoolID, dto)
+	material, err := h.svc.CreateStudyMaterial(ctx, schoolID, callerOf(c), dto)
 	if err != nil {
-		return response.FromError(c, createStatus(err), err)
+		return response.FromError(c, lessonCreateStatus(err), err)
 	}
 	return response.Created(c, material)
 }
@@ -113,7 +118,9 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials/{id} [put]
 func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -126,9 +133,9 @@ func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	material, err := h.svc.UpdateStudyMaterial(ctx, schoolID, id, dto)
+	material, err := h.svc.UpdateStudyMaterial(ctx, schoolID, callerOf(c), id, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, lessonStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, material)
 }
@@ -142,7 +149,9 @@ func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /academic/materials/{id} [delete]
 func (h *AcademicHTTPHandler) DeleteStudyMaterial(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -151,8 +160,8 @@ func (h *AcademicHTTPHandler) DeleteStudyMaterial(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteStudyMaterial(ctx, schoolID, id); err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+	if err := h.svc.DeleteStudyMaterial(ctx, schoolID, callerOf(c), id); err != nil {
+		return response.FromError(c, lessonStatus(err, fiber.StatusNotFound), err)
 	}
 	return response.Success(c, fiber.Map{"message": "Study material deleted successfully"})
 }

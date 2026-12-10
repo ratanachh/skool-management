@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
@@ -632,6 +633,32 @@ func (m *mockAcademicRepository) ListStudyMaterials(ctx context.Context, schoolI
 	return list, nil
 }
 
+// GetVisibleStudyMaterial mirrors the repository's SQL rule with domain.StudyMaterial.VisibleToLearners.
+func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+	mat, err := m.GetStudyMaterial(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !mat.VisibleToLearners(time.Now()) {
+		return nil, domain.ErrMaterialNotFound
+	}
+	return mat, nil
+}
+
+func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
+	all, err := m.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "")
+	if err != nil {
+		return nil, err
+	}
+	var list []*domain.StudyMaterial
+	for _, mat := range all {
+		if mat.VisibleToLearners(time.Now()) {
+			list = append(list, mat)
+		}
+	}
+	return list, nil
+}
+
 func (m *mockAcademicRepository) UpdateStudyMaterial(ctx context.Context, material *domain.StudyMaterial) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -812,7 +839,8 @@ func fixtureStaff() *mockStaffDirectory {
 // does. A request's school, user and role are its X-Tenant-ID, X-Test-User and X-Test-Role headers.
 func setupScopedAcademicApp(repo *mockAcademicRepository, grants *fakeGrantRepo) *fiber.App {
 	staff := fixtureStaff()
-	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff))
+	scope := service.NewTeacherScopeService(grants, repo, staff)
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff), service.WithTeacherScope(scope))
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		// Clone: fiber reuses the header buffer, and the mock repository keeps the strings it gets.
@@ -821,7 +849,6 @@ func setupScopedAcademicApp(repo *mockAcademicRepository, grants *fakeGrantRepo)
 		c.Locals("user_role", strings.Clone(c.Get("X-Test-Role")))
 		return c.Next()
 	})
-	scope := service.NewTeacherScopeService(grants, repo, staff)
 	handler.NewAcademicHTTPHandler(svc, handler.WithTeacherScope(scope)).RegisterRoutes(app.Group("/api/v1"))
 	return app
 }
@@ -975,6 +1002,7 @@ func TestAcademicRoutes_TeacherWritesOnlyPlansAndMaterials(t *testing.T) {
 		{"DELETE", "/timetable/periods/p1", false},
 		{"POST", "/timetable/slots", false},
 		{"DELETE", "/timetable/slots/s1", false},
+		// A teacher's create must name a class and subject they teach, so these send the fixture's.
 		{"POST", "/lesson-plans", true},
 		{"PUT", "/lesson-plans/plan-a1", true},
 		{"DELETE", "/lesson-plans/plan-a1", true},
@@ -984,7 +1012,14 @@ func TestAcademicRoutes_TeacherWritesOnlyPlansAndMaterials(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
-			status, body := send(t, app, teachA1, tt.method, tt.path, `{}`)
+			reqBody := `{}`
+			switch tt.path {
+			case "/lesson-plans":
+				reqBody = newPlanBody
+			case "/materials":
+				reqBody = newMaterialBody
+			}
+			status, body := send(t, app, teachA1, tt.method, tt.path, reqBody)
 			if refused := status == fiber.StatusForbidden; refused == tt.teacherMay {
 				t.Errorf("teacher %s %s = %d (teacher may write: %v): %s", tt.method, tt.path, status, tt.teacherMay, body)
 			}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +14,26 @@ import (
 // Study Materials & Digital Content
 // -------------------------------------------------------------
 
-func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID string, dto CreateStudyMaterialDTO) (*domain.StudyMaterial, error) {
+// CreateStudyMaterial adds a material. A teacher adds one only in their own name, for a class they
+// teach the subject in (a material with no class is the school admin's), and may link only their own
+// lesson plan.
+func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID string, caller Caller, dto CreateStudyMaterialDTO) (*domain.StudyMaterial, error) {
+	teacherID, staffID, err := s.authorFor(ctx, schoolID, caller, dto.TeacherID, dto.ClassID, dto.SectionID, dto.SubjectID)
+	if err != nil {
+		return nil, err
+	}
+	dto.TeacherID = teacherID
+	if staffID != "" && dto.LessonPlanID != "" {
+		plan, err := s.repo.GetLessonPlan(ctx, schoolID, dto.LessonPlanID)
+		switch {
+		case errors.Is(err, domain.ErrLessonPlanNotFound):
+			return nil, domain.ErrNotLessonAuthor
+		case err != nil:
+			return nil, err
+		case plan.TeacherID != staffID:
+			return nil, domain.ErrNotLessonAuthor
+		}
+	}
 	if dto.Status == "" {
 		dto.Status = domain.MaterialStatusPublished
 	}
@@ -52,7 +72,7 @@ func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID stri
 		return nil, err
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.LockParents(ctx, schoolID, domain.ParentRefs{
 			ClassID: material.ClassID, SectionID: material.SectionID, SubjectID: material.SubjectID, LessonPlanID: material.LessonPlanID,
 		}); err != nil {
@@ -71,8 +91,20 @@ func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID stri
 	return s.repo.GetStudyMaterial(ctx, schoolID, material.ID)
 }
 
-func (s *AcademicService) GetStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
-	mat, err := s.repo.GetStudyMaterial(ctx, schoolID, id)
+// GetStudyMaterial returns the material and counts the read. A school admin reads any material of
+// the school, a teacher only their own, and students and parents only visible ones (filtered in SQL);
+// anything else is domain.ErrMaterialNotFound.
+func (s *AcademicService) GetStudyMaterial(ctx context.Context, schoolID string, caller Caller, id string) (*domain.StudyMaterial, error) {
+	acc, err := s.accessOf(ctx, schoolID, caller)
+	if err != nil {
+		return nil, err
+	}
+	var mat *domain.StudyMaterial
+	if acc.kind == accessLearner {
+		mat, err = s.repo.GetVisibleStudyMaterial(ctx, schoolID, id)
+	} else {
+		mat, err = s.ownedStudyMaterial(ctx, schoolID, acc, id)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +113,44 @@ func (s *AcademicService) GetStudyMaterial(ctx context.Context, schoolID string,
 	return mat, nil
 }
 
-func (s *AcademicService) ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
-	return s.repo.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status)
+func (s *AcademicService) ownedStudyMaterial(ctx context.Context, schoolID string, acc access, id string) (*domain.StudyMaterial, error) {
+	mat, err := s.repo.GetStudyMaterial(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !acc.owns(mat.TeacherID) {
+		return nil, domain.ErrMaterialNotFound
+	}
+	return mat, nil
 }
 
-func (s *AcademicService) UpdateStudyMaterial(ctx context.Context, schoolID string, id string, dto UpdateStudyMaterialDTO) (*domain.StudyMaterial, error) {
-	existing, err := s.repo.GetStudyMaterial(ctx, schoolID, id)
+// ListStudyMaterials lists every material of the school for a school admin, only their own for a
+// teacher (their teacherID filter is replaced), and only visible ones for students and parents (the
+// status filter is ignored for them).
+func (s *AcademicService) ListStudyMaterials(ctx context.Context, schoolID string, caller Caller, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
+	acc, err := s.accessOf(ctx, schoolID, caller)
+	if err != nil {
+		return nil, err
+	}
+	switch acc.kind {
+	case accessAll:
+		return s.repo.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status)
+	case accessOwn:
+		if acc.staffID == "" {
+			return []*domain.StudyMaterial{}, nil
+		}
+		return s.repo.ListStudyMaterials(ctx, schoolID, acc.staffID, classID, subjectID, status)
+	default:
+		return s.repo.ListVisibleStudyMaterials(ctx, schoolID, teacherID, classID, subjectID)
+	}
+}
+
+func (s *AcademicService) UpdateStudyMaterial(ctx context.Context, schoolID string, caller Caller, id string, dto UpdateStudyMaterialDTO) (*domain.StudyMaterial, error) {
+	acc, err := s.accessOf(ctx, schoolID, caller)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.ownedStudyMaterial(ctx, schoolID, acc, id)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +205,14 @@ func (s *AcademicService) UpdateStudyMaterial(ctx context.Context, schoolID stri
 	return s.repo.GetStudyMaterial(ctx, schoolID, id)
 }
 
-func (s *AcademicService) DeleteStudyMaterial(ctx context.Context, schoolID string, id string) error {
+func (s *AcademicService) DeleteStudyMaterial(ctx context.Context, schoolID string, caller Caller, id string) error {
+	acc, err := s.accessOf(ctx, schoolID, caller)
+	if err != nil {
+		return err
+	}
+	if _, err := s.ownedStudyMaterial(ctx, schoolID, acc, id); err != nil {
+		return err
+	}
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.DeleteStudyMaterial(ctx, schoolID, id); err != nil {
 			return err

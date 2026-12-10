@@ -157,6 +157,7 @@ type AcademicService struct {
 	txs    TxRunner
 	outbox OutboxAppender
 	staff  StaffDirectory
+	scope  *TeacherScopeService
 }
 
 // Option customizes an AcademicService.
@@ -166,6 +167,13 @@ type Option func(*AcademicService)
 // it every create that names a staff member fails with domain.ErrStaffLookupUnavailable.
 func WithStaffDirectory(staff StaffDirectory) Option {
 	return func(s *AcademicService) { s.staff = staff }
+}
+
+// WithTeacherScope gives the service the teacher-scope resolver (ADR-004) that lesson plans and study
+// materials use to find a teacher's staff ID and grants. Without it every TEACHER request on them
+// fails closed with domain.ErrTeacherScopeUnavailable.
+func WithTeacherScope(scope *TeacherScopeService) Option {
+	return func(s *AcademicService) { s.scope = scope }
 }
 
 func NewAcademicService(repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender, opts ...Option) *AcademicService {

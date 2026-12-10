@@ -53,3 +53,49 @@ func TestBuildTeacherScope(t *testing.T) {
 		})
 	}
 }
+
+func TestTeacherScopeCanTeach(t *testing.T) {
+	t.Parallel()
+	// c1 has sections s1 and s2. The teacher holds math in all of c1, science only in s1, and heads
+	// s2 (which grants no subject), and history in both s1 and s2. c2 has no sections; the teacher holds art there.
+	scope := domain.BuildTeacherScope("stf-1", []domain.TeacherGrant{
+		{ClassID: "c1", SubjectID: "math", Source: domain.GrantSourceMapping},
+		{ClassID: "c1", SectionID: "s1", SubjectID: "sci", Source: domain.GrantSourceTimetable},
+		{ClassID: "c1", SectionID: "s2", Source: domain.GrantSourceHeadTeacher},
+		{ClassID: "c1", SectionID: "s1", SubjectID: "hist", Source: domain.GrantSourceTimetable},
+		{ClassID: "c1", SectionID: "s2", SubjectID: "hist", Source: domain.GrantSourceTimetable},
+		{ClassID: "c2", SubjectID: "art", Source: domain.GrantSourceMapping},
+	}, map[string][]string{"c1": {"s1", "s2"}})
+	tests := []struct {
+		name                    string
+		class, section, subject string
+		want                    bool
+	}{
+		{"a whole-class grant covers each section", "c1", "s2", "math", true},
+		{"a whole-class grant covers the whole class", "c1", "", "math", true},
+		{"a section grant covers its section", "c1", "s1", "sci", true},
+		{"a section grant does not cover another section", "c1", "s2", "sci", false},
+		{"a section grant does not cover the whole class", "c1", "", "sci", false},
+		{"section grants in every section cover the whole class", "c1", "", "hist", true},
+		{"heading a section grants no subject", "c1", "s2", "pe", false},
+		{"a class with no sections, taken whole", "c2", "", "art", true},
+		{"a subject taught elsewhere", "c2", "", "math", false},
+		{"no class", "", "", "math", false},
+		{"no subject", "c1", "s1", "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := scope.CanTeach(tt.class, tt.section, tt.subject); got != tt.want {
+				t.Errorf("CanTeach(%q, %q, %q) = %v, want %v", tt.class, tt.section, tt.subject, got, tt.want)
+			}
+		})
+	}
+	if domain.EmptyTeacherScope("").CanTeach("c1", "s1", "math") {
+		t.Error("an empty scope teaches something")
+	}
+	var none *domain.TeacherScope
+	if none.CanTeach("c1", "s1", "math") {
+		t.Error("a nil scope teaches something")
+	}
+}

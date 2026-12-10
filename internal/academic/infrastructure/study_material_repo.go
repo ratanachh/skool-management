@@ -46,9 +46,10 @@ func (r *PostgresAcademicRepository) CreateStudyMaterial(ctx context.Context, ma
 	return nil
 }
 
-func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
-	query := `
-		SELECT 
+// studyMaterialSelect reads a material with its class, section and subject names. Every query that
+// uses it adds its own WHERE, which always holds sm.school_id.
+const studyMaterialSelect = `
+		SELECT
 			sm.id, sm.school_id, sm.teacher_id, COALESCE(sm.class_id, ''),
 			COALESCE(c.name, ''), COALESCE(sm.section_id, ''), COALESCE(sec.name, ''),
 			sm.subject_id, sub.name, COALESCE(sm.lesson_plan_id, ''),
@@ -59,13 +60,18 @@ func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoo
 		FROM study_materials sm
 		LEFT JOIN classes c ON sm.class_id = c.id
 		LEFT JOIN sections sec ON sm.section_id = sec.id
-		INNER JOIN subjects sub ON sm.subject_id = sub.id
-		WHERE sm.id = $1 AND sm.school_id = $2
-	`
+		INNER JOIN subjects sub ON sm.subject_id = sub.id`
+
+// visibleToLearnersSQL is domain.StudyMaterial.VisibleToLearners in SQL: published (and its publish
+// time, if set, has come) or scheduled with a publish time that has come. Drafts never match.
+const visibleToLearnersSQL = `
+		  AND ((sm.status = 'PUBLISHED' AND (sm.publish_at IS NULL OR sm.publish_at <= NOW()))
+		    OR (sm.status = 'SCHEDULED' AND sm.publish_at <= NOW()))`
+
+func scanStudyMaterial(row pgx.Row) (*domain.StudyMaterial, error) {
 	var sm domain.StudyMaterial
 	var matTypeStr, statusStr string
-
-	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+	if err := row.Scan(
 		&sm.ID, &sm.SchoolID, &sm.TeacherID, &sm.ClassID,
 		&sm.ClassName, &sm.SectionID, &sm.SectionName,
 		&sm.SubjectID, &sm.SubjectName, &sm.LessonPlanID,
@@ -73,39 +79,58 @@ func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoo
 		&sm.FileSizeBytes, &sm.MimeType, &sm.UnitChapter,
 		&sm.Topic, &statusStr, &sm.PublishAt, &sm.DownloadCount,
 		&sm.CreatedAt, &sm.UpdatedAt,
-	)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, domain.ErrMaterialNotFound
-		}
-		return nil, fmt.Errorf("failed to get study material: %w", err)
+	); err != nil {
+		return nil, err
 	}
 	sm.MaterialType = domain.MaterialType(matTypeStr)
 	sm.Status = domain.MaterialStatus(statusStr)
 	return &sm, nil
 }
 
+func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+	return r.getStudyMaterial(ctx, schoolID, id, false)
+}
+
+func (r *PostgresAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+	return r.getStudyMaterial(ctx, schoolID, id, true)
+}
+
+func (r *PostgresAcademicRepository) getStudyMaterial(ctx context.Context, schoolID string, id string, visibleOnly bool) (*domain.StudyMaterial, error) {
+	query := studyMaterialSelect + `
+		WHERE sm.id = $1 AND sm.school_id = $2`
+	if visibleOnly {
+		query += visibleToLearnersSQL
+	}
+	sm, err := scanStudyMaterial(r.db.QueryRow(ctx, query, id, schoolID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, domain.ErrMaterialNotFound
+		}
+		return nil, fmt.Errorf("failed to get study material: %w", err)
+	}
+	return sm, nil
+}
+
 func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
-	query := `
-		SELECT 
-			sm.id, sm.school_id, sm.teacher_id, COALESCE(sm.class_id, ''),
-			COALESCE(c.name, ''), COALESCE(sm.section_id, ''), COALESCE(sec.name, ''),
-			sm.subject_id, sub.name, COALESCE(sm.lesson_plan_id, ''),
-			sm.title, COALESCE(sm.description, ''), sm.material_type, sm.file_url,
-			sm.file_size_bytes, COALESCE(sm.mime_type, ''), COALESCE(sm.unit_chapter, ''),
-			COALESCE(sm.topic, ''), sm.status, sm.publish_at, sm.download_count,
-			sm.created_at, sm.updated_at
-		FROM study_materials sm
-		LEFT JOIN classes c ON sm.class_id = c.id
-		LEFT JOIN sections sec ON sm.section_id = sec.id
-		INNER JOIN subjects sub ON sm.subject_id = sub.id
+	return r.listStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status, false)
+}
+
+func (r *PostgresAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
+	return r.listStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "", true)
+}
+
+func (r *PostgresAcademicRepository) listStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string, visibleOnly bool) ([]*domain.StudyMaterial, error) {
+	query := studyMaterialSelect + `
 		WHERE sm.school_id = $1
 		  AND (sm.teacher_id = $2 OR $2 = '')
 		  AND (sm.class_id = $3 OR $3 = '' OR sm.class_id IS NULL)
 		  AND (sm.subject_id = $4 OR $4 = '')
-		  AND (sm.status = $5 OR $5 = '')
-		ORDER BY sm.created_at DESC
-	`
+		  AND (sm.status = $5 OR $5 = '')`
+	if visibleOnly {
+		query += visibleToLearnersSQL
+	}
+	query += `
+		ORDER BY sm.created_at DESC`
 	rows, err := r.db.Query(ctx, query, schoolID, teacherID, classID, subjectID, status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query study materials: %w", err)
@@ -114,22 +139,14 @@ func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, sch
 
 	var list []*domain.StudyMaterial
 	for rows.Next() {
-		var sm domain.StudyMaterial
-		var matTypeStr, statusStr string
-		if err := rows.Scan(
-			&sm.ID, &sm.SchoolID, &sm.TeacherID, &sm.ClassID,
-			&sm.ClassName, &sm.SectionID, &sm.SectionName,
-			&sm.SubjectID, &sm.SubjectName, &sm.LessonPlanID,
-			&sm.Title, &sm.Description, &matTypeStr, &sm.FileURL,
-			&sm.FileSizeBytes, &sm.MimeType, &sm.UnitChapter,
-			&sm.Topic, &statusStr, &sm.PublishAt, &sm.DownloadCount,
-			&sm.CreatedAt, &sm.UpdatedAt,
-		); err != nil {
-			return nil, err
+		sm, err := scanStudyMaterial(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan study material: %w", err)
 		}
-		sm.MaterialType = domain.MaterialType(matTypeStr)
-		sm.Status = domain.MaterialStatus(statusStr)
-		list = append(list, &sm)
+		list = append(list, sm)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read study materials: %w", err)
 	}
 	return list, nil
 }
