@@ -1,6 +1,8 @@
 package domain_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -88,5 +90,60 @@ func TestApplyConfigFields_BadValues(t *testing.T) {
 				t.Error("expected an error instead of a silently wrong policy")
 			}
 		})
+	}
+}
+
+func TestConfigSections_AreTheSchoolOwnedSections(t *testing.T) {
+	got := domain.ConfigSections()
+	want := []string{domain.SectionGeneral, domain.SectionBranding, domain.SectionRegional, domain.SectionPolicies}
+	if len(got) != len(want) {
+		t.Fatalf("ConfigSections() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("ConfigSections()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	// A school's configuration must never pull in platform-only sections, such as the mail server
+	// and its password.
+	for _, section := range got {
+		if section == "mail" || section == "smtp" || section == "security" {
+			t.Errorf("ConfigSections() includes platform section %q", section)
+		}
+	}
+	got[0] = "changed"
+	if domain.ConfigSections()[0] != domain.SectionGeneral {
+		t.Error("ConfigSections() shares its slice with callers")
+	}
+}
+
+func TestApplyConfigFields_DefaultsOnlyFillMissingRegionalValues(t *testing.T) {
+	var tenant domain.SchoolTenant
+	fields := []settingsfields.Field{
+		{Section: domain.SectionRegional, Name: "currency", Value: "KHR", Type: settingsfields.TypeString},
+	}
+	if err := tenant.ApplyConfigFields(fields); err != nil {
+		t.Fatalf("ApplyConfigFields: %v", err)
+	}
+	want := domain.TenantRegional{Country: "US", Currency: "KHR", Timezone: "UTC", DefaultLanguage: "en"}
+	if tenant.Regional != want {
+		t.Errorf("Regional = %+v, want %+v", tenant.Regional, want)
+	}
+}
+
+func TestApplyConfigFields_IgnoresFieldsOfOtherSections(t *testing.T) {
+	tenant := domain.SchoolTenant{Phone: "old"}
+	fields := []settingsfields.Field{
+		{Section: "mail", Name: "smtp_password", Value: "s3cret", Type: settingsfields.TypeString},
+		{Section: domain.SectionGeneral, Name: "smtp_password", Value: "s3cret", Type: settingsfields.TypeString},
+	}
+	if err := tenant.ApplyConfigFields(fields); err != nil {
+		t.Fatalf("ApplyConfigFields: %v", err)
+	}
+	if tenant.Phone != "" {
+		t.Errorf("Phone = %q, want it cleared when the school has no stored phone", tenant.Phone)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", tenant), "s3cret") {
+		t.Errorf("a field outside the school's settings leaked into the tenant: %+v", tenant)
 	}
 }

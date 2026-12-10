@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/tenant/domain"
 	"github.com/ratanachh/skool-management/pkg/apperr"
@@ -225,5 +226,71 @@ func TestStudentQuotaEnforcement(t *testing.T) {
 				t.Errorf("CheckStudentQuota(%d) error = %v, expectedError %v", tt.currentCount, err, tt.expectedError)
 			}
 		})
+	}
+}
+
+func TestCanTransitionTo_LifecycleMatrix(t *testing.T) {
+	all := []domain.TenantStatus{domain.StatusTrial, domain.StatusActive, domain.StatusSuspended, domain.StatusDeactivated, "", "UNKNOWN"}
+	allowed := map[domain.TenantStatus][]domain.TenantStatus{
+		domain.StatusTrial:       {domain.StatusActive, domain.StatusSuspended, domain.StatusDeactivated},
+		domain.StatusActive:      {domain.StatusSuspended, domain.StatusDeactivated},
+		domain.StatusSuspended:   {domain.StatusActive, domain.StatusDeactivated},
+		domain.StatusDeactivated: {domain.StatusActive},
+	}
+	for _, from := range all {
+		for _, to := range all {
+			want := false
+			for _, ok := range allowed[from] {
+				if ok == to {
+					want = true
+				}
+			}
+			t.Run(fmt.Sprintf("%q to %q", from, to), func(t *testing.T) {
+				tenant := &domain.SchoolTenant{Status: from}
+				if got := tenant.CanTransitionTo(to); got != want {
+					t.Errorf("CanTransitionTo = %v, want %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+func TestIsActive_OnlyActiveOrUnexpiredTrialSchoolsOperate(t *testing.T) {
+	tests := []struct {
+		name   string
+		status domain.TenantStatus
+		trial  time.Duration
+		want   bool
+	}{
+		{name: "active", status: domain.StatusActive, trial: -time.Hour, want: true},
+		{name: "trial still running", status: domain.StatusTrial, trial: time.Hour, want: true},
+		{name: "trial expired", status: domain.StatusTrial, trial: -time.Second, want: false},
+		{name: "suspended with a running trial", status: domain.StatusSuspended, trial: time.Hour, want: false},
+		{name: "deactivated", status: domain.StatusDeactivated, trial: time.Hour, want: false},
+		{name: "unknown status", status: "PAUSED", trial: time.Hour, want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tenant := &domain.SchoolTenant{Status: tt.status, TrialEndsAt: time.Now().Add(tt.trial)}
+			if got := tenant.IsActive(); got != tt.want {
+				t.Errorf("IsActive = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPublic_LeavesOutPrivateFields(t *testing.T) {
+	tenant := &domain.SchoolTenant{
+		ID: "t-1", Name: "School", Subdomain: "school", Status: domain.StatusActive, Email: "office@school.edu",
+		Phone: "+855", Address: "Street 1", Branding: domain.TenantBranding{PrimaryColor: "#000000"},
+		Policies: domain.TenantPolicies{ParentSelfRegistration: true, RequireStaff2FA: true},
+	}
+	got := tenant.Public()
+	want := domain.PublicTenant{
+		ID: "t-1", Name: "School", Subdomain: "school", Status: domain.StatusActive,
+		Branding: domain.TenantBranding{PrimaryColor: "#000000"}, ParentSelfRegistration: true,
+	}
+	if got != want {
+		t.Errorf("Public() = %+v, want %+v", got, want)
 	}
 }
