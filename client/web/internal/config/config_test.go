@@ -87,7 +87,8 @@ func TestLoadConfigLoadsMockSettings(t *testing.T) {
 	}
 }
 
-// Debug logging is off in production, whatever the case or spacing of APP_ENV.
+// Debug logging is off in production, whatever the case or spacing of APP_ENV. Any other APP_ENV,
+// staging or none included, leaves it on unless DEBUG=false.
 func TestLoadConfig_DebugModeIsOffInProduction(t *testing.T) {
 	tests := []struct {
 		appEnv    string
@@ -99,6 +100,11 @@ func TestLoadConfig_DebugModeIsOffInProduction(t *testing.T) {
 		{appEnv: "production", debug: "true", wantDebug: false},
 		{appEnv: " Production ", debug: "true", wantDebug: false},
 		{appEnv: "PROD", debug: "", wantDebug: false},
+		// Staging and an unset APP_ENV are not production: debug stays on unless DEBUG=false.
+		{appEnv: "staging", debug: "", wantDebug: true},
+		{appEnv: "staging", debug: "false", wantDebug: false},
+		{appEnv: "", debug: "", wantDebug: true},
+		{appEnv: "", debug: "false", wantDebug: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.appEnv+"/"+tt.debug, func(t *testing.T) {
