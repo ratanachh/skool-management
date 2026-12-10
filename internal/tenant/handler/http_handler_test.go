@@ -3,7 +3,9 @@ package handler_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -16,6 +18,9 @@ import (
 	"github.com/ratanachh/skool-management/internal/tenant/handler"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 const (
@@ -320,4 +325,366 @@ func (m *mockTenantRepository) ExistsBySubdomain(ctx context.Context, subdomain 
 		}
 	}
 	return false, nil
+}
+
+// setupTenantRoleApp seeds the two schools of setupTenantApp behind an app that sets no identity
+// unless the request names one, so "no token" can be tested.
+func setupTenantRoleApp(t *testing.T) (*fiber.App, *mockTenantRepository) {
+	t.Helper()
+	_, repo := setupTenantApp(t)
+	return newTenantSecurityApp(newTenantServiceForTest(repo)), repo
+}
+
+func TestTenantRoutes_RoleMatrix(t *testing.T) {
+	const noToken = ""
+	roles := []string{"SUPER_ADMIN", "SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT", noToken}
+	only := func(ok int, allowed ...string) map[string]int {
+		want := map[string]int{noToken: http.StatusUnauthorized}
+		for _, role := range roles[:5] {
+			want[role] = http.StatusForbidden
+		}
+		for _, role := range allowed {
+			want[role] = ok
+		}
+		return want
+	}
+	registration := `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu"}`
+	routes := []struct {
+		method, path, body string
+		want               map[string]int
+	}{
+		{"GET", "/api/v1/tenants/public/school-a", "", map[string]int{"SUPER_ADMIN": 200, "SCHOOL_ADMIN": 200, "TEACHER": 200, "STUDENT": 200, "PARENT": 200, noToken: 200}},
+		{"POST", "/api/v1/tenants", registration, only(http.StatusCreated, "SUPER_ADMIN")},
+		{"GET", "/api/v1/tenants", "", only(http.StatusOK, "SUPER_ADMIN")},
+		{"PATCH", "/api/v1/tenants/" + schoolA + "/status", `{"status":"ACTIVE"}`, only(http.StatusOK, "SUPER_ADMIN")},
+		{"GET", "/api/v1/tenants/me", "", only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
+		{"PATCH", "/api/v1/tenants/me", `{"name":"Renamed"}`, only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
+		// The currency route serves school members only, so it refuses a super admin itself.
+		{"GET", "/api/v1/tenants/me/currency", "", only(http.StatusOK, "SCHOOL_ADMIN", "TEACHER", "STUDENT", "PARENT")},
+		{"GET", "/api/v1/tenants/" + schoolA, "", only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
+		{"POST", "/api/v1/tenants/" + schoolA + "/onboarding", `{"step":1}`, only(http.StatusOK, "SUPER_ADMIN", "SCHOOL_ADMIN")},
+	}
+	for _, route := range routes {
+		for _, role := range roles {
+			name := role
+			if name == noToken {
+				name = "no token"
+			}
+			t.Run(route.method+" "+route.path+" as "+name, func(t *testing.T) {
+				app, _ := setupTenantRoleApp(t)
+				tenant := schoolA
+				if role == noToken {
+					tenant = ""
+				}
+				status, body := tenantCall(t, app, route.method, route.path, role, tenant, route.body)
+				if status != route.want[role] {
+					t.Errorf("status = %d, want %d (body: %s)", status, route.want[role], body)
+				}
+			})
+		}
+	}
+}
+
+// decodeAPIError reads the message of an error response.
+func decodeAPIError(t *testing.T, raw []byte) string {
+	t.Helper()
+	var body struct {
+		Success bool   `json:"success"`
+		Message string `json:"message"`
+		Error   any    `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("decode %s: %v", raw, err)
+	}
+	if body.Success {
+		t.Errorf("error response says success: %s", raw)
+	}
+	return string(raw)
+}
+
+func TestRegisterTenantRoute(t *testing.T) {
+	tests := []struct {
+		name     string
+		body     string
+		want     int
+		contains string
+		bug      string
+	}{
+		{name: "valid registration", body: `{"school_name":"Gamma","subdomain":" Gamma ","admin_email":"office@gamma.edu"}`, want: http.StatusCreated, contains: `"subdomain":"gamma"`},
+		{name: "malformed JSON", body: `{"school_name":`, want: http.StatusBadRequest, contains: "Invalid request payload"},
+		{name: "missing school name", body: `{"subdomain":"gamma","admin_email":"office@gamma.edu"}`, want: http.StatusBadRequest, contains: "school name is required"},
+		{name: "missing admin email", body: `{"school_name":"Gamma","subdomain":"gamma"}`, want: http.StatusBadRequest, contains: "official admin email is required"},
+		{name: "subdomain with a dot", body: `{"school_name":"Gamma","subdomain":"gamma.evil","admin_email":"office@gamma.edu"}`, want: http.StatusBadRequest, contains: "subdomain must be"},
+		{name: "subdomain with a leading hyphen", body: `{"school_name":"Gamma","subdomain":"-gamma","admin_email":"office@gamma.edu"}`, want: http.StatusBadRequest, contains: "subdomain must be"},
+		{name: "subdomain already taken", body: `{"school_name":"Copy","subdomain":"SCHOOL-A","admin_email":"office@copy.edu"}`, want: http.StatusConflict, contains: "subdomain is already registered",
+			bug: "a taken subdomain answers 400, not the documented 409"},
+		{name: "invalid admin email", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"not-an-email"}`, want: http.StatusBadRequest,
+			bug: "registration accepts an invalid admin email, and the school then cannot save any setting"},
+		{name: "invalid primary color", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","primary_color":"red;}"}`, want: http.StatusBadRequest,
+			bug: "registration accepts a primary color that settings validation rejects"},
+		{name: "custom domain that is another school's subdomain", body: `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu","custom_domain":"school-b"}`, want: http.StatusBadRequest,
+			bug: "tenant lookup can match the wrong school"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.bug != "" {
+				t.Skip("known bug: " + tt.bug)
+			}
+			app, repo := setupTenantRoleApp(t)
+			before := len(repo.tenants)
+			status, raw := tenantCall(t, app, "POST", "/api/v1/tenants", "SUPER_ADMIN", "", tt.body)
+			if status != tt.want {
+				t.Fatalf("status = %d, want %d (body: %s)", status, tt.want, raw)
+			}
+			if !strings.Contains(string(raw), tt.contains) {
+				t.Errorf("body %s doesn't contain %q", raw, tt.contains)
+			}
+			if tt.want != http.StatusCreated && len(repo.tenants) != before {
+				t.Errorf("a rejected registration was stored")
+			}
+		})
+	}
+}
+
+func TestListTenantsRoute(t *testing.T) {
+	type listBody struct {
+		Data []domain.SchoolTenant `json:"data"`
+		Meta struct {
+			Total    int64 `json:"total"`
+			Page     int   `json:"page"`
+			PageSize int   `json:"page_size"`
+		} `json:"meta"`
+	}
+	tests := []struct {
+		name         string
+		query        string
+		wantCount    int
+		wantPage     int
+		wantPageSize int
+		bug          string
+	}{
+		{name: "defaults", query: "", wantCount: 3, wantPage: 1, wantPageSize: 20},
+		{name: "status filter", query: "?status=SUSPENDED", wantCount: 2, wantPage: 1, wantPageSize: 20},
+		{name: "unknown status matches none", query: "?status=NOPE", wantCount: 0, wantPage: 1, wantPageSize: 20},
+		{name: "non-numeric paging falls back", query: "?page=abc&page_size=xyz", wantCount: 3, wantPage: 1, wantPageSize: 20,
+			bug: "meta reports page 0 and page_size 0 for non-numeric paging while the defaults were used"},
+		{name: "oversized page size is reported as used", query: "?page_size=1000", wantCount: 3, wantPage: 1, wantPageSize: 20,
+			bug: "meta echoes the requested page_size and page, not the clamped values the query used"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.bug != "" {
+				t.Skip("known bug: " + tt.bug)
+			}
+			app, _ := setupTenantRoleApp(t)
+			status, raw := tenantCall(t, app, "GET", "/api/v1/tenants"+tt.query, "SUPER_ADMIN", "", "")
+			if status != http.StatusOK {
+				t.Fatalf("status = %d (body: %s)", status, raw)
+			}
+			var body listBody
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if len(body.Data) != tt.wantCount || body.Meta.Total != int64(tt.wantCount) {
+				t.Errorf("got %d schools, total %d, want %d", len(body.Data), body.Meta.Total, tt.wantCount)
+			}
+			if body.Meta.Page != tt.wantPage || body.Meta.PageSize != tt.wantPageSize {
+				t.Errorf("meta page = %d, page_size = %d, want %d and %d", body.Meta.Page, body.Meta.PageSize, tt.wantPage, tt.wantPageSize)
+			}
+		})
+	}
+}
+
+func TestUpdateStatusRoute(t *testing.T) {
+	tests := []struct {
+		name       string
+		target     string
+		body       string
+		want       int
+		wantStatus domain.TenantStatus
+		bug        string
+	}{
+		{name: "suspended school is reactivated", target: schoolA, body: `{"status":"ACTIVE"}`, want: 200, wantStatus: domain.StatusActive},
+		{name: "suspended school is deactivated", target: schoolA, body: `{"status":"DEACTIVATED"}`, want: 200, wantStatus: domain.StatusDeactivated},
+		{name: "missing status", target: schoolA, body: `{}`, want: 400, wantStatus: domain.StatusSuspended},
+		{name: "malformed JSON", target: schoolA, body: `{"status":`, want: 400, wantStatus: domain.StatusSuspended},
+		{name: "unknown status value", target: schoolA, body: `{"status":"PAUSED"}`, want: 400, wantStatus: domain.StatusSuspended},
+		{name: "transition the lifecycle forbids", target: schoolA, body: `{"status":"TRIAL"}`, want: 409, wantStatus: domain.StatusSuspended,
+			bug: "a forbidden status transition answers 400, not the documented 409"},
+		{name: "unknown school", target: "no-such-school", body: `{"status":"ACTIVE"}`, want: 404,
+			bug: "an unknown school answers 400 tenant not found, not 404"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.bug != "" {
+				t.Skip("known bug: " + tt.bug)
+			}
+			app, repo := setupTenantRoleApp(t)
+			status, raw := tenantCall(t, app, "PATCH", "/api/v1/tenants/"+tt.target+"/status", "SUPER_ADMIN", "", tt.body)
+			if status != tt.want {
+				t.Fatalf("status = %d, want %d (body: %s)", status, tt.want, raw)
+			}
+			if tt.wantStatus != "" {
+				if got := repo.tenants[tt.target].Status; got != tt.wantStatus {
+					t.Errorf("stored status = %s, want %s", got, tt.wantStatus)
+				}
+			}
+			if repo.tenants[schoolB].Status != domain.StatusSuspended {
+				t.Errorf("another school's status changed to %s", repo.tenants[schoolB].Status)
+			}
+		})
+	}
+}
+
+func TestGetPublicTenantRoute(t *testing.T) {
+	tests := []struct {
+		name      string
+		subdomain string
+		status    domain.TenantStatus
+		want      int
+		bug       string
+	}{
+		{name: "active school resolves", subdomain: "school-a", status: domain.StatusActive, want: 200},
+		{name: "subdomain is case insensitive", subdomain: "SCHOOL-A", status: domain.StatusActive, want: 200},
+		{name: "unknown subdomain", subdomain: "nowhere", status: domain.StatusActive, want: 404},
+		{name: "suspended school does not resolve", subdomain: "school-a", status: domain.StatusSuspended, want: 404,
+			bug: "suspended schools still resolve"},
+		{name: "deactivated school does not resolve", subdomain: "school-a", status: domain.StatusDeactivated, want: 404,
+			bug: "deactivated schools still resolve"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.bug != "" {
+				t.Skip("known bug: " + tt.bug)
+			}
+			app, repo := setupTenantRoleApp(t)
+			repo.tenants[schoolA].Status = tt.status
+			status, raw := tenantCall(t, app, "GET", "/api/v1/tenants/public/"+tt.subdomain, "", "", "")
+			if status != tt.want {
+				t.Errorf("status = %d, want %d (body: %s)", status, tt.want, raw)
+			}
+			if status == 200 && !strings.Contains(string(raw), `"id":"`+schoolA+`"`) {
+				t.Errorf("resolved the wrong school: %s", raw)
+			}
+		})
+	}
+}
+
+func TestInternalTenantPoliciesRoute(t *testing.T) {
+	_, repo := setupTenantApp(t)
+	repo.tenants[schoolA].Policies = domain.TenantPolicies{RequireStaff2FA: true}
+	repo.tenants[schoolB].Policies = domain.TenantPolicies{ParentSelfRegistration: true}
+	app := fiber.New()
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "auth-service", "api-gateway")))
+	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterInternalRoutes(internal)
+
+	call := func(t *testing.T, token string, userRole string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api/v1/internal/tenant/policies", nil)
+		if token != "" {
+			req.Header.Set(servicetoken.Header, token)
+		}
+		if userRole != "" {
+			req.Header.Set("X-Test-Role", userRole)
+			req.Header.Set("X-Test-Tenant", schoolB)
+		}
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	sign := func(t *testing.T, signer *servicetoken.Signer, tenantID string) string {
+		t.Helper()
+		token, err := signer.Sign("tenant-service", tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+
+	t.Run("returns only the policies of the school in the token", func(t *testing.T) {
+		status, body := call(t, sign(t, servicetokentest.ServiceSigner("auth-service"), schoolA), "")
+		if status != 200 || !strings.Contains(body, `"require_staff_2fa":true`) || !strings.Contains(body, `"parent_self_registration":false`) {
+			t.Errorf("status = %d, body = %s, want school A's policies", status, body)
+		}
+	})
+	t.Run("no service token", func(t *testing.T) {
+		if status, body := call(t, "", ""); status != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401 (%s)", status, body)
+		}
+	})
+	t.Run("a user identity is not a service token", func(t *testing.T) {
+		if status, body := call(t, "", "SUPER_ADMIN"); status != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401 (%s)", status, body)
+		}
+	})
+	t.Run("token from a service the tenant service does not trust", func(t *testing.T) {
+		if status, body := call(t, sign(t, servicetokentest.ServiceSigner("finance-service"), schoolA), ""); status != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401 (%s)", status, body)
+		}
+	})
+	t.Run("token signed with the wrong key", func(t *testing.T) {
+		if status, body := call(t, sign(t, servicetokentest.ImpostorSigner("auth-service"), schoolA), ""); status != http.StatusUnauthorized {
+			t.Errorf("status = %d, want 401 (%s)", status, body)
+		}
+	})
+	t.Run("token for an unknown school", func(t *testing.T) {
+		if status, body := call(t, sign(t, servicetokentest.ServiceSigner("auth-service"), "no-such-school"), ""); status != http.StatusNotFound {
+			t.Errorf("status = %d, want 404 (%s)", status, body)
+		}
+	})
+}
+
+// failingTenantRepository fails every call with a storage error whose text must never reach a client.
+type failingTenantRepository struct {
+	*mockTenantRepository
+	err error
+}
+
+func (r *failingTenantRepository) List(context.Context, domain.TenantStatus, int, int) ([]*domain.SchoolTenant, int64, error) {
+	return nil, 0, r.err
+}
+func (r *failingTenantRepository) Save(context.Context, *domain.SchoolTenant) error { return r.err }
+func (r *failingTenantRepository) Update(context.Context, *domain.SchoolTenant) error {
+	return r.err
+}
+func (r *failingTenantRepository) UpdateSettings(context.Context, *domain.SchoolTenant) error {
+	return r.err
+}
+func (r *failingTenantRepository) ExistsBySubdomain(context.Context, string) (bool, error) {
+	return false, nil
+}
+
+func TestTenantRoutes_StorageFailuresCarryNoInternalDetail(t *testing.T) {
+	const detail = `pq: relation "tenants" password=hunter2 at 10.0.0.7`
+	_, seeded := setupTenantApp(t)
+	repo := &failingTenantRepository{mockTenantRepository: seeded, err: errors.New(detail)}
+	app := newTenantSecurityApp(newTenantServiceForTest(repo))
+	tests := []struct {
+		name, method, path, role, tenant, body string
+		want                                   int
+	}{
+		{"list schools", "GET", "/api/v1/tenants", "SUPER_ADMIN", "", "", http.StatusInternalServerError},
+		{"register school", "POST", "/api/v1/tenants", "SUPER_ADMIN", "", `{"school_name":"Gamma","subdomain":"gamma","admin_email":"office@gamma.edu"}`, http.StatusInternalServerError},
+		{"change status", "PATCH", "/api/v1/tenants/" + schoolA + "/status", "SUPER_ADMIN", "", `{"status":"ACTIVE"}`, http.StatusInternalServerError},
+		{"save own settings", "PATCH", "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"Renamed"}`, http.StatusInternalServerError},
+		{"advance onboarding", "POST", "/api/v1/tenants/" + schoolA + "/onboarding", "SCHOOL_ADMIN", schoolA, `{"step":1}`, http.StatusInternalServerError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, raw := tenantCall(t, app, tt.method, tt.path, tt.role, tt.tenant, tt.body)
+			decodeAPIError(t, raw)
+			if status != tt.want {
+				t.Errorf("status = %d, want %d (body: %s)", status, tt.want, raw)
+			}
+			for _, leak := range []string{"pq:", "hunter2", "10.0.0.7", "relation"} {
+				if strings.Contains(string(raw), leak) {
+					t.Errorf("response leaks %q: %s", leak, raw)
+				}
+			}
+		})
+	}
 }

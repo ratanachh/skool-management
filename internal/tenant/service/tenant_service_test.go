@@ -486,3 +486,75 @@ func TestCompleteOnboardingStep_StepOrderMatrix(t *testing.T) {
 		}
 	}
 }
+
+// pagingRecorder records the window the service asks the repository for.
+type pagingRecorder struct {
+	*mockTenantRepository
+	offset, limit int
+	status        domain.TenantStatus
+}
+
+func (r *pagingRecorder) List(ctx context.Context, status domain.TenantStatus, offset int, limit int) ([]*domain.SchoolTenant, int64, error) {
+	r.offset, r.limit, r.status = offset, limit, status
+	return r.mockTenantRepository.List(ctx, status, offset, limit)
+}
+
+func TestListTenants_ClampsPaging(t *testing.T) {
+	tests := []struct {
+		name                  string
+		page, pageSize        int
+		wantOffset, wantLimit int
+	}{
+		{name: "first page", page: 1, pageSize: 20, wantOffset: 0, wantLimit: 20},
+		{name: "third page", page: 3, pageSize: 10, wantOffset: 20, wantLimit: 10},
+		{name: "page zero is the first page", page: 0, pageSize: 10, wantOffset: 0, wantLimit: 10},
+		{name: "negative page is the first page", page: -4, pageSize: 10, wantOffset: 0, wantLimit: 10},
+		{name: "zero page size uses the default", page: 2, pageSize: 0, wantOffset: 20, wantLimit: 20},
+		{name: "page size above the cap uses the default", page: 1, pageSize: 101, wantOffset: 0, wantLimit: 20},
+		{name: "page size at the cap is kept", page: 2, pageSize: 100, wantOffset: 100, wantLimit: 100},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &pagingRecorder{mockTenantRepository: newMockTenantRepository()}
+			list, total, err := newTenantServiceForTest(repo).ListTenants(context.Background(), domain.StatusActive, tt.page, tt.pageSize)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if repo.offset != tt.wantOffset || repo.limit != tt.wantLimit || repo.status != domain.StatusActive {
+				t.Errorf("List(%s, offset %d, limit %d), want offset %d, limit %d", repo.status, repo.offset, repo.limit, tt.wantOffset, tt.wantLimit)
+			}
+			if len(list) != 1 || total != 1 {
+				t.Errorf("got %d schools, total %d, want the one active school", len(list), total)
+			}
+		})
+	}
+}
+
+func TestGetTenantBySubdomain(t *testing.T) {
+	svc := newTenantServiceForTest(newMockTenantRepository())
+	got, err := svc.GetTenantBySubdomain(context.Background(), "Greenwood")
+	if err != nil || got.ID != "tenant-greenwood-uuid-001" {
+		t.Errorf("GetTenantBySubdomain = %v, %v, want greenwood", got, err)
+	}
+	if _, err := svc.GetTenantBySubdomain(context.Background(), "nowhere"); !errors.Is(err, domain.ErrTenantNotFound) {
+		t.Errorf("err = %v, want ErrTenantNotFound", err)
+	}
+}
+
+func TestUpdateSettings_UnknownTenantAndInvalidChange(t *testing.T) {
+	repo := newMockTenantRepository()
+	repo.tenants["tenant-greenwood-uuid-001"].Email = "office@greenwood.edu"
+	outbox := &mockOutboxAppender{}
+	svc := service.NewTenantService(repo, &mockTxRunner{repo: repo}, outbox)
+	bad := "red"
+	if _, err := svc.UpdateSettings(context.Background(), "no-such-school", domain.TenantSettingsUpdate{}); !errors.Is(err, domain.ErrTenantNotFound) {
+		t.Errorf("unknown school err = %v, want ErrTenantNotFound", err)
+	}
+	var validation *domain.ValidationError
+	if _, err := svc.UpdateSettings(context.Background(), "tenant-greenwood-uuid-001", domain.TenantSettingsUpdate{PrimaryColor: &bad}); !errors.As(err, &validation) {
+		t.Errorf("invalid color err = %v, want a ValidationError", err)
+	}
+	if len(outbox.appended) != 0 {
+		t.Errorf("%d events published for rejected changes", len(outbox.appended))
+	}
+}
