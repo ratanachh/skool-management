@@ -1122,3 +1122,30 @@ func TestPayrollService_GenerateBatch_SalaryLookupErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestPayrollService_DisbursementReport_CarriesDeductionShortfall(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	f.giveStructure(t, "st-1", 1000, nil, nil)
+	f.giveStructure(t, "st-2", 2000, nil, nil)
+	run, slips := f.generate(t, "September 2026")
+	for _, p := range slips {
+		if p.StaffID == "st-1" {
+			if _, err := f.payroll.AddPayslipAdjustment(ctx, school, p.ID, service.AddPayslipAdjustmentDTO{Category: domain.LineItemAdjustment, Name: "advance repaid", Amount: -1200}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f.setStatus(run.ID, domain.PayrollRunStatusApproved)
+
+	entries, err := f.payroll.GenerateBankDisbursementReport(ctx, school, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][2]int64{"st-1": {0, 20000}, "st-2": {200000, 0}} // net, shortfall in cents
+	for _, e := range entries {
+		if got := [2]int64{cents(e.NetAmount), cents(e.DeductionShortfall)}; got != want[e.StaffID] {
+			t.Errorf("%s net/shortfall = %v cents, want %v", e.StaffID, got, want[e.StaffID])
+		}
+	}
+}

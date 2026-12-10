@@ -3,6 +3,7 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -338,4 +339,54 @@ func TestPayrollMigration_PeriodOverlapUpAndDown(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 	assertUp(true)
+}
+
+// TestPayrollIntegration_ManyParallelGeneratesShareASmallPool sends ten generate requests for
+// overlapping periods at once through a pool of maxTestConns connections. All ten pass the
+// pre-check together and queue for the period lock, each holding a pooled connection; the lock
+// holder must finish on its own transaction alone, or it waits for a connection forever. Exactly
+// one run is created and every call returns well before the test deadline.
+func TestPayrollIntegration_ManyParallelGeneratesShareASmallPool(t *testing.T) {
+	const calls = 10
+	e := newPayrollEnv(t)
+	schoolID := "school-" + uuid.NewString()
+	for range 3 {
+		e.staffWithSalary(t, schoolID, 1000, nil)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	ready := newBarrier(calls)
+	svc := e.withRepos(&pausingRepo{PayrollRepository: e.repo, afterExists: ready.wait}, e.repo)
+	errs := make([]error, calls)
+	var wg sync.WaitGroup
+	for i := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			dto := september(fmt.Sprintf("September 2026 #%d", i))
+			_, errs[i] = svc.GenerateBatchPayrollRun(ctx, schoolID, dto)
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(45 * time.Second):
+		t.Fatal("parallel generate calls still running after 45s: the pool is exhausted")
+	}
+
+	ok := 0
+	for i, err := range errs {
+		switch {
+		case err == nil:
+			ok++
+		case !errors.Is(err, domain.ErrPayrollRunAlreadyExists):
+			t.Errorf("call %d err = %v, want ErrPayrollRunAlreadyExists", i, err)
+		}
+	}
+	runs, err := e.repo.ListPayrollRuns(context.Background(), schoolID, "")
+	if err != nil || ok != 1 || len(runs) != 1 {
+		t.Errorf("%d calls succeeded and %d runs stored (%v), want exactly 1 of each", ok, len(runs), err)
+	}
 }

@@ -53,7 +53,10 @@ type DisbursementEntry struct {
 	BankAccountNumber     string  `json:"bank_account_number,omitempty"`
 	BankName              string  `json:"bank_name,omitempty"`
 	NetAmount             float64 `json:"net_amount"`
-	HasBankDetails        bool    `json:"has_bank_details"`
+	// DeductionShortfall is the part of this payslip's deductions that did not fit in its pay
+	// (see Payslip.RecalculateTotals): not transferred, and still owed. Zero when all was deducted.
+	DeductionShortfall float64 `json:"deduction_shortfall"`
+	HasBankDetails     bool    `json:"has_bank_details"`
 }
 
 // -------------------------------------------------------------
@@ -102,6 +105,19 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 		return nil, err
 	}
 
+	// Unpaid leave lives in member-service's tables and is only read, never written here, so it
+	// is read before the transaction. Inside RunInTx every read goes through txRepo: a pool read
+	// there would wait for a second connection while this one holds the period lock, and with
+	// enough parallel generate calls every pooled connection is held by a waiting transaction.
+	unpaidDays := make(map[string]int, len(staffList))
+	for _, staff := range staffList {
+		days, err := s.computeUnpaidLeaveDays(ctx, schoolID, staff.ID, run.PeriodStart, run.PeriodEnd)
+		if err != nil {
+			return nil, err
+		}
+		unpaidDays[staff.ID] = days
+	}
+
 	result := &BatchPayrollResult{Run: run}
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
 		// One school's runs are created one at a time: lock, check for any active run with the
@@ -134,7 +150,7 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 				return fmt.Errorf("failed to load the salary structure of staff %s: %w", staff.ID, err)
 			}
 
-			payslip, err := s.buildDraftPayslip(ctx, schoolID, run, staff, salary)
+			payslip, err := buildDraftPayslip(schoolID, run, staff, salary, unpaidDays[staff.ID])
 			if err != nil {
 				return fmt.Errorf("failed to build payslip for staff %s: %w", staff.ID, err)
 			}
@@ -194,13 +210,10 @@ func (s *PayrollService) resolveTargetStaff(ctx context.Context, schoolID string
 // buildDraftPayslip computes one staff member's baseline payslip: allowances/standard deductions
 // from their salary structure, plus an unpaid-leave deduction prorated by calendar days in the
 // period. Bonuses/overtime are added afterward via AddPayslipAdjustment, while the run is DRAFT.
-func (s *PayrollService) buildDraftPayslip(ctx context.Context, schoolID string, run *domain.PayrollRun, staff *memberDomain.StaffMember, salary *domain.SalaryStructure) (*domain.Payslip, error) {
+// It makes no database call, so it is safe inside a transaction.
+func buildDraftPayslip(schoolID string, run *domain.PayrollRun, staff *memberDomain.StaffMember, salary *domain.SalaryStructure, unpaidDays int) (*domain.Payslip, error) {
 	gross := salary.ComputeGross()
 
-	unpaidDays, err := s.computeUnpaidLeaveDays(ctx, schoolID, staff.ID, run.PeriodStart, run.PeriodEnd)
-	if err != nil {
-		return nil, err
-	}
 	periodDays := int64(run.PeriodEnd.Sub(run.PeriodStart).Hours()/24) + 1
 	var unpaidDeduction float64
 	if periodDays > 0 && unpaidDays > 0 {
@@ -535,7 +548,7 @@ func (s *PayrollService) GenerateBankDisbursementReport(ctx context.Context, sch
 		entries = append(entries, DisbursementEntry{
 			StaffID: p.StaffID, StaffName: p.StaffName, EmployeeCode: p.EmployeeCode,
 			BankAccountHolderName: p.BankAccountHolderName, BankAccountNumber: p.BankAccountNumber, BankName: p.BankName,
-			NetAmount: p.NetAmount, HasBankDetails: p.BankAccountNumber != "",
+			NetAmount: p.NetAmount, DeductionShortfall: p.DeductionShortfall(), HasBankDetails: p.BankAccountNumber != "",
 		})
 	}
 	return entries, nil
