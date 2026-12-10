@@ -157,7 +157,11 @@ func (v *TokenVerifier) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKe
 			E   string `json:"e"`
 		} `json:"keys"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&set); err != nil {
+	body, err := ReadResponseBody(resp.Body, MaxTokenResponseBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read JWKS from %s: %w", v.jwksURL, err)
+	}
+	if err := json.Unmarshal(body, &set); err != nil {
 		return nil, fmt.Errorf("failed to decode JWKS: %w", err)
 	}
 

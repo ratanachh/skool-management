@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -144,9 +143,16 @@ func (s *ServiceAccountTokenSource) mint(ctx context.Context) (token string, exp
 	}
 	defer resp.Body.Close()
 
-	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("jwt-bearer token request failed (status %d): %s", resp.StatusCode, string(body))
+		msg, err := ReadErrorBody(resp.Body)
+		if err != nil {
+			return "", 0, fmt.Errorf("jwt-bearer token request failed (status %d): %w", resp.StatusCode, err)
+		}
+		return "", 0, fmt.Errorf("jwt-bearer token request failed (status %d): %s", resp.StatusCode, msg)
+	}
+	body, err := ReadResponseBody(resp.Body, MaxTokenResponseBytes)
+	if err != nil {
+		return "", 0, fmt.Errorf("failed to read jwt-bearer token response: %w", err)
 	}
 
 	var result struct {

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"maps"
 	"net/http"
@@ -14,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/zitadel"
 )
 
 // SendFunc sends one request to Zitadel with token as its bearer token and returns the response's
@@ -29,7 +30,8 @@ const sendTimeout = 30 * time.Second
 // NewHTTPSend returns the SendFunc that calls Zitadel over HTTP with a JSON body and token as
 // bearer token. A non-empty hostHeader replaces the request's Host, for a Zitadel reached by an
 // address other than its external domain. Any status is returned with its body; an error means
-// the call failed or the body could not be read.
+// the call failed, the body could not be read, or a 2xx body was over zitadel.MaxAPIResponseBytes.
+// A non-2xx body is cut to zitadel.MaxErrorBodyBytes, as it only feeds an error message.
 func NewHTTPSend(hostHeader string) SendFunc {
 	client := &http.Client{Timeout: sendTimeout}
 	return func(ctx context.Context, method string, url string, token string, body []byte) (int, []byte, error) {
@@ -47,9 +49,17 @@ func NewHTTPSend(hostHeader string) SendFunc {
 			return 0, nil, fmt.Errorf("failed to send request: %w", err)
 		}
 		defer resp.Body.Close()
-		respBody, err := io.ReadAll(resp.Body)
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			// Only ever shown in the bootstrap's error message and log, cut to a bounded size.
+			msg, err := zitadel.ReadErrorBody(resp.Body)
+			if err != nil {
+				return 0, nil, fmt.Errorf("failed to read %s %s error response (status %d): %w", method, url, resp.StatusCode, err)
+			}
+			return resp.StatusCode, []byte(msg), nil
+		}
+		respBody, err := zitadel.ReadResponseBody(resp.Body, zitadel.MaxAPIResponseBytes)
 		if err != nil {
-			return 0, nil, fmt.Errorf("failed to read response body: %w", err)
+			return 0, nil, fmt.Errorf("failed to read %s %s response: %w", method, url, err)
 		}
 		return resp.StatusCode, respBody, nil
 	}

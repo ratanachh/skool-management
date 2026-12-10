@@ -3,6 +3,8 @@ package infrastructure_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
+	"github.com/ratanachh/skool-management/pkg/zitadel"
 )
 
 // sendHTTP is what cmd/bootstrap-service sends ZitadelAdmin's requests with.
@@ -112,6 +115,50 @@ func TestNewHTTPSendErrors(t *testing.T) {
 			}
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
 				t.Errorf("call took %v, want it stopped early", elapsed)
+			}
+		})
+	}
+}
+
+func TestNewHTTPSendBoundsTheBody(t *testing.T) {
+	serve := func(status int, body string, declared int) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if declared > 0 {
+				w.Header().Set("Content-Length", fmt.Sprint(declared))
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	okJSON := `{"id":"x"}`
+	big := okJSON + strings.Repeat(" ", zitadel.MaxAPIResponseBytes+1-len(okJSON))
+
+	tests := []struct {
+		name     string
+		srv      *httptest.Server
+		wantErr  error
+		wantBody string
+	}{
+		{name: "a normal body", srv: serve(http.StatusOK, okJSON, 0), wantBody: okJSON},
+		{name: "a body over the limit", srv: serve(http.StatusOK, big, 0), wantErr: zitadel.ErrResponseTooLarge},
+		{name: "a body cut mid-read", srv: serve(http.StatusOK, okJSON, 4096), wantErr: io.ErrUnexpectedEOF},
+		{name: "an error body cut mid-read", srv: serve(http.StatusConflict, `{"code":6}`, 4096), wantErr: io.ErrUnexpectedEOF},
+		{name: "a long error body is truncated", srv: serve(http.StatusInternalServerError, strings.Repeat("x", 64*zitadel.MaxErrorBodyBytes), 0),
+			wantBody: strings.Repeat("x", zitadel.MaxErrorBodyBytes) + "…(truncated)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, body, err := sendHTTP(context.Background(), http.MethodGet, tt.srv.URL, "tok", nil)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || body != nil {
+					t.Fatalf("got %d bytes, %v; want no body and %v", len(body), err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || string(body) != tt.wantBody {
+				t.Fatalf("got %d bytes, %v; want %d bytes", len(body), err, len(tt.wantBody))
 			}
 		})
 	}

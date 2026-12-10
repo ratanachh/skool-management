@@ -992,3 +992,274 @@ func TestClient_GetUser(t *testing.T) {
 		})
 	}
 }
+
+// failingReader hands out its data, then fails the way a connection cut mid-body does.
+type failingReader struct {
+	data []byte
+	err  error
+}
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	if len(f.data) == 0 {
+		return 0, f.err
+	}
+	n := copy(p, f.data)
+	f.data = f.data[n:]
+	return n, nil
+}
+
+var errConnectionCut = errors.New("connection cut")
+
+func TestReadResponseBody(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		reader  io.Reader
+		limit   int64
+		want    string
+		wantErr error
+	}{
+		{name: "a normal body", reader: strings.NewReader(`{"a":1}`), limit: 64, want: `{"a":1}`},
+		{name: "a body of exactly the limit", reader: strings.NewReader("12345"), limit: 5, want: "12345"},
+		{name: "an empty body", reader: strings.NewReader(""), limit: 5, want: ""},
+		{name: "a body one byte over the limit", reader: strings.NewReader("123456"), limit: 5, wantErr: zitadel.ErrResponseTooLarge},
+		{name: "a body that fails mid-read", reader: &failingReader{data: []byte(`{"a":`), err: errConnectionCut}, limit: 64, wantErr: errConnectionCut},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := zitadel.ReadResponseBody(tt.reader, tt.limit)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || got != nil {
+					t.Fatalf("got %q, %v; want no body and %v", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || string(got) != tt.want {
+				t.Fatalf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+// countingReader serves size bytes of 'x' and counts how many were read.
+type countingReader struct {
+	size, read int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	if c.read >= c.size {
+		return 0, io.EOF
+	}
+	n := min(len(p), c.size-c.read)
+	for i := range p[:n] {
+		p[i] = 'x'
+	}
+	c.read += n
+	return n, nil
+}
+
+func TestReadResponseBody_StopsReadingPastTheLimit(t *testing.T) {
+	t.Parallel()
+	r := &countingReader{size: 1 << 20}
+	if _, err := zitadel.ReadResponseBody(r, 1024); !errors.Is(err, zitadel.ErrResponseTooLarge) {
+		t.Fatalf("err = %v", err)
+	}
+	if r.read > 1025 {
+		t.Fatalf("read %d bytes, want at most 1025", r.read)
+	}
+}
+
+func TestReadErrorBody(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		reader  io.Reader
+		want    string
+		wantErr error
+	}{
+		{name: "a short body is whole", reader: strings.NewReader(`{"code":5}`), want: `{"code":5}`},
+		{name: "a body of exactly the limit is whole", reader: strings.NewReader(strings.Repeat("x", zitadel.MaxErrorBodyBytes)), want: strings.Repeat("x", zitadel.MaxErrorBodyBytes)},
+		{name: "a long body is cut to the limit and marked", reader: strings.NewReader(strings.Repeat("x", 10*zitadel.MaxErrorBodyBytes)), want: strings.Repeat("x", zitadel.MaxErrorBodyBytes) + "…(truncated)"},
+		{name: "a body that fails mid-read is an error", reader: &failingReader{data: []byte("bo"), err: errConnectionCut}, wantErr: errConnectionCut},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := zitadel.ReadErrorBody(tt.reader)
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) || got != "" {
+					t.Fatalf("got %q, %v; want %v", got, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("got %d bytes, %v; want %d bytes", len(got), err, len(tt.want))
+			}
+		})
+	}
+	t.Run("it stops reading past the limit", func(t *testing.T) {
+		t.Parallel()
+		r := &countingReader{size: 1 << 20}
+		if _, err := zitadel.ReadErrorBody(r); err != nil {
+			t.Fatal(err)
+		}
+		if r.read > zitadel.MaxErrorBodyBytes+1 {
+			t.Fatalf("read %d bytes, want at most %d", r.read, zitadel.MaxErrorBodyBytes+1)
+		}
+	})
+}
+
+// padded is valid JSON followed by whitespace up to size bytes: it would parse if the size were
+// not checked, so a test using it fails when the limit is removed.
+func padded(json string, size int) string {
+	return json + strings.Repeat(" ", size-len(json))
+}
+
+// shortBodyServer answers with status and a body that is valid JSON on its own but shorter than
+// its Content-Length, so the client's read of it fails with io.ErrUnexpectedEOF.
+func shortBodyServer(t *testing.T, status int, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func clientFor(srv *httptest.Server) *zitadel.Client {
+	return zitadel.NewClient(srv.URL, "org-1", "proj-1", "client-1", "https://x/cb", fakeTokenSource{token: "t"}, "")
+}
+
+func TestClient_ResponseReadsAreBoundedAndChecked(t *testing.T) {
+	t.Parallel()
+
+	tokenJSON := `{"access_token":"a","refresh_token":"r","expires_in":60}`
+	metadataJSON := `{"metadata":[{"key":"tenant_id","value":"dDE="}]}`
+	refresh := func(c *zitadel.Client) error {
+		_, err := c.RefreshToken(context.Background(), "old")
+		return err
+	}
+	metadata := func(c *zitadel.Client) error {
+		_, err := c.GetUserMetadata(context.Background(), "u1")
+		return err
+	}
+	tests := []struct {
+		name    string
+		call    func(*zitadel.Client) error
+		srv     func(t *testing.T) *httptest.Server
+		wantErr error // nil: the call must succeed
+	}{
+		{name: "token: a normal body", call: refresh, srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, tokenJSON)
+		}},
+		{name: "token: a body over the limit", call: refresh, wantErr: zitadel.ErrResponseTooLarge, srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, padded(tokenJSON, zitadel.MaxTokenResponseBytes+1))
+		}},
+		{name: "token: a body cut mid-read", call: refresh, wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusOK, tokenJSON)
+		}},
+		{name: "token: an error body cut mid-read", call: refresh, wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusBadRequest, `{"error":"invalid_grant"}`)
+		}},
+		{name: "api: a normal body", call: metadata, srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, metadataJSON)
+		}},
+		{name: "api: a body over the limit", call: metadata, wantErr: zitadel.ErrResponseTooLarge, srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, padded(metadataJSON, zitadel.MaxAPIResponseBytes+1))
+		}},
+		{name: "api: a body cut mid-read", call: metadata, wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusOK, metadataJSON)
+		}},
+		{name: "api: an error body cut mid-read", call: metadata, wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusNotFound, `{"code":5}`)
+		}},
+		{name: "authorize: an error body cut mid-read", wantErr: io.ErrUnexpectedEOF, call: func(c *zitadel.Client) error {
+			_, err := c.LoginDirectGrant(context.Background(), "u", "p")
+			return err
+		}, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusOK, `ok`)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := tt.call(clientFor(tt.srv(t)))
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("err = %v, want none", err)
+				}
+				return
+			}
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestClient_ErrorBodyIsTruncatedInTheMessage(t *testing.T) {
+	t.Parallel()
+
+	huge := strings.Repeat("x", 64*zitadel.MaxErrorBodyBytes)
+	calls := map[string]func(*zitadel.Client) error{
+		"authorize": func(c *zitadel.Client) error {
+			_, err := c.LoginDirectGrant(context.Background(), "u", "p")
+			return err
+		},
+		"api": func(c *zitadel.Client) error {
+			_, err := c.GetUserMetadata(context.Background(), "u1")
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			err := call(clientFor(answeringServer(t, http.StatusInternalServerError, huge)))
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "…(truncated)") || len(msg) > zitadel.MaxErrorBodyBytes+512 {
+				t.Fatalf("message is %d bytes, want it cut near %d and marked", len(msg), zitadel.MaxErrorBodyBytes)
+			}
+		})
+	}
+	t.Run("a cut api error body is not parsed", func(t *testing.T) {
+		t.Parallel()
+		body := padded(`{"code":5,"details":[{"id":"COMMAND-x"}]}`, zitadel.MaxErrorBodyBytes+1)
+		_, err := clientFor(answeringServer(t, http.StatusNotFound, body)).GetUserMetadata(context.Background(), "u1")
+		var apiErr *zitadel.APIError
+		if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+			t.Fatalf("err = %v, want a 404 APIError", err)
+		}
+		if apiErr.Code != 0 || apiErr.ID != "" {
+			t.Fatalf("code %d, id %q parsed from a cut body", apiErr.Code, apiErr.ID)
+		}
+	})
+	t.Run("a cut token error body is not parsed", func(t *testing.T) {
+		t.Parallel()
+		// Valid JSON naming invalid_grant, padded past the limit: parsing the cut part could
+		// only fail, and the classification must not come from a body that was not read whole.
+		body := padded(`{"error":"invalid_grant"}`, zitadel.MaxErrorBodyBytes+1)
+		_, err := clientFor(answeringServer(t, http.StatusBadRequest, body)).RefreshToken(context.Background(), "old")
+		if err == nil || errors.Is(err, iamclaims.ErrInvalidRefreshToken) {
+			t.Fatalf("err = %v, want a failure that is not a token rejection", err)
+		}
+	})
+}
+
+// answeringServer answers every request with status and body.
+func answeringServer(t *testing.T, status int, body string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
