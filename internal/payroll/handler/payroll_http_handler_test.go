@@ -395,18 +395,31 @@ func (r *runRepo) UpdatePayrollRun(_ context.Context, run *domain.PayrollRun) er
 	return nil
 }
 
-func (r *runRepo) ExistsPayrollRunForPeriod(_ context.Context, schoolID string, periodLabel string) (bool, error) {
+func (r *runRepo) ExistsActivePayrollRunForPeriod(_ context.Context, schoolID string, periodLabel string, start time.Time, end time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.failWith != nil {
 		return false, r.failWith
 	}
 	for _, run := range r.runs {
-		if run.SchoolID == schoolID && run.PeriodLabel == periodLabel {
+		if run.SchoolID != schoolID || run.Status == domain.PayrollRunStatusCancelled {
+			continue
+		}
+		if run.PeriodLabel == periodLabel || (!run.PeriodStart.After(end) && !start.After(run.PeriodEnd)) {
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+func (r *runRepo) LockPayrollPeriods(_ context.Context, _ string) error { return nil }
+
+func (r *runRepo) GetPayrollRunForUpdate(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
+	return r.GetPayrollRun(ctx, schoolID, id)
+}
+
+func (r *runRepo) GetPayslipForUpdate(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
+	return r.GetPayslip(ctx, schoolID, id)
 }
 
 func (r *runRepo) ListPayslipsByRun(_ context.Context, schoolID string, runID string) ([]*domain.Payslip, error) {
@@ -751,10 +764,14 @@ func TestPayrollRunHTTPHandler_RejectsNonAdmin(t *testing.T) {
 	}
 }
 
-// seedPayslip stores a payslip of runID with a base salary of 1000 and bank details.
+// seedPayslip stores a payslip of runID with a base salary of 1000 and bank details. Its status
+// mirrors the run's, as it does for generated payslips.
 func seedPayslip(repo *runRepo, id string, runID string, schoolID string) {
 	p := &domain.Payslip{ID: id, SchoolID: schoolID, PayrollRunID: runID, StaffID: "staff-" + id, StaffName: "Staff " + id,
 		BaseSalary: 1000, LineItems: []domain.PayslipLineItem{}, BankAccountNumber: "111", BankName: "ABA"}
+	if run, ok := repo.runs[runID]; ok {
+		p.Status = run.Status
+	}
 	p.RecalculateTotals()
 	repo.payslips[id] = p
 }
@@ -772,7 +789,6 @@ func TestPayslipHTTPHandler_TableDriven(t *testing.T) {
 		wantStatus int
 		wantError  string
 		wantNet    float64 // stored net of slip-draft after the call, when non-zero
-		knownBug   string
 		check      func(t *testing.T, data json.RawMessage)
 	}{
 		// payslips of a run
@@ -807,11 +823,9 @@ func TestPayslipHTTPHandler_TableDriven(t *testing.T) {
 		{name: "report of a cancelled run is refused", method: http.MethodGet, path: "/api/v1/payroll-runs/cancelled/disbursement-report", tenant: runTenantA,
 			wantStatus: http.StatusBadRequest, wantError: "a bank disbursement report is only available for an APPROVED or PAID payroll run (current status: CANCELLED)"},
 		{name: "report of an unknown run is 404", method: http.MethodGet, path: "/api/v1/payroll-runs/missing/disbursement-report", tenant: runTenantA,
-			wantStatus: http.StatusNotFound, wantError: domain.ErrPayrollRunNotFound.Error(),
-			knownBug: "the disbursement report answers 400 instead of 404 for an unknown or other school's run"},
+			wantStatus: http.StatusNotFound, wantError: domain.ErrPayrollRunNotFound.Error()},
 		{name: "report of another school's run is 404", method: http.MethodGet, path: "/api/v1/payroll-runs/approved/disbursement-report", tenant: runTenantB,
-			wantStatus: http.StatusNotFound, wantError: domain.ErrPayrollRunNotFound.Error(),
-			knownBug: "the disbursement report answers 400 instead of 404 for an unknown or other school's run"},
+			wantStatus: http.StatusNotFound, wantError: domain.ErrPayrollRunNotFound.Error()},
 		{name: "report repo error", method: http.MethodGet, path: "/api/v1/payroll-runs/approved/disbursement-report", tenant: runTenantA, fail: true,
 			wantStatus: http.StatusInternalServerError, wantError: runGenericError},
 
@@ -838,19 +852,14 @@ func TestPayslipHTTPHandler_TableDriven(t *testing.T) {
 		{name: "adjustment on an approved run", method: http.MethodPost, path: "/api/v1/payslips/slip-approved/adjustments", tenant: runTenantA,
 			body: map[string]any{"category": "BONUS", "name": "late", "amount": 1}, wantStatus: http.StatusBadRequest, wantError: domain.ErrPayrollRunNotEditable.Error()},
 		{name: "adjustment on an unknown payslip is 404", method: http.MethodPost, path: "/api/v1/payslips/missing/adjustments", tenant: runTenantA,
-			body: map[string]any{"category": "BONUS", "name": "b", "amount": 1}, wantStatus: http.StatusNotFound, wantError: domain.ErrPayslipNotFound.Error(),
-			knownBug: "adding an adjustment answers 400 instead of 404 for an unknown or other school's payslip"},
+			body: map[string]any{"category": "BONUS", "name": "b", "amount": 1}, wantStatus: http.StatusNotFound, wantError: domain.ErrPayslipNotFound.Error()},
 		{name: "adjustment on another school's payslip is 404", method: http.MethodPost, path: "/api/v1/payslips/slip-draft/adjustments", tenant: runTenantB,
-			body: map[string]any{"category": "BONUS", "name": "b", "amount": 1}, wantStatus: http.StatusNotFound, wantError: domain.ErrPayslipNotFound.Error(),
-			knownBug: "adding an adjustment answers 400 instead of 404 for an unknown or other school's payslip"},
+			body: map[string]any{"category": "BONUS", "name": "b", "amount": 1}, wantStatus: http.StatusNotFound, wantError: domain.ErrPayslipNotFound.Error()},
 		{name: "adjustment repo error", method: http.MethodPost, path: "/api/v1/payslips/slip-draft/adjustments", tenant: runTenantA, fail: true,
 			body: map[string]any{"category": "BONUS", "name": "b", "amount": 1}, wantStatus: http.StatusInternalServerError, wantError: runGenericError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.knownBug != "" {
-				t.Skip("known bug: " + tt.knownBug)
-			}
 			repo := newRunRepo(
 				seedRun("draft", runTenantA, domain.PayrollRunStatusDraft),
 				seedRun("approved", runTenantA, domain.PayrollRunStatusApproved),

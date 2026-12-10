@@ -25,7 +25,7 @@ func TestPayslip_RecalculateTotals(t *testing.T) {
 			{Category: domain.LineItemBonus, Amount: 100},
 			{Category: domain.LineItemAdjustment, Amount: -30},
 		}, 1200, 200, 100, 1100},
-		{"net floors at zero", 100, []domain.PayslipLineItem{{Category: domain.LineItemDeduction, Amount: -500}}, 100, 500, 0, 0},
+		{"deductions above gross are capped at gross", 100, []domain.PayslipLineItem{{Category: domain.LineItemDeduction, Amount: -500}}, 100, 100, 0, 0},
 	}
 	for _, tt := range tests {
 		p := &domain.Payslip{BaseSalary: tt.base, LineItems: tt.items}
@@ -33,6 +33,33 @@ func TestPayslip_RecalculateTotals(t *testing.T) {
 		if !near(p.GrossAmount, tt.gross) || !near(p.TotalDeductions, tt.deductions) || !near(p.TotalAdditions, tt.adds) || !near(p.NetAmount, tt.net) {
 			t.Errorf("%s: got gross=%v ded=%v add=%v net=%v", tt.name, p.GrossAmount, p.TotalDeductions, p.TotalAdditions, p.NetAmount)
 		}
+	}
+}
+
+func TestPayslip_RecalculateTotals_RecordsDeductionShortfall(t *testing.T) {
+	t.Parallel()
+	p := &domain.Payslip{BaseSalary: 100, LineItems: []domain.PayslipLineItem{
+		{Category: domain.LineItemDeduction, Amount: -80},
+		{Category: domain.LineItemAdjustment, Amount: -70},
+	}}
+	p.RecalculateTotals()
+	if got := cents(p.DeductionShortfall()); got != 5000 {
+		t.Fatalf("shortfall = %d cents, want 5000", got)
+	}
+	if cents(p.NetAmount) != 0 || cents(p.TotalDeductions) != 10000 {
+		t.Errorf("net = %v, deductions = %v; want 0 and 100", p.NetAmount, p.TotalDeductions)
+	}
+
+	// Recalculating again (as every later adjustment does) replaces the shortfall line instead of
+	// stacking a second one, and a bonus that makes room for the deductions removes it.
+	p.RecalculateTotals()
+	p.LineItems = append(p.LineItems, domain.PayslipLineItem{Category: domain.LineItemBonus, Amount: 60})
+	p.RecalculateTotals()
+	if got := cents(p.DeductionShortfall()); got != 0 {
+		t.Errorf("shortfall after a 60 bonus = %d cents, want 0", got)
+	}
+	if cents(p.NetAmount) != 1000 || cents(p.TotalDeductions) != 15000 || len(p.LineItems) != 3 {
+		t.Errorf("net = %v, deductions = %v, %d lines; want 10, 150 and 3 lines", p.NetAmount, p.TotalDeductions, len(p.LineItems))
 	}
 }
 
@@ -56,11 +83,10 @@ func wholeCents(x float64) bool { return math.Abs(x*100-math.Round(x*100)) < 1e-
 func TestPayslip_RecalculateTotals_MoneyInCents(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name     string
-		base     float64
-		items    []domain.PayslipLineItem
-		wantNet  int64 // cents
-		knownBug string
+		name    string
+		base    float64
+		items   []domain.PayslipLineItem
+		wantNet int64 // cents
 	}{
 		{name: "tenths add up to exact cents", base: 0.1,
 			items:   []domain.PayslipLineItem{{Category: domain.LineItemAllowance, Amount: 0.2}},
@@ -81,20 +107,15 @@ func TestPayslip_RecalculateTotals_MoneyInCents(t *testing.T) {
 			items:   []domain.PayslipLineItem{{Category: domain.LineItemAdjustment, Amount: -0.15}, {Category: domain.LineItemAdjustment, Amount: 0.05}},
 			wantNet: 49990},
 		{name: "adjustment larger than gross keeps net equal to gross minus deductions", base: 100,
-			items:    []domain.PayslipLineItem{{Category: domain.LineItemAdjustment, Amount: -150}},
-			wantNet:  0,
-			knownBug: "net is floored at zero but total_deductions keeps the full amount, so gross + additions - deductions != net"},
+			items:   []domain.PayslipLineItem{{Category: domain.LineItemAdjustment, Amount: -150}},
+			wantNet: 0},
 		{name: "standing deductions above gross keep net equal to gross minus deductions", base: 100,
-			items:    []domain.PayslipLineItem{{Category: domain.LineItemDeduction, Amount: -80}, {Category: domain.LineItemUnpaidLeave, Amount: -40}},
-			wantNet:  0,
-			knownBug: "net is floored at zero but total_deductions keeps the full amount, so gross + additions - deductions != net"},
+			items:   []domain.PayslipLineItem{{Category: domain.LineItemDeduction, Amount: -80}, {Category: domain.LineItemUnpaidLeave, Amount: -40}},
+			wantNet: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if tt.knownBug != "" {
-				t.Skip("known bug: " + tt.knownBug)
-			}
 			p := &domain.Payslip{BaseSalary: tt.base, LineItems: tt.items}
 			p.RecalculateTotals()
 			if got := cents(p.NetAmount); got != tt.wantNet {

@@ -141,9 +141,16 @@ func (f *fakePayrollRepo) UpdatePayrollRun(_ context.Context, run *domain.Payrol
 	f.runs[run.ID] = &c
 	return nil
 }
-func (f *fakePayrollRepo) ExistsPayrollRunForPeriod(_ context.Context, schoolID string, periodLabel string) (bool, error) {
+func (f *fakePayrollRepo) GetPayrollRunForUpdate(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
+	return f.GetPayrollRun(ctx, schoolID, id)
+}
+func (f *fakePayrollRepo) LockPayrollPeriods(_ context.Context, _ string) error { return nil }
+func (f *fakePayrollRepo) ExistsActivePayrollRunForPeriod(_ context.Context, schoolID string, periodLabel string, start time.Time, end time.Time) (bool, error) {
 	for _, r := range f.runs {
-		if r.SchoolID == schoolID && r.PeriodLabel == periodLabel {
+		if r.SchoolID != schoolID || r.Status == domain.PayrollRunStatusCancelled {
+			continue
+		}
+		if r.PeriodLabel == periodLabel || (!r.PeriodStart.After(end) && !start.After(r.PeriodEnd)) {
 			return true, nil
 		}
 	}
@@ -160,6 +167,9 @@ func (f *fakePayrollRepo) GetPayslip(_ context.Context, schoolID string, id stri
 		return &c, nil
 	}
 	return nil, domain.ErrPayslipNotFound
+}
+func (f *fakePayrollRepo) GetPayslipForUpdate(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
+	return f.GetPayslip(ctx, schoolID, id)
 }
 func (f *fakePayrollRepo) GetPayslipByRunAndStaff(_ context.Context, schoolID string, runID string, staffID string) (*domain.Payslip, error) {
 	for _, p := range f.payslips {
@@ -676,21 +686,15 @@ func TestPayrollService_GenerateBatch_MoneyInCents(t *testing.T) {
 		allowances []domain.AllowanceItem
 		deductions []domain.DeductionItem
 		leaveDays  int
-		knownBug   string
 	}{
 		{name: "tenths of base and allowance", base: 0.1, allowances: []domain.AllowanceItem{{Type: domain.AllowanceOther, Amount: 0.2}}},
 		{name: "large salary with flat deduction", base: 9_999_999.99, deductions: []domain.DeductionItem{{Type: domain.DeductionOther, Amount: 0.01}}},
 		{name: "percentage deduction on an odd gross is rounded once per line", base: 333.33,
-			deductions: []domain.DeductionItem{{Type: domain.DeductionTax, Amount: 7.5, IsPercentage: true}},
-			knownBug:   "percentage deduction lines keep fractions of a cent, so payslip lines do not add up to the rounded totals"},
-		{name: "unpaid leave split by a third of a month is rounded once", base: 1000, leaveDays: 1,
-			knownBug: "the unpaid-leave line is base/days*n unrounded (33.333…), so payslip lines do not add up to the rounded totals"},
+			deductions: []domain.DeductionItem{{Type: domain.DeductionTax, Amount: 7.5, IsPercentage: true}}},
+		{name: "unpaid leave split by a third of a month is rounded once", base: 1000, leaveDays: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.knownBug != "" {
-				t.Skip("known bug: " + tt.knownBug)
-			}
 			f := newFixture(t)
 			f.giveStructure(t, "st-1", tt.base, tt.allowances, tt.deductions)
 			if tt.leaveDays > 0 {
@@ -720,7 +724,6 @@ func TestPayrollService_GenerateBatch_MoneyInCents(t *testing.T) {
 
 func TestPayrollService_RunTotalsEqualSumOfPayslipsInCents(t *testing.T) {
 	t.Run("after generation", func(t *testing.T) {
-		t.Skip("known bug: run totals are summed from unrounded payslip figures and rounded once, so they can differ from the sum of the rounded payslips by a cent per few staff")
 		f := newFixture(t)
 		// Each net is 925.296: every payslip rounds up to 925.30, the run total 1850.592 rounds down.
 		tax := []domain.DeductionItem{{Type: domain.DeductionTax, Amount: 7.5, IsPercentage: true}}
@@ -777,7 +780,6 @@ func TestPayrollService_AddPayslipAdjustment_Rules(t *testing.T) {
 		dto       service.AddPayslipAdjustmentDTO
 		wantErr   error
 		wantNet   int64 // cents, on success
-		knownBug  string
 	}{
 		{name: "bonus on a draft", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "Bonus", Amount: 0.1}, wantNet: 100010},
 		{name: "overtime on a draft", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemOvertime, Name: "OT", Amount: 33.33}, wantNet: 103333},
@@ -797,16 +799,12 @@ func TestPayrollService_AddPayslipAdjustment_Rules(t *testing.T) {
 		{name: "unpaid leave category", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemUnpaidLeave, Name: "d", Amount: -1}, wantErr: domain.ErrInvalidLineItemCategory},
 		{name: "unknown payslip", payslipID: "missing", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 1}, wantErr: domain.ErrPayslipNotFound},
 		{name: "payslip of another school", schoolID: "other", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 1}, wantErr: domain.ErrPayslipNotFound},
-		{name: "negative bonus is refused", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: -300}, wantErr: domain.ErrInvalidAdjustment,
-			knownBug: "BONUS and OVERTIME accept a negative amount, which cuts net pay and makes total_additions negative"},
-		{name: "fraction of a cent is refused", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 0.004}, wantErr: domain.ErrInvalidAdjustment,
-			knownBug: "an adjustment of 0.004 is accepted and reported in the event, but NUMERIC(12,2) stores no change to net pay"},
+		{name: "negative bonus is refused", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: -300}, wantErr: domain.ErrInvalidAdjustment},
+		{name: "bonus taking net above the column maximum is refused", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 9_999_999_999.99}, wantErr: domain.ErrInvalidAdjustment},
+		{name: "fraction of a cent is refused", dto: service.AddPayslipAdjustmentDTO{Category: domain.LineItemBonus, Name: "b", Amount: 0.004}, wantErr: domain.ErrInvalidAdjustment},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.knownBug != "" {
-				t.Skip("known bug: " + tt.knownBug)
-			}
 			f := newFixture(t)
 			f.giveStructure(t, "st-1", 1000, nil, nil)
 			run, slips := f.generate(t, "September 2026")
@@ -869,7 +867,6 @@ func TestPayrollService_GenerateBatch_PeriodRules(t *testing.T) {
 		}
 	})
 	t.Run("same dates under another label are refused", func(t *testing.T) {
-		t.Skip("known bug: duplicate check is by period_label only, so 'Sep 2026' and 'September 2026' create two runs that pay the same staff for the same days twice")
 		f := newFixture(t)
 		f.giveStructure(t, "st-1", 1000, nil, nil)
 		f.generate(t, "September 2026")
@@ -879,7 +876,6 @@ func TestPayrollService_GenerateBatch_PeriodRules(t *testing.T) {
 		}
 	})
 	t.Run("overlapping dates are refused", func(t *testing.T) {
-		t.Skip("known bug: overlapping periods are not checked, so a 1-15 and a 1-30 run both pay the first half of the month")
 		f := newFixture(t)
 		f.giveStructure(t, "st-1", 1000, nil, nil)
 		f.generate(t, "September 2026")
@@ -889,7 +885,6 @@ func TestPayrollService_GenerateBatch_PeriodRules(t *testing.T) {
 		}
 	})
 	t.Run("a run spanning a month boundary is refused when it overlaps two monthly runs", func(t *testing.T) {
-		t.Skip("known bug: overlapping periods are not checked, so a Sep 15 - Oct 14 run pays the second half of September and the first half of October a second time")
 		f := newFixture(t)
 		f.giveStructure(t, "st-1", 1000, nil, nil)
 		f.generate(t, "September 2026")
@@ -905,7 +900,6 @@ func TestPayrollService_GenerateBatch_PeriodRules(t *testing.T) {
 		}
 	})
 	t.Run("a cancelled period can be run again", func(t *testing.T) {
-		t.Skip("known bug: a CANCELLED run still blocks its period_label, so the period can only be paid under a different label")
 		f := newFixture(t)
 		f.giveStructure(t, "st-1", 1000, nil, nil)
 		run, _ := f.generate(t, "September 2026")
@@ -1076,5 +1070,55 @@ func TestPayrollService_Reads(t *testing.T) {
 	f.setStatus(run.ID, domain.PayrollRunStatusApproved)
 	if got, _ := f.payroll.ListPayslipsByStaff(ctx, school, "st-1"); len(got) != 1 {
 		t.Errorf("approved payslips listed for staff: %d, want 1", len(got))
+	}
+}
+
+// salaryLookupFailsRepo answers every active-salary lookup with a database error that is not
+// ErrSalaryStructureNotFound.
+type salaryLookupFailsRepo struct {
+	*fakePayrollRepo
+}
+
+var errSalaryLookup = errors.New("connection reset while reading salary_structures")
+
+func (salaryLookupFailsRepo) GetActiveSalaryStructureByStaff(context.Context, string, string) (*domain.SalaryStructure, error) {
+	return nil, errSalaryLookup
+}
+
+func TestPayrollService_GenerateBatch_SalaryLookupErrors(t *testing.T) {
+	tests := []struct {
+		name        string
+		failLookup  bool
+		wantErr     error
+		wantSkipped int
+	}{
+		{name: "staff without a salary structure is skipped", wantSkipped: 1},
+		{name: "a database error fails the whole batch", failLookup: true, wantErr: errSalaryLookup},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.giveStructure(t, "st-1", 1000, nil, nil) // st-2 has none
+			var repo domain.PayrollRepository = f.repo
+			if tt.failLookup {
+				repo = salaryLookupFailsRepo{f.repo}
+			}
+			svc := service.NewPayrollService(repo, f.members, &fakeTxRunner{repo: repo}, f.outbox)
+			eventsBefore := len(f.outbox.events())
+			res, err := svc.GenerateBatchPayrollRun(context.Background(), school, service.GenerateBatchPayrollRunDTO{
+				PeriodLabel: "September 2026", PeriodStart: day(1), PeriodEnd: day(30)})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				if n := len(f.outbox.events()) - eventsBefore; n != 0 {
+					t.Errorf("a failed batch appended %d event(s)", n)
+				}
+				return
+			}
+			if len(res.SkippedStaffIDs) != tt.wantSkipped || res.PayslipsCreated != 1 {
+				t.Errorf("skipped %v, created %d; want %d skipped and 1 created", res.SkippedStaffIDs, res.PayslipsCreated, tt.wantSkipped)
+			}
+		})
 	}
 }

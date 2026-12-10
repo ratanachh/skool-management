@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -87,7 +88,8 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 	if err := run.Validate(); err != nil {
 		return nil, err
 	}
-	exists, err := s.repo.ExistsPayrollRunForPeriod(ctx, schoolID, dto.PeriodLabel)
+	// Fast refusal before any work; the authoritative check repeats under the lock below.
+	exists, err := s.repo.ExistsActivePayrollRunForPeriod(ctx, schoolID, dto.PeriodLabel, run.PeriodStart, run.PeriodEnd)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check for an existing payroll run: %w", err)
 	}
@@ -102,16 +104,34 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 
 	result := &BatchPayrollResult{Run: run}
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
+		// One school's runs are created one at a time: lock, check for any active run with the
+		// same label or an overlapping date range, then insert. A CANCELLED run blocks nothing.
+		if err := txRepo.LockPayrollPeriods(ctx, schoolID); err != nil {
+			return err
+		}
+		exists, err := txRepo.ExistsActivePayrollRunForPeriod(ctx, schoolID, run.PeriodLabel, run.PeriodStart, run.PeriodEnd)
+		if err != nil {
+			return fmt.Errorf("failed to check for an existing payroll run: %w", err)
+		}
+		if exists {
+			return domain.ErrPayrollRunAlreadyExists
+		}
 		if err := txRepo.CreatePayrollRun(ctx, run); err != nil {
+			if errors.Is(err, domain.ErrPayrollRunAlreadyExists) {
+				return err
+			}
 			return fmt.Errorf("failed to create payroll run: %w", err)
 		}
 
-		var totalGross, totalDeductions, totalNet float64
+		var totalGross, totalDeductions, totalNet int64
 		for _, staff := range staffList {
 			salary, err := txRepo.GetActiveSalaryStructureByStaff(ctx, schoolID, staff.ID)
-			if err != nil {
+			if errors.Is(err, domain.ErrSalaryStructureNotFound) {
 				result.SkippedStaffIDs = append(result.SkippedStaffIDs, staff.ID)
 				continue
+			}
+			if err != nil {
+				return fmt.Errorf("failed to load the salary structure of staff %s: %w", staff.ID, err)
 			}
 
 			payslip, err := s.buildDraftPayslip(ctx, schoolID, run, staff, salary)
@@ -122,14 +142,14 @@ func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID s
 				return fmt.Errorf("failed to create payslip for staff %s: %w", staff.ID, err)
 			}
 			result.PayslipsCreated++
-			totalGross += payslip.GrossAmount
-			totalDeductions += payslip.TotalDeductions
-			totalNet += payslip.NetAmount
+			totalGross += domain.ToCents(payslip.GrossAmount)
+			totalDeductions += domain.ToCents(payslip.TotalDeductions)
+			totalNet += domain.ToCents(payslip.NetAmount)
 		}
 
-		run.TotalGrossAmount = totalGross
-		run.TotalDeductions = totalDeductions
-		run.TotalNetAmount = totalNet
+		run.TotalGrossAmount = domain.FromCents(totalGross)
+		run.TotalDeductions = domain.FromCents(totalDeductions)
+		run.TotalNetAmount = domain.FromCents(totalNet)
 		run.StaffCount = result.PayslipsCreated
 		if err := txRepo.UpdatePayrollRun(ctx, run); err != nil {
 			return fmt.Errorf("failed to persist payroll run totals: %w", err)
@@ -181,14 +201,13 @@ func (s *PayrollService) buildDraftPayslip(ctx context.Context, schoolID string,
 	if err != nil {
 		return nil, err
 	}
-	periodDays := int(run.PeriodEnd.Sub(run.PeriodStart).Hours()/24) + 1
+	periodDays := int64(run.PeriodEnd.Sub(run.PeriodStart).Hours()/24) + 1
 	var unpaidDeduction float64
 	if periodDays > 0 && unpaidDays > 0 {
-		dailyRate := salary.BaseSalary / float64(periodDays)
-		unpaidDeduction = dailyRate * float64(unpaidDays)
-		if unpaidDeduction > salary.BaseSalary {
-			unpaidDeduction = salary.BaseSalary
-		}
+		// base / days * n, computed in cents and rounded once (half away from zero).
+		baseCents := domain.ToCents(salary.BaseSalary)
+		unpaidCents := min(divRoundHalfAwayFromZero(baseCents*int64(unpaidDays), periodDays), baseCents)
+		unpaidDeduction = domain.FromCents(unpaidCents)
 	}
 
 	lineItems := make([]domain.PayslipLineItem, 0, len(salary.Allowances)+len(salary.Deductions)+1)
@@ -264,19 +283,23 @@ func (s *PayrollService) computeUnpaidLeaveDays(ctx context.Context, schoolID st
 // AddPayslipAdjustment appends a bonus, overtime, or manual-correction line item to a payslip and
 // recalculates both its totals and the owning run's aggregate totals. Only allowed while the run
 // is still DRAFT — once submitted for approval, payslips are frozen.
+//
+// The run and then the payslip are locked (SELECT ... FOR UPDATE) inside the transaction, and the
+// DRAFT checks are made on those locked rows, so a parallel adjustment cannot be lost and an
+// adjustment racing a submit or an approval cannot change a payslip that is no longer DRAFT.
+// The lock order (run, then payslip) is the same as a run transition's, so they cannot deadlock.
 func (s *PayrollService) AddPayslipAdjustment(ctx context.Context, schoolID string, payslipID string, dto AddPayslipAdjustmentDTO) (*domain.Payslip, error) {
-	if dto.Name == "" || dto.Amount == 0 {
-		return nil, domain.ErrInvalidAdjustment
-	}
-	if dto.Category != domain.LineItemBonus && dto.Category != domain.LineItemOvertime && dto.Category != domain.LineItemAdjustment {
-		return nil, domain.ErrInvalidLineItemCategory
+	if err := validateAdjustment(dto); err != nil {
+		return nil, err
 	}
 
-	payslip, err := s.repo.GetPayslip(ctx, schoolID, payslipID)
+	// Fast refusal outside the transaction (unknown payslip, run no longer DRAFT); repeated below
+	// on locked rows, where it counts.
+	current, err := s.repo.GetPayslip(ctx, schoolID, payslipID)
 	if err != nil {
 		return nil, err
 	}
-	run, err := s.repo.GetPayrollRun(ctx, schoolID, payslip.PayrollRunID)
+	run, err := s.repo.GetPayrollRun(ctx, schoolID, current.PayrollRunID)
 	if err != nil {
 		return nil, err
 	}
@@ -284,18 +307,35 @@ func (s *PayrollService) AddPayslipAdjustment(ctx context.Context, schoolID stri
 		return nil, domain.ErrPayrollRunNotEditable
 	}
 
-	payslip.LineItems = append(payslip.LineItems, domain.PayslipLineItem{Category: dto.Category, Name: dto.Name, Amount: dto.Amount})
-	payslip.RecalculateTotals()
-
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
+		lockedRun, err := txRepo.GetPayrollRunForUpdate(ctx, schoolID, current.PayrollRunID)
+		if err != nil {
+			return err
+		}
+		if !lockedRun.IsEditable() {
+			return domain.ErrPayrollRunNotEditable
+		}
+		payslip, err := txRepo.GetPayslipForUpdate(ctx, schoolID, payslipID)
+		if err != nil {
+			return err
+		}
+		if payslip.PayrollRunID != lockedRun.ID || payslip.Status != domain.PayrollRunStatusDraft {
+			return domain.ErrPayrollRunNotEditable
+		}
+
+		payslip.LineItems = append(payslip.LineItems, domain.PayslipLineItem{Category: dto.Category, Name: dto.Name, Amount: dto.Amount})
+		payslip.RecalculateTotals()
+		if !payslip.FitsMoneyColumns() {
+			return domain.ErrInvalidAdjustment
+		}
 		if err := txRepo.UpdatePayslip(ctx, payslip); err != nil {
 			return fmt.Errorf("failed to save payslip adjustment: %w", err)
 		}
-		if err := refreshRunTotals(ctx, txRepo, schoolID, run.ID); err != nil {
+		if err := refreshRunTotals(ctx, txRepo, lockedRun); err != nil {
 			return err
 		}
 		return publishPayrollEvent(ctx, s.outbox, tx, domain.EventPayslipAdjusted, schoolID, domain.PayslipAdjustedPayload{
-			PayslipID: payslipID, SchoolID: schoolID, RunID: run.ID, Category: string(dto.Category), Amount: dto.Amount,
+			PayslipID: payslipID, SchoolID: schoolID, RunID: lockedRun.ID, Category: string(dto.Category), Amount: dto.Amount,
 		})
 	})
 	if err != nil {
@@ -304,33 +344,67 @@ func (s *PayrollService) AddPayslipAdjustment(ctx context.Context, schoolID stri
 	return s.repo.GetPayslip(ctx, schoolID, payslipID)
 }
 
+// validateAdjustment refuses an adjustment without a name, of a category other than BONUS,
+// OVERTIME or ADJUSTMENT, with a zero or sub-cent amount, an amount a NUMERIC(12,2) column
+// cannot hold, or a negative BONUS or OVERTIME (only ADJUSTMENT may lower pay).
+func validateAdjustment(dto AddPayslipAdjustmentDTO) error {
+	if dto.Name == "" || dto.Amount == 0 {
+		return domain.ErrInvalidAdjustment
+	}
+	switch dto.Category {
+	case domain.LineItemBonus, domain.LineItemOvertime:
+		if dto.Amount < 0 {
+			return domain.ErrInvalidAdjustment
+		}
+	case domain.LineItemAdjustment:
+	default:
+		return domain.ErrInvalidLineItemCategory
+	}
+	if !domain.IsStorableAmount(math.Abs(dto.Amount)) {
+		return domain.ErrInvalidAdjustment
+	}
+	return nil
+}
+
 // refreshRunTotals recomputes a payroll run's aggregate gross/deductions/net totals from its
-// current payslips — called after any per-payslip mutation (e.g. AddPayslipAdjustment). Takes
-// the repository explicitly (rather than a method on *PayrollService) so it can be called with
-// either the plain repo or a transaction-bound txRepo.
-func refreshRunTotals(ctx context.Context, repo domain.PayrollRepository, schoolID string, runID string) error {
-	run, err := repo.GetPayrollRun(ctx, schoolID, runID)
+// current payslips, in whole cents, so the run total always equals the sum of its payslips.
+// repo must be a transaction-bound repository and run must be locked (GetPayrollRunForUpdate)
+// in that transaction, so two refreshes of one run cannot interleave.
+func refreshRunTotals(ctx context.Context, repo domain.PayrollRepository, run *domain.PayrollRun) error {
+	payslips, err := repo.ListPayslipsByRun(ctx, run.SchoolID, run.ID)
 	if err != nil {
 		return err
 	}
-	payslips, err := repo.ListPayslipsByRun(ctx, schoolID, runID)
-	if err != nil {
-		return err
-	}
-	var gross, deductions, net float64
+	var gross, deductions, net int64
 	for _, p := range payslips {
-		gross += p.GrossAmount
-		deductions += p.TotalDeductions
-		net += p.NetAmount
+		gross += domain.ToCents(p.GrossAmount)
+		deductions += domain.ToCents(p.TotalDeductions)
+		net += domain.ToCents(p.NetAmount)
 	}
-	run.TotalGrossAmount = gross
-	run.TotalDeductions = deductions
-	run.TotalNetAmount = net
+	run.TotalGrossAmount = domain.FromCents(gross)
+	run.TotalDeductions = domain.FromCents(deductions)
+	run.TotalNetAmount = domain.FromCents(net)
 	run.StaffCount = len(payslips)
 	if err := repo.UpdatePayrollRun(ctx, run); err != nil {
 		return fmt.Errorf("failed to refresh payroll run totals: %w", err)
 	}
 	return nil
+}
+
+// divRoundHalfAwayFromZero divides n by d (d > 0) and rounds the quotient half away from zero.
+func divRoundHalfAwayFromZero(n int64, d int64) int64 {
+	q, r := n/d, n%d
+	if r < 0 {
+		r = -r
+	}
+	if 2*r >= d {
+		if n < 0 {
+			q--
+		} else {
+			q++
+		}
+	}
+	return q
 }
 
 // -------------------------------------------------------------
@@ -339,9 +413,12 @@ func refreshRunTotals(ctx context.Context, repo domain.PayrollRepository, school
 
 // transitionRunAndPublish validates and applies a PayrollRun status transition, syncs every
 // payslip in the run to the new status, and publishes eventType — all inside one transaction.
+// The run row is locked (SELECT ... FOR UPDATE) before its status is checked, so of two parallel
+// transitions only the first commits; the second sees the new status, is refused, and publishes
+// nothing. The event goes to the outbox in the same transaction, so it exists only if it commits.
 func (s *PayrollService) transitionRunAndPublish(ctx context.Context, schoolID string, runID string, next domain.PayrollRunStatus, eventType string, mutate func(*domain.PayrollRun), disbursedAt *time.Time) (*domain.PayrollRun, error) {
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
-		run, err := txRepo.GetPayrollRun(ctx, schoolID, runID)
+		run, err := txRepo.GetPayrollRunForUpdate(ctx, schoolID, runID)
 		if err != nil {
 			return err
 		}

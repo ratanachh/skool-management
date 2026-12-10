@@ -9,7 +9,7 @@ import (
 var (
 	ErrPayrollRunNotFound      = apperr.New("payroll run not found")
 	ErrInvalidPayrollRun       = apperr.New("school_id, period_label, period_start, and period_end are required")
-	ErrPayrollRunAlreadyExists = apperr.New("a payroll run already exists for this period")
+	ErrPayrollRunAlreadyExists = apperr.New("a payroll run already exists for this period or an overlapping one")
 	ErrInvalidPayrollRunPeriod = apperr.New("period_end cannot be before period_start")
 	ErrInvalidRunStatusChange  = apperr.New("invalid payroll run status transition")
 	ErrPayrollRunNotEditable   = apperr.New("payslips can only be adjusted while the payroll run is in DRAFT")
