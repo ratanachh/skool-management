@@ -231,6 +231,9 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 	}
 
 	tenant, err := h.svc.RegisterTenant(ctx, dto)
+	if errors.Is(err, domain.ErrSubdomainAlreadyTaken) || errors.Is(err, domain.ErrCustomDomainTaken) {
+		return response.FromError(c, fiber.StatusConflict, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -257,6 +260,8 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 	status := domain.TenantStatus(c.Query("status"))
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
+	// The meta must report the paging the query used, not what was asked for.
+	page, pageSize = service.ListPaging(page, pageSize)
 
 	list, total, err := h.svc.ListTenants(ctx, status, page, pageSize)
 	if err != nil {
@@ -324,6 +329,7 @@ func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/status [patch]
@@ -340,6 +346,12 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 	}
 
 	updated, err := h.svc.UpdateTenantStatus(ctx, id, domain.TenantStatus(body.Status))
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if errors.Is(err, domain.ErrInvalidStatusChange) {
+		return response.FromError(c, fiber.StatusConflict, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

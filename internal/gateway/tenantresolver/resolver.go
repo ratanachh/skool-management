@@ -15,7 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
+	"go.uber.org/zap"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -28,6 +30,15 @@ const (
 	DefaultStatusTTL   = 30 * time.Second
 	fetchTimeout       = 3 * time.Second
 )
+
+// DefaultStaleStatusWindow is how long after its last successful read a school's status may still
+// be used while tenant-service can't be reached. Without it every signed-in request fails once the
+// 30 s status cache expires during a tenant-service restart or a database failover. Five minutes
+// covers a restart or failover with room to spare, and is well inside an access token's lifetime;
+// it is also the longest a suspension could go unapplied if its NATS event were lost while
+// tenant-service went down. A status change heard over NATS drops the last known status, so a
+// suspension the gateway heard of is never undone by this window.
+const DefaultStaleStatusWindow = 5 * time.Minute
 
 var ErrTenantNotFound = errors.New("tenant subdomain not found")
 
@@ -65,14 +76,18 @@ func (t Tenant) InService() bool {
 type Resolver struct {
 	cache *tenantCache
 	// statuses keeps each school's status by tenant ID, in a Tenant whose Subdomain field is the ID.
-	statuses    *tenantCache
-	status      StatusSource
-	statusTTL   time.Duration
-	baseURL     string
-	client      *http.Client
-	ttl         time.Duration
-	negativeTTL time.Duration
-	group       singleflight.Group
+	statuses *tenantCache
+	// lastStatuses keeps each school's last successfully read status for the stale window, to answer
+	// with while tenant-service can't be reached.
+	lastStatuses *tenantCache
+	staleWindow  time.Duration
+	status       StatusSource
+	statusTTL    time.Duration
+	baseURL      string
+	client       *http.Client
+	ttl          time.Duration
+	negativeTTL  time.Duration
+	group        singleflight.Group
 }
 
 // New builds a resolver that loads tenants from tenant-service at baseURL
@@ -82,13 +97,15 @@ func New(baseURL string, ttl time.Duration) *Resolver {
 		ttl = DefaultTTL
 	}
 	return &Resolver{
-		cache:       newTenantCache(defaultMaxCacheEntries, time.Now),
-		statuses:    newTenantCache(defaultMaxCacheEntries, time.Now),
-		statusTTL:   DefaultStatusTTL,
-		baseURL:     baseURL,
-		client:      &http.Client{Timeout: fetchTimeout},
-		ttl:         ttl,
-		negativeTTL: DefaultNegativeTTL,
+		cache:        newTenantCache(defaultMaxCacheEntries, time.Now),
+		statuses:     newTenantCache(defaultMaxCacheEntries, time.Now),
+		lastStatuses: newTenantCache(defaultMaxCacheEntries, time.Now),
+		staleWindow:  DefaultStaleStatusWindow,
+		statusTTL:    DefaultStatusTTL,
+		baseURL:      baseURL,
+		client:       &http.Client{Timeout: fetchTimeout},
+		ttl:          ttl,
+		negativeTTL:  DefaultNegativeTTL,
 	}
 }
 
@@ -221,8 +238,9 @@ func (r *Resolver) load(ctx context.Context, subdomain string) (Tenant, error) {
 }
 
 // TenantInService reports whether the school with this ID may be used: it exists and is neither
-// suspended nor deactivated. Answers are cached for the status TTL. An error means the status could
-// not be read, never that the school is in service.
+// suspended nor deactivated. Answers are cached for the status TTL. While tenant-service can't be
+// reached, the last status read in the stale window answers, whether it allows or refuses. An error
+// means the status could not be read, never that the school is in service.
 func (r *Resolver) TenantInService(ctx context.Context, tenantID string) (bool, error) {
 	if r.status == nil {
 		return false, errors.New("no tenant status source configured")
@@ -254,15 +272,36 @@ func (r *Resolver) loadStatus(ctx context.Context, tenantID string) (Tenant, err
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	status, err := r.status.GetStatus(ctx, tenantID)
-	if err != nil {
+	if errors.Is(err, tenantclient.ErrTenantNotFound) {
+		// An answer, not an outage: the school is gone, so what was known about it no longer holds.
+		r.lastStatuses.forget(tenantID, "")
 		return Tenant{}, fmt.Errorf("failed to read tenant status: %w", err)
+	}
+	if err != nil {
+		return r.lastKnownStatus(tenantID, err)
 	}
 	item := Tenant{TenantID: tenantID, Subdomain: tenantID, Status: status.Status}
 	if !status.InService {
 		item.Status = statusSuspended
 	}
 	r.statuses.store(item, r.statusTTL)
+	r.lastStatuses.store(item, r.staleWindow)
 	return item, nil
+}
+
+// lastKnownStatus answers for a school whose status couldn't be read with the last status read in
+// the stale window, and keeps it as the current answer for one status TTL (never past the window),
+// so requests don't each wait on the unreachable service. With none, readErr is the answer.
+func (r *Resolver) lastKnownStatus(tenantID string, readErr error) (Tenant, error) {
+	last, left, ok := r.lastStatuses.lookupUntil(tenantID)
+	if !ok {
+		return Tenant{}, fmt.Errorf("failed to read tenant status: %w", readErr)
+	}
+	logger.Warn("Can't read a school's status from tenant-service: using its last known status",
+		zap.String("tenant_id", tenantID), zap.String("status", last.Status),
+		zap.Duration("usable_for", left), zap.Error(readErr))
+	r.statuses.store(last, min(r.statusTTL, left))
+	return last, nil
 }
 
 // Forget drops what is cached about a school: its subdomain entry, any entry naming its tenant ID,
@@ -270,10 +309,12 @@ func (r *Resolver) loadStatus(ctx context.Context, tenantID string) (Tenant, err
 func (r *Resolver) Forget(tenantID string, subdomain string) {
 	r.cache.forget(subdomain, tenantID)
 	r.statuses.forget(tenantID, "")
+	r.lastStatuses.forget(tenantID, "")
 }
 
 // ForgetAll drops every cached school.
 func (r *Resolver) ForgetAll() {
 	r.cache.clear()
 	r.statuses.clear()
+	r.lastStatuses.clear()
 }

@@ -505,9 +505,21 @@ func (f *fakeStatuses) GetStatus(_ context.Context, tenantID string) (*tenantcli
 	}
 	status, ok := f.status[tenantID]
 	if !ok {
-		return nil, errors.New("tenant-service returned status 404 for tenant status")
+		return nil, fmt.Errorf("%w: %s", tenantclient.ErrTenantNotFound, tenantID)
 	}
 	return &tenantclient.Status{ID: tenantID, Status: status, InService: status != "SUSPENDED" && status != "DEACTIVATED"}, nil
+}
+
+func (f *fakeStatuses) fail(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
+}
+
+func (f *fakeStatuses) remove(tenantID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.status, tenantID)
 }
 
 func (f *fakeStatuses) set(tenantID string, status string) {
@@ -583,4 +595,98 @@ func TestResolver_TenantInService(t *testing.T) {
 			t.Errorf("TenantInService = %v, %v, want an error", got, err)
 		}
 	})
+}
+
+func TestResolver_TenantInServiceWhileTenantServiceIsUnreachable(t *testing.T) {
+	ctx := context.Background()
+	down := errors.New("dial tcp 127.0.0.1:8082: connect: connection refused")
+	type step struct {
+		after   time.Duration // since the first read
+		do      func(statuses *fakeStatuses, r *tenantresolver.Resolver)
+		want    bool
+		wantErr bool
+	}
+	unreachable := func(statuses *fakeStatuses, _ *tenantresolver.Resolver) { statuses.fail(down) }
+	tests := []struct {
+		name      string
+		status    string
+		steps     []step
+		wantReads int
+	}{
+		{
+			name: "an active school stays usable for the stale window, then fails closed", status: "ACTIVE",
+			steps: []step{
+				{after: 0, want: true},
+				{after: time.Second, do: unreachable, want: true}, // still cached
+				{after: 31 * time.Second, want: true},             // cache expired: last known status
+				{after: 50 * time.Second, want: true},             // kept, without another read
+				{after: 4*time.Minute + 59*time.Second, want: true},
+				{after: 5*time.Minute + time.Second, wantErr: true},
+			},
+			wantReads: 1 + 1 + 1 + 1, // first read, the miss at 31 s, the one at 4:59, the one past the window
+		},
+		{
+			name: "a known suspended school stays refused", status: "SUSPENDED",
+			steps: []step{
+				{after: 0, want: false},
+				{after: 31 * time.Second, do: unreachable, want: false},
+			},
+			wantReads: 2,
+		},
+		{
+			name: "a status change heard over NATS drops the last known status", status: "ACTIVE",
+			steps: []step{
+				{after: 0, want: true},
+				{after: time.Second, do: func(statuses *fakeStatuses, r *tenantresolver.Resolver) {
+					statuses.fail(down)
+					r.Forget("school", "greenwood")
+				}, wantErr: true},
+			},
+			wantReads: 2,
+		},
+		{
+			name: "a school tenant-service no longer has is not answered from memory", status: "ACTIVE",
+			steps: []step{
+				{after: 0, want: true},
+				{after: 31 * time.Second, do: func(statuses *fakeStatuses, _ *tenantresolver.Resolver) { statuses.remove("school") }, wantErr: true},
+				{after: 32 * time.Second, do: unreachable, wantErr: true},
+			},
+			wantReads: 3,
+		},
+		{
+			name: "tenant-service back before the window ends is read again", status: "ACTIVE",
+			steps: []step{
+				{after: 0, want: true},
+				{after: 31 * time.Second, do: unreachable, want: true},
+				{after: 62 * time.Second, do: func(statuses *fakeStatuses, _ *tenantresolver.Resolver) {
+					statuses.fail(nil)
+					statuses.set("school", "SUSPENDED")
+				}, want: false},
+			},
+			wantReads: 3,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			start := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+			var elapsed atomic.Int64
+			statuses := &fakeStatuses{status: map[string]string{"school": tt.status}}
+			r := tenantresolver.New("http://127.0.0.1:1", time.Minute)
+			r.SetClock(func() time.Time { return start.Add(time.Duration(elapsed.Load())) })
+			r.UseStatusSource(statuses)
+			for i, st := range tt.steps {
+				elapsed.Store(int64(st.after))
+				if st.do != nil {
+					st.do(statuses, r)
+				}
+				got, err := r.TenantInService(ctx, "school")
+				if (err != nil) != st.wantErr || (err == nil && got != st.want) {
+					t.Fatalf("step %d at %s: TenantInService = %v, %v; want %v, error %v", i, st.after, got, err, st.want, st.wantErr)
+				}
+			}
+			if statuses.count() != tt.wantReads {
+				t.Errorf("status reads = %d, want %d", statuses.count(), tt.wantReads)
+			}
+		})
+	}
 }

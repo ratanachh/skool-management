@@ -118,6 +118,17 @@ func (m *mockTenantRepository) Update(ctx context.Context, tenant *domain.School
 	return m.Save(ctx, tenant)
 }
 
+func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, exists := m.tenants[id]
+	if !exists {
+		return domain.ErrTenantNotFound
+	}
+	t.Status = status
+	return nil
+}
+
 func (m *mockTenantRepository) Delete(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

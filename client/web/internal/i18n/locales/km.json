@@ -153,6 +153,7 @@
 	"superadmin.tenants.planStarter": "កញ្ចប់ Starter",
 	"superadmin.tenants.studentsCount": "សិស្ស",
 	"superadmin.tenants.facultyCount": "គ្រូបង្រៀន",
+	"superadmin.tenants.subdomainTaken": "ឈ្មោះដែនរងនេះត្រូវបានប្រើរួចហើយ។ សូមជ្រើសរើសឈ្មោះផ្សេង។",
 	"superadmin.tenants.modalTitle": "បង្កើតសាលារៀនថ្មីក្នុងប្រព័ន្ធ",
 	"superadmin.tenants.modalSubtitle": "ដាក់ពង្រាយប្រព័ន្ធថ្មីដាច់ដោយឡែកសម្រាប់សាលារៀន ឬគ្រឹះស្ថានអប់រំ។",
 	"superadmin.tenants.schoolNameLabel": "ឈ្មោះសាលារៀន / ស្ថាប័ន",

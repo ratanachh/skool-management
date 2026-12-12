@@ -15,6 +15,7 @@ var (
 	ErrTenantNotFound        = apperr.New("tenant not found")
 	ErrQuotaExceeded         = apperr.New("tenant quota limit exceeded for current subscription plan")
 	ErrInvalidStatusChange   = apperr.New("invalid tenant status transition")
+	ErrUnknownStatus         = apperr.New("status must be TRIAL, ACTIVE, SUSPENDED or DEACTIVATED")
 	ErrInvalidOnboardingStep = apperr.New("invalid onboarding step")
 	// ErrOnboardingStepOutOfOrder rejects a request that skips an onboarding step.
 	ErrOnboardingStepOutOfOrder = apperr.New("complete the previous onboarding step first")
@@ -38,6 +39,16 @@ const (
 	StatusSuspended   TenantStatus = "SUSPENDED"
 	StatusDeactivated TenantStatus = "DEACTIVATED"
 )
+
+// IsKnown reports whether s is one of the lifecycle statuses.
+func (s TenantStatus) IsKnown() bool {
+	switch s {
+	case StatusTrial, StatusActive, StatusSuspended, StatusDeactivated:
+		return true
+	default:
+		return false
+	}
+}
 
 // InService reports whether a school in this status may be used: resolved by name, signed in to and
 // changed by its own staff. Only the platform can see or change a suspended or deactivated school.

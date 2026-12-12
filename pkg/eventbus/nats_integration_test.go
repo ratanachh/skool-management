@@ -85,6 +85,43 @@ func TestNATSBus_EnsureStreamCapsRetention(t *testing.T) {
 	}
 }
 
+// A watcher tells a stream wiped and created again (NATS restarted without storage) by its creation
+// time; a missing stream is ErrStreamNotFound.
+func TestNATSBus_StreamCreated(t *testing.T) {
+	bus, url := startNATS(t)
+	ctx := context.Background()
+	conn, err := nats.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	js, err := jetstream.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := bus.StreamCreated(ctx, "MEMBER_EVENTS")
+	if err != nil || first.IsZero() {
+		t.Fatalf("StreamCreated = %v, %v; want the creation time", first, err)
+	}
+	if err := js.DeleteStream(ctx, "MEMBER_EVENTS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bus.StreamCreated(ctx, "MEMBER_EVENTS"); !errors.Is(err, eventbus.ErrStreamNotFound) {
+		t.Fatalf("deleted stream: err = %v, want ErrStreamNotFound", err)
+	}
+	if err := bus.EnsureStream(ctx, "MEMBER_EVENTS", []string{"skool.member.>"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := bus.StreamCreated(ctx, "MEMBER_EVENTS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.After(first) {
+		t.Errorf("recreated stream: created %s, want after %s", second, first)
+	}
+}
+
 func TestNATSBus_WatchFansOutNewEvents(t *testing.T) {
 	bus, url := startNATS(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -525,6 +525,19 @@ func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenan
 	return nil
 }
 
+func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status tenantDomain.TenantStatus) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tenants[id]
+	if !ok {
+		return tenantDomain.ErrTenantNotFound
+	}
+	cp := *t
+	cp.Status = status
+	m.tenants[id] = &cp
+	return nil
+}
+
 func (m *mockTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
 	return false, nil
 }

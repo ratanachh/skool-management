@@ -1041,6 +1041,20 @@ func TestRefreshHandler_StatusCodes(t *testing.T) {
 			t.Errorf("status = %d: %v", status, body)
 		}
 	})
+	t.Run("a good token of a suspended school is refused as sign-in refuses it", func(t *testing.T) {
+		repo := newMockUserRepository()
+		svc := service.NewAuthServiceWithClient(&config.Config{}, newMockIdentityClient(), testTokenVerifier{}, repo, newMockAuditLogRepository(), &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+		svc.UseSchoolStatus(suspendedSchools{})
+		app := fiber.New()
+		handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+		status, body := doJSON(t, app, "/api/v1/auth/refresh", `{"refresh_token":"mock.refresh.sarah.teacher"}`, nil)
+		if status != fiber.StatusForbidden {
+			t.Errorf("status = %d (%v), want 403", status, body)
+		}
+		if got, _ := body["error"].(string); got != domain.ErrSchoolSuspended.Error() {
+			t.Errorf("error = %q, want %q", got, domain.ErrSchoolSuspended.Error())
+		}
+	})
 }
 
 func TestProvisionHandler_IdPRefusals(t *testing.T) {

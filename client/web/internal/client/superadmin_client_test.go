@@ -3,6 +3,7 @@ package client_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -66,6 +67,39 @@ func TestGatewayClient_ListTenants(t *testing.T) {
 }
 
 func TestGatewayClient_CreateTenant(t *testing.T) {
+	t.Run("a refusal is an APIError with the API's message", func(t *testing.T) {
+		tests := []struct {
+			name        string
+			status      int
+			body        string
+			wantMessage string
+			wantShown   bool
+		}{
+			{name: "taken subdomain", status: http.StatusConflict, body: `{"success":false,"error":"subdomain is already registered"}`, wantMessage: "subdomain is already registered", wantShown: true},
+			{name: "message field", status: http.StatusBadRequest, body: `{"success":false,"message":"school name is required"}`, wantMessage: "school name is required", wantShown: true},
+			{name: "body that isn't the envelope", status: http.StatusBadRequest, body: `<html>proxy</html>`},
+			{name: "server error", status: http.StatusInternalServerError, body: `{"success":false,"error":"Something went wrong"}`, wantMessage: "Something went wrong"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.WriteHeader(tt.status)
+					_, _ = w.Write([]byte(tt.body))
+				}))
+				defer server.Close()
+				gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+				_, err := gc.CreateTenant(context.Background(), "token", domain.CreateTenantRequest{SchoolName: "S", Subdomain: "s", AdminEmail: "a@s.edu"})
+				var apiErr *client.APIError
+				if !errors.As(err, &apiErr) || apiErr.Status != tt.status || apiErr.Message != tt.wantMessage {
+					t.Fatalf("err = %#v, want APIError %d %q", err, tt.status, tt.wantMessage)
+				}
+				if _, shown := client.ValidationMessage(err); shown != tt.wantShown {
+					t.Errorf("ValidationMessage shown = %v, want %v", shown, tt.wantShown)
+				}
+			})
+		}
+	})
+
 	t.Run("Happy path creates tenant", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodPost {

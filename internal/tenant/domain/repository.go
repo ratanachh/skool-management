@@ -11,6 +11,9 @@ type TenantRepository interface {
 	// FindByIDForUpdate reads a tenant and locks its row until the surrounding transaction ends.
 	FindByIDForUpdate(ctx context.Context, id string) (*SchoolTenant, error)
 	Update(ctx context.Context, tenant *SchoolTenant) error
+	// UpdateStatus writes only the school's status, so it can't undo a concurrent change to anything
+	// else. It answers ErrTenantNotFound when no school has that id.
+	UpdateStatus(ctx context.Context, id string, status TenantStatus) error
 	// UpdateSettings writes only the fields a school manages itself, so it can't overwrite a
 	// concurrent platform change to status, plan or quota.
 	UpdateSettings(ctx context.Context, tenant *SchoolTenant) error
