@@ -115,19 +115,28 @@ func (r *PostgresMemberRepository) UpdateLeaveStatus(ctx context.Context, school
 	query := `
 		UPDATE staff_leaves
 		SET status = $2, approved_by = $3, rejection_reason = $4, updated_at = NOW()
-		WHERE id = $1 AND school_id = $5
+		WHERE id = $1 AND school_id = $5 AND status = 'PENDING'
 	`
 	var approvedByPtr *string
 	if approvedBy != "" {
 		approvedByPtr = &approvedBy
 	}
 
+	// The status guard makes the decision a compare-and-set: of parallel decisions, the row lock
+	// lets exactly one update a PENDING row; the others re-check, find it decided, and change nothing.
 	tag, err := r.db.Exec(ctx, query, id, string(status), approvedByPtr, rejectionReason, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to update leave status: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return domain.ErrLeaveNotFound
+	if tag.RowsAffected() == 1 {
+		return nil
 	}
-	return nil
+	var exists bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM staff_leaves WHERE id = $1 AND school_id = $2)`, id, schoolID).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to check leave: %w", err)
+	}
+	if exists {
+		return domain.ErrLeaveAlreadyDecided
+	}
+	return domain.ErrLeaveNotFound
 }

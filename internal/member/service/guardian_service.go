@@ -60,7 +60,16 @@ func (s *MemberService) ListGuardians(ctx context.Context, schoolID string, sear
 	return s.repo.ListGuardians(ctx, schoolID, search)
 }
 
+// LinkGuardianToStudent links a guardian and a student of schoolID. A student or guardian that is
+// not of the school is domain.ErrStudentNotFound or domain.ErrGuardianNotFound; the repository
+// checks the school again in the same statement that writes the link.
 func (s *MemberService) LinkGuardianToStudent(ctx context.Context, schoolID string, studentID string, dto LinkGuardianDTO) error {
+	if _, err := s.repo.GetStudent(ctx, schoolID, studentID); err != nil {
+		return err
+	}
+	if _, err := s.repo.GetGuardian(ctx, schoolID, dto.GuardianID); err != nil {
+		return err
+	}
 	mapping := &domain.StudentGuardian{
 		ID:           uuid.New().String(),
 		SchoolID:     schoolID,
@@ -120,6 +129,10 @@ func (s *MemberService) VerifyGuardianClaim(ctx context.Context, schoolID string
 // LinkGuardianUser connects a new parent account to their guardian record, creating and linking the
 // record if the student only had guardian details on the student record itself.
 func (s *MemberService) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
+	email = strings.TrimSpace(email)
+	if email == "" || strings.TrimSpace(userID) == "" {
+		return domain.ErrGuardianEmailNotOnFile
+	}
 	student, err := s.repo.GetStudent(ctx, schoolID, studentID)
 	if err != nil {
 		return fmt.Errorf("failed to find student %s: %w", studentID, err)
@@ -135,25 +148,52 @@ func (s *MemberService) LinkGuardianUser(ctx context.Context, schoolID string, s
 			}
 			guardian.UserID = userID
 			guardian.UpdatedAt = time.Now()
+			// The unique (school_id, user_id) index refuses a login already linked to another
+			// guardian record of the school.
 			return s.repo.UpdateGuardian(ctx, guardian)
 		}
 	}
 
+	// No guardian record yet: only the guardian email on the student's own record may be linked.
+	if !strings.EqualFold(strings.TrimSpace(student.GuardianEmail), email) {
+		return domain.ErrGuardianEmailNotOnFile
+	}
 	relationship := student.GuardianRelation
 	if relationship == "" {
 		relationship = "LEGAL_GUARDIAN"
 	}
-	guardian, err := s.CreateGuardian(ctx, schoolID, CreateGuardianDTO{
-		FirstName: firstName, LastName: lastName, Relationship: relationship, Email: email, Phone: student.GuardianPhone, IsPrimary: true,
+	now := time.Now()
+	guardian := &domain.Guardian{
+		ID: uuid.New().String(), SchoolID: schoolID, UserID: userID, FirstName: firstName, LastName: lastName,
+		Relationship: relationship, Email: email, Phone: student.GuardianPhone, IsPrimary: true, EmergencyContact: true,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := guardian.Validate(); err != nil {
+		return err
+	}
+	mapping := &domain.StudentGuardian{
+		ID: uuid.New().String(), SchoolID: schoolID, StudentID: studentID, GuardianID: guardian.ID,
+		Relationship: relationship, IsPrimary: true, CreatedAt: now, UpdatedAt: now,
+	}
+	// One transaction: the record is created with its login, so parallel sign-ups of one account
+	// collide on the unique login index and all but one roll back, leaving one guardian record.
+	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		if err := txRepo.CreateGuardian(ctx, guardian); err != nil {
+			return err
+		}
+		if err := txRepo.LinkStudentGuardian(ctx, mapping); err != nil {
+			return err
+		}
+		if err := s.publish(ctx, tx, domain.EventGuardianCreated, schoolID, domain.GuardianCreatedPayload{
+			GuardianID: guardian.ID, SchoolID: schoolID, FirstName: guardian.FirstName,
+			LastName: guardian.LastName, Relationship: guardian.Relationship,
+		}); err != nil {
+			return err
+		}
+		return s.publish(ctx, tx, domain.EventGuardianLinked, schoolID, domain.GuardianLinkedPayload{
+			GuardianID: guardian.ID, StudentID: studentID, Relationship: relationship, IsPrimary: true,
+		})
 	})
-	if err != nil {
-		return fmt.Errorf("failed to create guardian: %w", err)
-	}
-	guardian.UserID = userID
-	if err := s.repo.UpdateGuardian(ctx, guardian); err != nil {
-		return fmt.Errorf("failed to link guardian account: %w", err)
-	}
-	return s.LinkGuardianToStudent(ctx, schoolID, studentID, LinkGuardianDTO{GuardianID: guardian.ID, Relationship: relationship, IsPrimary: true})
 }
 
 func (s *MemberService) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {

@@ -66,7 +66,6 @@ func TestPostgresStudentProgression_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("a batch naming another school's student touches and reports nothing of it", func(t *testing.T) {
-		t.Skip("known bug: student progression records are not checked against the caller's school")
 		count, err := svc.BatchPromoteStudents(ctx, schoolA, service.BatchPromoteDTO{
 			SourceClassID: "c7", TargetAcademicYearID: "ay-27", TargetClassID: "c8", StudentIDs: []string{"pv-b1"},
 		})

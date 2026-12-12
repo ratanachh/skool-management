@@ -80,7 +80,6 @@ func TestPostgresStaffLeaveRepository_SchoolScoping(t *testing.T) {
 	})
 
 	t.Run("a decided leave cannot be changed", func(t *testing.T) {
-		t.Skip("known bug: an approved or rejected staff leave can be reviewed again")
 		addLeave(t, repo, "lv-decided", schoolA, "lv-stf-a")
 		if err := repo.UpdateLeaveStatus(ctx, schoolA, "lv-decided", domain.LeaveStatusApproved, "admin-a", ""); err != nil {
 			t.Fatalf("first review: %v", err)
@@ -91,7 +90,6 @@ func TestPostgresStaffLeaveRepository_SchoolScoping(t *testing.T) {
 	})
 
 	t.Run("parallel reviews of one leave: only one wins", func(t *testing.T) {
-		t.Skip("known bug: an approved or rejected staff leave can be reviewed again")
 		addLeave(t, repo, "lv-race", schoolA, "lv-stf-a")
 		const reviewers = 8
 		var wg sync.WaitGroup

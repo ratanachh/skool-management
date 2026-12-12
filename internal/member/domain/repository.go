@@ -19,6 +19,8 @@ type MemberRepository interface {
 	CreateLeave(ctx context.Context, leave *StaffLeave) error
 	GetLeave(ctx context.Context, schoolID string, id string) (*StaffLeave, error)
 	ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*StaffLeave, error)
+	// UpdateLeaveStatus decides a PENDING leave. A leave of another school or none is
+	// ErrLeaveNotFound; one already decided is ErrLeaveAlreadyDecided.
 	UpdateLeaveStatus(ctx context.Context, schoolID string, id string, status LeaveStatus, approvedBy string, rejectionReason string) error
 
 	// Performance Reviews
@@ -39,11 +41,17 @@ type MemberRepository interface {
 	GetGuardian(ctx context.Context, schoolID string, id string) (*Guardian, error)
 	UpdateGuardian(ctx context.Context, guardian *Guardian) error
 	ListGuardians(ctx context.Context, schoolID string, search string) ([]*Guardian, error)
+	// LinkStudentGuardian links a student and a guardian of mapping.SchoolID; if either is not
+	// of that school it stores nothing and returns ErrStudentNotFound or ErrGuardianNotFound.
 	LinkStudentGuardian(ctx context.Context, mapping *StudentGuardian) error
 	ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*Guardian, error)
 	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
+	// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
+	ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*Guardian, error)
 
 	// Student Progression & Promotions
+	// RecordProgression stores a progression of a student of progression.SchoolID; a student of
+	// another school or none is ErrStudentNotFound and nothing is stored.
 	RecordProgression(ctx context.Context, progression *StudentProgression) error
 	ListStudentProgressions(ctx context.Context, schoolID string, studentID string) ([]*StudentProgression, error)
 
@@ -56,6 +64,8 @@ type MemberRepository interface {
 	CreateStudentLeaveRequest(ctx context.Context, leave *StudentLeaveRequest) error
 	GetStudentLeaveRequest(ctx context.Context, schoolID string, id string) (*StudentLeaveRequest, error)
 	ListStudentLeaveRequests(ctx context.Context, schoolID string, studentID string, status string) ([]*StudentLeaveRequest, error)
+	// UpdateStudentLeaveRequestStatus decides a PENDING request. A request of another school or
+	// none is ErrLeaveRequestNotFound; one already decided is ErrLeaveRequestAlreadyDecided.
 	UpdateStudentLeaveRequestStatus(ctx context.Context, schoolID string, id string, status LeaveRequestStatus, reviewedByUserID string, rejectionReason string) error
 
 	// Parent-Teacher Meeting Appointments (Parent Portal)

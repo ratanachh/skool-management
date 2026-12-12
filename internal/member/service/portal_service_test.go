@@ -150,7 +150,7 @@ func TestMemberService_StudentLeaveRequestLifecycle(t *testing.T) {
 			t.Errorf("expected new leave request to be PENDING, got %s", leave.Status)
 		}
 
-		reviewed, err := svc.ReviewStudentLeaveRequest(ctx, testSchoolID, leave.ID, "kc-user-teacher-1", service.ReviewStudentLeaveDTO{
+		reviewed, err := svc.ReviewStudentLeaveRequest(ctx, reviewerCaller(testSchoolID, "kc-user-teacher-1"), leave.ID, service.ReviewStudentLeaveDTO{
 			Status: domain.LeaveRequestStatusApproved,
 		})
 		if err != nil {
@@ -184,7 +184,7 @@ func TestMemberService_StudentLeaveRequestLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ApplyStudentLeave() failed: %v", err)
 		}
-		if _, err := svc.ReviewStudentLeaveRequest(ctx, testSchoolID, leave.ID, "kc-user-teacher-1", service.ReviewStudentLeaveDTO{
+		if _, err := svc.ReviewStudentLeaveRequest(ctx, reviewerCaller(testSchoolID, "kc-user-teacher-1"), leave.ID, service.ReviewStudentLeaveDTO{
 			Status: "BOGUS",
 		}); err != domain.ErrInvalidLeaveReview {
 			t.Errorf("expected ErrInvalidLeaveReview, got %v", err)
@@ -227,7 +227,7 @@ func TestMemberService_PTMAppointmentLifecycle(t *testing.T) {
 		t.Fatalf("ListStaffPTMAppointments() = %d results, err %v; expected 1 result", len(staffListed), err)
 	}
 
-	confirmed, err := svc.RespondPTMAppointment(ctx, testSchoolID, appointment.ID, service.RespondPTMAppointmentDTO{
+	confirmed, err := svc.RespondPTMAppointment(ctx, adminCaller(testSchoolID), appointment.ID, service.RespondPTMAppointmentDTO{
 		Status:       domain.PTMStatusConfirmed,
 		TeacherNotes: "Confirmed for Friday afternoon",
 	})
@@ -238,7 +238,7 @@ func TestMemberService_PTMAppointmentLifecycle(t *testing.T) {
 		t.Errorf("expected appointment to be CONFIRMED, got %s", confirmed.Status)
 	}
 
-	if _, err := svc.RespondPTMAppointment(ctx, testSchoolID, appointment.ID, service.RespondPTMAppointmentDTO{Status: "BOGUS"}); err != domain.ErrInvalidPTMReview {
+	if _, err := svc.RespondPTMAppointment(ctx, adminCaller(testSchoolID), appointment.ID, service.RespondPTMAppointmentDTO{Status: "BOGUS"}); err != domain.ErrInvalidPTMReview {
 		t.Errorf("expected ErrInvalidPTMReview for an invalid status, got %v", err)
 	}
 }
@@ -279,7 +279,7 @@ func TestMemberService_PortalEventsAppendedForEveryWiredAction(t *testing.T) {
 			t.Fatal(err)
 		}
 		outboxMock.appended = nil
-		if _, err := svc.ReviewStudentLeaveRequest(context.Background(), testSchoolID, leave.ID, "teacher-1", service.ReviewStudentLeaveDTO{Status: domain.LeaveRequestStatusApproved}); err != nil {
+		if _, err := svc.ReviewStudentLeaveRequest(context.Background(), reviewerCaller(testSchoolID, "teacher-1"), leave.ID, service.ReviewStudentLeaveDTO{Status: domain.LeaveRequestStatusApproved}); err != nil {
 			t.Fatalf("ReviewStudentLeaveRequest() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventStudentLeaveApproved, func(payload domain.StudentLeaveReviewedPayload) {
@@ -313,7 +313,7 @@ func TestMemberService_PortalEventsAppendedForEveryWiredAction(t *testing.T) {
 			t.Fatal(err)
 		}
 		outboxMock.appended = nil
-		if _, err := svc.RespondPTMAppointment(context.Background(), testSchoolID, appt.ID, service.RespondPTMAppointmentDTO{Status: domain.PTMStatusConfirmed}); err != nil {
+		if _, err := svc.RespondPTMAppointment(context.Background(), adminCaller(testSchoolID), appt.ID, service.RespondPTMAppointmentDTO{Status: domain.PTMStatusConfirmed}); err != nil {
 			t.Fatalf("RespondPTMAppointment() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventPTMResponded, func(payload domain.PTMRespondedPayload) {

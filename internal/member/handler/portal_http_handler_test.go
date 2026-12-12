@@ -20,6 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/handler"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/testutil"
@@ -90,6 +91,27 @@ func (r *portalFakeRepo) GetStaff(_ context.Context, schoolID string, id string)
 		return nil, domain.ErrStaffNotFound
 	}
 	return &domain.StaffMember{ID: id, SchoolID: schoolID}, nil
+}
+
+// portalClass is the class of every fixture child; usr-teacher-a teaches it (newPortalApp).
+const portalClass = "cls-portal"
+
+func (r *portalFakeRepo) GetStaffByUserID(_ context.Context, schoolID string, userID string) (*domain.StaffMember, error) {
+	if schoolID != portalSchoolA || userID != "usr-teacher-a" {
+		return nil, domain.ErrStaffNotFound
+	}
+	return &domain.StaffMember{ID: portalStaffA, SchoolID: schoolID, UserID: userID}, nil
+}
+
+func (r *portalFakeRepo) GetStudent(_ context.Context, schoolID string, id string) (*domain.Student, error) {
+	for _, byGuardian := range r.children[schoolID] {
+		for _, child := range byGuardian {
+			if child.ID == id {
+				return &domain.Student{ID: child.ID, SchoolID: schoolID, ClassID: portalClass}, nil
+			}
+		}
+	}
+	return nil, domain.ErrStudentNotFound
 }
 
 func (r *portalFakeRepo) CreateStudentLeaveRequest(_ context.Context, leave *domain.StudentLeaveRequest) error {
@@ -169,7 +191,10 @@ type portalFakeOutbox struct{}
 func (portalFakeOutbox) Append(_ context.Context, _ pgx.Tx, _ eventbus.Event) error { return nil }
 
 func newPortalApp(repo *portalFakeRepo) *fiber.App {
-	svc := service.NewMemberService(repo, portalFakeTx{repo: repo}, portalFakeOutbox{})
+	scope := &fakeTeacherScope{scopes: map[string]*academicclient.TeacherScope{
+		"usr-teacher-a": {StaffID: portalStaffA, ClassWide: []academicclient.ClassSubject{{ClassID: portalClass, SubjectID: "sub-math"}}},
+	}}
+	svc := service.NewMemberService(repo, portalFakeTx{repo: repo}, portalFakeOutbox{}, service.WithTeacherScope(scope))
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals(middleware.LocalTenantID, c.Get("X-Test-Tenant"))
@@ -741,4 +766,160 @@ func TestPortalProfileRoutes_RepositoryErrorIsGeneric(t *testing.T) {
 			}
 		})
 	}
+}
+
+// seedReviewQueue adds the teachers' staff rows (logins kc-teacher and kc-teacher-sec), a PTM
+// appointment addressed to each, and PENDING leave requests of a student in kc-teacher's class,
+// of one outside it, and of another school.
+func seedReviewQueue(t *testing.T, repo *mockMemberRepository) {
+	t.Helper()
+	ctx := context.Background()
+	seedClassStudents(t, repo)
+	for _, s := range []*domain.StaffMember{
+		{ID: "stf-teacher", SchoolID: testSchoolID, UserID: wholeClassTeacher, FirstName: "Whole", LastName: "Class", Email: "w@example.com", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive},
+		{ID: "stf-teacher-sec", SchoolID: testSchoolID, UserID: oneSectionTeacher, FirstName: "One", LastName: "Section", Email: "o@example.com", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive},
+	} {
+		if err := repo.CreateStaff(ctx, s); err != nil {
+			t.Fatalf("seed staff: %v", err)
+		}
+	}
+	for _, a := range []*domain.PTMAppointment{
+		{ID: "ptm-whole", SchoolID: testSchoolID, StudentID: "std-taught-a", StaffID: "stf-teacher", Status: domain.PTMStatusRequested},
+		{ID: "ptm-sec", SchoolID: testSchoolID, StudentID: "std-sec-b", StaffID: "stf-teacher-sec", Status: domain.PTMStatusRequested},
+	} {
+		if err := repo.CreatePTMAppointment(ctx, a); err != nil {
+			t.Fatalf("seed ptm: %v", err)
+		}
+	}
+	for _, l := range []*domain.StudentLeaveRequest{
+		{ID: "lr-taught", SchoolID: testSchoolID, StudentID: "std-taught-a", Reason: "fever", Status: domain.LeaveRequestStatusPending},
+		{ID: "lr-other", SchoolID: testSchoolID, StudentID: "std-other", Reason: "family matter", Status: domain.LeaveRequestStatusPending},
+		{ID: "lr-far", SchoolID: otherSchoolID, StudentID: "std-far", Reason: "far away", Status: domain.LeaveRequestStatusPending},
+	} {
+		if err := repo.CreateStudentLeaveRequest(ctx, l); err != nil {
+			t.Fatalf("seed leave request: %v", err)
+		}
+	}
+}
+
+func TestRespondPTMAppointment_OnlyItsTeacherOrAnAdmin(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedReviewQueue(t, repo)
+	app := setupScopedMemberApp(repo, defaultTeacherScopes())
+	call := func(id string, userID string, role string) (int, []byte) {
+		return doMemberCall(t, app, memberRequest{method: "PATCH", path: "/api/v1/ptm-appointments/" + id + "/status", body: `{"status":"CONFIRMED","teacher_notes":"see you"}`, userID: userID, role: role})
+	}
+
+	tests := []struct {
+		name       string
+		id         string
+		userID     string
+		role       string
+		wantStatus int
+	}{
+		{name: "another teacher of the school", id: "ptm-whole", userID: oneSectionTeacher, role: "TEACHER", wantStatus: 404},
+		{name: "a teacher with no staff record", id: "ptm-whole", userID: noClassesTeacherID, role: "TEACHER", wantStatus: 404},
+		{name: "the appointment's own teacher", id: "ptm-whole", userID: wholeClassTeacher, role: "TEACHER", wantStatus: 200},
+		{name: "a school admin", id: "ptm-sec", role: "SCHOOL_ADMIN", wantStatus: 200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before, _ := repo.GetPTMAppointment(context.Background(), testSchoolID, tt.id)
+			wasStatus := before.Status
+			status, body := call(tt.id, tt.userID, tt.role)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", status, body, tt.wantStatus)
+			}
+			after, _ := repo.GetPTMAppointment(context.Background(), testSchoolID, tt.id)
+			if tt.wantStatus != 200 && (after.Status != wasStatus || after.TeacherNotes != "") {
+				t.Errorf("a refused response changed the appointment: %+v", after)
+			}
+			if tt.wantStatus == 200 && after.Status != domain.PTMStatusConfirmed {
+				t.Errorf("status = %s, want CONFIRMED", after.Status)
+			}
+		})
+	}
+}
+
+func TestStudentLeaveRequests_TeacherReviewsOnlyTheirClasses(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedReviewQueue(t, repo)
+	app := setupScopedMemberApp(repo, defaultTeacherScopes())
+	teacher := func(method string, path string, body string) memberRequest {
+		return memberRequest{method: method, path: path, body: body, role: "TEACHER", userID: wholeClassTeacher}
+	}
+
+	listTests := []struct {
+		name    string
+		call    memberRequest
+		wantIDs string
+	}{
+		{name: "a teacher's queue holds only their classes", call: teacher("GET", "/api/v1/leave-requests", ""), wantIDs: "lr-taught"},
+		{name: "a teacher filtering on a student outside their classes gets nothing", call: teacher("GET", "/api/v1/leave-requests?student_id=std-other", ""), wantIDs: ""},
+		{name: "a teacher with no classes gets nothing", call: memberRequest{method: "GET", path: "/api/v1/leave-requests", role: "TEACHER", userID: noClassesTeacherID}, wantIDs: ""},
+		{name: "an admin's queue holds the whole school", call: memberRequest{method: "GET", path: "/api/v1/leave-requests"}, wantIDs: "lr-other,lr-taught"},
+	}
+	for _, tt := range listTests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := doMemberCall(t, app, tt.call)
+			if status != 200 {
+				t.Fatalf("status = %d (%s)", status, body)
+			}
+			if got := objectIDs(decodeObjects(t, body)); got != tt.wantIDs {
+				t.Errorf("requests = %q, want %q", got, tt.wantIDs)
+			}
+		})
+	}
+
+	t.Run("a teacher cannot decide a request outside their classes", func(t *testing.T) {
+		status, body := doMemberCall(t, app, teacher("PATCH", "/api/v1/leave-requests/lr-other/status", `{"status":"APPROVED"}`))
+		if status != fiber.StatusNotFound || strings.Contains(string(body), "family matter") {
+			t.Errorf("status = %d (%s), want 404 with no request data", status, body)
+		}
+		if l, _ := repo.GetStudentLeaveRequest(context.Background(), testSchoolID, "lr-other"); l.Status != domain.LeaveRequestStatusPending {
+			t.Errorf("request status = %s, want PENDING", l.Status)
+		}
+	})
+
+	t.Run("a teacher decides a request of their class once, as themself", func(t *testing.T) {
+		status, body := doMemberCall(t, app, teacher("PATCH", "/api/v1/leave-requests/lr-taught/status", `{"status":"APPROVED"}`))
+		if status != 200 {
+			t.Fatalf("first decision = %d (%s), want 200", status, body)
+		}
+		if l, _ := repo.GetStudentLeaveRequest(context.Background(), testSchoolID, "lr-taught"); l.ReviewedByUserID != wholeClassTeacher {
+			t.Errorf("reviewed_by = %q, want the caller", l.ReviewedByUserID)
+		}
+		for _, again := range []memberRequest{
+			teacher("PATCH", "/api/v1/leave-requests/lr-taught/status", `{"status":"REJECTED","rejection_reason":"changed mind"}`),
+			{method: "PATCH", path: "/api/v1/leave-requests/lr-taught/status", body: `{"status":"REJECTED"}`},
+		} {
+			if status, body := doMemberCall(t, app, again); status != fiber.StatusConflict {
+				t.Errorf("second decision by %s = %d (%s), want 409", again.role, status, body)
+			}
+		}
+		if l, _ := repo.GetStudentLeaveRequest(context.Background(), testSchoolID, "lr-taught"); l.Status != domain.LeaveRequestStatusApproved {
+			t.Errorf("request status = %s, want it to stay APPROVED", l.Status)
+		}
+	})
+
+	t.Run("an admin decides any request of the school but not another school's", func(t *testing.T) {
+		if status, body := doMemberCall(t, app, memberRequest{method: "PATCH", path: "/api/v1/leave-requests/lr-other/status", body: `{"status":"REJECTED"}`}); status != 200 {
+			t.Errorf("admin decision = %d (%s), want 200", status, body)
+		}
+		if status, body := doMemberCall(t, app, memberRequest{method: "PATCH", path: "/api/v1/leave-requests/lr-far/status", body: `{"status":"APPROVED"}`}); status != fiber.StatusNotFound {
+			t.Errorf("another school's request = %d (%s), want 404", status, body)
+		}
+	})
+
+	t.Run("a teacher's queue fails closed when class assignments cannot be read", func(t *testing.T) {
+		down := setupScopedMemberApp(repo, &fakeTeacherScope{err: errors.New("academic-service unreachable")})
+		for _, call := range []memberRequest{
+			teacher("GET", "/api/v1/leave-requests", ""),
+			teacher("PATCH", "/api/v1/leave-requests/lr-other/status", `{"status":"APPROVED"}`),
+		} {
+			if status, body := doMemberCall(t, down, call); status != fiber.StatusServiceUnavailable {
+				t.Errorf("%s %s = %d (%s), want 503", call.method, call.path, status, body)
+			}
+		}
+	})
 }

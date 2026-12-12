@@ -27,15 +27,22 @@ type MemberService struct {
 	txs    TxRunner
 	outbox OutboxAppender
 	source string
+	scope  TeacherScopeSource
 }
 
-func NewMemberService(repo domain.MemberRepository, txs TxRunner, outboxStore OutboxAppender) *MemberService {
-	return &MemberService{
+// NewMemberService builds the service. Without WithTeacherScope, teacher reads of student data
+// fail closed (domain.ErrTeacherScopeUnavailable).
+func NewMemberService(repo domain.MemberRepository, txs TxRunner, outboxStore OutboxAppender, opts ...Option) *MemberService {
+	s := &MemberService{
 		repo:   repo,
 		txs:    txs,
 		outbox: outboxStore,
 		source: "member-service",
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // publish builds an event and appends it to the outbox within tx — the standard tail call for
@@ -99,18 +106,21 @@ type ApplyLeaveDTO struct {
 }
 
 type ReviewLeaveDTO struct {
-	Status          domain.LeaveStatus `json:"status"` // APPROVED or REJECTED
-	ApprovedBy      string             `json:"approved_by,omitempty"`
-	RejectionReason string             `json:"rejection_reason,omitempty"`
+	Status domain.LeaveStatus `json:"status"` // APPROVED or REJECTED
+	// ApprovedBy is the caller (middleware.UserID), set by the handler; never read from the body.
+	ApprovedBy      string `json:"-"`
+	RejectionReason string `json:"rejection_reason,omitempty"`
 }
 
 type CreateReviewDTO struct {
-	ReviewDate   time.Time `json:"review_date"`
-	Rating       int       `json:"rating"` // 1 - 5
-	ReviewerID   string    `json:"reviewer_id,omitempty"`
-	ReviewerName string    `json:"reviewer_name,omitempty"`
-	Comments     string    `json:"comments,omitempty"`
-	Goals        string    `json:"goals,omitempty"`
+	ReviewDate time.Time `json:"review_date"`
+	Rating     int       `json:"rating"` // 1 - 5
+	// ReviewerID is the caller (middleware.UserID), set by the handler; never read from the body.
+	ReviewerID string `json:"-"`
+	// ReviewerName is the caller's staff name, filled in by the service.
+	ReviewerName string `json:"-"`
+	Comments     string `json:"comments,omitempty"`
+	Goals        string `json:"goals,omitempty"`
 }
 
 type CreateGuardianDTO struct {
@@ -189,7 +199,7 @@ type PromoteStudentDTO struct {
 	TargetClassID        string `json:"target_class_id"`
 	TargetSectionID      string `json:"target_section_id,omitempty"`
 	Notes                string `json:"notes,omitempty"`
-	ProcessedBy          string `json:"processed_by,omitempty"`
+	ProcessedBy          string `json:"-"` // the caller, set by the handler
 }
 
 type BatchPromoteDTO struct {
@@ -201,7 +211,7 @@ type BatchPromoteDTO struct {
 	TargetSectionID      string   `json:"target_section_id,omitempty"`
 	StudentIDs           []string `json:"student_ids,omitempty"` // Optional specific list or all students in source class/sec
 	Notes                string   `json:"notes,omitempty"`
-	ProcessedBy          string   `json:"processed_by,omitempty"`
+	ProcessedBy          string   `json:"-"` // the caller, set by the handler
 }
 
 type RetainStudentDTO struct {
@@ -209,13 +219,13 @@ type RetainStudentDTO struct {
 	ClassID        string `json:"class_id"`
 	SectionID      string `json:"section_id,omitempty"`
 	Reason         string `json:"reason,omitempty"`
-	ProcessedBy    string `json:"processed_by,omitempty"`
+	ProcessedBy    string `json:"-"` // the caller, set by the handler
 }
 
 type WithdrawStudentDTO struct {
 	TransferCertNumber string `json:"transfer_cert_number"`
 	Reason             string `json:"reason"`
-	ProcessedBy        string `json:"processed_by,omitempty"`
+	ProcessedBy        string `json:"-"` // the caller, set by the handler
 }
 
 // -------------------------------------------------------------

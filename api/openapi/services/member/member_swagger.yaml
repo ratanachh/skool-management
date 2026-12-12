@@ -122,6 +122,7 @@ definitions:
     - BONUS
     - OVERTIME
     - ADJUSTMENT
+    - DEDUCTION_SHORTFALL
     type: string
     x-enum-comments:
       LineItemAdjustment: manual correction, positive or negative
@@ -132,6 +133,7 @@ definitions:
     - ""
     - ""
     - manual correction, positive or negative
+    - ""
     x-enum-varnames:
     - LineItemAllowance
     - LineItemDeduction
@@ -139,6 +141,7 @@ definitions:
     - LineItemBonus
     - LineItemOvertime
     - LineItemAdjustment
+    - LineItemDeductionShortfall
   domain.PortalStudent:
     properties:
       admission_number:
@@ -395,8 +398,6 @@ definitions:
     properties:
       notes:
         type: string
-      processed_by:
-        type: string
       source_academic_year_id:
         type: string
       source_class_id:
@@ -447,10 +448,6 @@ definitions:
         description: 1 - 5
         type: integer
       review_date:
-        type: string
-      reviewer_id:
-        type: string
-      reviewer_name:
         type: string
     type: object
   service.CreateSalaryStructureDTO:
@@ -534,8 +531,6 @@ definitions:
     properties:
       notes:
         type: string
-      processed_by:
-        type: string
       target_academic_year_id:
         type: string
       target_class_id:
@@ -569,8 +564,6 @@ definitions:
         type: string
       class_id:
         type: string
-      processed_by:
-        type: string
       reason:
         type: string
       section_id:
@@ -578,8 +571,6 @@ definitions:
     type: object
   service.ReviewLeaveDTO:
     properties:
-      approved_by:
-        type: string
       rejection_reason:
         type: string
       status:
@@ -709,8 +700,6 @@ definitions:
     type: object
   service.WithdrawStudentDTO:
     properties:
-      processed_by:
-        type: string
       reason:
         type: string
       transfer_cert_number:
@@ -762,7 +751,9 @@ paths:
       - students
   /guardians:
     get:
-      description: Search and list parents and guardians registered in the school
+      description: |-
+        Search and list guardians. School admins get every guardian of the school; a teacher gets the
+        contact of guardians of students of their own classes only.
       parameters:
       - description: Search query (name, email, phone)
         in: query
@@ -777,6 +768,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -821,7 +816,9 @@ paths:
       - guardians
   /guardians/{id}:
     get:
-      description: Retrieve guardian profile details
+      description: |-
+        Guardian profile. School admins get the full record; a teacher gets the contact of a guardian of
+        a student of their own classes; any other guardian is 404.
       parameters:
       - description: Guardian ID
         in: path
@@ -841,6 +838,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1033,6 +1034,89 @@ paths:
       summary: '[Internal] Check which staff IDs exist in the school'
       tags:
       - internal
+  /internal/students:
+    get:
+      description: |-
+        Full, unpaged student records of the service token's school for other services
+        (pkg/memberclient). Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Class ID filter
+        in: query
+        name: class_id
+        type: string
+      - description: Section ID filter
+        in: query
+        name: section_id
+        type: string
+      - description: Enrollment status filter
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] List a school''s students'
+      tags:
+      - internal
+  /internal/students/{id}:
+    get:
+      description: |-
+        The full student record of the service token's school for other services (pkg/memberclient).
+        Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Student ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Get a student by ID'
+      tags:
+      - internal
   /internal/students/authorized:
     get:
       description: |-
@@ -1078,8 +1162,10 @@ paths:
       - internal
   /leave-requests:
     get:
-      description: Teacher/School Admin queue of submitted student leave requests,
-        optionally filtered by status
+      description: |-
+        Queue of submitted student leave requests, optionally filtered by student and status. A school
+        admin sees every request of the school; a teacher only those of students of their own classes
+        (ADR-004 grants). 503 when a teacher's class assignments cannot be read.
       parameters:
       - description: Filter by student ID
         in: query
@@ -1100,6 +1186,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List student leave requests for review
@@ -1109,8 +1199,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Teacher/School Admin reviews a submitted student leave/absence
-        excuse request
+      description: |-
+        Decides a PENDING student leave request; the reviewer is the caller. A teacher may decide only
+        requests of students of their own classes (others are 404). A request already decided is 409.
       parameters:
       - description: Leave Request ID
         in: path
@@ -1144,6 +1235,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1734,8 +1829,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Teacher/School Admin confirms, declines, or completes a requested
-        PTM appointment
+      description: |-
+        The teacher the appointment is addressed to, or a school admin, confirms, declines, or completes
+        it. For any other teacher the appointment is 404.
       parameters:
       - description: PTM Appointment ID
         in: path
@@ -1936,8 +2032,10 @@ paths:
       - payroll-salary-structures
   /staff:
     get:
-      description: Get directory of school teachers and administrative staff with
-        optional filtering
+      description: |-
+        Get directory of school teachers and administrative staff with optional filtering. School admins
+        get full records; everyone else gets work details only (no identity documents, date of birth,
+        emergency contact, login or bank details).
       parameters:
       - description: Department filter (e.g. Science, Mathematics)
         in: query
@@ -2054,7 +2152,9 @@ paths:
       tags:
       - staff
     get:
-      description: Retrieve detailed employee profile and qualifications
+      description: |-
+        Retrieve an employee profile. School admins get the full record; everyone else gets work details
+        only (no identity documents, date of birth, emergency contact, login or bank details).
       parameters:
       - description: Staff ID
         in: path
@@ -2127,7 +2227,9 @@ paths:
       - staff
   /staff/{id}/leaves:
     get:
-      description: Get leave request history for a staff member
+      description: |-
+        Get leave request history for a staff member. A teacher may read only their own (any other id
+        is 404); school admins may read anyone's.
       parameters:
       - description: Staff ID
         in: path
@@ -2145,6 +2247,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -2157,7 +2263,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Employee applies for annual, sick, or casual time off
+      description: |-
+        Employee applies for annual, sick, or casual time off. A teacher may file only their own leave
+        (the id must be their staff record; any other is 404). School admins may file for anyone.
       parameters:
       - description: Staff ID
         in: path
@@ -2179,6 +2287,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -2222,8 +2334,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Add an annual/periodic performance evaluation with 1-5 rating and
-        goals
+      description: |-
+        Add an annual/periodic performance evaluation with 1-5 rating and goals. The reviewer is the
+        caller (never the body); nobody may review their own staff record (403).
       parameters:
       - description: Staff ID
         in: path
@@ -2245,6 +2358,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -2293,8 +2410,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Administrative officer reviews and approves/rejects a pending leave
-        request
+      description: |-
+        Approves or rejects a PENDING leave. The approver is the caller (never the body); nobody may
+        decide their own leave (403). A leave already decided is 409.
       parameters:
       - description: Leave Request ID
         in: path
@@ -2316,6 +2434,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -2506,7 +2628,10 @@ paths:
       - student-portal
   /students:
     get:
-      description: Retrieve student directory filtered by class, section, or status
+      description: |-
+        Retrieve the student directory filtered by class, section, or status. School admins get full
+        records; a teacher gets only the students of their own classes (ADR-004 grants), as name,
+        class and photo. 503 when a teacher's class assignments cannot be read.
       parameters:
       - description: Class ID filter
         in: query
@@ -2520,6 +2645,19 @@ paths:
         in: query
         name: status
         type: string
+      - description: Search name or admission number
+        in: query
+        name: q
+        type: string
+      - description: Page number. Sending page, page_size or q returns a paginated
+          response
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -2527,8 +2665,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -2538,7 +2688,9 @@ paths:
       - students
   /students/{id}:
     get:
-      description: Retrieve complete profile and guardian details for a student
+      description: |-
+        A school admin gets the complete profile. A teacher gets name, class and photo of a student of
+        their own classes (ADR-004 grants); any other student is 404, as if it did not exist.
       parameters:
       - description: Student ID
         in: path
@@ -2552,12 +2704,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -2611,7 +2775,9 @@ paths:
       - students
   /students/{id}/guardians:
     get:
-      description: Retrieve parent and guardian profiles mapped to a specific student
+      description: |-
+        Guardians of a student. School admins get full records; a teacher gets name, relationship and
+        contact for a student of their own classes (ADR-004 grants); any other student is 404.
       parameters:
       - description: Student ID
         in: path
@@ -2625,8 +2791,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -2637,7 +2811,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Associate an existing parent/guardian profile with a student
+      description: |-
+        Associate an existing parent/guardian profile with a student. Both must be of the caller's
+        school; otherwise 404.
       parameters:
       - description: Student ID
         in: path
@@ -2676,7 +2852,9 @@ paths:
       - guardians
   /students/{id}/progressions:
     get:
-      description: Retrieve history of promotions, retentions, and transfers
+      description: |-
+        Retrieve history of promotions, retentions, and transfers. A teacher may read it only for a
+        student of their own classes (others are 404).
       parameters:
       - description: Student ID
         in: path
@@ -2690,8 +2868,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -2783,7 +2969,9 @@ paths:
       - students
   /students/{id}/siblings:
     get:
-      description: Find sibling pupils sharing parents/guardians with the student
+      description: |-
+        Find sibling pupils sharing parents/guardians with the student. A teacher sees only siblings in
+        their own classes, as name, class and photo; a student outside their classes is 404.
       parameters:
       - description: Student ID
         in: path
@@ -2797,8 +2985,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -2851,8 +3047,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: End-of-year batch promotion tool to advance students from source
-        class/section to target class/section
+      description: |-
+        End-of-year batch promotion tool to advance students from source class/section to target class/section.
+        source_class_id is required; named student_ids must all be in it, or nothing changes. The processor is the caller.
       parameters:
       - description: Batch promotion payload
         in: body
@@ -2868,7 +3065,11 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: No source class
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: A named student is not in the source class of this school
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":

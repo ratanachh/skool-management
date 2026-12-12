@@ -159,7 +159,7 @@ func TestSignRequiresAudienceAndTenant(t *testing.T) {
 func TestTrustedCallers(t *testing.T) {
 	keys, err := servicetoken.ParsePublicKeys(servicetokentest.ServicePublicKeys(
 		"api-gateway", "auth-service", "tenant-service", "notification-service", "assessment-service", "finance-service",
-		"academic-service",
+		"academic-service", "member-service",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -178,12 +178,15 @@ func TestTrustedCallers(t *testing.T) {
 	if got := servicetoken.TrustedCallers("notification-service", keys); len(got) != 0 {
 		t.Errorf("notification-service serves no internal routes but trusts %d callers", len(got))
 	}
-	// academic-service answers assessment-service's subject lookups and nobody else's.
-	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 1 || got["assessment-service"] == nil {
-		t.Errorf("academic-service trusts %v, want only assessment-service", got)
+	// academic-service answers assessment-service's subject and scope lookups and
+	// member-service's teacher-scope lookups (ADR-004), and nobody else's.
+	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 2 || got["assessment-service"] == nil || got["member-service"] == nil {
+		t.Errorf("academic-service trusts %v, want assessment-service and member-service", got)
 	}
-	// academic-service may call member-service (staff by user, ADR-004), but nobody may call
-	// academic-service except assessment-service.
+	if _, ok := servicetoken.TrustedCallers("academic-service", keys)["api-gateway"]; ok {
+		t.Error("academic-service trusts api-gateway")
+	}
+	// academic-service may call member-service (staff by user, ADR-004).
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["academic-service"]; !ok {
 		t.Error("member-service must trust academic-service for the teacher-scope staff lookup")
 	}
@@ -194,12 +197,12 @@ func TestTrustedCallers(t *testing.T) {
 }
 
 func TestCallers(t *testing.T) {
-	want := []string{"academic-service", "api-gateway", "assessment-service", "auth-service", "finance-service", "notification-service", "tenant-service"}
+	want := []string{"academic-service", "api-gateway", "assessment-service", "auth-service", "finance-service", "member-service", "notification-service", "tenant-service"}
 	if got := servicetoken.Callers(); !slices.Equal(got, want) {
 		t.Errorf("Callers() = %v, want %v", got, want)
 	}
-	if servicetoken.IsCaller("member-service") {
-		t.Error("member-service calls no one, so needs no key")
+	if !servicetoken.IsCaller("member-service") {
+		t.Error("member-service calls academic-service for teacher scope (ADR-004), so needs a key")
 	}
 	if !servicetoken.IsCaller("academic-service") {
 		t.Error("academic-service calls member-service (ADR-004), so needs a key")
