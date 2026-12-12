@@ -30,3 +30,7 @@ bin/
 
 # Built Tailwind CSS (regenerated via `make generate` to prevent parallel merge conflicts)
 client/web/static/css/output.css
+
+# Service binaries from `go build ./cmd/<service>` at the repository root.
+/*-service
+/api-gateway
