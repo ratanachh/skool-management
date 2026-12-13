@@ -85,8 +85,7 @@ func sharedPostgres() (string, error) {
 		if container != nil {
 			_ = container.Terminate(context.Background())
 		}
-		return "", fmt.Errorf("start postgres container for %s (waited up to %s; Docker is overloaded or down, "+
-			"rerun with fewer parallel packages, e.g. VERIFY_PARALLEL=2 make verify, or go test -p 2): %w", testPackage(), startupTimeout, err)
+		return "", PostgresStartError(err)
 	}
 	adminURL, err := container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
@@ -96,6 +95,13 @@ func sharedPostgres() (string, error) {
 	shared.container = container
 	shared.adminURL = adminURL
 	return adminURL, nil
+}
+
+// PostgresStartError wraps a container startup error with the package name and a hint to reduce
+// parallel test packages when Docker is overloaded.
+func PostgresStartError(err error) error {
+	return fmt.Errorf("start postgres container for %s (waited up to %s; Docker is overloaded or down, "+
+		"rerun with fewer parallel packages, e.g. VERIFY_PARALLEL=2 make verify, or go test -p 2): %w", testPackage(), startupTimeout, err)
 }
 
 // PostgresReady is the wait strategy for every PostgreSQL container a test starts, including one a

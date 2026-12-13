@@ -160,12 +160,12 @@ func TestBodyLimit_SlotsComeBack(t *testing.T) {
 			t.Parallel()
 			var fault atomic.Bool
 			fault.Store(true)
-			limit := handler.NewBodyLimit(service.NewAuthService(tokenCheck(func(ctx context.Context, _ string) (*iamclaims.TokenClaims, error) {
+			limit := handler.NewBodyLimitWithTimeout(service.NewAuthService(tokenCheck(func(ctx context.Context, _ string) (*iamclaims.TokenClaims, error) {
 				if fault.Load() {
 					return outcome(ctx)
 				}
 				return &iamclaims.TokenClaims{UserID: "u", Roles: []string{"TEACHER"}}, nil
-			})), 0)
+			})), 0, 25*time.Millisecond)
 			start := time.Now()
 			var wg sync.WaitGroup
 			for range 16 {
@@ -176,8 +176,8 @@ func TestBodyLimit_SlotsComeBack(t *testing.T) {
 				})
 			}
 			wg.Wait()
-			if took := time.Since(start); took > 4*time.Second {
-				t.Errorf("a verification took %v, want at most 3 s", took)
+			if took := time.Since(start); took > time.Second {
+				t.Errorf("a verification took %v, want at most 1s", took)
 			}
 			fault.Store(false)
 			if got := limit(headersOf("POST", "/x", 1<<20, "Bearer t")); got.MaxRequestBodySize != 1<<20 {

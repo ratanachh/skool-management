@@ -56,7 +56,7 @@ func startInfra(t *testing.T) infra {
 		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 	)
 	if err != nil {
-		testutil.DockerUnavailable(t, err)
+		testutil.DockerUnavailable(t, testutil.PostgresStartError(err))
 	}
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 	databaseURL, err := pg.ConnectionString(ctx, "sslmode=disable")

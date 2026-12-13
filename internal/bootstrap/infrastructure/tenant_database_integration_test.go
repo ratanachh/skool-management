@@ -39,7 +39,7 @@ func TestEnsureTenantDatabase_FromEmpty(t *testing.T) {
 				testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 			)
 			if err != nil {
-				testutil.DockerUnavailable(t, err)
+				testutil.DockerUnavailable(t, testutil.PostgresStartError(err))
 			}
 			t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 			dbURL, err := pg.ConnectionString(ctx, "sslmode=disable")

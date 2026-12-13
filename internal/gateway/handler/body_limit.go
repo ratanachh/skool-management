@@ -45,6 +45,10 @@ var assetWriteTimeout = AssetWriteTimeout
 //
 // It must stay a limit on a buffered body: with StreamRequestBody on, fasthttp reads past it.
 func NewBodyLimit(auth *service.AuthService, uploadLimit int64) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+	return newBodyLimit(auth, uploadLimit, bodyVerificationTimeout)
+}
+
+func newBodyLimit(auth *service.AuthService, uploadLimit int64, verifyTimeout time.Duration) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
 	uploadLimit = config.DirectUploadLimit(uploadLimit)
 	slots := make(chan struct{}, BodyVerificationSlots)
 	return func(header *fasthttp.RequestHeader) (granted fasthttp.RequestConfig) {
@@ -78,7 +82,7 @@ func NewBodyLimit(auth *service.AuthService, uploadLimit int64) func(*fasthttp.R
 		default:
 			return granted
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), bodyVerificationTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), verifyTimeout)
 		defer cancel()
 		identity, err := auth.Authenticate(ctx, authorization)
 		if err != nil {
