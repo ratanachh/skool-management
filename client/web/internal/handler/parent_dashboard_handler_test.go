@@ -365,7 +365,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalStudent{
-					{ID: "stu-qa-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
+					{ID: "stu-test-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
 				},
 			})
 		case strings.HasSuffix(r.URL.Path, "/attendance"):
@@ -373,7 +373,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 				"success": true,
 				"data": &domain.PortalAttendanceView{
 					Stats: &domain.PortalAttendanceStats{
-						StudentID:            "stu-qa-1",
+						StudentID:            "stu-test-1",
 						TotalDaysRecorded:    10,
 						PresentDays:          10,
 						AttendancePercentage: 100.0,
@@ -384,7 +384,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalInvoice{
-					{ID: "inv-qa-1", Status: "ISSUED", TotalAmount: 500, AmountDue: 500},
+					{ID: "inv-test-1", Status: "ISSUED", TotalAmount: 500, AmountDue: 500},
 				},
 			})
 		default:
@@ -419,8 +419,8 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 	expectedPaths := []string{
 		"/api/v1/tenants/me/currency",
 		"/api/v1/parent/children",
-		"/api/v1/parent/children/stu-qa-1/attendance",
-		"/api/v1/parent/children/stu-qa-1/invoices",
+		"/api/v1/parent/children/stu-test-1/attendance",
+		"/api/v1/parent/children/stu-test-1/invoices",
 	}
 
 	for _, path := range expectedPaths {

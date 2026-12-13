@@ -422,15 +422,15 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalStudent{
-					{ID: "stu-qa-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
+					{ID: "stu-test-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
 				},
 			})
-		case r.URL.Path == "/api/v1/parent/children/stu-qa-1/invoices":
+		case r.URL.Path == "/api/v1/parent/children/stu-test-1/invoices":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalInvoice{
 					{
-						ID:          "inv-qa-1",
+						ID:          "inv-test-1",
 						Status:      "PARTIALLY_PAID",
 						PeriodLabel: "Term One",
 						DueDate:     "2026-10-15",
@@ -440,11 +440,11 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 					},
 				},
 			})
-		case r.URL.Path == "/api/v1/parent/children/stu-qa-1/invoices/inv-qa-1":
+		case r.URL.Path == "/api/v1/parent/children/stu-test-1/invoices/inv-test-1":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": &domain.PortalInvoice{
-					ID:          "inv-qa-1",
+					ID:          "inv-test-1",
 					Status:      "PARTIALLY_PAID",
 					PeriodLabel: "Term One",
 					DueDate:     "2026-10-15",
@@ -479,7 +479,7 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 	}
 
 	// 2. Verify tuition invoice detail token forwarding
-	reqDetail := httptest.NewRequest(http.MethodGet, "/parent/tuition/stu-qa-1/invoices/inv-qa-1", nil)
+	reqDetail := httptest.NewRequest(http.MethodGet, "/parent/tuition/stu-test-1/invoices/inv-test-1", nil)
 	reqDetail.AddCookie(&http.Cookie{Name: "access_token", Value: expectedToken})
 	respDetail, err := app.Test(reqDetail, 5000)
 	if err != nil {
@@ -497,8 +497,8 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 	expectedPaths := []string{
 		"/api/v1/tenants/me/currency",
 		"/api/v1/parent/children",
-		"/api/v1/parent/children/stu-qa-1/invoices",
-		"/api/v1/parent/children/stu-qa-1/invoices/inv-qa-1",
+		"/api/v1/parent/children/stu-test-1/invoices",
+		"/api/v1/parent/children/stu-test-1/invoices/inv-test-1",
 	}
 
 	for _, path := range expectedPaths {

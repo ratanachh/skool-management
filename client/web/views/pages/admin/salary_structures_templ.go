@@ -2160,7 +2160,7 @@ func deleteSalaryModal(lang string, formToken string) templ.Component {
 	})
 }
 
-// SalaryFormError renders an error alert inside modal with a fresh form token out-of-band swap (DR-6b).
+// SalaryFormError renders an error alert inside modal with a fresh form token out-of-band swap.
 func SalaryFormError(message string, freshToken string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

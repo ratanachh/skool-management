@@ -23,7 +23,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// InvoiceDetailData is the view model for S-INVOICE-DETAIL (INC1-11).
+// InvoiceDetailData is the view model for S-INVOICE-DETAIL.
 type InvoiceDetailData struct {
 	Invoice            *domain.Invoice
 	Payments           []domain.Payment

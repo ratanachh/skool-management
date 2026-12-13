@@ -1007,7 +1007,7 @@ const docTemplateassessment = `{
                         }
                     },
                     "403": {
-                        "description": "Not a school admin (CTO F-5)",
+                        "description": "Not a school admin",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1098,7 +1098,7 @@ const docTemplateassessment = `{
                         }
                     },
                     "403": {
-                        "description": "Not a school admin (CTO F-5)",
+                        "description": "Not a school admin",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1295,7 +1295,7 @@ const docTemplateassessment = `{
                         }
                     },
                     "403": {
-                        "description": "Not a school admin (CTO F-5)",
+                        "description": "Not a school admin",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1720,7 +1720,7 @@ const docTemplateassessment = `{
                         }
                     },
                     "403": {
-                        "description": "Not a school admin (CTO F-5)",
+                        "description": "Not a school admin",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1785,7 +1785,7 @@ const docTemplateassessment = `{
                         }
                     },
                     "403": {
-                        "description": "Not a school admin (CTO F-5)",
+                        "description": "Not a school admin",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

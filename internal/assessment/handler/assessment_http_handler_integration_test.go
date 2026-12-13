@@ -934,9 +934,9 @@ func (s *integrationScopeSource) PeriodSlots(_ context.Context, _ string, _ stri
 	return &academicclient.PeriodSlots{}, nil
 }
 
-// TestExamPublish_ADR004Case7AndPortal_Integration verifies ADR-004 security case 7, outbox event
+// TestExamPublish_TeacherScopeAndPortal_Integration verifies teacher-scope publish authorization, outbox event
 // emission, locked-once-published 409s, and portal exam visibility against real PostgreSQL.
-func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
+func TestExamPublish_TeacherScopeAndPortal_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
 	}
@@ -1042,7 +1042,7 @@ func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
 		t.Fatalf("portal saw %d exams before publish, want 0", len(beforePortal))
 	}
 
-	// ADR-004 case 7:
+	// Teacher-scope publish authorization:
 	// 1. One schedule of another teacher's subject -> 403
 	if st := call(schoolA, "usr-whole", rbac.RoleTeacher, http.MethodPost, "/api/v1/exams/"+exMulti.ID+"/publish", ""); st != http.StatusForbidden {
 		t.Errorf("teacher missing one schedule: status = %d, want 403", st)

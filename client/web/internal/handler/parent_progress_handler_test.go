@@ -565,7 +565,7 @@ func TestParentProgress_TokenForwarding(t *testing.T) {
 		{ID: parentProgressQAExamID, Name: "Quarterly Exam", Status: "PUBLISHED"},
 	}
 	gw.results[parentProgressQAChildID+"/"+parentProgressQAExamID] = []domain.PortalExamResult{
-		{ID: "res-qa-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
+		{ID: "res-test-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
 	}
 	gw.reportCards[parentProgressQAChildID+"/"+parentProgressQAExamID] = &domain.PortalReportCard{
 		ExamID:             parentProgressQAExamID,

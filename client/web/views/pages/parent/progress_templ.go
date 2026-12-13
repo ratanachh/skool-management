@@ -18,7 +18,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Homework submission states shown on the progress page (flows.md INC1-20 step 2).
+// Homework submission states shown on the progress page (flows.md, parent progress step 2).
 const (
 	HomeworkNotSubmitted = "not_submitted"
 	HomeworkSubmitted    = "submitted"

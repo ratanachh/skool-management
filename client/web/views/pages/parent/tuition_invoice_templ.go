@@ -24,7 +24,7 @@ type TuitionInvoiceLine struct {
 	NetAmount      float64
 }
 
-// TuitionInvoiceDetail is the invoice view: C-14 fields only, and no payments list (DR-5).
+// TuitionInvoiceDetail is the invoice view: allow-listed money fields only, and no payments list.
 type TuitionInvoiceDetail struct {
 	Number        string
 	PeriodLabel   string

@@ -32,7 +32,7 @@ type AttendanceRow struct {
 	Remark    string
 }
 
-// AttendanceProps is everything the parent attendance page renders (INC1-19).
+// AttendanceProps is everything the parent attendance page renders.
 type AttendanceProps struct {
 	Lang       string
 	UserName   string

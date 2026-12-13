@@ -862,7 +862,7 @@ func TestPortalService_SubjectNames_FailureLogsOnceWithoutPIIOnAllEndpoints(t *t
 			repo := newHomeworkFixtureRepo(t)
 			seedExam(t, repo, examSchoolA, examPublished, domain.ExamStatusPublished, "2026-10-01", classMine)
 			if err := repo.UpsertBatchExamResults(context.Background(), []*domain.ExamResult{{
-				ID: "res-qa-1", SchoolID: examSchoolA, ExamID: examPublished, ExamScheduleID: "sch-" + examPublished + "-math",
+				ID: "res-test-1", SchoolID: examSchoolA, ExamID: examPublished, ExamScheduleID: "sch-" + examPublished + "-math",
 				StudentID: studentMine, SubjectID: "sub-math", MarksObtained: 88, MaxMarks: 100, Percentage: 88, Grade: "A", GPAPoint: 4, IsPassed: true,
 			}}); err != nil {
 				t.Fatalf("seed result: %v", err)
