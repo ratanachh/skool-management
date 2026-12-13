@@ -25,6 +25,10 @@ type teacherGradingGateway struct {
 	gradeStatus int
 	gradeCalls  int
 	lastBody    string
+	// listStatus and submissionsStatus, when set, make the assignment list and the
+	// submissions list answer with that error status.
+	listStatus        int
+	submissionsStatus int
 }
 
 func (g *teacherGradingGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,8 +38,16 @@ func (g *teacherGradingGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/assignments":
+		if g.listStatus != 0 {
+			writeGatewayError(w, g.listStatus, "error")
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": g.assignments})
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/assignments/") && strings.HasSuffix(r.URL.Path, "/submissions"):
+		if g.submissionsStatus != 0 {
+			writeGatewayError(w, g.submissionsStatus, "error")
+			return
+		}
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/assignments/"), "/submissions")
 		subs, ok := g.submissions[id]
 		if !ok {
@@ -246,5 +258,234 @@ func TestTeacherGrading_ListSubmissionsAndGradeFlows(t *testing.T) {
 	}
 	if !strings.Contains(gw.lastBody, `"expected_submitted_at":"2026-06-01T09:00:00Z"`) {
 		t.Errorf("grade request missing expected_submitted_at: %s", gw.lastBody)
+	}
+}
+
+var gradingSubmittedAt = time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+
+// newGradingFixture returns a gateway with one assignment and one ungraded submission,
+// plus a function that sends a request as the signed-in teacher.
+func newGradingFixture(t *testing.T) (*teacherGradingGateway, func(req *http.Request) *http.Response) {
+	t.Helper()
+	gw := &teacherGradingGateway{
+		assignments: []domain.TeacherAssignment{{
+			ID: "asgn-1", Title: "Algebra Set 1", MaxMarks: 20,
+			DueDate: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC),
+		}},
+		submissions: map[string][]domain.TeacherSubmission{
+			"asgn-1": {{
+				ID: "sub-1", AssignmentID: "asgn-1", StudentName: "Alex Student",
+				SubmittedAt: gradingSubmittedAt, Status: "SUBMITTED",
+			}},
+		},
+	}
+	app := setupTeacherGradingApp(t, gw)
+	jwtCookie := &http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("teacher", "teacher.user", "Amara Teacher", "Greenwood High")}
+	return gw, func(req *http.Request) *http.Response {
+		t.Helper()
+		req.AddCookie(jwtCookie)
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+}
+
+func readGradingBody(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// gradingFormToken loads the submissions page and returns the first card's form token.
+func gradingFormToken(t *testing.T, doReq func(req *http.Request) *http.Response) string {
+	t.Helper()
+	body := readGradingBody(t, doReq(httptest.NewRequest(http.MethodGet, "/teacher/grading/assignments/asgn-1", nil)))
+	m := formTokenRe.FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("no form_token on submissions page: %s", body)
+	}
+	return m[1]
+}
+
+func newGradePost(token string, marks string, expected string, htmx bool) *http.Request {
+	form := url.Values{
+		"form_token":            {token},
+		"marks_obtained":        {marks},
+		"feedback":              {"Nice work"},
+		"expected_submitted_at": {expected},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/teacher/grading/assignments/asgn-1/submissions/sub-1/grade", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	return req
+}
+
+func TestTeacherGradeSubmission_RejectsMarksThatAreNotAValidNumber(t *testing.T) {
+	expected := gradingSubmittedAt.Format(time.RFC3339Nano)
+	tests := []struct {
+		name  string
+		marks string
+	}{
+		{name: "not a number", marks: "NaN"},
+		{name: "infinity", marks: "Inf"},
+		{name: "negative infinity", marks: "-Inf"},
+		{name: "text", marks: "abc"},
+		{name: "negative", marks: "-1"},
+		{name: "empty", marks: ""},
+		{name: "above maximum", marks: "20.5"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			token := gradingFormToken(t, doReq)
+			resp := doReq(newGradePost(token, tt.marks, expected, true))
+			body := readGradingBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			if !strings.Contains(body, "Enter a mark between 0 and the maximum.") {
+				t.Errorf("marks %q: invalid-mark message missing: %s", tt.marks, body)
+			}
+			if strings.Contains(body, "Could not save the grade") {
+				t.Errorf("marks %q: generic save error shown instead of the invalid-mark message", tt.marks)
+			}
+			if gw.gradeCalls != 0 {
+				t.Errorf("marks %q: gradeCalls = %d, want 0", tt.marks, gw.gradeCalls)
+			}
+		})
+	}
+}
+
+func TestTeacherGradeSubmission_RejectsUnparsableExpectedSubmittedAt(t *testing.T) {
+	gw, doReq := newGradingFixture(t)
+	token := gradingFormToken(t, doReq)
+	body := readGradingBody(t, doReq(newGradePost(token, "18", "yesterday", true)))
+	if !strings.Contains(body, "Your form expired. Reload the page and try again.") {
+		t.Errorf("unparsable expected_submitted_at not refused: %s", body)
+	}
+	if gw.gradeCalls != 0 {
+		t.Errorf("gradeCalls = %d, want 0: a grade must not be saved without its changed-submission guard", gw.gradeCalls)
+	}
+}
+
+func TestTeacherGradeSubmission_ReusedFormTokenIsRefusedAsExpired(t *testing.T) {
+	gw, doReq := newGradingFixture(t)
+	token := gradingFormToken(t, doReq)
+	expected := gradingSubmittedAt.Format(time.RFC3339Nano)
+	_ = readGradingBody(t, doReq(newGradePost(token, "18", expected, true)))
+	if gw.gradeCalls != 1 {
+		t.Fatalf("first post gradeCalls = %d, want 1", gw.gradeCalls)
+	}
+	body := readGradingBody(t, doReq(newGradePost(token, "19", expected, true)))
+	if !strings.Contains(body, "Your form expired. Reload the page and try again.") {
+		t.Errorf("reused token not reported as expired: %s", body)
+	}
+	if gw.gradeCalls != 1 {
+		t.Errorf("gradeCalls = %d after reused token, want 1", gw.gradeCalls)
+	}
+}
+
+func TestTeacherGradeSubmission_NoJSPostCarriesResultToSubmissionsPage(t *testing.T) {
+	expected := gradingSubmittedAt.Format(time.RFC3339Nano)
+	tests := []struct {
+		name        string
+		marks       string
+		gradeStatus int
+		wantResult  string
+		wantText    string
+	}{
+		{name: "invalid marks", marks: "NaN", wantResult: "invalidMarks", wantText: "Enter a mark between 0 and the maximum."},
+		{name: "server error", marks: "18", gradeStatus: http.StatusInternalServerError, wantResult: "saveFailed", wantText: "Could not save the grade. Please try again."},
+		{name: "conflict", marks: "18", gradeStatus: http.StatusConflict, wantResult: "submissionChanged", wantText: "This submission changed while you were grading."},
+		{name: "forbidden", marks: "18", gradeStatus: http.StatusForbidden, wantResult: "notYourClass", wantText: "Not your class."},
+		{name: "saved", marks: "18", wantResult: "saved", wantText: "Grade saved."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			gw.gradeStatus = tt.gradeStatus
+			token := gradingFormToken(t, doReq)
+			resp := doReq(newGradePost(token, tt.marks, expected, false))
+			_ = readGradingBody(t, resp)
+			if resp.StatusCode != http.StatusSeeOther {
+				t.Fatalf("status = %d, want 303", resp.StatusCode)
+			}
+			loc, err := url.Parse(resp.Header.Get("Location"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if loc.Path != "/teacher/grading/assignments/asgn-1" {
+				t.Errorf("redirect path = %q", loc.Path)
+			}
+			if got := loc.Query().Get("result"); got != tt.wantResult {
+				t.Errorf("result = %q, want %q", got, tt.wantResult)
+			}
+			if got := loc.Query().Get("submission"); got != "sub-1" {
+				t.Errorf("submission = %q, want sub-1", got)
+			}
+			page := readGradingBody(t, doReq(httptest.NewRequest(http.MethodGet, loc.String(), nil)))
+			if !strings.Contains(page, tt.wantText) {
+				t.Errorf("submissions page after redirect missing %q", tt.wantText)
+			}
+		})
+	}
+}
+
+func TestTeacherAssignmentSubmissions_IgnoresUnknownResultCode(t *testing.T) {
+	_, doReq := newGradingFixture(t)
+	page := readGradingBody(t, doReq(httptest.NewRequest(http.MethodGet, "/teacher/grading/assignments/asgn-1?submission=sub-1&result=%3Cscript%3E", nil)))
+	for _, unwanted := range []string{"<script>", "&lt;script&gt;", "Grade saved.", "Could not save the grade"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("unknown result code rendered %q", unwanted)
+		}
+	}
+}
+
+func TestTeacherGrading_ListLoadFailureShowsLoadError(t *testing.T) {
+	gw, doReq := newGradingFixture(t)
+	gw.listStatus = http.StatusInternalServerError
+	resp := doReq(httptest.NewRequest(http.MethodGet, "/teacher/grading", nil))
+	body := readGradingBody(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 with an error message", resp.StatusCode)
+	}
+	if !strings.Contains(body, "Could not load assignments. Please try again.") {
+		t.Errorf("list 5xx did not show the load error: %s", body)
+	}
+}
+
+func TestTeacherAssignmentSubmissions_ListErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		status   int
+		wantText string
+	}{
+		{name: "forbidden", status: http.StatusForbidden, wantText: "Not your class."},
+		{name: "server error", status: http.StatusInternalServerError, wantText: "Could not load assignments. Please try again."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			gw.submissionsStatus = tt.status
+			resp := doReq(httptest.NewRequest(http.MethodGet, "/teacher/grading/assignments/asgn-1", nil))
+			body := readGradingBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200 with an error message", resp.StatusCode)
+			}
+			if !strings.Contains(body, tt.wantText) {
+				t.Errorf("submissions list %d did not show %q", tt.status, tt.wantText)
+			}
+			if strings.Contains(body, "form_token") {
+				t.Error("grade form rendered although the submissions list failed")
+			}
+		})
 	}
 }

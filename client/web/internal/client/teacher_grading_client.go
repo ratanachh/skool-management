@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 
@@ -46,10 +45,4 @@ func (c *GatewayClient) GradeSubmission(ctx context.Context, token string, submi
 		return nil, err
 	}
 	return &sub, nil
-}
-
-// IsForbidden reports whether err is a 403 from the gateway.
-func IsForbidden(err error) bool {
-	var apiErr *APIError
-	return errors.As(err, &apiErr) && apiErr.Status == http.StatusForbidden
 }

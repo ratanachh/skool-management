@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"log"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,6 +18,20 @@ import (
 )
 
 const teacherGradingForm = "teacher-grading"
+
+// gradeResultSaved is the result code a no-JS grade post carries back when the save worked.
+const gradeResultSaved = "saved"
+
+// gradeResultErrorKeys maps the result codes a no-JS grade post may carry in its redirect
+// to their message keys. Only these codes are read back, so the query cannot inject text.
+var gradeResultErrorKeys = map[string]string{
+	"expired":           "teacher.grading.error.expired",
+	"invalidMarks":      "teacher.grading.error.invalidMarks",
+	"invalidExpected":   "teacher.grading.error.expired",
+	"notYourClass":      "teacher.grading.error.notYourClass",
+	"submissionChanged": "teacher.grading.error.submissionChanged",
+	"saveFailed":        "teacher.grading.error.saveFailed",
+}
 
 // TeacherGrading lists homework assignments in the teacher's scope with submission counts.
 // @Summary      Teacher homework grading list
@@ -93,10 +108,15 @@ func (h *PageHandler) TeacherAssignmentSubmissions(c *fiber.Ctx) error {
 	}
 
 	userKey := userTokenKey(c)
+	resultSubmission := c.Query("submission")
+	result := c.Query("result")
 	data.Submissions = make([]teacher.SubmissionView, 0, len(subs))
 	for i := range subs {
 		view := buildTeacherSubmissionView(&subs[i])
 		view.FormToken = formtoken.Issue(userKey, teacherGradingForm, subs[i].ID)
+		if resultSubmission != "" && resultSubmission == subs[i].ID {
+			applyGradeResult(&view, result)
+		}
 		data.Submissions = append(data.Submissions, view)
 	}
 	return Render(c, teacher.GradingAssignment(lang, data, userName, schoolName))
@@ -160,44 +180,81 @@ func (h *PageHandler) TeacherGradeSubmission(c *fiber.Ctx) error {
 	}
 
 	marks, parseErr := strconv.ParseFloat(rawMarks, 64)
+	var expectedAt *time.Time
+	expectedErr := false
+	if expectedRaw != "" {
+		ts, err := time.Parse(time.RFC3339Nano, expectedRaw)
+		if err != nil {
+			expectedErr = true
+		} else {
+			expectedAt = &ts
+		}
+	}
+	result := ""
 	switch {
 	case !formtoken.Consume(userTokenKey(c), teacherGradingForm, submissionID, c.FormValue("form_token")):
-		view.ErrorKey = "teacher.grading.error.expired"
-	case parseErr != nil || marks < 0 || marks > maxMarks:
-		view.ErrorKey = "teacher.grading.error.invalidMarks"
+		result = "expired"
+	case parseErr != nil || math.IsNaN(marks) || math.IsInf(marks, 0) || marks < 0 || marks > maxMarks:
+		result = "invalidMarks"
+	case expectedErr:
+		// Without a valid expected_submitted_at the save would skip the changed-submission
+		// guard, so refuse it and ask the teacher to reload.
+		result = "invalidExpected"
 	default:
 		req := domain.GradeSubmissionRequest{
-			MarksObtained: marks,
-			Feedback:      feedback,
-		}
-		if expectedRaw != "" {
-			if ts, err := time.Parse(time.RFC3339Nano, expectedRaw); err == nil {
-				req.ExpectedSubmittedAt = &ts
-			}
+			MarksObtained:       marks,
+			Feedback:            feedback,
+			ExpectedSubmittedAt: expectedAt,
 		}
 		updated, err := h.client.GradeSubmission(ctx, token, submissionID, req)
 		switch {
 		case err == nil:
 			if !isHTMX {
-				return c.Redirect("/teacher/grading/assignments/"+url.PathEscape(assignmentID), fiber.StatusSeeOther)
+				return redirectGradeResult(c, assignmentID, submissionID, gradeResultSaved)
 			}
 			view = buildTeacherSubmissionView(updated)
 			view.SavedNotice = true
 		case client.IsForbidden(err):
-			view.ErrorKey = "teacher.grading.error.notYourClass"
+			result = "notYourClass"
 		case client.IsConflict(err):
-			view.ErrorKey = "teacher.grading.error.submissionChanged"
+			result = "submissionChanged"
 		default:
 			log.Printf("[teacher grading] grade submission %s: %v", submissionID, err)
-			view.ErrorKey = "teacher.grading.error.saveFailed"
+			result = "saveFailed"
 		}
 	}
 
-	view.FormToken = formtoken.Issue(userTokenKey(c), teacherGradingForm, submissionID)
 	if !isHTMX {
-		return c.Redirect("/teacher/grading/assignments/"+url.PathEscape(assignmentID), fiber.StatusSeeOther)
+		return redirectGradeResult(c, assignmentID, submissionID, result)
 	}
+	// Errors answer 200: htmx swaps only 2xx responses, and the card carries the message.
+	if result != "" {
+		view.ErrorKey = gradeResultErrorKeys[result]
+	}
+	view.FormToken = formtoken.Issue(userTokenKey(c), teacherGradingForm, submissionID)
 	return Render(c, teacher.SubmissionCard(lang, assignmentID, maxMarks, view))
+}
+
+// redirectGradeResult sends a no-JS grade post back to the submissions page with the
+// outcome in the query, so the page can show it on the submission's card.
+func redirectGradeResult(c *fiber.Ctx, assignmentID string, submissionID string, result string) error {
+	q := url.Values{}
+	q.Set("submission", submissionID)
+	q.Set("result", result)
+	target := "/teacher/grading/assignments/" + url.PathEscape(assignmentID) + "?" + q.Encode()
+	return c.Redirect(target, fiber.StatusSeeOther)
+}
+
+// applyGradeResult shows a no-JS grade post's outcome on its card. Unknown codes are ignored.
+func applyGradeResult(view *teacher.SubmissionView, result string) {
+	if result == gradeResultSaved {
+		view.SavedNotice = true
+		return
+	}
+	if key, ok := gradeResultErrorKeys[result]; ok {
+		view.ErrorKey = key
+		view.FormOpen = true
+	}
 }
 
 func buildTeacherSubmissionView(sub *domain.TeacherSubmission) teacher.SubmissionView {
