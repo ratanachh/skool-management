@@ -1266,3 +1266,45 @@ func TestInvoiceService_RefreshOverdueInvoices_ChunkingAndEmptyEdgeCases(t *test
 		})
 	}
 }
+
+func TestInvoiceService_RefreshOverdueInvoices_EventListsOnlyInvoicesThatBecameOverdue(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	repo := newMockFinanceRepository()
+	svc, ob := newRefreshTestService(t, repo)
+	fs := seedFeeStructure(t, repo, &domain.FeeStructure{
+		Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 1000,
+		LateFineType: domain.LateFineTypeFlat, LateFineValue: 25, LateFineGraceDays: 3,
+	})
+	// Already OVERDUE before this refresh; only its late fine changes now that the grace period has passed.
+	already := &domain.Invoice{
+		ID: "inv-already", SchoolID: testSchoolID, StudentID: "std-already", AcademicYearID: testAcademicYearID, PeriodLabel: "Term 1",
+		IssueDate: time.Now().AddDate(0, 0, -24), DueDate: time.Now().AddDate(0, 0, -10),
+		LineItems: []domain.InvoiceLineItem{{FeeStructureID: fs.ID, FeeHeadType: domain.FeeHeadTuition, Amount: 1000}},
+		Status:    domain.InvoiceStatusOverdue,
+	}
+	already.RecalculateTotals()
+	already.Status = domain.InvoiceStatusOverdue
+	if err := repo.CreateInvoice(ctx, already); err != nil {
+		t.Fatalf("CreateInvoice(inv-already) error: %v", err)
+	}
+
+	refreshed, err := svc.RefreshOverdueInvoices(ctx, testSchoolID)
+	if err != nil {
+		t.Fatalf("RefreshOverdueInvoices() error: %v", err)
+	}
+	if refreshed != 1 {
+		t.Fatalf("refreshed = %d, want 1 (late fine accrued)", refreshed)
+	}
+	if len(ob.appended) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(ob.appended))
+	}
+	var got domain.InvoicesOverdueRefreshedPayload
+	if err := json.Unmarshal(ob.appended[0].Payload, &got); err != nil {
+		t.Fatalf("unmarshal InvoicesOverdueRefreshedPayload: %v", err)
+	}
+	if len(got.Invoices) != 0 {
+		t.Errorf("invoices = %+v, want none: inv-already was OVERDUE before this refresh", got.Invoices)
+	}
+}
