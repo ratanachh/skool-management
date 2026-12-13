@@ -6,10 +6,67 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Schedule shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Schedule(lang string, userName ...string) {
-	@layouts.TeacherLayout(i18n.T(lang, "nav.schedule"), "schedule", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.schedule.title"), i18n.T(lang, "teacher.schedule.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.schedule")
+// ScheduleDayGroup is one weekday section on /teacher/schedule.
+type ScheduleDayGroup struct {
+	DayKey string
+	Slots  []PeriodItem
+}
+
+// ScheduleProps is the view model for /teacher/schedule.
+type ScheduleProps struct {
+	Lang         string
+	UserName     string
+	SchoolName   string
+	Failed       bool
+	TotalPeriods string
+	Days         []ScheduleDayGroup
+}
+
+templ Schedule(props ScheduleProps) {
+	@layouts.TeacherLayout(i18n.T(props.Lang, "nav.schedule"), "schedule", props.Lang, props.UserName, props.SchoolName) {
+		@ScheduleContent(props)
 	}
+}
+
+templ ScheduleContent(props ScheduleProps) {
+	<div class="space-y-6">
+		@ui.PageHeader(i18n.T(props.Lang, "teacher.schedule.title"), i18n.T(props.Lang, "teacher.schedule.subtitle"))
+		if props.Failed {
+			@ui.ListError(props.Lang, "/teacher/schedule")
+		} else if len(props.Days) == 0 {
+			@ui.ListEmpty(props.Lang, "teacher.schedule.empty", nil)
+		} else {
+			<div class="flex items-center justify-between text-sm text-zinc-300 bg-zinc-900/60 border border-white/10 rounded-xl px-4 py-3">
+				<span>{ i18n.T(props.Lang, "teacher.schedule.totalPeriods") }</span>
+				<span class="font-semibold text-white" data-testid="schedule-total-periods">{ props.TotalPeriods }</span>
+			</div>
+			<div class="space-y-4" data-testid="teacher-schedule-days">
+				for _, day := range props.Days {
+					@ui.Card(i18n.T(props.Lang, day.DayKey), "") {
+						<ul class="divide-y divide-white/5">
+							for _, slot := range day.Slots {
+								<li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+									<div class="min-w-0">
+										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectName(props.Lang, slot.SubjectName) }</p>
+										<p class="text-xs text-zinc-400 mt-0.5 truncate">{ slot.ClassLabel }</p>
+									</div>
+									<div class="flex flex-wrap items-center gap-2 shrink-0 text-xs text-zinc-300">
+										if slot.PeriodName != "" {
+											@ui.Badge(slot.PeriodName, "neutral")
+										}
+										if slot.TimeRange != "" {
+											<span class="whitespace-nowrap">{ slot.TimeRange }</span>
+										}
+										if slot.RoomNumber != "" {
+											<span class="text-zinc-400 whitespace-nowrap">{ i18n.T(props.Lang, "teacher.schedule.roomPrefix") } { slot.RoomNumber }</span>
+										}
+									</div>
+								</li>
+							}
+						</ul>
+					}
+				}
+			</div>
+		}
+	</div>
 }

@@ -12,7 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
-	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
 type PageHandler struct {
@@ -152,13 +151,13 @@ func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
 	_ = ctx
 
 	role, _ := c.Locals("role").(string)
-	lang, userName, schoolName := h.getLangAndUser(c)
+	lang, _, schoolName := h.getLangAndUser(c)
 
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "admin", "school_admin":
 		return h.AdminOverview(c)
 	case "teacher":
-		return Render(c, teacher.Dashboard(lang, userName, schoolName))
+		return h.TeacherOverview(c)
 	case "student":
 		return h.StudentOverview(c)
 	case "parent":

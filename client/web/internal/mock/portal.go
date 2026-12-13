@@ -140,6 +140,12 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 
 	switch {
+	case path == "/academic/teachers/me/dashboard":
+		writeMockData(w, http.StatusOK, mockTeacherDashboard(), nil)
+	case path == "/academic/teachers/me/scope":
+		writeMockData(w, http.StatusOK, mockTeacherScope(), nil)
+	case path == "/academic/timetable/teachers/me":
+		writeMockData(w, http.StatusOK, mockTeacherSchedule(), nil)
 	case path == "/assignments":
 		writeMockData(w, http.StatusOK, mockTeacherAssignments(), nil)
 	case len(parts) == 2 && parts[0] == "assignments":
@@ -258,6 +264,73 @@ func mockTeacherSubmissions(assignmentID string) []domain.TeacherSubmission {
 			ID: "sub-2", AssignmentID: assignmentID, StudentName: "Bella Student",
 			SubmittedAt: time.Now().Add(-1 * time.Hour), SubmissionText: "Attached notes.",
 			Status: "SUBMITTED", MaxMarks: 20,
+		},
+	}
+}
+
+func mockTeacherDashboard() domain.TeacherDashboard {
+	first := domain.TeacherScheduleSlot{
+		SlotID: "slot-1", DayOfWeek: "MONDAY", PeriodID: "per-1", PeriodName: "Period 1",
+		PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45",
+		ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
+		SubjectID: "sub-math", SubjectName: "Mathematics", RoomNumber: "101",
+	}
+	second := domain.TeacherScheduleSlot{
+		SlotID: "slot-2", DayOfWeek: "MONDAY", PeriodID: "per-2", PeriodName: "Period 2",
+		PeriodNumber: 2, StartTime: "09:00", EndTime: "09:45",
+		ClassID: "cls-11", ClassName: "Grade 11", SectionID: "sec-b", SectionName: "B",
+		SubjectID: "sub-math", SubjectName: "Mathematics", RoomNumber: "202",
+	}
+	return domain.TeacherDashboard{
+		TeacherName:          "Sarah Jenkins",
+		Date:                 "2026-12-14",
+		DayOfWeek:            "MONDAY",
+		TodayPeriods:         []domain.TeacherScheduleSlot{first, second},
+		CurrentPeriod:        &first,
+		NextPeriod:           &second,
+		TotalTodayClasses:    2,
+		PendingUngradedCount: 3,
+	}
+}
+
+func mockTeacherScope() domain.TeacherScopeView {
+	return domain.TeacherScopeView{
+		Classes: []domain.TeacherScopeClass{
+			{
+				ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
+				IsHeadTeacher: true, CanTakeDaily: true, CanTakePeriod: true,
+				Subjects: []domain.TeacherScopeSubject{
+					{SubjectID: "sub-math", Name: "Mathematics"},
+				},
+			},
+			{
+				ClassID: "cls-11", ClassName: "Grade 11", SectionID: "sec-b", SectionName: "B",
+				IsHeadTeacher: false, CanTakeDaily: false, CanTakePeriod: true,
+				Subjects: []domain.TeacherScopeSubject{
+					{SubjectID: "sub-math", Name: "Mathematics"},
+					{SubjectID: "sub-phys", Name: "Physics"},
+				},
+			},
+		},
+	}
+}
+
+func mockTeacherSchedule() domain.TeacherSchedule {
+	return domain.TeacherSchedule{
+		TotalPeriods: 2,
+		Slots: []domain.TimetableSlot{
+			{
+				ID: "slot-1", ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
+				SubjectID: "sub-math", SubjectName: "Mathematics",
+				PeriodID: "per-1", PeriodName: "Period 1", PeriodNumber: 1,
+				StartTime: "08:00", EndTime: "08:45", DayOfWeek: "MONDAY", RoomNumber: "101",
+			},
+			{
+				ID: "slot-2", ClassID: "cls-11", ClassName: "Grade 11", SectionID: "sec-b", SectionName: "B",
+				SubjectID: "sub-phys", SubjectName: "Physics",
+				PeriodID: "per-2", PeriodName: "Period 2", PeriodNumber: 2,
+				StartTime: "09:00", EndTime: "09:45", DayOfWeek: "TUESDAY", RoomNumber: "202",
+			},
 		},
 	}
 }
