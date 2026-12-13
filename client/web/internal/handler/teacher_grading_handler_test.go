@@ -130,6 +130,11 @@ func TestTeacherGrading_ListSubmissionsAndGradeFlows(t *testing.T) {
 					SubmittedAt: submittedAt, SubmissionFileURL: "javascript:alert(1)",
 					Status: "GRADED", MarksObtained: func() *float64 { v := 17.5; return &v }(), Feedback: "Well done",
 				},
+				{
+					// The gateway can answer without a name (member-service down): the card shows the ID.
+					ID: "sub-3", AssignmentID: "asgn-1", StudentID: "std-unnamed-7",
+					SubmittedAt: submittedAt, Status: "SUBMITTED",
+				},
 			},
 		},
 	}
@@ -189,6 +194,11 @@ func TestTeacherGrading_ListSubmissionsAndGradeFlows(t *testing.T) {
 	}
 	if !strings.Contains(body, "17.5 / 20") || !strings.Contains(body, "Edit grade") {
 		t.Error("GRADED submission missing mark or Edit grade toggle")
+	}
+	for _, want := range []string{"Alex Student", "Bella Student", "std-unnamed-7"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("submissions page missing student label %q", want)
+		}
 	}
 
 	tokens := formTokenRe.FindAllStringSubmatch(body, -1)
