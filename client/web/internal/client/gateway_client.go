@@ -233,29 +233,104 @@ func isSensitiveValue(v string) bool {
 	return strings.HasPrefix(l, "bearer ") || strings.HasPrefix(l, "otpauth:") || looksLikeSignedToken(t)
 }
 
-// signedTokenPartMin is the shortest part a signed token is taken to have: a JWT or a signed link
-// token is base64url parts joined by dots, each part well over this, while an id or a file name
-// (a UUID, "logo.png") has a short or non-base64url part.
-const signedTokenPartMin = 16
+// Token shapes. A JWT or a signed link token is base64url parts joined by dots; an opaque token is
+// one long base64url run. An id or a file name (a UUID, "logo.png", "v1.2.3") has a short or
+// non-base64url part, or lacks the mix of upper case, lower case and digits a random token has.
+const (
+	// signedTokenPartMin: dotted base64url text whose every part is this long is a signed token.
+	signedTokenPartMin = 16
+	// shortSignedTokenPartMin and shortSignedTokenMin: dotted text with shorter parts is a signed
+	// token when every part is at least shortSignedTokenPartMin long, the whole at least
+	// shortSignedTokenMin, and it mixes upper case, lower case and digits.
+	shortSignedTokenPartMin = 8
+	shortSignedTokenMin     = 24
+	// opaqueTokenMin: a dotless path segment this long that mixes upper case, lower case and digits
+	// is an opaque token.
+	opaqueTokenMin = 32
+)
 
-// looksLikeSignedToken reports whether s is two or more base64url parts joined by dots, each at
-// least signedTokenPartMin long, as a JWT or a signed link token is.
+// isBase64URL reports whether s is non-empty and only base64url characters.
+func isBase64URL(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// mixesCaseAndDigits reports whether s holds an upper-case letter, a lower-case letter and a digit,
+// as random base64url text of some length does and words, slugs and hex or UUID ids do not.
+func mixesCaseAndDigits(s string) bool {
+	var upper, lower, digit bool
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'Z':
+			upper = true
+		case r >= 'a' && r <= 'z':
+			lower = true
+		case r >= '0' && r <= '9':
+			digit = true
+		}
+	}
+	return upper && lower && digit
+}
+
+// looksLikeSignedToken reports whether s is two or more base64url parts joined by dots, as a JWT
+// or a signed link token is: every part at least signedTokenPartMin long; or a JWT (three parts,
+// the first an encoded JSON object, "eyJ"); or shorter parts that read as random (see the limits).
 func looksLikeSignedToken(s string) bool {
 	parts := strings.Split(s, ".")
 	if len(parts) < 2 {
 		return false
 	}
+	shortest := len(s)
 	for _, part := range parts {
-		if len(part) < signedTokenPartMin {
+		if !isBase64URL(part) {
 			return false
 		}
-		for _, r := range part {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
-				return false
-			}
+		shortest = min(shortest, len(part))
+	}
+	switch {
+	case shortest >= signedTokenPartMin:
+		return true
+	case len(parts) == 3 && strings.HasPrefix(s, "eyJ"):
+		return true
+	default:
+		return shortest >= shortSignedTokenPartMin && len(s) >= shortSignedTokenMin && mixesCaseAndDigits(s)
+	}
+}
+
+// looksLikeOpaqueToken reports whether s is a dotless random token: at least opaqueTokenMin
+// base64url characters mixing upper case, lower case and digits.
+func looksLikeOpaqueToken(s string) bool {
+	return len(s) >= opaqueTokenMin && isBase64URL(s) && mixesCaseAndDigits(s)
+}
+
+// isTokenPathSegment reports whether an unescaped URL path segment is a signed or opaque token.
+func isTokenPathSegment(seg string) bool {
+	return looksLikeSignedToken(seg) || looksLikeOpaqueToken(seg)
+}
+
+// containsSensitiveValue reports whether text holds a bearer token, an authenticator setup link or
+// a signed token anywhere in it, such as in JSON text that is not parsed.
+func containsSensitiveValue(text string) bool {
+	l := strings.ToLower(text)
+	if strings.Contains(l, "bearer ") || strings.Contains(l, "otpauth:") {
+		return true
+	}
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.')
+	})
+	for _, w := range words {
+		if looksLikeSignedToken(strings.Trim(w, ".")) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // Limits for JSON held inside a JSON string: deeper or bigger, the string is not parsed.
@@ -298,7 +373,7 @@ func redactJSON(v any, depth int) any {
 }
 
 // redactEmbeddedJSON redacts a JSON object or array held in a string. One it cannot parse within
-// the limits is masked whole if it names a sensitive field, else kept.
+// the limits is masked whole if it names a sensitive field or holds a sensitive value, else kept.
 func redactEmbeddedJSON(s string, depth int) string {
 	trimmed := strings.TrimSpace(s)
 	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[') {
@@ -311,7 +386,8 @@ func redactEmbeddedJSON(s string, depth int) string {
 			}
 		}
 	}
-	if hasSensitiveNamePart(normalizeName(trimmed)) || strings.Contains(strings.ToLower(trimmed), `"code"`) {
+	if hasSensitiveNamePart(normalizeName(trimmed)) || strings.Contains(strings.ToLower(trimmed), `"code"`) ||
+		containsSensitiveValue(trimmed) {
 		return redactedMarker
 	}
 	return s
@@ -376,8 +452,8 @@ func redactBody(contentType string, body []byte) string {
 }
 
 // redactURL returns a URL with the values of sensitive query fields and any path segment that is a
-// signed token masked. No gateway route carries a credential in its path today; a signed token in a
-// path is masked all the same.
+// signed or opaque token masked. No gateway route carries a credential in its path today; a token in
+// a path is masked all the same.
 func redactURL(u *url.URL) string {
 	if u == nil {
 		return ""
@@ -391,13 +467,7 @@ func redactURL(u *url.URL) string {
 		b.WriteString("://")
 	}
 	b.WriteString(u.Host)
-	segments := strings.Split(u.EscapedPath(), "/")
-	for i, seg := range segments {
-		if unescaped, err := url.PathUnescape(seg); err != nil || looksLikeSignedToken(unescaped) {
-			segments[i] = redactedMarker
-		}
-	}
-	b.WriteString(strings.Join(segments, "/"))
+	b.WriteString(redactPath(u))
 	if u.RawQuery != "" {
 		b.WriteByte('?')
 		if values, err := url.ParseQuery(u.RawQuery); err != nil {
@@ -407,6 +477,17 @@ func redactURL(u *url.URL) string {
 		}
 	}
 	return b.String()
+}
+
+// redactPath returns a URL's escaped path with every segment that is a token masked.
+func redactPath(u *url.URL) string {
+	segments := strings.Split(u.EscapedPath(), "/")
+	for i, seg := range segments {
+		if unescaped, err := url.PathUnescape(seg); err != nil || isTokenPathSegment(unescaped) {
+			segments[i] = redactedMarker
+		}
+	}
+	return strings.Join(segments, "/")
 }
 
 // redactRawURL masks the sensitive parts of a URL given as text; text that is not a URL is masked.
@@ -434,7 +515,7 @@ func redactErrorText(err error, u *url.URL) string {
 			text = strings.ReplaceAll(text, u.RawQuery, redactedMarker)
 		}
 		for _, seg := range strings.Split(u.EscapedPath(), "/") {
-			if unescaped, perr := url.PathUnescape(seg); perr == nil && looksLikeSignedToken(unescaped) {
+			if unescaped, perr := url.PathUnescape(seg); perr == nil && isTokenPathSegment(unescaped) {
 				text = strings.ReplaceAll(text, seg, redactedMarker)
 				text = strings.ReplaceAll(text, unescaped, redactedMarker)
 			}
@@ -507,7 +588,7 @@ func dumpGatewayRequest(req *http.Request) string {
 		var err error
 		data, req.Body, err = readBodyForLog(req.Body)
 		if err != nil {
-			return fmt.Sprintf("%s %s (failed to read request body)", req.Method, req.URL.Path)
+			return fmt.Sprintf("%s %s (failed to read request body)", req.Method, redactPath(req.URL))
 		}
 	}
 	writeLoggedBody(&b, req.Header.Get("Content-Type"), req.ContentLength, data)

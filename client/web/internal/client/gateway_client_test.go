@@ -492,6 +492,46 @@ func TestGatewayDebugLog_MasksSensitiveValues(t *testing.T) {
 			hidden:     []string{"big-pw-value", "big-sibling-value"},
 		},
 		{
+			name:       "bearer value under a harmless name nested too deep is masked whole",
+			path:       "/api/v1/audit",
+			respHeader: jsonType,
+			respBody:   nestInJSONStrings(`{"header":"Bearer deep-bearer-value","name":"deep-bearer-sibling"}`, 4),
+			hidden:     []string{"deep-bearer-value", "deep-bearer-sibling"},
+		},
+		{
+			name:       "signed token under a harmless name nested too deep is masked whole",
+			path:       "/api/v1/audit",
+			respHeader: jsonType,
+			respBody:   nestInJSONStrings(`{"link":"`+signed+`","name":"deep-signed-sibling"}`, 4),
+			hidden:     []string{"headerpartvalue01", "deep-signed-sibling"},
+		},
+		{
+			name:       "signed token under a harmless name in a json string too big is masked whole",
+			path:       "/api/v1/audit",
+			respHeader: jsonType,
+			respBody:   nestInJSONStrings(`{"link":"`+signed+`","pad":"`+strings.Repeat("x", 70<<10)+`"}`, 1),
+			hidden:     []string{"headerpartvalue01"},
+		},
+		{
+			name:       "harmless json nested too deep stays readable",
+			path:       "/api/v1/audit",
+			respHeader: jsonType,
+			respBody:   nestInJSONStrings(`{"name":"deep-harmless-kept","file":"school-logo.png"}`, 4),
+			kept:       []string{"deep-harmless-kept", "school-logo.png"},
+		},
+		{
+			name:   "jwt with short parts in a path segment",
+			path:   "/api/v1/links/eyJhbGci.eyJzdWIi.c2lnbmF0/open",
+			hidden: []string{"eyJhbGci"},
+			kept:   []string{"/api/v1/links/" + marker + "/open"},
+		},
+		{
+			name:   "dotless opaque token in a path segment",
+			path:   "/api/v1/invites/Xk9fQ2mZr7Lw4TbN8vYc1HsP5dGa3JeU/accept",
+			hidden: []string{"Xk9fQ2mZr7Lw4TbN8vYc1HsP5dGa3JeU"},
+			kept:   []string{"/api/v1/invites/" + marker + "/accept"},
+		},
+		{
 			name:      "field names in any spelling",
 			path:      "/api/v1/integrations",
 			reqHeader: jsonType,
@@ -638,3 +678,97 @@ func TestGatewayClient_DoErrorHidesSecretsOfTheURL(t *testing.T) {
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestLooksLikeSignedToken(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{"jwt with long parts", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk", true},
+		{"jwt with short parts", "eyJhbGci.eyJzdWIi.c2lnbmF0", true},
+		{"signed link with long parts", "headerpartvalue01.payloadpartvalue02", true},
+		{"random parts under the long-part minimum", "Xk9fQ2mZr7.Lw4TbN8vYc1H.sP5dGa3JeU", true},
+		{"file name", "school-logo.png", false},
+		{"version", "v1.2.3", false},
+		{"host name", "api.school.example", false},
+		{"dotted user name", "sokha.chan", false},
+		{"short lower-case words with digits", "invoice2024.backup01", false},
+		{"short jwt-like prefix with two parts", "eyJfoo.bar", false},
+		{"uuid", "550e8400-e29b-41d4-a716-446655440000", false},
+		{"empty part", "eyJhbGciOiJIUzI1NiJ9..sig", false},
+		{"no dot", "Xk9fQ2mZr7Lw4TbN8vYc1HsP5dGa3JeU", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := client.LooksLikeSignedToken(tt.value); got != tt.want {
+				t.Errorf("LooksLikeSignedToken(%q) = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestIsTokenPathSegment(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		segment string
+		want    bool
+	}{
+		{"opaque token", "Xk9fQ2mZr7Lw4TbN8vYc1HsP5dGa3JeU", true},
+		{"opaque url-safe token", "q7-Rz_P2mWk9Lx4Tb8NvYc1Hs5dGa3Je", true},
+		{"short jwt", "eyJhbGci.eyJzdWIi.c2lnbmF0", true},
+		{"uuid", "550e8400-e29b-41d4-a716-446655440000", false},
+		{"hex id", "507f1f77bcf86cd799439011507f1f77", false},
+		{"slug", "grade-10-mathematics-semester-one", false},
+		{"camel-case word", "StudentAttendanceReportsOverview", false},
+		{"short mixed id", "Ab3dE6", false},
+		{"route word", "accept", false},
+		{"file name", "school-logo.png", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := client.IsTokenPathSegment(tt.segment); got != tt.want {
+				t.Errorf("IsTokenPathSegment(%q) = %v, want %v", tt.segment, got, tt.want)
+			}
+		})
+	}
+}
+
+// failingBody is a request body whose read fails.
+type failingBody struct{}
+
+func (failingBody) Read([]byte) (int, error) { return 0, errors.New("body read failed") }
+func (failingBody) Close() error             { return nil }
+
+// A request whose body cannot be read for the debug log still logs its path with tokens masked.
+func TestGatewayDebugLog_FailedBodyReadMasksThePath(t *testing.T) {
+	logs := captureLog(t)
+	const signed = "headerpartvalue01.payloadpartvalue02.signaturepartval03"
+	gc := client.NewGatewayClientWithHTTP(&config.Config{DebugMode: true}, &http.Client{
+		Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Status: "200 OK", Proto: "HTTP/1.1", Body: http.NoBody, Header: http.Header{}}, nil
+		}),
+	})
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://gateway.test/api/v1/links/"+signed+"/open", failingBody{})
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if resp, err := gc.Do(req); err == nil {
+		_ = resp.Body.Close()
+	}
+	out := logs.String()
+	if !strings.Contains(out, "failed to read request body") {
+		t.Fatalf("log lacks the body read failure:\n%s", out)
+	}
+	if strings.Contains(out, "headerpartvalue01") {
+		t.Errorf("log shows the path token:\n%s", out)
+	}
+	if !strings.Contains(out, "POST /api/v1/links/[REDACTED]/open") {
+		t.Errorf("log lacks the masked path:\n%s", out)
+	}
+}
