@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -68,5 +69,90 @@ func TestSecurityHeaders_EnforceAndHTTPSOriginSendsHSTS(t *testing.T) {
 	}
 	if got := res.Header.Get("Content-Security-Policy-Report-Only"); got != "" {
 		t.Errorf("unexpected Report-Only header in enforce mode: %q", got)
+	}
+}
+
+func TestSecurityHeaders_NonceIsFreshPerResponseAndMatchesContext(t *testing.T) {
+	app := fiber.New()
+	app.Use(middleware.SecurityHeaders(&config.Config{CSPEnforce: true}))
+	app.Get("/", func(c *fiber.Ctx) error {
+		return c.SendString(i18n.CSPNonceFromContext(c.UserContext()))
+	})
+
+	seen := map[string]bool{}
+	for i := 0; i < 20; i++ {
+		res, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+		if err != nil {
+			t.Fatalf("GET /: %v", err)
+		}
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatalf("read body: %v", err)
+		}
+		nonce := string(body)
+		if len(nonce) < 22 {
+			t.Fatalf("nonce %q is too short", nonce)
+		}
+		if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "'nonce-"+nonce+"'") {
+			t.Fatalf("CSP %q does not carry the nonce given to templates (%q)", csp, nonce)
+		}
+		if seen[nonce] {
+			t.Fatalf("nonce %q reused across responses", nonce)
+		}
+		seen[nonce] = true
+	}
+}
+
+func TestSecurityHeaders_ScriptSrcHasNoUnsafeInline(t *testing.T) {
+	app := fiber.New()
+	app.Use(middleware.SecurityHeaders(&config.Config{CSPEnforce: true}))
+	app.Get("/", func(c *fiber.Ctx) error { return c.SendString("ok") })
+
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+	if err != nil {
+		t.Fatalf("GET /: %v", err)
+	}
+	for _, directive := range strings.Split(res.Header.Get("Content-Security-Policy"), ";") {
+		directive = strings.TrimSpace(directive)
+		if strings.HasPrefix(directive, "script-src") && strings.Contains(directive, "'unsafe-inline'") {
+			t.Errorf("script-src allows inline scripts: %q", directive)
+		}
+	}
+}
+
+func TestSecurityHeaders_HSTSOnlyForHostedHTTPSOrigin(t *testing.T) {
+	tests := []struct {
+		name     string
+		cfg      *config.Config
+		wantHSTS bool
+	}{
+		{name: "nil config", cfg: nil, wantHSTS: false},
+		{name: "empty origin", cfg: &config.Config{}, wantHSTS: false},
+		{name: "http hosted origin", cfg: &config.Config{PublicOrigin: "http://app.skool.example"}, wantHSTS: false},
+		{name: "https localhost", cfg: &config.Config{PublicOrigin: "https://localhost:3000"}, wantHSTS: false},
+		{name: "https loopback ip", cfg: &config.Config{PublicOrigin: "https://127.0.0.1"}, wantHSTS: false},
+		{name: "https ipv6 loopback", cfg: &config.Config{PublicOrigin: "https://[::1]:8443"}, wantHSTS: false},
+		{name: "malformed origin", cfg: &config.Config{PublicOrigin: "https://%zz"}, wantHSTS: false},
+		{name: "https hosted origin", cfg: &config.Config{PublicOrigin: "https://app.skool.example"}, wantHSTS: true},
+		{name: "upper-case scheme with spaces", cfg: &config.Config{PublicOrigin: "  HTTPS://App.Skool.Example  "}, wantHSTS: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			app.Use(middleware.SecurityHeaders(tt.cfg))
+			app.Get("/", func(c *fiber.Ctx) error { return c.SendString("ok") })
+
+			res, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+			if err != nil {
+				t.Fatalf("GET /: %v", err)
+			}
+			got := res.Header.Get(fiber.HeaderStrictTransportSecurity) != ""
+			if got != tt.wantHSTS {
+				t.Errorf("HSTS sent = %v, want %v", got, tt.wantHSTS)
+			}
+			if res.Header.Get("Content-Security-Policy-Report-Only") == "" && (tt.cfg == nil || !tt.cfg.CSPEnforce) {
+				t.Errorf("report-only CSP missing for %s", tt.name)
+			}
+		})
 	}
 }
