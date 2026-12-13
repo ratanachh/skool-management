@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -286,5 +287,90 @@ func TestStaffByUser(t *testing.T) {
 	}
 	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").StaffByUser(context.Background(), "", "usr-1"); err == nil {
 		t.Error("expected an error without a school")
+	}
+}
+
+func TestClient_TypesAndStudentGuardianMethods(t *testing.T) {
+	auth := memberclient.AuthorizedStudents{StudentIDs: []string{"st-1", "st-2"}}
+	if !auth.Contains("st-1") || auth.Contains("st-3") {
+		t.Errorf("Contains unexpected: st-1=%v st-3=%v", auth.Contains("st-1"), auth.Contains("st-3"))
+	}
+
+	if got := (memberclient.Student{ID: "st-1", FirstName: "Alice", LastName: "Smith"}).FullName(); got != "Alice Smith" {
+		t.Errorf("FullName() = %q, want Alice Smith", got)
+	}
+	if got := (memberclient.Student{ID: "st-2"}).FullName(); got != "st-2" {
+		t.Errorf("FullName() fallback = %q, want st-2", got)
+	}
+
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/students/st-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    map[string]any{"id": "st-1", "school_id": tenant, "first_name": "Alice", "last_name": "Smith"},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/students/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/students/err":
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodPost && r.URL.Path == "/guardians/verify-claim":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			matched := body["admission_number"] == "ADM-1"
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    map[string]any{"matched": matched, "student_id": "st-1"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/guardians/link-user":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["email"] == "fail@example.com" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client := newClient(srv.URL, memberclient.WithRetryDelays(time.Millisecond))
+	ctx := context.Background()
+
+	// GetStudent
+	if _, err := client.GetStudent(ctx, "", "st-1"); err == nil {
+		t.Error("GetStudent empty school: expected error")
+	}
+	st, err := client.GetStudent(ctx, tenant, "st-1")
+	if err != nil || st.FullName() != "Alice Smith" {
+		t.Fatalf("GetStudent(st-1) = (%+v, %v)", st, err)
+	}
+	if _, err := client.GetStudent(ctx, tenant, "missing"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("GetStudent(missing) = %v, want not found", err)
+	}
+	if _, err := client.GetStudent(ctx, tenant, "err"); err == nil {
+		t.Error("GetStudent(err): expected error")
+	}
+
+	// VerifyGuardianClaim
+	sid, ok, err := client.VerifyGuardianClaim(ctx, tenant, "ADM-1", "2010-01-01", "p@example.com")
+	if err != nil || !ok || sid != "st-1" {
+		t.Errorf("VerifyGuardianClaim(match) = (%q, %v, %v)", sid, ok, err)
+	}
+	if _, ok, err := client.VerifyGuardianClaim(ctx, tenant, "ADM-9", "2010-01-01", "p@example.com"); err != nil || ok {
+		t.Errorf("VerifyGuardianClaim(miss) = (%v, %v), want false/nil", ok, err)
+	}
+
+	// LinkGuardianUser
+	if err := client.LinkGuardianUser(ctx, tenant, "st-1", "p@example.com", "u-1", "Pat", "Lee"); err != nil {
+		t.Errorf("LinkGuardianUser(ok) = %v", err)
+	}
+	if err := client.LinkGuardianUser(ctx, tenant, "st-1", "fail@example.com", "u-1", "Pat", "Lee"); err == nil {
+		t.Error("LinkGuardianUser(400): expected error")
+	}
+
+	// VerifyStudentAccess validation
+	if _, err := client.VerifyStudentAccess(ctx, "", "u-1", "st-1"); err == nil {
+		t.Error("VerifyStudentAccess empty school: expected error")
 	}
 }

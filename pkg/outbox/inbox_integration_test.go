@@ -114,3 +114,25 @@ func TestInbox_Idempotent(t *testing.T) {
 		}
 	})
 }
+
+func TestInbox_PruneDaily_Integration(t *testing.T) {
+	pool, cleanup := testutil.SetupTestPostgres(t, notificationMigrations.MigrationFiles)
+	if pool == nil {
+		return
+	}
+	defer cleanup()
+	inbox := outbox.NewInbox(pool)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		inbox.PruneDaily(ctx)
+	}()
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("PruneDaily did not exit after context cancellation")
+	}
+}
