@@ -252,7 +252,7 @@ templ runDisbursementSection(lang string, data PayrollRunDetailData) {
 				<p class="text-xs sm:text-sm text-zinc-400 mt-0.5">{ i18n.T(lang, "payroll.runDetail.disbursementSubtitle") }</p>
 			</div>
 			if !data.DisbursementError && len(data.Disbursement) > 0 {
-				<button type="button" onclick="window.print()" data-no-print data-testid="print-disbursement" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors cursor-pointer">
+				<button type="button" data-click-action="print" data-no-print data-testid="print-disbursement" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors cursor-pointer">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
 					<span>{ i18n.T(lang, "payroll.runDetail.print") }</span>
 				</button>

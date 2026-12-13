@@ -319,6 +319,7 @@ func ErrorHandler(c *fiber.Ctx, err error) (result error) {
 	}()
 	var fiberErr *fiber.Error
 	if errors.As(err, &fiberErr) && fiberErr.Code == fiber.StatusRequestEntityTooLarge {
+		setRefusalSecurityHeaders(c)
 		return TooLarge(c)
 	}
 	return fiber.DefaultErrorHandler(c, err)
@@ -344,7 +345,7 @@ func refuseRequest(c *fiber.Ctx, status int, apiMessage string, textKey string) 
 	if c.Get("HX-Request") == "true" {
 		c.Set("HX-Retarget", "body")
 		c.Set("HX-Reswap", "beforeend")
-		return c.SendString(`<div role="alert" onclick="this.remove()" style="position:fixed;top:1rem;left:1rem;right:1rem;z-index:9999;padding:1rem;border-radius:.75rem;background:#9f1239;color:#fff;cursor:pointer">` + message + `</div>`)
+		return c.SendString(`<div role="alert" data-click-action="dismiss" style="position:fixed;top:1rem;left:1rem;right:1rem;z-index:9999;padding:1rem;border-radius:.75rem;background:#9f1239;color:#fff;cursor:pointer">` + message + `</div>`)
 	}
 	return c.SendString(`<!DOCTYPE html><html lang="` + lang + `"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p role="alert">` + message + `</p></body></html>`)
 }

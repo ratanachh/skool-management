@@ -113,7 +113,7 @@ templ tenantFeatureFlagsCard(lang string, tenantID string, view domain.TenantSet
 templ tenantSecurityCard(lang string, tenantID string, view domain.TenantSettingsView) {
 	{{ security := valueOrEmpty(view.Effective.Security) }}
 	@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.tenantSettings.securityHint")) {
-		<form onsubmit="confirmMFAChange(event, this)" hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
+		<form data-confirm-mfa hx-put={ "/superadmin/tenants/" + tenantID + "/settings" } hx-target="#tenant-settings-sections" class="space-y-6">
 			<input type="hidden" name="section" value={ domain.OverrideSectionSecurity }/>
 			<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.enforcementHelp") }</p>
 			<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">

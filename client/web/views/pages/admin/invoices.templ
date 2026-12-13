@@ -290,7 +290,7 @@ templ InvoicesList(lang string, data InvoicesData) {
 			</div>
 			<div class="w-full sm:w-48">
 				<label for="filter-class" class={ labelClass }>{ i18n.T(lang, "finance.invoices.filter.class") }</label>
-				<select id="filter-class" name="class_id" class={ inputClass } onchange="this.form.elements.student_id.value = ''">
+				<select id="filter-class" name="class_id" class={ inputClass } data-clears-field="student_id">
 					<option value="">{ i18n.T(lang, "finance.invoices.filter.allClasses") }</option>
 					for _, class := range data.Classes {
 						<option value={ class.ID } selected?={ class.ID == data.Filters.ClassID }>{ class.Name }</option>

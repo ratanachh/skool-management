@@ -11,7 +11,7 @@ templ LanguageSwitcher(lang string) {
 		<a
 			href="/set-lang?lang=en"
 			hx-boost="false"
-			onclick="this.href='/set-lang?lang=en&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)"
+			data-lang-switch="en"
 			class={ "flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "en"), templ.KV("text-zinc-400 hover:text-white", lang != "en") }
 			title="English"
 		>
@@ -33,7 +33,7 @@ templ LanguageSwitcher(lang string) {
 		<a
 			href="/set-lang?lang=km"
 			hx-boost="false"
-			onclick="this.href='/set-lang?lang=km&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)"
+			data-lang-switch="km"
 			class={ "flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold active:scale-95 cursor-pointer", templ.KV("bg-white/15 text-white shadow-sm ring-1 ring-white/20", lang == "km"), templ.KV("text-zinc-400 hover:text-white", lang != "km") }
 			title="ភាសាខ្មែរ"
 		>

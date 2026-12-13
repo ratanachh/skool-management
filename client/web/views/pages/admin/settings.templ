@@ -14,7 +14,7 @@ templ Settings(page layouts.AdminContext, data SettingsData) {
 		school := data.School
 	}}
 	@layouts.SchoolAdminLayout(i18n.T(lang, "nav.settings"), "settings", page) {
-		<script>
+		<script nonce={ i18n.CSPNonceFromContext(ctx) }>
 function schoolLogoManager(initialLogo) {
     return {
         currentLogo: initialLogo || '',

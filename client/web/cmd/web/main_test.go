@@ -445,11 +445,11 @@ func TestSetupApp_LimitsOfTheStartedApp(t *testing.T) {
 }
 
 // Middleware and routes are those main has always had, in their order, with one check added before
-// the first that reads a body.
+// the first that reads a body, and the security headers ahead of every middleware that can refuse.
 func TestSetupApp_KeepsTheOrderOfMiddlewareAndRoutes(t *testing.T) {
 	app := newApp()
 	setupApp(app, &config.Config{GatewayURL: "http://127.0.0.1:1"})
-	want := []string{"New.func", "RefuseContentEncoding", "CheckForm", "logger", "I18n", "ClientIP", "ValidateOrigin", "NoStoreAuthenticatedHTML"}
+	want := []string{"SecurityHeaders", "New.func", "RefuseContentEncoding", "CheckForm", "logger", "I18n", "ClientIP", "ValidateOrigin", "NoStoreAuthenticatedHTML"}
 	var names []string
 	for _, handler := range app.Stack()[0][0].Handlers { // fiber keeps what is used on the same path together
 		name := runtime.FuncForPC(reflect.ValueOf(handler).Pointer()).Name()
@@ -476,6 +476,43 @@ func TestSetupApp_KeepsTheOrderOfMiddlewareAndRoutes(t *testing.T) {
 		if first(order[i-1]) < 0 || first(order[i-1]) >= first(order[i]) {
 			t.Errorf("%s is at %d and %s at %d", order[i-1], first(order[i-1]), order[i], first(order[i]))
 		}
+	}
+}
+
+// A request refused before it reaches a page still gets the browser security headers.
+func TestWebServer_EarlyRefusalsCarryTheSecurityHeaders(t *testing.T) {
+	w := startWeb(t, true)
+	tests := []struct {
+		name   string
+		head   string
+		body   []byte
+		status int
+	}{
+		{"foreign origin", "POST /login HTTP/1.1\nHost: a\nOrigin: http://evil.example\nContent-Type: application/x-www-form-urlencoded\nContent-Length: 3", []byte("a=b"), http.StatusForbidden},
+		{"encoded body", "POST /login HTTP/1.1\nHost: a\nOrigin: http://a\nContent-Type: application/x-www-form-urlencoded\nContent-Encoding: gzip\nContent-Length: 3", []byte("a=b"), http.StatusUnsupportedMediaType},
+		{"body over its limit", fmt.Sprintf("POST /login HTTP/1.1\nHost: a\nOrigin: http://a\nContent-Type: application/x-www-form-urlencoded\nContent-Length: %d", 64<<10), make([]byte, 64<<10), http.StatusRequestEntityTooLarge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, text, _ := w.send(t, tt.head+"\nConnection: close", tt.body)
+			if resp.StatusCode != tt.status {
+				t.Fatalf("status = %d, want %d: %s", resp.StatusCode, tt.status, text)
+			}
+			for header, want := range map[string]string{
+				"X-Content-Type-Options": "nosniff",
+				"X-Frame-Options":        "DENY",
+				"Referrer-Policy":        "strict-origin-when-cross-origin",
+				"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
+			} {
+				if got := resp.Header.Get(header); got != want {
+					t.Errorf("%s = %q, want %q", header, got, want)
+				}
+			}
+			csp := resp.Header.Get("Content-Security-Policy") + resp.Header.Get("Content-Security-Policy-Report-Only")
+			if !strings.Contains(csp, "frame-ancestors 'none'") {
+				t.Errorf("CSP = %q, want one that refuses framing", csp)
+			}
+		})
 	}
 }
 

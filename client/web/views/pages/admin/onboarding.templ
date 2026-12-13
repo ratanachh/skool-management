@@ -436,7 +436,7 @@ templ onboardingStep2(lang string, data domain.OnboardingWizardData) {
 		</div>
 	</div>
 
-	@templ.Raw(`<script>
+	@templ.Raw(fmt.Sprintf(`<script nonce="%s">`, i18n.CSPNonceFromContext(ctx)) + `
 	function onboardingCalendarState(initialTerms) {
 		return {
 			terms: (Array.isArray(initialTerms) && initialTerms.length > 0) ? initialTerms : [],
@@ -577,7 +577,7 @@ templ onboardingStep3(lang string, data domain.OnboardingWizardData) {
 		</div>
 	</div>
 
-	@templ.Raw(`<script>
+	@templ.Raw(fmt.Sprintf(`<script nonce="%s">`, i18n.CSPNonceFromContext(ctx)) + `
 	function onboardingClassState(initialSections) {
 		return {
 			sections: (Array.isArray(initialSections) && initialSections.length > 0) ? initialSections : [],

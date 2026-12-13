@@ -114,7 +114,7 @@ templ Dashboard(
 		}
 	}}
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemOverview"), "overview", lang, user, schoolName...) {
-		<script>
+		<script nonce={ i18n.CSPNonceFromContext(ctx) }>
     function clusterStatusStream() {
         return {
             connected: false,

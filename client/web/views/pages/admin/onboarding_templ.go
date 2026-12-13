@@ -1669,7 +1669,7 @@ func onboardingStep2(lang string, data domain.OnboardingWizardData) templ.Compon
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templ.Raw(`<script>
+		templ_7745c5c3_Err = templ.Raw(fmt.Sprintf(`<script nonce="%s">`, i18n.CSPNonceFromContext(ctx))+`
 	function onboardingCalendarState(initialTerms) {
 		return {
 			terms: (Array.isArray(initialTerms) && initialTerms.length > 0) ? initialTerms : [],
@@ -2081,7 +2081,7 @@ func onboardingStep3(lang string, data domain.OnboardingWizardData) templ.Compon
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templ.Raw(`<script>
+		templ_7745c5c3_Err = templ.Raw(fmt.Sprintf(`<script nonce="%s">`, i18n.CSPNonceFromContext(ctx))+`
 	function onboardingClassState(initialSections) {
 		return {
 			sections: (Array.isArray(initialSections) && initialSections.length > 0) ? initialSections : [],

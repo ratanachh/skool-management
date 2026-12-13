@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"encoding/json"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -348,7 +349,9 @@ func TestPayrollRunActions(t *testing.T) {
 			if gateway.count(key) != 1 {
 				t.Fatalf("backend calls = %d, want 1", gateway.count(key))
 			}
-			assertContains(t, body, `id="payroll-runs-panel"`, tt.wantToast, `data-toast-success="`+map[bool]string{true: "true", false: "false"}[tt.success]+`"`)
+			// The toast text is an attribute value, so an apostrophe in it arrives escaped.
+			assertContains(t, html.UnescapeString(body), tt.wantToast)
+			assertContains(t, body, `id="payroll-runs-panel"`, `data-toast-success="`+map[bool]string{true: "true", false: "false"}[tt.success]+`"`)
 			if !tt.success && strings.Contains(body, `data-toast-success="true"`) {
 				t.Error("a failed action showed a success toast")
 			}

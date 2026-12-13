@@ -39,7 +39,7 @@ func LanguageSwitcher(lang string) templ.Component {
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<a href=\"/set-lang?lang=en\" hx-boost=\"false\" onclick=\"this.href='/set-lang?lang=en&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)\" class=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<a href=\"/set-lang?lang=en\" hx-boost=\"false\" data-lang-switch=\"en\" class=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -85,7 +85,7 @@ func LanguageSwitcher(lang string) templ.Component {
 				templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 				templ_7745c5c3_Buffer := templ.GetBuffer()
 				var templ_7745c5c3_ElementScripts []templ.ComponentScript
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<a href=\"/set-lang?lang=km\" hx-boost=\"false\" onclick=\"this.href='/set-lang?lang=km&redirect='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash)\" class=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "<a href=\"/set-lang?lang=km\" hx-boost=\"false\" data-lang-switch=\"km\" class=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
