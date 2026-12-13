@@ -1004,3 +1004,73 @@ func TestTargetURLFallsBackToItsArguments(t *testing.T) {
 		})
 	}
 }
+
+func TestWebPushConfigLoadsAndRedactsSecrets(t *testing.T) {
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
+	t.Setenv("ZITADEL_URL", "http://localhost:8090")
+	t.Setenv("SERVICE_TOKEN_KEY_NOTIFICATION_SERVICE", servicetokentest.ServiceKey("notification-service"))
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway"))
+	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
+
+	const (
+		pub  = "BPublicKeyExample87Chars000000000000000000000000000000000000000000000000000000000000000"
+		priv = "PrivateKeySecretValue43Chars000000000000000"
+		subj = "https://push.school.example/contact"
+	)
+	t.Setenv("WEBPUSH_VAPID_PUBLIC_KEY", pub)
+	t.Setenv("WEBPUSH_VAPID_PRIVATE_KEY", priv)
+	t.Setenv("WEBPUSH_SUBJECT", subj)
+	t.Chdir(t.TempDir())
+
+	cfg, err := config.LoadConfig("notification-service")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.WebPush.VAPIDPublicKey != pub {
+		t.Errorf("VAPIDPublicKey = %q, want %q", cfg.WebPush.VAPIDPublicKey, pub)
+	}
+	if cfg.WebPush.VAPIDPrivateKey != priv {
+		t.Errorf("VAPIDPrivateKey = %q, want %q", cfg.WebPush.VAPIDPrivateKey, priv)
+	}
+	if cfg.WebPush.Subject != subj {
+		t.Errorf("Subject = %q, want %q", cfg.WebPush.Subject, subj)
+	}
+
+	for _, formatted := range []string{
+		fmt.Sprintf("%v", cfg),
+		fmt.Sprintf("%+v", cfg),
+		fmt.Sprintf("%#v", cfg.WebPush),
+		cfg.WebPush.String(),
+	} {
+		if strings.Contains(formatted, priv) {
+			t.Errorf("formatted config leaked VAPID private key: %s", formatted)
+		}
+		if strings.Contains(formatted, subj) {
+			t.Errorf("formatted config leaked WEBPUSH_SUBJECT: %s", formatted)
+		}
+		if !strings.Contains(formatted, pub) {
+			t.Errorf("formatted config omitted VAPID public key: %s", formatted)
+		}
+	}
+}
+
+func TestWebPushProductionRejectsExampleInvalidSubject(t *testing.T) {
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("DATABASE_URL", "postgres://u:realpass@db.internal:5432/db")
+	t.Setenv("ZITADEL_URL", "https://auth.school.example")
+	t.Setenv("WEB_BASE_URL", "https://school.example")
+	t.Setenv("SERVICE_TOKEN_KEY_NOTIFICATION_SERVICE", "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d=")
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", "api-gateway=a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d=")
+	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d=")
+	t.Setenv("WEBPUSH_SUBJECT", "https://example.invalid/push-contact")
+	t.Chdir(t.TempDir())
+
+	_, err := config.LoadConfig("notification-service")
+	if err == nil {
+		t.Fatal("expected LoadConfig in production with example.invalid subject to fail")
+	}
+	if !strings.Contains(err.Error(), "WEBPUSH_SUBJECT") {
+		t.Errorf("expected error to mention WEBPUSH_SUBJECT, got: %v", err)
+	}
+}
