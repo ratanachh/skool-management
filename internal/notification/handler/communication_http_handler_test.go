@@ -968,3 +968,161 @@ func TestCommunicationHTTPHandler_RoleRules(t *testing.T) {
 		}
 	})
 }
+
+func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
+	app := setupTestCommunicationApp(newMockCommunicationRepository())
+
+	call := func(method string, path string, body string) *http.Response {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// Announcements CRUD + 400/404
+	resp := call(http.MethodPost, "/api/v1/announcements", `{`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /announcements bad json = %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	resp = call(http.MethodPost, "/api/v1/announcements", `{"title":"","content":"c"}`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /announcements validation = %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	resp = call(http.MethodPost, "/api/v1/announcements", `{"title":"Holiday","content":"Closed tomorrow","target_audience":"ALL"}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /announcements = %d, want 201", resp.StatusCode)
+	}
+	var annCreate map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&annCreate)
+	_ = resp.Body.Close()
+	annID := annCreate["data"].(map[string]any)["id"].(string)
+
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodGet, "/api/v1/announcements/" + annID, "", http.StatusOK},
+		{http.MethodGet, "/api/v1/announcements/missing-id", "", http.StatusNotFound},
+		{http.MethodPut, "/api/v1/announcements/" + annID, `{"title":"Holiday Updated"}`, http.StatusOK},
+		{http.MethodPut, "/api/v1/announcements/" + annID, `{`, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/announcements/missing-id", `{"title":"X"}`, http.StatusBadRequest},
+		{http.MethodDelete, "/api/v1/announcements/" + annID, "", http.StatusOK},
+		{http.MethodDelete, "/api/v1/announcements/missing-id", "", http.StatusNotFound},
+	} {
+		r := call(tc.method, tc.path, tc.body)
+		_ = r.Body.Close()
+		if r.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
+		}
+	}
+
+	// Calendar Events CRUD + iCal + 400/404
+	resp = call(http.MethodPost, "/api/v1/events", `{`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /events bad json = %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	resp = call(http.MethodPost, "/api/v1/events", `{"title":"Sports Day","event_type":"ACADEMIC","start_datetime":"2026-06-10T09:00:00Z","end_datetime":"2026-06-10T15:00:00Z"}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /events = %d, want 201", resp.StatusCode)
+	}
+	var evCreate map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&evCreate)
+	_ = resp.Body.Close()
+	evID := evCreate["data"].(map[string]any)["id"].(string)
+
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodGet, "/api/v1/events", "", http.StatusOK},
+		{http.MethodGet, "/api/v1/events/" + evID, "", http.StatusOK},
+		{http.MethodGet, "/api/v1/events/missing-id", "", http.StatusNotFound},
+		{http.MethodPut, "/api/v1/events/" + evID, `{"title":"Sports Day Updated"}`, http.StatusOK},
+		{http.MethodPut, "/api/v1/events/" + evID, `{`, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/events/missing-id", `{"title":"X"}`, http.StatusBadRequest},
+		{http.MethodGet, "/api/v1/events/calendar.ics", "", http.StatusOK},
+		{http.MethodDelete, "/api/v1/events/" + evID, "", http.StatusOK},
+		{http.MethodDelete, "/api/v1/events/missing-id", "", http.StatusNotFound},
+	} {
+		r := call(tc.method, tc.path, tc.body)
+		_ = r.Body.Close()
+		if r.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
+		}
+	}
+
+	// Direct Messages + Inbox + Conversation + MarkRead
+	resp = call(http.MethodPost, "/api/v1/messages", `{`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /messages bad json = %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	resp = call(http.MethodPost, "/api/v1/messages", `{"recipient_id":"usr-staff-01","recipient_name":"Staff","recipient_role":"TEACHER","content":"Ping"}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /messages = %d, want 201", resp.StatusCode)
+	}
+	var msgCreate map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&msgCreate)
+	_ = resp.Body.Close()
+	msgID := msgCreate["data"].(map[string]any)["id"].(string)
+
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/api/v1/messages/inbox", http.StatusOK},
+		{http.MethodGet, "/api/v1/messages/conversations/u-admin-1", http.StatusOK},
+		{http.MethodPut, "/api/v1/messages/" + msgID + "/read", http.StatusOK},
+		{http.MethodPut, "/api/v1/messages/missing-id/read", http.StatusNotFound},
+	} {
+		r := call(tc.method, tc.path, "")
+		_ = r.Body.Close()
+		if r.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
+		}
+	}
+
+	// Class Stream Posts CRUD + 400/404
+	resp = call(http.MethodPost, "/api/v1/class-streams", `{`)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST /class-streams bad json = %d, want 400", resp.StatusCode)
+	}
+	_ = resp.Body.Close()
+
+	resp = call(http.MethodPost, "/api/v1/class-streams", `{"class_id":"c1","title":"Note","content":"Bring ruler"}`)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /class-streams = %d, want 201", resp.StatusCode)
+	}
+	var postCreate map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&postCreate)
+	_ = resp.Body.Close()
+	postID := postCreate["data"].(map[string]any)["id"].(string)
+
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/api/v1/class-streams?class_id=c1", http.StatusOK},
+		{http.MethodGet, "/api/v1/class-streams/" + postID, http.StatusOK},
+		{http.MethodGet, "/api/v1/class-streams/missing-id", http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/class-streams/" + postID, http.StatusOK},
+		{http.MethodDelete, "/api/v1/class-streams/missing-id", http.StatusNotFound},
+	} {
+		r := call(tc.method, tc.path, "")
+		_ = r.Body.Close()
+		if r.StatusCode != tc.want {
+			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
+		}
+	}
+}
