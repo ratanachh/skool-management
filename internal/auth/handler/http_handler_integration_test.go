@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/handler"
 	"github.com/ratanachh/skool-management/internal/auth/infrastructure"
@@ -26,6 +27,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/testutil"
+	"github.com/ratanachh/skool-management/pkg/zitadel"
 )
 
 func TestMain(m *testing.M) { testutil.Main(m) }
@@ -40,6 +42,10 @@ func (m *mockIDP) LoginDirectGrant(context.Context, string, string) (*iamclaims.
 }
 func (m *mockIDP) RefreshToken(context.Context, string) (*iamclaims.TokenResponse, error) {
 	return nil, errors.New("unused")
+}
+func (m *mockIDP) RevokeToken(context.Context, string) error { return nil }
+func (m *mockIDP) IntrospectToken(context.Context, string) (string, bool, error) {
+	return "", false, nil
 }
 func (m *mockIDP) EnsureUser(_ context.Context, username, _, _, _, _, _ string, _ map[string]any) (string, error) {
 	m.mu.Lock()
@@ -267,4 +273,145 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 			t.Errorf("expected success=false on cross-tenant grant")
 		}
 	})
+}
+
+type integrationFakeVerifier struct{}
+
+func (integrationFakeVerifier) Verify(_ context.Context, tokenString string) (*iamclaims.TokenClaims, error) {
+	claims := &iamclaims.TokenClaims{}
+	_, err := jwt.ParseWithClaims(strings.TrimPrefix(tokenString, "Bearer "), claims, func(*jwt.Token) (any, error) {
+		return []byte("integration-logout-secret-key-123456"), nil
+	}, jwt.WithValidMethods([]string{"HS256"}))
+	if err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+func signIntegrationToken(t *testing.T, userID string) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, iamclaims.TokenClaims{
+		UserID:          userID,
+		Username:        "parent.alice",
+		TenantID:        "school-logout-1",
+		TenantSubdomain: "alpha",
+		Roles:           []string{string(rbac.RoleParent)},
+	})
+	signed, err := tok.SignedString([]byte("integration-logout-secret-key-123456"))
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	return signed
+}
+
+// TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers verifies AC1 and AC5 end-to-end
+// through AuthHandler + AuthService + real zitadel.Client against a fake Zitadel IdP and real PostgreSQL.
+func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testing.T) {
+	pool, cleanup := testutil.SetupTestPostgres(t, authMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	userRepo, err := infrastructure.NewPostgresUserRepository(ctx, pool)
+	if err != nil {
+		t.Fatalf("NewPostgresUserRepository: %v", err)
+	}
+	auditRepo, err := infrastructure.NewPostgresAuditLogRepository(ctx, pool)
+	if err != nil {
+		t.Fatalf("NewPostgresAuditLogRepository: %v", err)
+	}
+
+	user := &domain.UserAccount{
+		ID:         "u-logout-alice",
+		ExternalID: "ext-alice",
+		TenantID:   "school-logout-1",
+		Subdomain:  "alpha",
+		Username:   "parent.alice",
+		Email:      "alice@alpha.edu",
+		FullName:   "Alice Parent",
+		Role:       rbac.RoleParent,
+	}
+	if err := userRepo.Save(ctx, user); err != nil {
+		t.Fatalf("Save user: %v", err)
+	}
+
+	var mu sync.Mutex
+	activeTokens := map[string]string{"rt-alice-live": "ext-alice"}
+	aliceAccessToken := signIntegrationToken(t, "ext-alice")
+
+	fakeIdP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/oauth/v2/token":
+			rt := r.FormValue("refresh_token")
+			if _, ok := activeTokens[rt]; !ok {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"Errors.User.RefreshToken.Invalid"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  aliceAccessToken,
+				"refresh_token": rt,
+				"expires_in":    3600,
+				"token_type":    "Bearer",
+			})
+		case "/oauth/v2/introspect":
+			rt := r.FormValue("token")
+			sub, ok := activeTokens[rt]
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"active": ok, "sub": sub})
+		case "/oauth/v2/revoke":
+			delete(activeTokens, r.FormValue("token"))
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer fakeIdP.Close()
+
+	zClient := zitadel.NewClient(fakeIdP.URL, "org-1", "proj-1", "client-1", "", nil, "")
+	svc := service.NewAuthServiceWithClient(&config.Config{}, zClient, integrationFakeVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
+
+	app := fiber.New()
+	handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+	post := func(path string, body string, bearer string) int {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		resp, err := app.Test(req, -1)
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// 1. Refresh works before logout.
+	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusOK {
+		t.Fatalf("initial refresh status = %d, want 200", status)
+	}
+
+	// 2. Mismatched Bearer token is refused with 403 and does not revoke.
+	bobToken := signIntegrationToken(t, "ext-bob")
+	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-live"}`, bobToken); status != http.StatusForbidden {
+		t.Fatalf("mismatched bearer logout status = %d, want 403", status)
+	}
+	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusOK {
+		t.Fatalf("refresh after 403 logout status = %d, want 200 (must not be revoked)", status)
+	}
+
+	// 3. Logout revokes the refresh token at /oauth/v2/revoke.
+	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204", status)
+	}
+
+	// 4. Subsequent refresh with the revoked token fails with 401.
+	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout status = %d, want 401", status)
+	}
 }

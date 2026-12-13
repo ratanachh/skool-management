@@ -21,6 +21,7 @@ const platformNoticeHeader = "X-Platform-Notice"
 // super admin couldn't get in to end it, and the rest lets sign-in pages show the school and the notice.
 var maintenanceOpenRoutes = []string{
 	"/api/v1/auth/login",
+	"/api/v1/auth/logout",
 	"/api/v1/auth/refresh",
 	"/api/v1/tenants/public",
 	"/api/v1/platform/maintenance/status",

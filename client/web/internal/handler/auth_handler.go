@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -252,10 +253,20 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusOK)
 }
 
-// @Description Clears session and legacy cookies and redirects to /login via HX-Redirect
+// @Description Revokes the refresh token, clears session and legacy cookies, sends Clear-Site-Data, and redirects to /login via HX-Redirect
 // @Router /logout [post]
 func (h *AuthHandler) PostLogout(c *fiber.Ctx) error {
+	if refreshToken := strings.TrimSpace(c.Cookies("refresh_token")); refreshToken != "" {
+		ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+		err := h.client.RevokeToken(ctx, refreshToken)
+		cancel()
+		if err != nil {
+			msg := strings.ReplaceAll(err.Error(), refreshToken, "[REDACTED]")
+			log.Printf("[auth] logout revoke failed: %s", msg)
+		}
+	}
 	h.client.ForgetSession(c.Cookies("access_token"))
+	c.Set("Clear-Site-Data", `"cache", "storage"`)
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
 		Value:    "",

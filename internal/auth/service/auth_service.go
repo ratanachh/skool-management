@@ -46,6 +46,10 @@ type RefreshTokenDTO struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
+type LogoutRequestDTO struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
 type GrantPermissionDTO struct {
 	Permissions []string `json:"permissions"`
 }
@@ -87,6 +91,8 @@ type AuthResponseDTO struct {
 type IdentityClient interface {
 	LoginDirectGrant(ctx context.Context, username string, password string) (*iamclaims.TokenResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error)
+	RevokeToken(ctx context.Context, refreshToken string) error
+	IntrospectToken(ctx context.Context, refreshToken string) (sub string, active bool, err error)
 	EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error)
 	// ListUsers and GetUserMetadata are used together by SyncInitialUsers to discover which
 	// application users already exist in the IdP (cmd/bootstrap-service is what actually creates
@@ -803,6 +809,43 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 
 		SessionExpiresIn: sessionLeft,
 	}, nil
+}
+
+// Logout revokes the given refresh token at the IdP (RFC 7009). If a valid Bearer token is also
+// supplied (either via bearerToken or authenticatedUserID), its subject must match the refresh
+// token's subject; otherwise ErrPermissionDenied is returned and nothing is revoked.
+func (s *AuthService) Logout(ctx context.Context, refreshToken string, bearerToken string, authenticatedUserID string) error {
+	cleanToken := strings.TrimSpace(refreshToken)
+	if cleanToken == "" {
+		return domain.ErrInvalidInput
+	}
+
+	bearerUserID := ""
+	if cleanBearer := strings.TrimSpace(bearerToken); cleanBearer != "" {
+		if claims, err := s.tokenVerifier.Verify(ctx, cleanBearer); err == nil && claims != nil {
+			bearerUserID = claims.UserID
+		}
+	} else if authenticatedUserID != "" {
+		bearerUserID = authenticatedUserID
+	}
+
+	if bearerUserID != "" {
+		sub, active, err := s.identityClient.IntrospectToken(ctx, cleanToken)
+		if err != nil {
+			return fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
+		}
+		if !active {
+			return nil
+		}
+		if sub != bearerUserID {
+			return domain.ErrPermissionDenied
+		}
+	}
+
+	if err := s.identityClient.RevokeToken(ctx, cleanToken); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
+	}
+	return nil
 }
 
 // GrantCustomPermissions assigns granular permission overrides to a user

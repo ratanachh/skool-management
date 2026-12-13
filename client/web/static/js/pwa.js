@@ -71,4 +71,41 @@
       }
     }
   });
+
+  // Before logout submits, tell the service worker to drop non-precache caches.
+  const clearWorkerCaches = () => {
+    if (!('serviceWorker' in navigator)) return Promise.resolve();
+    const ctrl = navigator.serviceWorker.controller;
+    if (!ctrl) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, 250);
+      try {
+        const ch = new MessageChannel();
+        ch.port1.onmessage = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        ctrl.postMessage({ type: 'CLEAR_CACHES' }, [ch.port2]);
+      } catch {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  };
+
+  document.addEventListener('submit', (e) => {
+    const form = e.target.closest('form[hx-post="/logout"], form[action="/logout"]');
+    if (!form || form.dataset.swCleared === '1') return;
+    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    clearWorkerCaches().finally(() => {
+      form.dataset.swCleared = '1';
+      if (typeof form.requestSubmit === 'function') {
+        form.requestSubmit();
+      } else {
+        form.submit();
+      }
+    });
+  }, true);
 })();

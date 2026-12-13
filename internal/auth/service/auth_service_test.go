@@ -178,6 +178,21 @@ func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) erro
 	return nil
 }
 
+func (m *mockIdentityClient) RevokeToken(context.Context, string) error {
+	return nil
+}
+
+func (m *mockIdentityClient) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	if refreshToken == "" {
+		return "", false, nil
+	}
+	username := "sarah.teacher"
+	if strings.Contains(refreshToken, "student") {
+		username = "alex.student"
+	}
+	return "kc-" + username, true, nil
+}
+
 func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
 	if refreshToken == "" {
 		return nil, errors.New("invalid refresh token")
@@ -686,6 +701,14 @@ func (f *fakeListUsersClient) LoginDirectGrant(ctx context.Context, username, pa
 
 func (f *fakeListUsersClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
 	return nil, errors.New("not implemented")
+}
+
+func (f *fakeListUsersClient) RevokeToken(context.Context, string) error {
+	return errors.New("not implemented")
+}
+
+func (f *fakeListUsersClient) IntrospectToken(context.Context, string) (string, bool, error) {
+	return "", false, errors.New("not implemented")
 }
 
 func (f *fakeListUsersClient) EnsureUser(ctx context.Context, username, email, firstName, lastName, password, role string, attributes map[string]any) (string, error) {
@@ -1437,6 +1460,18 @@ func (z *zitadelLikeIdP) LoginDirectGrant(ctx context.Context, username string, 
 	return nil, iamclaims.ErrInvalidCredentials
 }
 
+func (z *zitadelLikeIdP) RevokeToken(context.Context, string) error {
+	return nil
+}
+
+func (z *zitadelLikeIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	var id string
+	if _, err := fmt.Sscanf(refreshToken, "refresh-%s", &id); err != nil {
+		return "", false, nil
+	}
+	return id, true, nil
+}
+
 // RefreshToken expects tokens of the form "refresh-<userId>".
 func (z *zitadelLikeIdP) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
 	var id string
@@ -1878,5 +1913,143 @@ func TestRefreshToken_SchoolOutOfServiceIsRefused(t *testing.T) {
 	resp, err := authSvc.RefreshToken(context.Background(), "mock.refresh.sarah.teacher")
 	if !errors.Is(err, domain.ErrSchoolSuspended) || resp != nil {
 		t.Fatalf("refresh = %+v, %v, want ErrSchoolSuspended and no tokens", resp, err)
+	}
+}
+
+type logoutMockIdP struct {
+	*mockIdentityClient
+	mu            sync.Mutex
+	subByToken    map[string]string
+	revoked       []string
+	revokeErr     error
+	introspectErr error
+}
+
+func (l *logoutMockIdP) RevokeToken(_ context.Context, refreshToken string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.revokeErr != nil {
+		return l.revokeErr
+	}
+	l.revoked = append(l.revoked, refreshToken)
+	return nil
+}
+
+func (l *logoutMockIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.introspectErr != nil {
+		return "", false, l.introspectErr
+	}
+	sub, ok := l.subByToken[refreshToken]
+	return sub, ok, nil
+}
+
+func signTestAccessToken(t *testing.T, userID string) string {
+	t.Helper()
+	claims := iamclaims.TokenClaims{UserID: userID}
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := tok.SignedString([]byte("test-mock-secret-key-123456789012"))
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	return signed
+}
+
+func TestAuthService_Logout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		refreshToken string
+		bearerToken  string
+		authUserID   string
+		subByToken   map[string]string
+		revokeErr    error
+		introErr     error
+		wantErr      error
+		wantRevoked  int
+	}{
+		{
+			name:         "empty refresh token returns ErrInvalidInput",
+			refreshToken: "   ",
+			wantErr:      domain.ErrInvalidInput,
+		},
+		{
+			name:         "valid refresh token without bearer revokes",
+			refreshToken: "rt-user-a",
+			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			wantRevoked:  1,
+		},
+		{
+			name:         "matching bearer token revokes",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
+			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			wantRevoked:  1,
+		},
+		{
+			name:         "mismatched bearer token returns ErrPermissionDenied and does not revoke",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-b"),
+			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			wantErr:      domain.ErrPermissionDenied,
+			wantRevoked:  0,
+		},
+		{
+			name:         "mismatched authenticatedUserID returns ErrPermissionDenied and does not revoke",
+			refreshToken: "rt-user-a",
+			authUserID:   "user-b",
+			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			wantErr:      domain.ErrPermissionDenied,
+			wantRevoked:  0,
+		},
+		{
+			name:         "inactive refresh token with bearer is idempotent no-op",
+			refreshToken: "rt-unknown",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
+			subByToken:   map[string]string{},
+			wantRevoked:  0,
+		},
+		{
+			name:         "invalid bearer token falls back to refresh token credential",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer not-a-valid-jwt",
+			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			wantRevoked:  1,
+		},
+		{
+			name:         "revoke failure returns ErrIdentityProvider",
+			refreshToken: "rt-user-a",
+			revokeErr:    errors.New("idp down"),
+			wantErr:      domain.ErrIdentityProvider,
+		},
+		{
+			name:         "introspect failure returns ErrIdentityProvider",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
+			introErr:     errors.New("idp down"),
+			wantErr:      domain.ErrIdentityProvider,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			idp := &logoutMockIdP{
+				mockIdentityClient: newMockIdentityClient(),
+				subByToken:         tt.subByToken,
+				revokeErr:          tt.revokeErr,
+				introspectErr:      tt.introErr,
+			}
+			svc := newAuthServiceForTest(&config.Config{}, idp, newMockUserRepository(), newMockAuditLogRepository())
+			err := svc.Logout(context.Background(), tt.refreshToken, tt.bearerToken, tt.authUserID)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Logout() err = %v, want %v", err, tt.wantErr)
+			}
+			if len(idp.revoked) != tt.wantRevoked {
+				t.Fatalf("revoked count = %d, want %d", len(idp.revoked), tt.wantRevoked)
+			}
+		})
 	}
 }

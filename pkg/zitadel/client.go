@@ -345,6 +345,86 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (*iamcla
 	return tokens, nil
 }
 
+// RevokeToken revokes an OAuth2 refresh token at Zitadel's /oauth/v2/revoke endpoint (RFC 7009).
+// Per RFC 7009 §2.2, 200 OK (or 204 No Content) indicates either successful revocation or an
+// already invalid/unknown token.
+func (c *Client) RevokeToken(ctx context.Context, refreshToken string) error {
+	form := url.Values{}
+	form.Set("client_id", c.clientID)
+	form.Set("token", refreshToken)
+	form.Set("token_type_hint", "refresh_token")
+
+	revokeURL := fmt.Sprintf("%s/oauth/v2/revoke", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, revokeURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to call zitadel revoke endpoint: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusNoContent {
+		return nil
+	}
+	body, err := ReadErrorBody(resp.Body)
+	if err != nil {
+		return fmt.Errorf("zitadel revoke request failed (status %d): %w", resp.StatusCode, err)
+	}
+	return fmt.Errorf("zitadel revoke request failed (status %d): %s", resp.StatusCode, body)
+}
+
+// IntrospectToken queries Zitadel's /oauth/v2/introspect endpoint (RFC 7662) to determine whether
+// a refresh token is active and which subject (`sub`) owns it.
+func (c *Client) IntrospectToken(ctx context.Context, refreshToken string) (string, bool, error) {
+	form := url.Values{}
+	form.Set("client_id", c.clientID)
+	form.Set("token", refreshToken)
+	form.Set("token_type_hint", "refresh_token")
+
+	introspectURL := fmt.Sprintf("%s/oauth/v2/introspect", c.baseURL)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, introspectURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if c.tokens != nil {
+		if bearer, err := c.tokens.Token(ctx); err == nil && bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+	}
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to call zitadel introspect endpoint: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, err := ReadErrorBody(resp.Body)
+		if err != nil {
+			return "", false, fmt.Errorf("zitadel introspect request failed (status %d): %w", resp.StatusCode, err)
+		}
+		return "", false, fmt.Errorf("zitadel introspect request failed (status %d): %s", resp.StatusCode, body)
+	}
+
+	bodyBytes, err := ReadResponseBody(resp.Body, MaxTokenResponseBytes)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to read zitadel introspect response: %w", err)
+	}
+	var introspectResp struct {
+		Active bool   `json:"active"`
+		Sub    string `json:"sub"`
+	}
+	if err := json.Unmarshal(bodyBytes, &introspectResp); err != nil {
+		return "", false, fmt.Errorf("failed to decode zitadel introspect response: %w", err)
+	}
+	return introspectResp.Sub, introspectResp.Active, nil
+}
+
 // tokenEndpointError is an error answer from the OAuth token endpoint.
 type tokenEndpointError struct {
 	statusCode  int

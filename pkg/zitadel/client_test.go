@@ -1263,3 +1263,132 @@ func answeringServer(t *testing.T, status int, body string) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+func TestClient_RevokeToken(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sends RFC 7009 form payload to /oauth/v2/revoke", func(t *testing.T) {
+		t.Parallel()
+		var gotPath, gotContentType, gotClientID, gotToken, gotHint string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.Path
+			gotContentType = r.Header.Get("Content-Type")
+			_ = r.ParseForm()
+			gotClientID = r.FormValue("client_id")
+			gotToken = r.FormValue("token")
+			gotHint = r.FormValue("token_type_hint")
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		c := zitadel.NewClient(srv.URL, "org-1", "proj-1", "client-123", "", nil, "")
+		if err := c.RevokeToken(context.Background(), "rt-secret-value"); err != nil {
+			t.Fatalf("RevokeToken() = %v, want nil", err)
+		}
+		if gotPath != "/oauth/v2/revoke" {
+			t.Errorf("path = %q, want /oauth/v2/revoke", gotPath)
+		}
+		if gotContentType != "application/x-www-form-urlencoded" {
+			t.Errorf("Content-Type = %q, want application/x-www-form-urlencoded", gotContentType)
+		}
+		if gotClientID != "client-123" || gotToken != "rt-secret-value" || gotHint != "refresh_token" {
+			t.Errorf("form = (client_id=%q, token=%q, hint=%q)", gotClientID, gotToken, gotHint)
+		}
+	})
+
+	t.Run("accepts 204 No Content", func(t *testing.T) {
+		t.Parallel()
+		err := clientFor(answeringServer(t, http.StatusNoContent, "")).RevokeToken(context.Background(), "rt-1")
+		if err != nil {
+			t.Fatalf("RevokeToken() = %v, want nil", err)
+		}
+	})
+
+	t.Run("returns error on 503 without leaking token", func(t *testing.T) {
+		t.Parallel()
+		const secret = "rt-super-secret-token"
+		err := clientFor(answeringServer(t, http.StatusServiceUnavailable, "unavailable")).RevokeToken(context.Background(), secret)
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+		if strings.Contains(err.Error(), secret) {
+			t.Errorf("error leaked token: %v", err)
+		}
+	})
+}
+
+func TestClient_IntrospectToken(t *testing.T) {
+	t.Parallel()
+
+	t.Run("returns subject and active status", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/oauth/v2/introspect" {
+				t.Errorf("path = %q, want /oauth/v2/introspect", r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"active":true,"sub":"user-42"}`))
+		}))
+		defer srv.Close()
+
+		sub, active, err := clientFor(srv).IntrospectToken(context.Background(), "rt-42")
+		if err != nil || !active || sub != "user-42" {
+			t.Fatalf("IntrospectToken = (%q, %v, %v), want (user-42, true, nil)", sub, active, err)
+		}
+	})
+
+	t.Run("inactive token returns false", func(t *testing.T) {
+		t.Parallel()
+		sub, active, err := clientFor(answeringServer(t, http.StatusOK, `{"active":false}`)).IntrospectToken(context.Background(), "rt-old")
+		if err != nil || active || sub != "" {
+			t.Fatalf("IntrospectToken = (%q, %v, %v), want ('', false, nil)", sub, active, err)
+		}
+	})
+
+	t.Run("error status returns error", func(t *testing.T) {
+		t.Parallel()
+		_, _, err := clientFor(answeringServer(t, http.StatusInternalServerError, "boom")).IntrospectToken(context.Background(), "rt-1")
+		if err == nil {
+			t.Fatal("expected error, got nil")
+		}
+	})
+}
+
+func TestClient_RevokeThenRefreshFails(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	active := map[string]string{"rt-live": "user-1"}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/oauth/v2/revoke":
+			delete(active, r.FormValue("token"))
+			w.WriteHeader(http.StatusOK)
+		case "/oauth/v2/token":
+			if _, ok := active[r.FormValue("refresh_token")]; !ok {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"Errors.User.RefreshToken.Invalid"}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"access_token":"at-new","refresh_token":"rt-live","expires_in":3600}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := zitadel.NewClient(srv.URL, "org-1", "proj-1", "client-123", "", nil, "")
+	if _, err := c.RefreshToken(context.Background(), "rt-live"); err != nil {
+		t.Fatalf("initial RefreshToken failed: %v", err)
+	}
+	if err := c.RevokeToken(context.Background(), "rt-live"); err != nil {
+		t.Fatalf("RevokeToken failed: %v", err)
+	}
+	if _, err := c.RefreshToken(context.Background(), "rt-live"); !errors.Is(err, iamclaims.ErrInvalidRefreshToken) {
+		t.Fatalf("RefreshToken after revoke = %v, want ErrInvalidRefreshToken", err)
+	}
+}

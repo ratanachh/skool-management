@@ -77,3 +77,17 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Drop every cache except the static precache on logout.
+self.addEventListener('message', (event) => {
+  if (!event.data || event.data.type !== 'CLEAR_CACHES') return;
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => {
+        if (event.ports && event.ports[0]) {
+          event.ports[0].postMessage({ cleared: true });
+        }
+      })
+  );
+});
