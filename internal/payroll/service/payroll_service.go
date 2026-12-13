@@ -82,6 +82,10 @@ func NewPayrollService(repo domain.PayrollRepository, memberRepo memberDomain.Me
 // member who has an active salary structure, itemizing standard allowances/deductions plus any
 // unpaid-leave deduction computed from approved UNPAID leave records overlapping the period. Staff
 // with no active salary structure are skipped and reported, not failed.
+//
+// Unpaid leave is read once, when the run is generated. Leave approved later is not picked up
+// automatically: while the run is DRAFT an admin adds a manual ADJUSTMENT to the payslip, or
+// cancels the run and generates it again. There is deliberately no auto-recalculation.
 func (s *PayrollService) GenerateBatchPayrollRun(ctx context.Context, schoolID string, dto GenerateBatchPayrollRunDTO) (*BatchPayrollResult, error) {
 	run := &domain.PayrollRun{
 		ID: uuid.New().String(), SchoolID: schoolID, PeriodLabel: dto.PeriodLabel,

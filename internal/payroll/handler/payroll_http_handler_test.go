@@ -944,3 +944,60 @@ func TestPayrollRoutes_EveryRouteRejectsOtherRoles(t *testing.T) {
 		}
 	}
 }
+
+// TestDisbursementReport_ShowsDeductionShortfall checks that deductions larger than pay reach the
+// client: the disbursement report carries a non-zero deduction_shortfall for that staff member (and
+// zero for the others), and the payslip itself carries the DEDUCTION_SHORTFALL line.
+func TestDisbursementReport_ShowsDeductionShortfall(t *testing.T) {
+	repo := newRunRepo(seedRun("approved", runTenantA, domain.PayrollRunStatusApproved))
+	seedPayslip(repo, "slip-ok", "approved", runTenantA)
+	short := &domain.Payslip{ID: "slip-short", SchoolID: runTenantA, PayrollRunID: "approved", StaffID: "staff-short",
+		StaffName: "Staff short", BaseSalary: 1000, Status: domain.PayrollRunStatusApproved,
+		LineItems:         []domain.PayslipLineItem{{Category: domain.LineItemUnpaidLeave, Name: "Unpaid leave (31 day(s))", Amount: -1250.5}},
+		BankAccountNumber: "222", BankName: "ABA"}
+	short.RecalculateTotals()
+	repo.payslips[short.ID] = short
+	app := setupRunApp(repo)
+
+	resp, body := sendSalaryRequest(t, app, http.MethodGet, "/api/v1/payroll-runs/approved/disbursement-report", "SCHOOL_ADMIN", runTenantA, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d; body %s", resp.StatusCode, body)
+	}
+	var env struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &env); err != nil {
+		t.Fatalf("body is not an envelope: %v (%s)", err, body)
+	}
+	got := map[string]any{}
+	for _, entry := range env.Data {
+		v, ok := entry["deduction_shortfall"]
+		if !ok {
+			t.Fatalf("entry has no deduction_shortfall key: %v", entry)
+		}
+		got[entry["staff_id"].(string)] = v
+		if entry["staff_id"] == "staff-short" && entry["net_amount"] != 0.0 {
+			t.Errorf("net_amount of the short payslip = %v, want 0", entry["net_amount"])
+		}
+	}
+	if got["staff-short"] != 250.5 {
+		t.Errorf("deduction_shortfall of staff-short = %v, want 250.5", got["staff-short"])
+	}
+	if got["staff-slip-ok"] != 0.0 {
+		t.Errorf("deduction_shortfall of staff-slip-ok = %v, want 0", got["staff-slip-ok"])
+	}
+
+	resp, body = sendSalaryRequest(t, app, http.MethodGet, "/api/v1/payslips/slip-short", "SCHOOL_ADMIN", runTenantA, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("payslip status = %d; body %s", resp.StatusCode, body)
+	}
+	var slip struct {
+		Data domain.Payslip `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &slip); err != nil {
+		t.Fatalf("payslip body: %v (%s)", err, body)
+	}
+	if slip.Data.DeductionShortfall() != 250.5 || slip.Data.NetAmount != 0 {
+		t.Errorf("payslip shortfall = %v, net = %v; want 250.5 and 0 (%s)", slip.Data.DeductionShortfall(), slip.Data.NetAmount, body)
+	}
+}

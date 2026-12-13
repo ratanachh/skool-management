@@ -104,7 +104,7 @@ func TestPayrollClient_AllMethods(t *testing.T) {
 			}, "")
 		case "GET /api/v1/payroll-runs/run-1/disbursement-report":
 			sendJSON(http.StatusOK, true, []domain.DisbursementEntry{
-				{StaffID: "staff-1", StaffName: "Sok Dara", NetAmount: 1900.0, HasBankDetails: true},
+				{StaffID: "staff-1", StaffName: "Sok Dara", NetAmount: 1900.0, DeductionShortfall: 250.5, HasBankDetails: true},
 			}, "")
 
 		case "GET /api/v1/staff/payslips":
@@ -307,7 +307,7 @@ func TestPayrollClient_AllMethods(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if len(res) != 1 || res[0].StaffID != "staff-1" {
+		if len(res) != 1 || res[0].StaffID != "staff-1" || res[0].DeductionShortfall != 250.5 {
 			t.Fatalf("unexpected result: %+v", res)
 		}
 	})
