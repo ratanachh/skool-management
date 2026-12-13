@@ -43,9 +43,14 @@ const (
 	ModePeriod AttendanceMode = "PERIOD"
 )
 
+// NormalizeAttendanceMode returns the canonical uppercase form of m.
+func NormalizeAttendanceMode(m AttendanceMode) AttendanceMode {
+	return AttendanceMode(strings.ToUpper(string(m)))
+}
+
 func IsValidAttendanceMode(m AttendanceMode) bool {
-	switch strings.ToUpper(string(m)) {
-	case string(ModeDaily), string(ModePeriod):
+	switch NormalizeAttendanceMode(m) {
+	case ModeDaily, ModePeriod:
 		return true
 	default:
 		return false
@@ -94,6 +99,7 @@ func (r *AttendanceRecord) Validate() error {
 	if r.AttendanceMode == "" {
 		r.AttendanceMode = ModeDaily
 	}
+	r.AttendanceMode = NormalizeAttendanceMode(r.AttendanceMode)
 	if !IsValidAttendanceMode(r.AttendanceMode) {
 		return ErrInvalidAttendanceMode
 	}

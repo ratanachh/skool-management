@@ -89,7 +89,7 @@ func TestPeriodAttendanceRefusesRequestsThatAvoidTheSlotCheck(t *testing.T) {
 		want   int
 	}{
 		{"lower-case mode", map[string]any{"attendance_mode": "period"}, http.StatusForbidden},
-		{"mixed-case mode", map[string]any{"attendance_mode": "Daily"}, http.StatusForbidden},
+		{"mixed-case mode", map[string]any{"attendance_mode": "Daily"}, http.StatusBadRequest},
 		{"mode with a space", map[string]any{"attendance_mode": "PERIOD "}, http.StatusBadRequest},
 		{"no mode defaults to DAILY", map[string]any{"attendance_mode": ""}, http.StatusBadRequest},
 		{"DAILY with the period", map[string]any{"attendance_mode": "DAILY"}, http.StatusBadRequest},
@@ -540,5 +540,196 @@ func TestInternalPeriodSlotsRouteNeedsServiceToken(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("status %d without a service token, want 401", resp.StatusCode)
+	}
+}
+
+// TestAttendanceModeKeySeparation verifies that DAILY and PERIOD records (including period-less
+// PERIOD rows) keep separate keys and never overwrite each other, and that DAILY with a period_id
+// is refused for both TEACHER and SCHOOL_ADMIN.
+func TestAttendanceModeKeySeparation(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	st.grantTeacher2InSection1(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	ctx := context.Background()
+
+	// 1. Teacher 2's stored PERIOD/M2 row without a period keeps taker, status, subject, and mode
+	// after Teacher A's DAILY save.
+	mustExec(t, st.assessmentPool, `INSERT INTO attendance_records
+		(id, school_id, student_id, class_id, section_id, date, attendance_mode, period_id, subject_id, taken_by_teacher_id, status)
+		VALUES ('pre-p-no-period', $1, $2, $3, $4, $5, 'PERIOD', NULL, $6, $7, 'LATE')`,
+		tsSchoolA, tsSt1, tsC1, tsS1, slotMonday, tsM2, tsStaff2)
+
+	dailyBody := func(students ...string) map[string]any {
+		b := batchBody(tsC1, tsS1, "DAILY", "", students...)
+		b["date"] = slotMonday
+		return b
+	}
+	status, out := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", dailyBody(tsSt1))
+	expect(t, "teacher A DAILY save", status, out, http.StatusOK)
+
+	var taker, recStatus, subject, mode string
+	if err := st.assessmentPool.QueryRow(ctx, `SELECT taken_by_teacher_id, status, subject_id, attendance_mode FROM attendance_records WHERE id = 'pre-p-no-period'`).
+		Scan(&taker, &recStatus, &subject, &mode); err != nil {
+		t.Fatal(err)
+	}
+	if taker != tsStaff2 || recStatus != "LATE" || subject != tsM2 || mode != "PERIOD" {
+		t.Errorf("period-less PERIOD row changed to (%s, %s, %s, %s), want (%s, LATE, %s, PERIOD)", taker, recStatus, subject, mode, tsStaff2, tsM2)
+	}
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1`, tsSt1); n != 2 {
+		t.Errorf("rows for %s = %d, want 2 (1 PERIOD + 1 DAILY)", tsSt1, n)
+	}
+
+	// 2. Saving DAILY twice leaves one DAILY row per pupil and never touches the PERIOD row.
+	dailyPresent := withStatus(dailyBody(tsSt1), "PRESENT")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", dailyPresent)
+	expect(t, "teacher A second DAILY save", status, out, http.StatusOK)
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1 AND attendance_mode = 'DAILY'`, tsSt1); n != 1 {
+		t.Errorf("DAILY rows = %d, want 1", n)
+	}
+
+	// 3. ListAttendanceRecords with periodID="DAILY" returns only DAILY rows, not period-less PERIOD rows.
+	listed, err := a.attendance.ListAttendanceRecords(ctx, tsSchoolA, tsC1, tsS1, slotMonday, "DAILY")
+	if err != nil {
+		t.Fatalf("ListAttendanceRecords(DAILY) failed: %v", err)
+	}
+	if len(listed) != 1 || listed[0].AttendanceMode != domain.ModeDaily || listed[0].Status != domain.StatusPresent {
+		t.Errorf("ListAttendanceRecords(DAILY) = %+v, want 1 DAILY PRESENT row", listed)
+	}
+
+	// 4. PERIOD save without a period never changes the DAILY row (for TEACHER and SCHOOL_ADMIN).
+	t2PeriodNoP := periodBody(slotMonday, "", tsSt2)
+	t2PeriodNoP["subject_id"] = tsM2
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUser2, "TEACHER", t2PeriodNoP)
+	expect(t, "teacher 2 PERIOD without period", status, out, http.StatusOK)
+	// First record DAILY for tsSt2, then admin PERIOD without period for tsSt2.
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", dailyBody(tsSt2))
+	expect(t, "admin DAILY for tsSt2", status, out, http.StatusOK)
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", periodBody(slotMonday, "", tsSt2))
+	expect(t, "admin PERIOD without period for tsSt2", status, out, http.StatusOK)
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1 AND attendance_mode = 'DAILY'`, tsSt2); n != 1 {
+		t.Errorf("tsSt2 DAILY rows = %d, want 1", n)
+	}
+
+	// 5. Admin DAILY save does not change a PERIOD row (with or without period), and admin DAILY
+	// with a period_id is refused (400).
+	st.seedPeriodRecord(t, tsSt1, "ts-p2")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", dailyBody(tsSt1))
+	expect(t, "admin DAILY save", status, out, http.StatusOK)
+	st.expectTeacher2Record(t, tsSt1, "ts-p2")
+
+	adminDailyWithP := dailyBody(tsSt1)
+	adminDailyWithP["period_id"] = "ts-p2"
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", adminDailyWithP)
+	expect(t, "admin DAILY with period_id refused", status, out, http.StatusBadRequest)
+}
+
+// TestPeriodAttendancePreservesTakerAcrossAdminCorrection verifies taker preservation on admin
+// correction and protection of admin-recorded or teacher-recorded rows against other teachers.
+func TestPeriodAttendancePreservesTakerAcrossAdminCorrection(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	st.grantTeacher2InSection1(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	ctx := context.Background()
+
+	// (1) Free period: teacher 2 saves, admin corrects, teacher A saves -> 403, admin's status and
+	// teacher 2 as taker unchanged.
+	p2Body := func(students ...string) map[string]any {
+		b := periodBody(slotMonday, "ts-p-free", students...)
+		b["subject_id"] = tsM2
+		return b
+	}
+	status, out := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUser2, "TEACHER", p2Body(tsSt1))
+	expect(t, "teacher 2 saves free period", status, out, http.StatusOK)
+
+	adminFix := withStatus(p2Body(tsSt1), "EXCUSED")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", adminFix)
+	expect(t, "admin corrects free period", status, out, http.StatusOK)
+
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", withStatus(periodBody(slotMonday, "ts-p-free", tsSt1), "ABSENT"))
+	expect(t, "teacher A refused after admin correction", status, out, http.StatusForbidden)
+
+	var gotTaker, gotStatus string
+	if err := st.assessmentPool.QueryRow(ctx, `SELECT taken_by_teacher_id, status FROM attendance_records WHERE student_id = $1 AND period_id = 'ts-p-free'`, tsSt1).
+		Scan(&gotTaker, &gotStatus); err != nil {
+		t.Fatal(err)
+	}
+	if gotTaker != tsStaff2 || gotStatus != "EXCUSED" {
+		t.Errorf("after teacher A refusal: got (%s, %s), want (%s, EXCUSED)", gotTaker, gotStatus, tsStaff2)
+	}
+
+	// (3) After (1), teacher 2 can still save -> 200.
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUser2, "TEACHER", withStatus(p2Body(tsSt1), "LATE"))
+	expect(t, "teacher 2 can still save after admin correction", status, out, http.StatusOK)
+
+	// (2) Same with a slot that is removed after the admin's correction.
+	mustExec(t, st.academicPool, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time) VALUES ('ts-p-temp', $1, 'temp', 3, '10:00', '10:50')`, tsSchoolA)
+	mustExec(t, st.academicPool, `INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week)
+		VALUES ('ts-slot-temp', $1, 'ts-yr-cur', $2, $3, $4, $5, 'ts-p-temp', 'MONDAY')`, tsSchoolA, tsC1, tsS1, tsM2, tsStaff2)
+	tempBody := periodBody(slotMonday, "ts-p-temp", tsSt1)
+	tempBody["subject_id"] = tsM2
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUser2, "TEACHER", tempBody)
+	expect(t, "teacher 2 saves slotted period", status, out, http.StatusOK)
+
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", withStatus(tempBody, "EXCUSED"))
+	expect(t, "admin corrects slotted period", status, out, http.StatusOK)
+
+	mustExec(t, st.academicPool, `DELETE FROM timetable_slots WHERE id = 'ts-slot-temp'`)
+
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", withStatus(periodBody(slotMonday, "ts-p-temp", tsSt1), "ABSENT"))
+	expect(t, "teacher A refused after slot removed", status, out, http.StatusForbidden)
+	if err := st.assessmentPool.QueryRow(ctx, `SELECT taken_by_teacher_id, status FROM attendance_records WHERE student_id = $1 AND period_id = 'ts-p-temp'`, tsSt1).
+		Scan(&gotTaker, &gotStatus); err != nil {
+		t.Fatal(err)
+	}
+	if gotTaker != tsStaff2 || gotStatus != "EXCUSED" {
+		t.Errorf("slotted period after removal: got (%s, %s), want (%s, EXCUSED)", gotTaker, gotStatus, tsStaff2)
+	}
+
+	// (4) A row first recorded by the admin (no taker): a teacher's later save does not change it -> 403.
+	adminFirst := periodBody(slotMonday, "ts-p-free", tsSt2)
+	adminFirst["subject_id"] = tsM2
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", adminFirst)
+	expect(t, "admin records first", status, out, http.StatusOK)
+
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", withStatus(periodBody(slotMonday, "ts-p-free", tsSt2), "PRESENT"))
+	expect(t, "teacher refused on admin-recorded row", status, out, http.StatusForbidden)
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1 AND period_id = 'ts-p-free' AND taken_by_teacher_id IS NULL AND status = 'ABSENT'`, tsSt2); n != 1 {
+		t.Errorf("admin-recorded row was modified")
+	}
+
+	// (5) The admin can correct again -> 200.
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", withStatus(adminFirst, "HALF_DAY"))
+	expect(t, "admin corrects again", status, out, http.StatusOK)
+}
+
+// TestAttendanceModeCaseNormalization verifies that lowercase/mixed-case modes are normalized
+// before rules and storage, leaving one canonical uppercase row.
+func TestAttendanceModeCaseNormalization(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	ctx := context.Background()
+
+	// Admin sends "daily" then "DAILY": one row stored, uppercase "DAILY".
+	status, out := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", batchBody(tsC1, tsS1, "daily", "", tsSt1))
+	expect(t, "admin lowercase daily", status, out, http.StatusOK)
+
+	second := batchBody(tsC1, tsS1, "DAILY", "", tsSt1)
+	withStatus(second, "ABSENT")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", second)
+	expect(t, "admin uppercase DAILY", status, out, http.StatusOK)
+
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1`, tsSt1); n != 1 {
+		t.Errorf("rows after daily then DAILY = %d, want 1", n)
+	}
+	var storedMode, storedStatus string
+	if err := st.assessmentPool.QueryRow(ctx, `SELECT attendance_mode, status FROM attendance_records WHERE student_id = $1`, tsSt1).
+		Scan(&storedMode, &storedStatus); err != nil {
+		t.Fatal(err)
+	}
+	if storedMode != "DAILY" || storedStatus != "ABSENT" {
+		t.Errorf("stored (mode, status) = (%q, %q), want (DAILY, ABSENT)", storedMode, storedStatus)
 	}
 }

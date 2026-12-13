@@ -101,6 +101,7 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	if dto.AttendanceMode == "" {
 		dto.AttendanceMode = domain.ModeDaily
 	}
+	dto.AttendanceMode = domain.NormalizeAttendanceMode(dto.AttendanceMode)
 	if !domain.IsValidAttendanceMode(dto.AttendanceMode) {
 		return nil, domain.ErrInvalidAttendanceMode
 	}
@@ -109,6 +110,9 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	}
 	if len(dto.Records) == 0 && !dto.MarkAllPresent {
 		return nil, domain.ErrEmptyAttendanceBatch
+	}
+	if dto.AttendanceMode == domain.ModeDaily && dto.PeriodID != "" {
+		return nil, domain.ErrDailyWithPeriod
 	}
 
 	scope, err := s.scope.resolve(ctx, caller)
@@ -119,9 +123,6 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	if !scope.IsAdmin() {
 		if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
 			return nil, domain.ErrPeriodSubjectRequired
-		}
-		if dto.AttendanceMode == domain.ModeDaily && dto.PeriodID != "" {
-			return nil, domain.ErrDailyWithPeriod
 		}
 		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
 			return nil, domain.ErrOutOfScope

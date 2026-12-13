@@ -473,3 +473,46 @@ func TestRecordBatchAttendance_DuplicateStudentIsNotReportedAbsentWhenLastStatus
 		t.Errorf("absent_student_ids = %v, want st1 absent from the list: its stored status is PRESENT", got.AbsentStudentIDs)
 	}
 }
+
+func TestRecordBatchAttendance_AdminDailyWithPeriodRefused(t *testing.T) {
+	t.Parallel()
+	attRepo := newMockAttendanceRepository()
+	svc := newAttendanceServiceForTest(attRepo)
+
+	for _, mode := range []domain.AttendanceMode{domain.ModeDaily, "daily", "Daily"} {
+		_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-1"), service.RecordBatchAttendanceDTO{
+			ClassID: "cls-1", SectionID: "sec-1", Date: "2026-11-30",
+			AttendanceMode: mode, PeriodID: "p1",
+			Records: []service.BatchStudentStatusDTO{{StudentID: "st1", Status: domain.StatusPresent}},
+		})
+		if !errors.Is(err, domain.ErrDailyWithPeriod) {
+			t.Errorf("admin DAILY(%q) with period_id: err = %v, want ErrDailyWithPeriod", mode, err)
+		}
+	}
+	if len(attRepo.records) != 0 {
+		t.Errorf("%d records stored, want 0", len(attRepo.records))
+	}
+}
+
+func TestRecordBatchAttendance_NormalizesModeBeforeRulesAndStorage(t *testing.T) {
+	t.Parallel()
+	attRepo := newMockAttendanceRepository()
+	svc := newAttendanceServiceForTest(attRepo)
+
+	_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-1"), service.RecordBatchAttendanceDTO{
+		ClassID: "cls-1", SectionID: "sec-1", Date: "2026-11-30",
+		AttendanceMode: "daily",
+		Records:        []service.BatchStudentStatusDTO{{StudentID: "st1", Status: domain.StatusPresent}},
+	})
+	if err != nil {
+		t.Fatalf("admin lowercase daily failed: %v", err)
+	}
+	if len(attRepo.records) != 1 {
+		t.Fatalf("%d records stored, want 1", len(attRepo.records))
+	}
+	for _, rec := range attRepo.records {
+		if rec.AttendanceMode != domain.ModeDaily {
+			t.Errorf("stored mode = %q, want %q", rec.AttendanceMode, domain.ModeDaily)
+		}
+	}
+}

@@ -48,6 +48,17 @@ func TestAttendanceRecord_Validate(t *testing.T) {
 		t.Errorf("defaults not applied: mode=%s status=%s", r.AttendanceMode, r.Status)
 	}
 
+	for _, rawMode := range []domain.AttendanceMode{"daily", "Daily", "period", "Period"} {
+		rec := base()
+		rec.AttendanceMode = rawMode
+		if err := rec.Validate(); err != nil {
+			t.Fatalf("Validate(%q) failed: %v", rawMode, err)
+		}
+		if got, want := string(rec.AttendanceMode), string(domain.NormalizeAttendanceMode(rawMode)); got != want {
+			t.Errorf("Validate(%q) mode = %q, want %q", rawMode, got, want)
+		}
+	}
+
 	for _, tc := range []struct {
 		name  string
 		build func(*domain.AttendanceRecord)

@@ -72,18 +72,18 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 			status, arrival_time, excuse_reason, remarks, created_at, updated_at
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		ON CONFLICT (school_id, student_id, date, COALESCE(period_id, ''))
+		ON CONFLICT (school_id, student_id, date, UPPER(attendance_mode), COALESCE(period_id, ''))
 		DO UPDATE SET
+			attendance_mode = EXCLUDED.attendance_mode,
 			status = EXCLUDED.status,
 			arrival_time = EXCLUDED.arrival_time,
 			excuse_reason = EXCLUDED.excuse_reason,
 			remarks = EXCLUDED.remarks,
-			taken_by_teacher_id = EXCLUDED.taken_by_teacher_id,
-			subject_id = EXCLUDED.subject_id,
+			taken_by_teacher_id = COALESCE(EXCLUDED.taken_by_teacher_id, attendance_records.taken_by_teacher_id),
+			subject_id = COALESCE(EXCLUDED.subject_id, attendance_records.subject_id),
 			updated_at = NOW()
-		WHERE EXCLUDED.attendance_mode <> 'PERIOD'
+		WHERE UPPER(EXCLUDED.attendance_mode) <> 'PERIOD'
 		   OR EXCLUDED.taken_by_teacher_id IS NULL
-		   OR attendance_records.taken_by_teacher_id IS NULL
 		   OR attendance_records.taken_by_teacher_id = EXCLUDED.taken_by_teacher_id
 	`
 
@@ -174,7 +174,7 @@ func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context
 		  AND (ar.class_id = $2 OR $2 = '')
 		  AND (ar.section_id = $3 OR $3 = '')
 		  AND (TO_CHAR(ar.date, 'YYYY-MM-DD') = $4 OR $4 = '')
-		  AND (ar.period_id = $5 OR $5 = '' OR ($5 = 'DAILY' AND ar.period_id IS NULL))
+		  AND (ar.period_id = $5 OR $5 = '' OR ($5 = 'DAILY' AND UPPER(ar.attendance_mode) = 'DAILY'))
 		ORDER BY ar.student_id ASC, ar.created_at ASC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, date, periodID)
