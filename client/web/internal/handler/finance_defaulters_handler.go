@@ -94,8 +94,8 @@ func collectionsRows(entries []domain.DefaulterEntry) []admin.DefaulterRow {
 	return rows
 }
 
-// collectionsInvoicesHref links to the INC1-10 invoice list filtered to one student's
-// overdue invoices (UX B3).
+// collectionsInvoicesHref links to the invoice list filtered to one student's
+// overdue invoices.
 func collectionsInvoicesHref(studentID string) string {
 	q := url.Values{}
 	q.Set("student_id", studentID)

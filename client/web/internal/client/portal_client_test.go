@@ -598,7 +598,7 @@ func TestPortalClient_AllMethods(t *testing.T) {
 }
 
 // TestPortalClient_AllowListTypes_DR4 verifies that portal domain types only deserialize
-// allow-listed fields and ignore unknown sensitive fields (C-04, C-14, DR-4).
+// allow-listed fields and ignore unknown sensitive fields.
 func TestPortalClient_AllowListTypes_DR4(t *testing.T) {
 	t.Run("PortalStudent ignores excluded sensitive fields", func(t *testing.T) {
 		jsonPayload := `{
@@ -644,7 +644,7 @@ func TestPortalClient_AllowListTypes_DR4(t *testing.T) {
 		}
 		for _, name := range disallowedFields {
 			if _, exists := typ.FieldByName(name); exists {
-				t.Errorf("PortalStudent must NOT contain field %q (DR-4 violation)", name)
+				t.Errorf("PortalStudent must NOT contain field %q", name)
 			}
 		}
 	})
@@ -688,7 +688,7 @@ func TestPortalClient_AllowListTypes_DR4(t *testing.T) {
 		}
 		for _, name := range disallowedFields {
 			if _, exists := typ.FieldByName(name); exists {
-				t.Errorf("PortalInvoice must NOT contain field %q (DR-4 violation)", name)
+				t.Errorf("PortalInvoice must NOT contain field %q", name)
 			}
 		}
 	})

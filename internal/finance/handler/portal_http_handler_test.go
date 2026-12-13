@@ -21,7 +21,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 )
 
-// portalInvoiceKeySet is the exact C-14 allow-list (api-contract 2.7).
+// portalInvoiceKeySet is the exact portal invoice allow-list (api-contract 2.7).
 var portalInvoiceKeySet = []string{
 	"amount_due", "amount_paid", "discount_total", "due_date", "id", "issue_date",
 	"late_fine_total", "line_items", "period_label", "status", "sub_total", "total_amount",
@@ -183,7 +183,7 @@ func assertNoGuardianFields(t *testing.T, body []byte) {
 	}
 }
 
-// TestPortalInvoiceRoutes_ReturnAllowListDTO covers C-14 criteria 1 and 2: each of the four portal
+// TestPortalInvoiceRoutes_ReturnAllowListDTO covers the invoice allow-list: each of the four portal
 // invoice routes returns exactly the allow-listed keys and never the guardian contact fields, even
 // though the stored invoice carries them.
 func TestPortalInvoiceRoutes_ReturnAllowListDTO(t *testing.T) {
@@ -244,7 +244,7 @@ func TestPortalInvoiceRoutes_EmptyListIsArray(t *testing.T) {
 	}
 }
 
-// TestPortalInvoiceRoutes_OwnershipAndTenant covers criterion 4 (C-02) and A5: another child's
+// TestPortalInvoiceRoutes_OwnershipAndTenant covers criterion 4 and A5: another child's
 // invoice, an unlinked child and another school's invoice return 403/404 with no invoice data.
 func TestPortalInvoiceRoutes_OwnershipAndTenant(t *testing.T) {
 	repo := newMockFinanceRepository()

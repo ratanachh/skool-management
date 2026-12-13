@@ -63,7 +63,7 @@ var routeTable = []Route{
 	{"/attendance", ServiceAssessment},
 	{"/grades", ServiceAssessment},
 	// Staff exam and homework endpoints: assessment-service mounts them at /api/v1/exams and
-	// /api/v1/assignments (F-I2-1, INC2-02).
+	// /api/v1/assignments.
 	{"/exams", ServiceAssessment},
 	{"/assignments", ServiceAssessment},
 	// Communication: notification-service mounts these at /api/v1 and checks role, ownership and

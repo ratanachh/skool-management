@@ -22,7 +22,7 @@ const AccessLogMessage = "access"
 const accessLogAPIPrefix = "/api/v1"
 
 // accessLoggedSegments are the first path segments (under /api/v1) of the routes that serve
-// children's records (C-08): the parent and student portals, student records, invoices, payments
+// children's records: the parent and student portals, student records, invoices, payments
 // and every route forwarded to assessment-service.
 var accessLoggedSegments = map[string]struct{}{
 	"parent":       {},
@@ -40,7 +40,7 @@ var accessLoggedSegments = map[string]struct{}{
 	"report-cards": {},
 }
 
-// IsAccessLogged reports whether a request path is one whose every access is logged (C-08).
+// IsAccessLogged reports whether a request path is one whose every access is logged.
 // It matches whole segments, so "/api/v1/students" and "/api/v1/students/x" are covered but
 // "/api/v1/studentsx" or "/api/v1/tenants/me" are not.
 func IsAccessLogged(path string) bool {
@@ -56,7 +56,7 @@ func IsAccessLogged(path string) bool {
 // NewAccessLogMiddleware writes one line per request to a covered path (see IsAccessLogged), after
 // the response, with exactly: time, tenant_id, user_id, role, method, path, status and
 // request_id. It never logs a body, the query string, a header or anything about the person
-// (C-08, C-10). Identity is read after the rest of the chain has run, so the line carries what the
+// . Identity is read after the rest of the chain has run, so the line carries what the
 // auth middleware verified; an unauthenticated request logs empty tenant, user and role.
 //
 // A nil log writes through the shared pkg/logger logger.

@@ -19,7 +19,7 @@ import (
 // checks run before the token is claimed, so a form they refuse keeps its token. When the finance
 // service refuses the input, the token is released, because the modal stays open with the admin's
 // input and sends the same token again. A success leaves it spent, and the page reloads with a fresh
-// one (DR-6b).
+// one.
 const (
 	feesForm         = "fees"
 	feesFormResource = "admin"

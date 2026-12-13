@@ -498,7 +498,7 @@ func TestProxyFailsClosedWithoutSecret(t *testing.T) {
 // TestGateway_ExamAndAssignmentPrefixesReachAssessment runs requests on the /exams and
 // /assignments prefixes through the real gateway proxy routes, with every service on its own
 // backend, and checks that each one is forwarded to assessment-service with its path intact
-// (F-I2-1, INC2-02 AC5).
+// .
 func TestGateway_ExamAndAssignmentPrefixesReachAssessment(t *testing.T) {
 	var mu sync.Mutex
 	hits := map[string][]string{}
@@ -568,7 +568,7 @@ func TestGateway_ExamAndAssignmentPrefixesReachAssessment(t *testing.T) {
 // prefixes through the gateway chain in production order (access log, auth, proxy): without a
 // token they answer 401 and reach no service; with one they reach assessment only; a look-alike
 // segment ("/examsx", "/assignments-x") is not forwarded to assessment; and every covered request,
-// refused or forwarded, writes a C-08 access-log line with the caller's verified identity.
+// refused or forwarded, writes an access-log line with the caller's verified identity.
 func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 	var mu sync.Mutex
 	hits := map[string][]string{}
@@ -659,7 +659,7 @@ func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 		})
 	}
 
-	// Fiber's Use matches a raw prefix, so a look-alike segment is forwarded too (QA-51-02, low):
+	// Fiber's Use matches a raw prefix, so a look-alike segment is forwarded too:
 	// it must at least still need a token and go to assessment only, never to another service.
 	for _, p := range []string{"/api/v1/examsx", "/api/v1/assignments-x", "/api/v1/assignmentsfoo/1"} {
 		t.Run("look-alike "+p, func(t *testing.T) {
@@ -684,12 +684,12 @@ func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 // Fiber backend mounted like academic- and member-service (/api/v1/internal behind
 // RequireServiceToken). Case variants, look-alike prefixes, a double slash, and dot-segment or
 // percent-encoded traversals behind a routed prefix must never run an internal handler
-// (INC2-01 AC1, ADR-004 security case 15; cf. SEC-51-01, QA-51-02).
+// (ADR-004 security case 15).
 //
 // Note: the gateway forwards dot-segment paths raw (it routes on Fiber's raw path and proxies
 // c.OriginalURL()); the internal handlers stay unreachable because the downstream Fiber service
 // also routes on the raw path, and the internal router requires a service token the gateway never
-// forwards. See docs/security/review-50.md SEC-50-01.
+// forwards. See docs/security/review-50.md.
 func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 	var internalHits atomic.Int32
 	backend := fiber.New()
@@ -836,8 +836,8 @@ func rawRequest(t *testing.T, addr string, method string, path string, header st
 
 // ADR-004 security case 15: TestInternalTeacherScopeRoutesAreNotRouted: the teacher-scope internal routes
 // (academic's teacher grants, member's staff by user) are service-to-service only. The gateway has
-// no route for them, so a request from outside is 404 and never reaches a service (INC2-01 AC1,
-// ADR-004 security test 15). The 401 without a service token is tested in internal/assessment.
+// no route for them, so a request from outside is 404 and never reaches a service
+// (ADR-004 security test 15). The 401 without a service token is tested in internal/assessment.
 func TestInternalTeacherScopeRoutesAreNotRouted(t *testing.T) {
 	var hits atomic.Int32
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

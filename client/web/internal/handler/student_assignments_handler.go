@@ -27,7 +27,7 @@ const (
 	assignmentDateTimeLayout = "2006-01-02 15:04"
 )
 
-// StudentAssignments lists the signed-in student's homework with its submission status (INC1-23).
+// StudentAssignments lists the signed-in student's homework with its submission status.
 // @Summary      Student assignments
 // @Description  Lists the student's homework (title, subject, due date, status) from /student/homework; overdue items not yet submitted are marked. Read only.
 // @Tags         Student
@@ -57,7 +57,7 @@ func (h *PageHandler) StudentAssignments(c *fiber.Ctx) error {
 	return Render(c, student.Assignments(page, data))
 }
 
-// StudentAssignmentDetail shows one homework item and the student's own submission (INC1-23).
+// StudentAssignmentDetail shows one homework item and the student's own submission.
 // @Summary      Student assignment detail
 // @Description  Shows one homework item and the student's submission and marks from /student/homework/{assignmentId}/submission; a 404 submission shows "Not submitted yet". Shows the hand-in form until the work is graded.
 // @Tags         Student
@@ -252,7 +252,7 @@ func buildSubmissionView(sub *domain.PortalSubmission) *student.SubmissionView {
 		view.LinkText = domain.SubmissionLinkLabel(sub.SubmissionFileURL)
 	}
 	// A mark and feedback belong to the graded work only. A row that is not GRADED may still carry
-	// an older grade (FU-W7-1), so it is never shown next to work the teacher has not graded.
+	// an older grade, so it is never shown next to work the teacher has not graded.
 	if sub.Status != submissionStatusGraded {
 		return view
 	}

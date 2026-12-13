@@ -7,8 +7,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// TuitionInvoiceRow is one invoice in the parent tuition list. It carries only C-14 fields;
-// dates are pre-formatted by the handler and amounts go through ui.Money (W7, W9).
+// TuitionInvoiceRow is one invoice in the parent tuition list. It carries only the allow-listed money fields;
+// dates are pre-formatted by the handler and amounts go through ui.Money.
 type TuitionInvoiceRow struct {
 	ID            string
 	Number        string

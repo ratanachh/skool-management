@@ -109,7 +109,7 @@ func (s *TeacherScopeService) AuthorizeTeacherRecord(ctx context.Context, school
 }
 
 // MyScope expands the caller's grants into one entry per (class, section) with display names, for
-// the teacher pickers (api-contract I2-C2). A whole-class grant is listed once per section of its
+// the teacher pickers (api contract, teacher scope). A whole-class grant is listed once per section of its
 // class. Sorted by class name, section name, then subject name.
 func (s *TeacherScopeService) MyScope(ctx context.Context, schoolID string, userID string) (*domain.TeacherScopeView, error) {
 	scope, err := s.ResolveTeacherScope(ctx, schoolID, userID)

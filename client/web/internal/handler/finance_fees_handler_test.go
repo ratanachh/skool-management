@@ -253,7 +253,7 @@ func requestWithRole(t *testing.T, app *fiber.App, role string, method string, p
 }
 
 // -------------------------------------------------------------
-// Tests for INC1-09
+// Tests for the fee structure and discount pages
 // -------------------------------------------------------------
 
 func TestFinanceFeesHandler_View(t *testing.T) {
@@ -329,7 +329,7 @@ func TestFinanceFeesHandler_View(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("got status %d, want 200", resp.StatusCode)
 		}
-		// Must not contain raw Go error text (W5)
+		// Must not contain raw Go error text
 		if strings.Contains(body, "sql: connection failed") {
 			t.Errorf("Go error leaked into response body: %s", body)
 		}

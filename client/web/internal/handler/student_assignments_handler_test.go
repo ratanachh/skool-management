@@ -118,7 +118,7 @@ func studentAssignmentsSeed(g *studentAssignmentsGateway) {
 	}
 }
 
-// Figures from the old mock assignments page (W7).
+// Figures from the old mock assignments page.
 var studentAssignmentsMockFigures = []string{"3 Tasks", "24 Tasks", "95.2%", "Due this week", "Submitted on time", "Top percentile", "Average Score"}
 
 var studentAssignmentsSubmitControls = []string{`type="file"`, "<textarea", `action="/student/assignments`, `hx-post="/student/assignments`}
@@ -289,7 +289,7 @@ func TestStudentAssignmentDetail_SubmittedNotGraded(t *testing.T) {
 	assertNotContains(t, body, "Not submitted yet", "Teacher feedback")
 }
 
-// FU-W7-1: a row that is not GRADED may still carry an older grade from the backend. The page
+// A row that is not GRADED may still carry an older grade from the backend. The page
 // must show neither that mark nor that feedback next to work the teacher has not graded.
 func TestStudentAssignmentDetail_StaleMarksHiddenUnlessGraded(t *testing.T) {
 	tests := []struct {
@@ -563,7 +563,7 @@ func TestStudentAssignments_SubjectNamesShownWithFallback(t *testing.T) {
 	}
 }
 
-// TestStudentAssignmentDetail_StaleGradeHiddenForAnyNonGradedStatus (QA-46 criterion 6): the mark
+// TestStudentAssignmentDetail_StaleGradeHiddenForAnyNonGradedStatus: the mark
 // and feedback appear only for exactly GRADED, whatever other status or locale the row comes with.
 func TestStudentAssignmentDetail_StaleGradeHiddenForAnyNonGradedStatus(t *testing.T) {
 	tests := []struct {

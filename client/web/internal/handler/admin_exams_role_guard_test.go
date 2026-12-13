@@ -9,7 +9,7 @@ import (
 
 // TestExamWritesAreNotFoundForEveryNonAdminRole checks every exam setup write of the web client, not
 // only the schedule form: a teacher, parent or student posting to any of them gets the not-found page
-// and the exam API sees no call at all (ui-spec S-AD-EXAMS, CTO F-5).
+// and the exam API sees no call at all (ui-spec S-AD-EXAMS).
 func TestExamWritesAreNotFoundForEveryNonAdminRole(t *testing.T) {
 	writes := []struct {
 		path string

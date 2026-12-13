@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// PayrollRunDetailData is the view model for the admin payroll run detail page (INC1-15).
+// PayrollRunDetailData is the view model for the admin payroll run detail page.
 type PayrollRunDetailData struct {
 	Run                      *domain.PayrollRun
 	Period                   string
@@ -106,7 +106,7 @@ func disbursementBankText(lang string, entry domain.DisbursementEntry) string {
 	return strings.Join(parts, " · ")
 }
 
-// PayrollRunDetail renders the full payroll run detail page (INC1-15).
+// PayrollRunDetail renders the full payroll run detail page.
 templ PayrollRunDetail(page layouts.AdminContext, data PayrollRunDetailData) {
 	{{ title := i18n.T(page.Lang, "payroll.runDetail.title") }}
 	if data.Period != "" {

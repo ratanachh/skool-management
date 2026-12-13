@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Usage note (DR-6b):
+// Usage note:
 // After a backend error, or a validation error, the user must be able to retry. Only a 2xx consumes
 // the user's intent for good. A handler either re-renders the form with a fresh token, or, when the
 // form stays open and keeps the token it was rendered with, claims the token with Claim and calls

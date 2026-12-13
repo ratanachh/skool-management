@@ -53,7 +53,7 @@ func tenantCall(t *testing.T, app *fiber.App, method, path, role, tenantID, body
 	}
 	if role != "" {
 		req.Header.Set("X-Test-Role", role)
-		req.Header.Set("X-Test-User", "usr-sec30-"+strings.ToLower(role))
+		req.Header.Set("X-Test-User", "usr-isolation-"+strings.ToLower(role))
 	}
 	if tenantID != "" {
 		req.Header.Set("X-Test-Tenant", tenantID)
@@ -67,7 +67,7 @@ func tenantCall(t *testing.T, app *fiber.App, method, path, role, tenantID, body
 	return resp.StatusCode, raw
 }
 
-// TestTenantSecurity_TenantIsolation_WithTestcontainers verifies C-01 tenant isolation on R4
+// TestTenantSecurity_TenantIsolation_WithTestcontainers verifies tenant isolation on R4
 // (/tenants/me/currency) and R6 (/tenants/:id/onboarding) plus /tenants/me and /tenants/:id
 // against real PostgreSQL with migrations applied.
 func TestTenantSecurity_TenantIsolation_WithTestcontainers(t *testing.T) {
@@ -83,13 +83,13 @@ func TestTenantSecurity_TenantIsolation_WithTestcontainers(t *testing.T) {
 	app := newTenantSecurityApp(svc)
 
 	schoolA, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{
-		SchoolName: "Alpha Academy", Subdomain: "alpha-sec30", AdminEmail: "admin@alpha.edu",
+		SchoolName: "Alpha Academy", Subdomain: "alpha-isolation", AdminEmail: "admin@alpha.edu",
 	})
 	if err != nil {
 		t.Fatalf("RegisterTenant(A): %v", err)
 	}
 	schoolB, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{
-		SchoolName: "Beta Academy", Subdomain: "beta-sec30", AdminEmail: "admin@beta.edu",
+		SchoolName: "Beta Academy", Subdomain: "beta-isolation", AdminEmail: "admin@beta.edu",
 	})
 	if err != nil {
 		t.Fatalf("RegisterTenant(B): %v", err)
@@ -135,7 +135,7 @@ func TestTenantSecurity_TenantIsolation_WithTestcontainers(t *testing.T) {
 		if st != http.StatusNotFound {
 			t.Fatalf("cross-tenant onboarding status = %d, want 404 (body=%s)", st, raw)
 		}
-		if strings.Contains(string(raw), "alpha-sec30") || strings.Contains(string(raw), "Alpha Academy") {
+		if strings.Contains(string(raw), "alpha-isolation") || strings.Contains(string(raw), "Alpha Academy") {
 			t.Errorf("cross-tenant 404 leaked school A data: %s", raw)
 		}
 		afterA, err := repo.FindByID(ctx, schoolA.ID)
@@ -153,7 +153,7 @@ func TestTenantSecurity_TenantIsolation_WithTestcontainers(t *testing.T) {
 		if st != http.StatusNotFound {
 			t.Fatalf("status = %d, want 404 (body=%s)", st, raw)
 		}
-		if strings.Contains(string(raw), "Alpha Academy") || strings.Contains(string(raw), "alpha-sec30") {
+		if strings.Contains(string(raw), "Alpha Academy") || strings.Contains(string(raw), "alpha-isolation") {
 			t.Errorf("cross-tenant read leaked school A data: %s", raw)
 		}
 	})

@@ -105,7 +105,7 @@ func (g *studentHomeGateway) authFor(path string) string {
 	return g.authHeader[path]
 }
 
-// Every figure and name the old mock student pages showed (W7).
+// Every figure and name the old mock student pages showed.
 var studentHomeMockFigures = []string{
 	"3.92", "Top 5% of Cohort", "6 Active", "18 Total Credits", "3 Tasks", "Physics &amp; History", "99.1%",
 	"1 excused absence", "Advanced Physics 101", "PHY-301", "Sarah Jenkins", "Room 402", "96.5% (A)", "4 Credits",
@@ -336,7 +336,7 @@ func TestStudentHomeDashboard_SubjectNamesShownWithFallback(t *testing.T) {
 
 // TestStudentHomeDashboard_RoleBehavior verifies that GET / renders the real
 // student dashboard for STUDENT, while other roles' GET / routing is completely unchanged
-// and never invokes student portal endpoints (INC1-22, T-22 scope check).
+// and never invokes student portal endpoints.
 func TestStudentHomeDashboard_RoleBehavior(t *testing.T) {
 	gw := newStudentHomeGateway()
 	app := parentApp(t, gw)
@@ -416,7 +416,7 @@ func TestStudentHomeDashboard_RoleBehavior(t *testing.T) {
 }
 
 // TestStudentHomeDashboard_TokenForwarding verifies that the student's bearer token from cookies
-// is strictly forwarded to all upstream portal endpoints for multi-tenancy and role isolation (INC1-22).
+// is strictly forwarded to all upstream portal endpoints for multi-tenancy and role isolation.
 func TestStudentHomeDashboard_TokenForwarding(t *testing.T) {
 	var mu sync.Mutex
 	authHeaders := make(map[string]string)
@@ -499,7 +499,7 @@ func TestStudentHomeDashboard_TokenForwarding(t *testing.T) {
 }
 
 // TestStudentHomeDashboard_HeaderClassSectionVariations tests the rendering of class and section
-// in the header when only one or neither is present (W7).
+// in the header when only one or neither is present.
 func TestStudentHomeDashboard_HeaderClassSectionVariations(t *testing.T) {
 	cases := []struct {
 		name        string
@@ -560,7 +560,7 @@ func TestStudentHomeDashboard_HeaderClassSectionVariations(t *testing.T) {
 }
 
 // TestStudentHomeDashboard_HomeworkFilteringAndDueSorting tests that due soon items are correctly
-// filtered (past window, submitted, missing assignment) and sorted (overdue first, then soonest) (INC1-22).
+// filtered (past window, submitted, missing assignment) and sorted (overdue first, then soonest).
 func TestStudentHomeDashboard_HomeworkFilteringAndDueSorting(t *testing.T) {
 	now := time.Now()
 	gw := newStudentHomeGateway()

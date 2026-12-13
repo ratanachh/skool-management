@@ -21,7 +21,7 @@ import (
 const parentAttendancePath = "/parent/attendance"
 
 // ParentAttendance renders one linked child's attendance: a child selector, present/absent/late
-// counts and the day-by-day records from the portal endpoint (INC1-19).
+// counts and the day-by-day records from the portal endpoint.
 // @Summary Parent attendance
 // @Description Renders the selected child's real attendance counts and records; a child that is not the parent's own gets the not-found page
 // @Tags parent
@@ -55,7 +55,7 @@ func (h *PageHandler) ParentAttendance(c *fiber.Ctx) error {
 
 	child, ok := findAttendanceChild(children, selected)
 	if !ok {
-		// Only the parent's own children are ever requested (C-04).
+		// Only the parent's own children are ever requested.
 		return renderAttendanceNotFound(c, lang, schoolName)
 	}
 	props.Children = attendanceChildren(children, child.ID)

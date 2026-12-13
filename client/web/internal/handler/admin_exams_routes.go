@@ -2,8 +2,8 @@ package handler
 
 import "github.com/gofiber/fiber/v2"
 
-// setupAdminExamsRoutes registers the exam setup pages (INC2-07) on the school admin group, whose
-// role guard answers every other role with the not-found page (AC6).
+// setupAdminExamsRoutes registers the exam setup pages on the school admin group, whose
+// role guard answers every other role with the not-found page.
 func (h *PageHandler) setupAdminExamsRoutes(router fiber.Router) {
 	router.Get("/exams", h.AdminExams)
 	router.Post("/exams", h.AdminCreateExam)

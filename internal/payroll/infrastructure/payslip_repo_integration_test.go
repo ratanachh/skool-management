@@ -20,7 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns (INC1-06) seeds one run per status, each
+// TestPayrollIntegration_StaffPayslipsOnlyFromFinalRuns seeds one run per status, each
 // with a payslip for two staff members, and runs the filtered self-service query against real
 // PostgreSQL. Each payslip's own status is deliberately set to APPROVED so the test proves the
 // run's status, not the mirrored payslip status, decides visibility.

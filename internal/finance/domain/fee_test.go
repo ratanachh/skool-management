@@ -202,7 +202,7 @@ func TestStudentDiscount_Validate(t *testing.T) {
 	}
 }
 
-// FU-W4-8 / SEC-INC1-10-01: a class-specific fee structure only bills its own class.
+// A class-specific fee structure only bills its own class.
 
 func TestFeeStructure_AppliesToClass(t *testing.T) {
 	tests := []struct {

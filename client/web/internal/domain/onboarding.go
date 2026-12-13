@@ -33,7 +33,7 @@ type CompleteOnboardingStepRequest struct {
 	Step int `json:"step"`
 }
 
-// WizardSessionUser holds an admin user provisioned in the current wizard session (UX B1).
+// WizardSessionUser holds an admin user provisioned in the current wizard session.
 type WizardSessionUser struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`

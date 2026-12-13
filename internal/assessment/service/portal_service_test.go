@@ -758,7 +758,7 @@ func requireSubjectName[T any](t *testing.T, label string, items []T, idAndName 
 	t.Fatalf("%s: %s item missing", label, subjectID)
 }
 
-// TestPortalService_SubjectNames_NoCacheOnRepeatedCalls checks C-03: homework, exam results and report
+// TestPortalService_SubjectNames_NoCacheOnRepeatedCalls checks that subject names are not cached: homework, exam results and report
 // cards never cache subject names across requests.
 func TestPortalService_SubjectNames_NoCacheOnRepeatedCalls(t *testing.T) {
 	t.Parallel()
@@ -990,7 +990,7 @@ func storedPrior(t *testing.T, repo *mockAssessmentRepository) *domain.Assignmen
 	return sub
 }
 
-// FU-W7-1: a GRADED submission cannot be resubmitted. Anything earlier can.
+// A GRADED submission cannot be resubmitted. Anything earlier can.
 func TestPortalService_SubmitStudentHomework_GradedGuard(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

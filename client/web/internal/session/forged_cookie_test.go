@@ -27,7 +27,7 @@ func tamperedJWT(claims map[string]any) string {
 	return hdr + "." + pay + "." + sig
 }
 
-// TestForgedCookie_SessionBehavior verifies C-11 / TD-04 session invariants:
+// TestForgedCookie_SessionBehavior verifies the session invariants:
 //  1. Forged/unsigned JWT cookies can be decoded by session.FromContext (display/layout only),
 //     never trusting plaintext legacy cookies (user_role, tenant_subdomain).
 //  2. Forged tokens retain their raw token string so downstream gateway calls reject them (401).

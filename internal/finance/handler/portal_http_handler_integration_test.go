@@ -119,17 +119,17 @@ func financeCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, r
 	return resp.StatusCode, raw
 }
 
-// TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers verifies C-01 (tenant isolation),
-// C-02 (cross-family matrix across student & parent invoice routes), and C-14 (portal invoice
-// allow-list strips guardian_name/phone/email from real PostgreSQL rows).
+// TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers verifies tenant isolation,
+// the cross-family matrix across student & parent invoice routes, and that the portal invoice
+// allow-list strips guardian_name/phone/email from real PostgreSQL rows.
 func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, financeMigrations.MigrationFiles)
 	defer cleanup()
 
 	ctx := context.Background()
 	const (
-		schoolA = "school-a-sec30"
-		schoolB = "school-b-sec30"
+		schoolA = "school-a-isolation"
+		schoolB = "school-b-isolation"
 		stdA1   = "std-a1"
 		stdA2   = "std-a2"
 		stdB1   = "std-b1"
@@ -230,7 +230,7 @@ func TestFinanceSecurity_PortalIsolationAndInvoiceAllowList_WithTestcontainers(t
 			{"d/parent-detail", "/api/v1/parent/children/" + stdA1 + "/invoices/" + invA1.ID, schoolA, "usr-orphan", "PARENT"},
 			{"d/student-list", "/api/v1/student/invoices", schoolA, "usr-orphan", "STUDENT"},
 			{"d/student-detail", "/api/v1/student/invoices/" + invA1.ID, schoolA, "usr-orphan", "STUDENT"},
-			// FU-13 SUPER_ADMIN row
+			// SUPER_ADMIN row
 			{"superadmin-without-record/parent-list", "/api/v1/parent/children/" + stdA1 + "/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
 			{"superadmin-without-record/student-list", "/api/v1/student/invoices", schoolA, "usr-sa", "SUPER_ADMIN"},
 		}

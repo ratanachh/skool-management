@@ -16,7 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
-// rawPortalError is a backend error string that must never reach the HTML (W5).
+// rawPortalError is a backend error string that must never reach the HTML.
 const rawPortalError = "pq: connection refused on member-db 10.0.0.7:5432"
 
 // fakeParentGateway serves the portal endpoints used by the parent dashboard and children pages.
@@ -141,7 +141,7 @@ func assertNotContains(t *testing.T, body string, unwanted ...string) {
 	}
 }
 
-// Every figure the old mock pages showed (W7).
+// Every figure the old mock pages showed.
 var parentMockFigures = []string{"$3,850.00", "Alex Morgan", "Sarah Jenkins", "3.92", "99.1%", "STU-2026-0891", "INV-9021", "Midterm Exam Schedule", "Greenwood High • Grade 11", "1 Student"}
 
 func TestParentDashboard_DataReturned(t *testing.T) {
@@ -300,7 +300,7 @@ func TestParentPages_ForbiddenForOtherRoles(t *testing.T) {
 }
 
 // TestParentDashboard_RoleBehavior verifies that GET / renders the real parent overview for PARENT,
-// while keeping behavior for teacher and student untouched and without invoking parent endpoints (INC1-18).
+// while keeping behavior for teacher and student untouched and without invoking parent endpoints.
 func TestParentDashboard_RoleBehavior(t *testing.T) {
 	gw := newFakeParentGateway()
 	app := parentApp(t, gw)
@@ -347,7 +347,7 @@ func TestParentDashboard_RoleBehavior(t *testing.T) {
 }
 
 // TestParentDashboard_TokenForwarding verifies that the parent's bearer token from cookies
-// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping (INC1-18).
+// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping.
 func TestParentDashboard_TokenForwarding(t *testing.T) {
 	var mu sync.Mutex
 	authHeaders := make(map[string]string)
@@ -432,7 +432,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 }
 
 // TestParentDashboard_CancelledInvoiceVariations tests that any whitespace or case variation
-// of CANCELLED is excluded from outstanding fee balances (INC1-18).
+// of CANCELLED is excluded from outstanding fee balances.
 func TestParentDashboard_CancelledInvoiceVariations(t *testing.T) {
 	gw := newFakeParentGateway()
 	gw.children = []domain.PortalStudent{

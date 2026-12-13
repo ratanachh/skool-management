@@ -1,6 +1,6 @@
 package domain
 
-// Exam setup types for the school admin exam pages (INC2-07). They mirror the assessment-service
+// Exam setup types for the school admin exam pages. They mirror the assessment-service
 // JSON of GET/POST /api/v1/exams, /exams/:id/schedules and /exams/grading-scales.
 
 // Exam statuses the assessment service reports.
@@ -32,7 +32,7 @@ type Exam struct {
 func (e Exam) IsPublished() bool { return e.Status == ExamStatusPublished }
 
 // SaveExamRequest is the body of POST /exams and PUT /exams/:id. It has no status field: the
-// status is never changed through setup (INC2-07 AC4).
+// status is never changed through setup.
 type SaveExamRequest struct {
 	AcademicYearID string `json:"academic_year_id,omitempty"`
 	TermID         string `json:"term_id,omitempty"`
@@ -44,7 +44,7 @@ type SaveExamRequest struct {
 }
 
 // ExamSchedule is one (class, subject) paper of an exam. It is always the whole class: exam
-// schedules have no section (F-I2-2).
+// schedules have no section.
 type ExamSchedule struct {
 	ID          string  `json:"id"`
 	ExamID      string  `json:"exam_id"`

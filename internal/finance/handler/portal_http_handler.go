@@ -58,7 +58,7 @@ func accessErrorStatus(err error) int {
 
 // ListMyInvoices godoc
 // @Summary      List my invoices
-// @Description  Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (C-14: money fields only)
+// @Description  Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (money fields only)
 // @Tags         student-portal
 // @Produce      json
 // @Param        status query string false "Filter by status"
@@ -86,7 +86,7 @@ func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 
 // GetMyInvoice godoc
 // @Summary      Get one of my invoices
-// @Description  Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (C-14: money fields only)
+// @Description  Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (money fields only)
 // @Tags         student-portal
 // @Produce      json
 // @Param        invoiceId path string true "Invoice ID"
@@ -115,7 +115,7 @@ func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 
 // ListChildInvoices godoc
 // @Summary      List a child's invoices
-// @Description  Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (C-14: money fields only)
+// @Description  Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (money fields only)
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
@@ -144,7 +144,7 @@ func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 
 // GetChildInvoice godoc
 // @Summary      Get a linked child's invoice
-// @Description  Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (C-14: money fields only)
+// @Description  Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (money fields only)
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"

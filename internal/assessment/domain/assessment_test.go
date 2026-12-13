@@ -10,15 +10,15 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 )
 
-// INC2-02 unit tests: GRADED-only marks (FU-W7-8), the grade precondition expected_submitted_at
-// (I2-C11 change 4) and the staff resubmission read-back (FU-W7-4 part 1).
+// Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
+// and the staff resubmission read-back.
 
 const unitSchool = "tenant-submission-unit"
 
 var gradeOnlyKeys = []string{"marks_obtained", "feedback", "graded_at", "graded_by"}
 
 // gradedLeftovers builds a submission that still carries marks, feedback and a grade date, as a
-// row could before FU-W7-1, in the given status.
+// row could before the graded-submission guard, in the given status.
 func gradedLeftovers(status domain.SubmissionStatus) *domain.AssignmentSubmission {
 	marks := 17.0
 	gradedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
@@ -227,7 +227,7 @@ func TestNewPortalHomeworkItem_AllowListedKeys(t *testing.T) {
 	}
 }
 
-// QA-INC1-30-01 and FU-W4-18: the Student Portal submission routes.
+// The Student Portal submission routes.
 
 func TestAssignment_IsVisibleToStudent(t *testing.T) {
 	t.Parallel()

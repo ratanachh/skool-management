@@ -1258,7 +1258,7 @@ func TestRunDetail_TokenBindingAndHTMXPartials(t *testing.T) {
 			override string
 		}{
 			{"run detail without selected payslip", "/admin/payroll/runs/run-draft", false, ""},
-			{"htmx GET on run detail without payslip (FU-W4-9)", "/admin/payroll/runs/run-draft", true, ""},
+			{"htmx GET on run detail without payslip", "/admin/payroll/runs/run-draft", true, ""},
 			{"non-draft run with payslip open", "/admin/payroll/runs/run-approved?payslip=ps-approved", false, ""},
 			{"foreign payslip via query param", "/admin/payroll/runs/run-draft?payslip=ps-approved", false, ""},
 			{"currency error with payslip query", "/admin/payroll/runs/run-draft?payslip=ps-1", false, "GET /api/v1/tenants/me/currency"},

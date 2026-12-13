@@ -22,7 +22,7 @@ import (
 const progressDateLayout = "2006-01-02"
 
 // ParentProgress renders a linked child's homework and published exams; with ?exam= it also
-// shows that exam's results and report card (INC1-20, S-PA-PROGRESS).
+// shows that exam's results and report card (ui-spec S-PA-PROGRESS).
 // @Summary Parent academic progress
 // @Description Renders a child's homework, published exams and, for a chosen exam, its results and report card
 // @Tags parent
@@ -209,7 +209,7 @@ func progressSelectedExamPanel(childID string, examID string, exams []parent.Exa
 }
 
 // progressHomeworkRows maps portal homework to display rows. An assignment past its due date with no
-// submission is marked overdue (flows.md INC1-20 step 2).
+// submission is marked overdue (flows.md, parent progress step 2).
 func progressHomeworkRows(items []domain.PortalHomeworkItem, now time.Time) []parent.HomeworkRow {
 	rows := make([]parent.HomeworkRow, 0, len(items))
 	for _, item := range items {

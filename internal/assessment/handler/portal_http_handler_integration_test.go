@@ -23,17 +23,17 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestAssessmentSecurity_PortalIsolation_WithTestcontainers verifies C-01 (tenant isolation),
-// C-02 (cross-family matrix across all portal assessment routes), C-03 (unlink revocation),
-// and C-05 (unpublished exams and other-class exams hidden / 404).
+// TestAssessmentSecurity_PortalIsolation_WithTestcontainers verifies tenant isolation,
+// cross-family matrix across all portal assessment routes, unlink revocation,
+// and unpublished exams and other-class exams hidden / 404.
 func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
 	defer cleanup()
 
 	ctx := context.Background()
 	const (
-		schoolA = "school-a-sec30"
-		schoolB = "school-b-sec30"
+		schoolA = "school-a-isolation"
+		schoolB = "school-b-isolation"
 		class10 = "cls-10"
 		class11 = "cls-11"
 		secA    = "sec-10a"
@@ -195,7 +195,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 			{name: "d/student-exams", method: http.MethodGet, path: "/api/v1/student/exams", tenantID: schoolA, userID: "usr-orphan", role: "STUDENT"},
 			{name: "d/student-results", method: http.MethodGet, path: "/api/v1/student/exams/ex-a-pub-c10/results", tenantID: schoolA, userID: "usr-orphan", role: "STUDENT"},
 			{name: "d/student-report-card", method: http.MethodGet, path: "/api/v1/student/report-cards/ex-a-pub-c10", tenantID: schoolA, userID: "usr-orphan", role: "STUDENT"},
-			// FU-13: SUPER_ADMIN with no student/guardian record cannot read child data
+			// SUPER_ADMIN with no student/guardian record cannot read child data
 			{name: "superadmin-without-record/parent-exams", method: http.MethodGet, path: "/api/v1/parent/children/" + stdA1 + "/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
 			{name: "superadmin-without-record/student-exams", method: http.MethodGet, path: "/api/v1/student/exams", tenantID: schoolA, userID: "usr-sa", role: "SUPER_ADMIN"},
 		}
@@ -269,7 +269,7 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 }
 
 // TestPortalSubmission_Integration drives the Student Portal submission routes against
-// PostgreSQL with migrations applied (QA-INC1-30-01, FU-W4-18): only a PUBLISHED assignment of the
+// PostgreSQL with migrations applied: only a PUBLISHED assignment of the
 // student's own class and section accepts a submission, and every rejection writes no row.
 func TestPortalSubmission_Integration(t *testing.T) {
 	if testing.Short() {
@@ -560,7 +560,7 @@ func TestPortalSubmission_MergedSubjectNamesAndScoping(t *testing.T) {
 	}
 }
 
-// TestSubmission_GradedGuard_Integration proves FU-W7-1 against PostgreSQL with migrations
+// TestSubmission_GradedGuard_Integration proves the graded-submission guard against PostgreSQL with migrations
 // applied: once a submission is GRADED, a resubmission through the Student Portal or the staff
 // submit-on-behalf route answers 409 and leaves the row (content, status and grade) and the
 // outbox untouched. An ungraded submission is still replaced in place.
@@ -733,7 +733,7 @@ func TestSubmission_GradedGuard_Integration(t *testing.T) {
 	}
 
 	// The staff path on an ungraded row: the write goes through (the read-back after a resubmission
-	// is FU-W7-4 (1), out of scope here), so only the stored row is asserted.
+	// is tested elsewhere), so only the stored row is asserted.
 	t.Run("staff resubmits ungraded", func(t *testing.T) {
 		if got := submitStaff(t, "u-staff", "second answer"); got == http.StatusConflict {
 			t.Fatalf("ungraded staff resubmission answered 409")

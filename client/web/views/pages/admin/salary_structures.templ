@@ -315,7 +315,7 @@ templ deleteSalaryModal(lang string, formToken string) {
 	</div>
 }
 
-// SalaryFormError renders an error alert inside modal with a fresh form token out-of-band swap (DR-6b).
+// SalaryFormError renders an error alert inside modal with a fresh form token out-of-band swap.
 templ SalaryFormError(message string, freshToken string) {
 	<div role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">
 		{ message }

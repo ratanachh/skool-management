@@ -16,7 +16,7 @@ type PortalInvoiceLine struct {
 }
 
 // PortalInvoice is the allow-listed view of an Invoice served to the Student and Parent portals
-// (C-14). It carries money details only: no guardian contact fields, school or student IDs,
+// . It carries money details only: no guardian contact fields, school or student IDs,
 // cancellation notes or audit timestamps. Add a field here only after the compliance review
 // allows it; never embed Invoice.
 type PortalInvoice struct {

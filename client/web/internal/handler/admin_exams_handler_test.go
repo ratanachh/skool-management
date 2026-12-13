@@ -15,7 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-// Exam setup page tests (INC2-07).
+// Exam setup page tests.
 
 // fakeExamGateway serves the gateway endpoints the exam setup pages call.
 type fakeExamGateway struct {
@@ -273,7 +273,7 @@ func TestExamListShowsExamsWithNamesCountsAndStatus(t *testing.T) {
 	if got := gateway.count("GET /api/v1/exams/ex-mid/schedules"); got != 1 {
 		t.Errorf("schedule count calls for ex-mid = %d, want 1", got)
 	}
-	// The modal has no status field (AC4) and offers the formal type labels.
+	// The modal has no status field and offers the formal type labels.
 	assertNotContains(t, body, `name="status"`, "Publish</button>")
 	assertContains(t, body, `value="MID_TERM"`, `value="UNIT_TEST"`, "Unit test")
 	// The current year is preselected.

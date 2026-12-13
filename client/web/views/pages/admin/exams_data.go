@@ -11,7 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 )
 
-// Exam setup page data (INC2-07, ui-spec S-AD-EXAMS).
+// Exam setup page data (ui-spec S-AD-EXAMS).
 
 // ExamYearOption is an academic year with its terms, for the year and term selects.
 type ExamYearOption struct {
@@ -27,7 +27,7 @@ type ExamTermOption struct {
 	Name string
 }
 
-// ExamFormValues are the fields of the new and edit exam forms. There is no status field (AC4).
+// ExamFormValues are the fields of the new and edit exam forms. There is no status field.
 type ExamFormValues struct {
 	Name      string
 	Type      string
@@ -60,7 +60,7 @@ type ExamsListData struct {
 // Filtered reports whether the list is narrowed by a filter, which changes its empty message.
 func (d ExamsListData) Filtered() bool { return d.FilterYear != "" || d.FilterTerm != "" }
 
-// ExamScheduleForm keeps the add-subject form's values across a failed add (flows INC2-07 B).
+// ExamScheduleForm keeps the add-subject form's values across a failed add.
 type ExamScheduleForm struct {
 	ClassID   string
 	SubjectID string
@@ -99,7 +99,7 @@ type ExamDetailData struct {
 	Toast string
 }
 
-// ReadOnly reports whether setup is closed: a published exam can't change (flows INC2-07 D).
+// ReadOnly reports whether setup is closed: a published exam can't change.
 func (d ExamDetailData) ReadOnly() bool { return d.Exam.IsPublished() }
 
 // CanEdit reports whether the exam's details can be edited: SCHEDULED only (ui-spec S-AD-EXAMS).
@@ -107,7 +107,7 @@ func (d ExamDetailData) CanEdit() bool {
 	return d.Exam.Status == domain.ExamStatusScheduled && d.EditToken != ""
 }
 
-// examTypeKeys maps the backend exam types to the shared formal labels of BUG INC1-24-1.
+// examTypeKeys maps the backend exam types to the shared formal Khmer and English labels.
 var examTypeKeys = map[string]string{
 	"MID_TERM":  "exam.type.midterm",
 	"FINAL":     "exam.type.final",

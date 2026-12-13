@@ -3,7 +3,7 @@ package domain
 import "time"
 
 // PortalStudent is the allow-listed student profile returned by the parent and student portal
-// routes (C-04, DR-4, api-contract 2.6). Sensitive fields (KYC documents, medical notes,
+// routes (api-contract 2.6). Sensitive fields (KYC documents, medical notes,
 // address, guardian contacts, user ID, timestamps) are strictly excluded.
 type PortalStudent struct {
 	ID              string `json:"id"`
@@ -41,8 +41,8 @@ type PortalInvoiceLine struct {
 }
 
 // PortalInvoice is the allow-listed view of an invoice served to student and parent portals
-// (C-14, DR-4, api-contract 2.7). It carries monetary and period fields only: no guardian
-// contacts, school IDs, internal notes or payment histories (DR-5).
+// (api-contract 2.7). It carries monetary and period fields only: no guardian
+// contacts, school IDs, internal notes or payment histories.
 type PortalInvoice struct {
 	ID            string              `json:"id"`
 	PeriodLabel   string              `json:"period_label"`
@@ -58,7 +58,7 @@ type PortalInvoice struct {
 	Status        string              `json:"status"`
 }
 
-// PortalExam is the allow-listed view of a published exam (api-contract 2.2, DR-4).
+// PortalExam is the allow-listed view of a published exam (api-contract 2.2).
 // school_id, grading_scale_id, and timestamps are omitted.
 type PortalExam struct {
 	ID             string `json:"id"`

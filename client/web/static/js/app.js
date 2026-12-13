@@ -142,7 +142,7 @@ function confirmMFAChange(event, form) {
 }
 
 // ==========================================================================
-// Exam setup (INC2-07): modals and the year -> term filter of the exam forms. Registered as an
+// Exam setup: modals and the year -> term filter of the exam forms. Registered as an
 // Alpine component so the templ markup stays CSP-safe (ui-spec I2-1.6).
 // ==========================================================================
 function syncTermSelect(yearSelect) {

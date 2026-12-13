@@ -2,7 +2,7 @@ package navigation
 
 import "github.com/ratanachh/skool-management/client/web/internal/i18n"
 
-// getTeacherPayslipsNav returns navigation items for teacher payslips (INC1-16).
+// getTeacherPayslipsNav returns navigation items for teacher payslips.
 func getTeacherPayslipsNav(activeID string, lang string) []NavItem {
 	return []NavItem{
 		{

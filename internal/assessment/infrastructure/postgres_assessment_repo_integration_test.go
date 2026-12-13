@@ -23,7 +23,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// INC2-02 integration tests against real PostgreSQL with the assessment migrations applied.
+// Integration tests against real PostgreSQL with the assessment migrations applied.
 
 const (
 	submissionSchoolA = "tenant-submission-a"
@@ -112,7 +112,7 @@ func (e *submissionEnv) call(t *testing.T, school string, method string, path st
 	return resp.StatusCode, out
 }
 
-// TestAssignmentCountsAreSchoolScoped covers FU-W7-2 and AC6: GetAssignment and
+// TestAssignmentCountsAreSchoolScoped covers the school-scoped counts: GetAssignment and
 // ListAssignments count submissions by status only within the assignment's own school, even when
 // another school holds a submission row with the same assignment ID.
 func TestAssignmentCountsAreSchoolScoped(t *testing.T) {

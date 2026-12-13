@@ -26,7 +26,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// INC2-02 integration tests against real PostgreSQL with the assessment migrations applied.
+// Integration tests against real PostgreSQL with the assessment migrations applied.
 
 const (
 	submissionSchoolA = "tenant-submission-a"
@@ -101,7 +101,7 @@ func (e *submissionEnv) call(t *testing.T, school string, method string, path st
 	return resp.StatusCode, out
 }
 
-// TestStaffResubmissionReadsBackStoredRow covers FU-W7-4 part 1: the upsert keeps the first
+// TestStaffResubmissionReadsBackStoredRow covers the staff resubmission read-back: the upsert keeps the first
 // submission's ID, and the staff submit path returns that stored row rather than a not-found.
 func TestStaffResubmissionReadsBackStoredRow(t *testing.T) {
 	e := newSubmissionEnv(t)
@@ -132,7 +132,7 @@ func TestStaffResubmissionReadsBackStoredRow(t *testing.T) {
 	}
 }
 
-// Independent QA tests for INC2-02 (PR #51) against real PostgreSQL: the expected_submitted_at
+// Independent tests of the grade precondition against real PostgreSQL: the expected_submitted_at
 // precondition under concurrency, its timestamp semantics, tenant isolation of the 409, the outbox
 // on a refused grade, and stale marks on the staff submit response.
 
@@ -172,7 +172,7 @@ func (e *submissionEnv) stored(t *testing.T, school string, id string) storedSub
 // interleaving, exactly one side wins and the row is consistent: either GRADED with the original
 // submitted_at and text (the resubmission refused as already graded), or the new SUBMITTED work
 // with no marks (the grade refused with ErrSubmissionChanged and no graded event). A grade on work
-// the teacher never saw is the failure this guards against (INC2-02 AC7).
+// the teacher never saw is the failure this guards against.
 func TestGradePrecondition_RaceWithResubmission_Integration(t *testing.T) {
 	e := newSubmissionEnv(t)
 	ctx := context.Background()

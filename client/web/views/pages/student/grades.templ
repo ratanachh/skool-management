@@ -8,7 +8,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// GradesExam is one published exam in the student's exam list (INC1-24, S-ST-GRADES).
+// GradesExam is one published exam in the student's exam list (ui-spec S-ST-GRADES).
 type GradesExam struct {
 	ID        string
 	Name      string
@@ -20,7 +20,7 @@ type GradesExam struct {
 }
 
 // GradesResultRow is one subject line of the results panel. Figures are pre-formatted by the
-// handler from the API response, so the template never builds a number (W7).
+// handler from the API response, so the template never builds a number.
 type GradesResultRow struct {
 	Subject  string
 	Marks    string

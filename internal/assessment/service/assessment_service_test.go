@@ -23,13 +23,13 @@ func adminCaller(schoolID string) service.Caller {
 	return service.Caller{SchoolID: schoolID, UserID: "usr-admin-" + schoolID, Role: rbac.RoleSchoolAdmin}
 }
 
-// INC2-02 unit tests: GRADED-only marks (FU-W7-8), the grade precondition expected_submitted_at
-// (I2-C11 change 4) and the staff resubmission read-back (FU-W7-4 part 1).
+// Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
+// and the staff resubmission read-back.
 
 const unitSchool = "tenant-submission-unit"
 
 // gradedLeftovers builds a submission that still carries marks, feedback and a grade date, as a
-// row could before FU-W7-1, in the given status.
+// row could before the graded-submission guard, in the given status.
 func gradedLeftovers(status domain.SubmissionStatus) *domain.AssignmentSubmission {
 	marks := 17.0
 	gradedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
@@ -264,7 +264,7 @@ func TestDeleteExamSchedule(t *testing.T) {
 }
 
 // -------------------------------------------------------------
-// Mock repository: portal exam queries (INC1-05)
+// Mock repository: portal exam queries
 // -------------------------------------------------------------
 
 func (m *mockAssessmentRepository) ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*domain.Exam, error) {
@@ -327,7 +327,7 @@ const (
 )
 
 // -------------------------------------------------------------
-// Mock repository: portal homework query (FU-W4-10)
+// Mock repository: portal homework query
 // -------------------------------------------------------------
 
 func (m *mockAssessmentRepository) ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*domain.Assignment, error) {
@@ -1182,7 +1182,7 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	return repo, outbox, svc, asgn.ID, sub.ID
 }
 
-// FU-W7-1 / FU-W7-4 (2): staff submit-on-behalf cannot overwrite a GRADED submission.
+// Staff submit-on-behalf cannot overwrite a GRADED submission.
 func TestAssessmentService_SubmitAssignment_GradedGuard(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -1206,7 +1206,7 @@ func TestAssessmentService_SubmitAssignment_GradedGuard(t *testing.T) {
 					t.Fatalf("err = %v, want %v", err, tt.wantErr)
 				}
 			} else if errors.Is(err, domain.ErrSubmissionAlreadyGraded) {
-				// The read-back after a resubmission is FU-W7-4 (1), out of scope here; only the
+				// The read-back after a resubmission is tested elsewhere; only the
 				// write and the absence of the graded guard are asserted.
 				t.Fatalf("ungraded resubmission was refused: %v", err)
 			}

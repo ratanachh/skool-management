@@ -32,7 +32,7 @@ func sessionUserID(c *fiber.Ctx) string {
 	return ""
 }
 
-// adminPayrollRunsTab renders the payroll page on its runs tab (INC1-14), the default tab of
+// adminPayrollRunsTab renders the payroll page on its runs tab, the default tab of
 // GET /admin/payroll. AdminPayroll dispatches here.
 func (h *PageHandler) adminPayrollRunsTab(ctx context.Context, c *fiber.Ctx, req adminRequest) error {
 	data := h.loadPayrollRuns(ctx, c, req)
@@ -219,7 +219,7 @@ type payrollRunCall func(ctx context.Context, token string, id string) (*domain.
 
 // payrollRunAction runs one workflow step. The run's one-time token is consumed before the
 // gateway call, so a double post makes one call. Whatever the outcome, the runs panel re-renders
-// from the backend; a success toast is shown only after a 2xx (INC1-14 AC3, AC5).
+// from the backend; a success toast is shown only after a 2xx.
 func (h *PageHandler) payrollRunAction(c *fiber.Ctx, action string, call payrollRunCall) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
