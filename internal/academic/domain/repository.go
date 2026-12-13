@@ -63,6 +63,8 @@ type AcademicRepository interface {
 	CreateSlot(ctx context.Context, slot *TimetableSlot) error
 	GetSlot(ctx context.Context, schoolID string, id string) (*TimetableSlot, error)
 	ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*TimetableSlot, error)
+	// ListSlotsByPeriod lists the slots of the school booked in one period.
+	ListSlotsByPeriod(ctx context.Context, schoolID string, periodID string) ([]*TimetableSlot, error)
 	DeleteSlot(ctx context.Context, schoolID string, id string) error
 	CheckSlotConflict(ctx context.Context, schoolID string, academicYearID string, academicTermID string, dayOfWeek string, periodID string, teacherID string, roomNumber string, classID string, sectionID string, excludeSlotID string) (*SlotConflict, error)
 

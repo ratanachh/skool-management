@@ -208,8 +208,9 @@ func (r *PostgresAcademicRepository) GetSlot(ctx context.Context, schoolID strin
 	return &s, nil
 }
 
-func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*domain.TimetableSlot, error) {
-	query := `
+// slotColumns selects a timetable slot with its class, section, subject and period names, in the
+// order scanSlots reads them. Queries append their own WHERE and ORDER BY.
+const slotColumns = `
 		SELECT 
 			ts.id, ts.school_id, ts.academic_year_id, COALESCE(ts.academic_term_id, ''),
 			ts.class_id, c.name, COALESCE(ts.section_id, ''), COALESCE(sec.name, ''),
@@ -221,6 +222,10 @@ func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID str
 		LEFT JOIN sections sec ON ts.section_id = sec.id
 		INNER JOIN subjects sub ON ts.subject_id = sub.id
 		INNER JOIN timetable_periods p ON ts.period_id = p.id
+`
+
+func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID string, classID string, sectionID string, teacherID string, dayOfWeek string) ([]*domain.TimetableSlot, error) {
+	query := slotColumns + `
 		WHERE ts.school_id = $1
 		  AND (ts.class_id = $2 OR $2 = '')
 		  AND (ts.section_id = $3 OR $3 = '' OR ts.section_id IS NULL)
@@ -228,7 +233,20 @@ func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID str
 		  AND (ts.day_of_week = $5 OR $5 = '')
 		ORDER BY p.period_number ASC, p.start_time ASC
 	`
-	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, teacherID, dayOfWeek)
+	return r.querySlots(ctx, query, schoolID, classID, sectionID, teacherID, dayOfWeek)
+}
+
+// ListSlotsByPeriod lists the slots of school schoolID booked in period periodID, ordered by day and ID.
+func (r *PostgresAcademicRepository) ListSlotsByPeriod(ctx context.Context, schoolID string, periodID string) ([]*domain.TimetableSlot, error) {
+	query := slotColumns + `
+		WHERE ts.school_id = $1 AND ts.period_id = $2
+		ORDER BY ts.day_of_week ASC, ts.id ASC
+	`
+	return r.querySlots(ctx, query, schoolID, periodID)
+}
+
+func (r *PostgresAcademicRepository) querySlots(ctx context.Context, query string, args ...any) ([]*domain.TimetableSlot, error) {
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query timetable slots: %w", err)
 	}
@@ -245,10 +263,13 @@ func (r *PostgresAcademicRepository) ListSlots(ctx context.Context, schoolID str
 			&s.PeriodID, &s.PeriodName, &s.PeriodNumber, &s.StartTime, &s.EndTime,
 			&dayStr, &s.RoomNumber, &s.CreatedAt, &s.UpdatedAt,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to scan timetable slot: %w", err)
 		}
 		s.DayOfWeek = domain.DayOfWeek(dayStr)
 		list = append(list, &s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read timetable slots: %w", err)
 	}
 	return list, nil
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -256,6 +257,48 @@ func TestAssignSlot_ClashesOnlyWithinTheYearAndOverlappingTerms(t *testing.T) {
 		if status, answer := book(st.year, st.term); status != st.want {
 			t.Errorf("%s: %d %s, want %d", st.name, status, answer, st.want)
 		}
+	}
+}
+
+// ListSlotsByPeriod lists only the slots of the one period, and only those of the asking school.
+// a-slot is booked in a-period on MONDAY (see addTeaching).
+func TestListSlotsByPeriod_OnlyThePeriodsSlotsOfTheSchool(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-2', 'a', 'P2', 2, '09:00', '09:50', 'MONDAY')`)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, subject_id, period_id, day_of_week)
+		VALUES ('a-slot-wed', 'a', 'a-year', 'a-class2', 'a-subject', 'a-period', 'WEDNESDAY'),
+		       ('a-slot-p2', 'a', 'a-year', 'a-class2', 'a-subject', 'a-period-2', 'TUESDAY')`)
+
+	tests := []struct {
+		name   string
+		school string
+		period string
+		want   []string
+	}{
+		{"the period's slots of every day", "a", "a-period", []string{"a-slot", "a-slot-wed"}},
+		{"another period's slots only", "a", "a-period-2", []string{"a-slot-p2"}},
+		{"school B sees none of school A's period", "b", "a-period", nil},
+		{"school A sees none of school B's period", "a", "b-period", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			slots, err := s.repo.ListSlotsByPeriod(ctx, tt.school, tt.period)
+			if err != nil {
+				t.Fatalf("ListSlotsByPeriod: %v", err)
+			}
+			var got []string
+			for _, slot := range slots {
+				got = append(got, slot.ID)
+				if slot.SchoolID != tt.school || slot.PeriodID != tt.period {
+					t.Errorf("slot %s of school %s period %s listed", slot.ID, slot.SchoolID, slot.PeriodID)
+				}
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("listed %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
 
