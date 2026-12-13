@@ -19,7 +19,7 @@ templ SettingsToast(isSuccess bool, message string) {
 		data-toast-message={ message }
 		style="display: none;"
 	>
-		@templ.Raw("<script>" + scriptContent + "</script>")
+		@templ.Raw(fmt.Sprintf("<script nonce=%q>%s</script>", i18n.CSPNonceFromContext(ctx), scriptContent))
 	</div>
 }
 
@@ -68,7 +68,7 @@ templ MaintenanceBanner(lang string, m domain.MaintenanceConfig) {
 
 templ Settings(lang string, settings domain.PlatformSettings, user navigation.UserInfo, schoolName ...string) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.platformSettings"), "settings", lang, user, schoolName...) {
-		<script>
+		<script nonce={ i18n.CSPNonceFromContext(ctx) }>
 			function settingsData() {
 				return {
 					activeTab: (new URLSearchParams(window.location.search).get('tab') || sessionStorage.getItem('superadmin_settings_tab') || 'general'),

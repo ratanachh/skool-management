@@ -22,7 +22,7 @@ templ Logs(
 	schoolName ...string,
 ) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemLogs"), "logs", lang, user, schoolName...) {
-		<script>
+		<script nonce={ i18n.CSPNonceFromContext(ctx) }>
 			document.addEventListener('htmx:after:swap', function(evt) {
 				var target = evt.detail && evt.detail.ctx && evt.detail.ctx.target;
 				if (target && target.id === 'logs-table-container' && window.Alpine) {

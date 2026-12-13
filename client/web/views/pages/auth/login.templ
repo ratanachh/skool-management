@@ -55,12 +55,12 @@ func getSubdomain(cfg *config.Config, t *domain.TenantData) string {
 // resolved from an account email's sign-in link, or what the user typed before a failed attempt).
 templ Login(cfg *config.Config, tenantData *domain.TenantData, initialStep int, errMessage string, lang string, username string) {
 	@layouts.Base("Login", getSubdomain(cfg, tenantData)) {
-		@templ.Raw(fmt.Sprintf(`<script>
+		@templ.Raw(fmt.Sprintf(`<script nonce="%s">
 			const defaultLogoURL = %s;
 			const defaultTenantDomain = %s;
 			const defaultPrimaryColor = %s;
-		</script>`, jsArg(cfg.DefaultLogo), jsArg(cfg.DefaultTenant), jsArg(cfg.DefaultColor)))
-		<script>
+		</script>`, i18n.CSPNonceFromContext(ctx), jsArg(cfg.DefaultLogo), jsArg(cfg.DefaultTenant), jsArg(cfg.DefaultColor)))
+		<script nonce={ i18n.CSPNonceFromContext(ctx) }>
 	function loginData(initialStep, tenantName, logoUrl, primaryColor, schoolName, tNotFound, tNetwork) {
 		return {
 			step: initialStep,

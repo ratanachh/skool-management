@@ -14,8 +14,10 @@ type Config struct {
 	DefaultTenant string
 	DefaultColor  string
 	DefaultLogo   string
-	MockMode      bool // Forces mock responses for all external API requests (MOCK_API=true)
-	MockFallback  bool // Automatically falls back to mock responses when API Gateway is offline; reads only (MOCK_FALLBACK=true, default false)
+	MockMode      bool   // Forces mock responses for all external API requests (MOCK_API=true)
+	MockFallback  bool   // Automatically falls back to mock responses when API Gateway is offline; reads only (MOCK_FALLBACK=true, default false)
+	PublicOrigin  string // PUBLIC_ORIGIN (e.g. https://app.example.com); enables HSTS when https://
+	CSPEnforce    bool   // CSP_ENFORCE=true switches CSP from Report-Only to enforcing
 }
 
 // loadEnvFiles loads environment variables from .env files if not already set in the process environment.
@@ -112,6 +114,8 @@ func LoadConfig() *Config {
 	mockMode := os.Getenv("MOCK_API") == "true" || os.Getenv("MOCK_MODE") == "true"
 	// Off unless asked for: an outage must never look like healthy demo data.
 	mockFallback := os.Getenv("MOCK_FALLBACK") == "true"
+	publicOrigin := strings.TrimSpace(os.Getenv("PUBLIC_ORIGIN"))
+	cspEnforce := os.Getenv("CSP_ENFORCE") == "true"
 
 	return &Config{
 		GatewayURL:    gatewayURL,
@@ -122,6 +126,8 @@ func LoadConfig() *Config {
 		DefaultLogo:   defaultLogo,
 		MockMode:      mockMode,
 		MockFallback:  mockFallback,
+		PublicOrigin:  publicOrigin,
+		CSPEnforce:    cspEnforce,
 	}
 }
 
