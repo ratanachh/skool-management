@@ -490,6 +490,18 @@ func (m *mockAcademicRepository) ListSlots(ctx context.Context, schoolID string,
 	return list, nil
 }
 
+func (m *mockAcademicRepository) ListSlotsByPeriod(_ context.Context, schoolID string, periodID string) ([]*domain.TimetableSlot, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var list []*domain.TimetableSlot
+	for _, s := range m.slots {
+		if s.SchoolID == schoolID && s.PeriodID == periodID {
+			list = append(list, s)
+		}
+	}
+	return list, nil
+}
+
 func (m *mockAcademicRepository) DeleteSlot(ctx context.Context, schoolID string, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

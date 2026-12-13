@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -125,8 +126,16 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 
 	timeOrDayChanged := existing.StartTime != prevStart || existing.EndTime != prevEnd || existing.DayOfWeek != prevDay
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		var slots []*domain.TimetableSlot
 		if timeOrDayChanged {
-			if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetableDayKey(existing.DayOfWeek)); err != nil {
+			var err error
+			slots, err = txRepo.ListSlotsByPeriod(ctx, schoolID, id)
+			if err != nil {
+				return fmt.Errorf("list period slots: %w", err)
+			}
+			// Every day lock is taken up front in one sorted order, so two period edits that share
+			// days cannot lock them in opposite orders and deadlock.
+			if err := lockDayKeys(ctx, txRepo, schoolID, periodDayKeys(existing.DayOfWeek, slots)); err != nil {
 				return err
 			}
 		}
@@ -134,19 +143,7 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 			return err
 		}
 		if timeOrDayChanged {
-			slots, err := txRepo.ListSlots(ctx, schoolID, "", "", "", "")
-			if err != nil {
-				return fmt.Errorf("list period slots: %w", err)
-			}
 			for _, slot := range slots {
-				if slot.PeriodID != id {
-					continue
-				}
-				if slot.DayOfWeek != existing.DayOfWeek {
-					if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetableDayKey(slot.DayOfWeek)); err != nil {
-						return err
-					}
-				}
 				if err := checkSlotConflict(ctx, txRepo, slot, slot.ID); err != nil {
 					return err
 				}
@@ -160,6 +157,27 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 		return nil, err
 	}
 	return existing, nil
+}
+
+// periodDayKeys returns the sorted, de-duplicated day lock keys that a change of a period on day touches:
+// the period's own day and the day of each of its booked slots.
+func periodDayKeys(day domain.DayOfWeek, slots []*domain.TimetableSlot) []string {
+	keys := []string{domain.TimetableDayKey(day)}
+	for _, slot := range slots {
+		keys = append(keys, domain.TimetableDayKey(slot.DayOfWeek))
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// lockDayKeys takes each of keys in the order given.
+func lockDayKeys(ctx context.Context, repo domain.AcademicRepository, schoolID string, keys []string) error {
+	for _, key := range keys {
+		if err := repo.LockSchoolKey(ctx, schoolID, key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id string) error {

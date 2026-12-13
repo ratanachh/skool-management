@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -209,5 +210,61 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 	}
 	if teacherSched.TotalPeriods != 2 {
 		t.Errorf("Expected 2 total periods for teacher, got %d", teacherSched.TotalPeriods)
+	}
+}
+
+// UpdatePeriod takes the day locks of a period change up front, sorted and de-duplicated, so two
+// concurrent period edits always lock shared days in the same order.
+func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
+	t.Parallel()
+	const schoolID = "school-locks"
+	tests := []struct {
+		name string
+		dto  service.UpdatePeriodDTO
+		want []string
+	}{
+		{
+			name: "time change locks the period's day and every booked day once, sorted",
+			dto:  service.UpdatePeriodDTO{StartTime: "08:05", EndTime: "08:55"},
+			want: []string{"timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
+		},
+		{
+			name: "day change locks the new day with the booked days, sorted",
+			dto:  service.UpdatePeriodDTO{DayOfWeek: domain.DayFriday},
+			want: []string{"timetable:FRIDAY", "timetable:MONDAY", "timetable:TUESDAY", "timetable:WEDNESDAY"},
+		},
+		{
+			name: "rename only takes no lock",
+			dto:  service.UpdatePeriodDTO{Name: "Renamed"},
+			want: nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			svc := newAcademicServiceForTest(repo)
+			repo.periods["p1"] = &domain.TimetablePeriod{
+				ID: "p1", SchoolID: schoolID, Name: "P1", PeriodNumber: 1,
+				StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayMonday,
+			}
+			book := func(id string, period string, class string, day domain.DayOfWeek) {
+				repo.slots[id] = &domain.TimetableSlot{
+					ID: id, SchoolID: schoolID, ClassID: class, PeriodID: period, DayOfWeek: day,
+				}
+			}
+			book("s1", "p1", "c1", domain.DayWednesday)
+			book("s2", "p1", "c2", domain.DayMonday)
+			book("s3", "p1", "c3", domain.DayTuesday)
+			book("s4", "p1", "c4", domain.DayWednesday)
+			book("other-period", "p2", "c5", domain.DayThursday)
+
+			if _, err := svc.UpdatePeriod(context.Background(), schoolID, "p1", tt.dto); err != nil {
+				t.Fatalf("UpdatePeriod() failed: %v", err)
+			}
+			if !slices.Equal(repo.lockedKeys, tt.want) {
+				t.Errorf("locked %v, want %v", repo.lockedKeys, tt.want)
+			}
+		})
 	}
 }

@@ -115,10 +115,15 @@ type mockAcademicRepository struct {
 	// lockedParents records every LockParents call; lockErr, when set, is its answer.
 	lockedParents []domain.ParentRefs
 	lockErr       error
+	// lockedKeys records every LockSchoolKey key, in call order.
+	lockedKeys []string
 }
 
-// LockSchoolKey is a no-op: concurrency is tested on PostgreSQL, not on this mock.
-func (m *mockAcademicRepository) LockSchoolKey(_ context.Context, _ string, _ string) error {
+// LockSchoolKey only records the key: concurrency is tested on PostgreSQL, not on this mock.
+func (m *mockAcademicRepository) LockSchoolKey(_ context.Context, _ string, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lockedKeys = append(m.lockedKeys, key)
 	return nil
 }
 
@@ -492,6 +497,18 @@ func (m *mockAcademicRepository) ListSlots(ctx context.Context, schoolID string,
 			(s.SectionID == sectionID || sectionID == "") &&
 			(s.TeacherID == teacherID || teacherID == "") &&
 			(string(s.DayOfWeek) == dayOfWeek || dayOfWeek == "") {
+			list = append(list, s)
+		}
+	}
+	return list, nil
+}
+
+func (m *mockAcademicRepository) ListSlotsByPeriod(_ context.Context, schoolID string, periodID string) ([]*domain.TimetableSlot, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var list []*domain.TimetableSlot
+	for _, s := range m.slots {
+		if s.SchoolID == schoolID && s.PeriodID == periodID {
 			list = append(list, s)
 		}
 	}
