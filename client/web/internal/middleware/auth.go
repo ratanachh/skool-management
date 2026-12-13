@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
@@ -154,6 +155,11 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		c.Locals("tenantID", sess.TenantID)
 		c.Locals("tenantSubdomain", sess.TenantSubdomain)
 		c.Locals("schoolName", sess.SchoolName)
+		if sess.SchoolName != "" {
+			if _, shortName := domain.FormatAppName(sess.SchoolName); shortName != "" {
+				c.SetUserContext(i18n.WithAppShortName(c.UserContext(), shortName))
+			}
+		}
 		return c.Next()
 	}
 }

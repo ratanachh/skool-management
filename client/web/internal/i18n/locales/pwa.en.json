@@ -1,0 +1,10 @@
+{
+  "app.name": "School App",
+  "app.shortName": "School",
+  "pwa.installApp": "Install app",
+  "pwa.iosHint": "Tap Share, then Add to Home Screen to install.",
+  "pwa.dismiss": "Dismiss",
+  "pwa.offline.title": "You are offline",
+  "pwa.offline.message": "Check your internet connection and try again.",
+  "pwa.offline.retry": "Try again"
+}

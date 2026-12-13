@@ -449,7 +449,7 @@ func TestSetupApp_LimitsOfTheStartedApp(t *testing.T) {
 func TestSetupApp_KeepsTheOrderOfMiddlewareAndRoutes(t *testing.T) {
 	app := newApp()
 	setupApp(app, &config.Config{GatewayURL: "http://127.0.0.1:1"})
-	want := []string{"New.func", "RefuseContentEncoding", "CheckForm", "logger", "I18n", "ClientIP", "ValidateOrigin"}
+	want := []string{"New.func", "RefuseContentEncoding", "CheckForm", "logger", "I18n", "ClientIP", "ValidateOrigin", "NoStoreAuthenticatedHTML"}
 	var names []string
 	for _, handler := range app.Stack()[0][0].Handlers { // fiber keeps what is used on the same path together
 		name := runtime.FuncForPC(reflect.ValueOf(handler).Pointer()).Name()
