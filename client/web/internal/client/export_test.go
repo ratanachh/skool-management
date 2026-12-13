@@ -22,3 +22,9 @@ func (c *GatewayClient) ProfileKeptAt(token string, at time.Time) bool {
 }
 
 func (c *GatewayClient) KeptProfiles() int { return len(c.profiles.entries) }
+
+// Token-shape checks of the debug-log redaction, for table tests both ways.
+var (
+	LooksLikeSignedToken = looksLikeSignedToken
+	IsTokenPathSegment   = isTokenPathSegment
+)
