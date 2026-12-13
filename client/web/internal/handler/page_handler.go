@@ -47,7 +47,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	teacherGroup := router.Group("/teacher", authMw, middleware.RequireRole("teacher"))
 	teacherGroup.Get("/", h.TeacherOverview)
 	teacherGroup.Get("/classes", h.TeacherClasses)
-	teacherGroup.Get("/grading", h.TeacherGrading)
+	h.setupTeacherGradingRoutes(teacherGroup)
 	teacherGroup.Get("/attendance", h.TeacherAttendance)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
 	h.setupTeacherPayslipsRoutes(teacherGroup)

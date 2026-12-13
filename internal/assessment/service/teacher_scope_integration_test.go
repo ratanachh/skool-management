@@ -472,14 +472,18 @@ func TestTeacherHomeworkListAndGradeAreScoped(t *testing.T) {
 	grade := map[string]any{"marks_obtained": 15, "feedback": "ok", "graded_by": tsStaff2}
 
 	var subs []struct {
-		ID        string `json:"id"`
-		StudentID string `json:"student_id"`
+		ID          string `json:"id"`
+		StudentID   string `json:"student_id"`
+		StudentName string `json:"student_name"`
 	}
 	status, body := call(t, a.app, http.MethodGet, "/api/v1/assignments/"+st.asgnS1+"/submissions", tsSchoolA, tsUserA, "TEACHER", nil)
 	expect(t, "list C1/S1/M1", status, body, http.StatusOK)
 	dataOf(t, body, &subs)
 	if len(subs) != 1 || subs[0].StudentID != tsSt1 {
 		t.Errorf("C1/S1/M1 submissions = %+v, want st1's only", subs)
+	}
+	if len(subs) == 1 && subs[0].StudentName != "Pupil "+tsSt1 {
+		t.Errorf("C1/S1/M1 student_name = %q, want the member-service name %q", subs[0].StudentName, "Pupil "+tsSt1)
 	}
 	status, body = call(t, a.app, http.MethodPut, "/api/v1/assignments/submissions/"+st.subS1St1+"/grade", tsSchoolA, tsUserA, "TEACHER", grade)
 	expect(t, "grade C1/S1/M1", status, body, http.StatusOK)
@@ -643,6 +647,19 @@ func TestSchoolAdminBypassesScopeButNotTenant(t *testing.T) {
 	expect(t, "marks M2", status, body, http.StatusOK)
 	status, body = admin(http.MethodGet, "/api/v1/assignments/"+st.asgnS2+"/submissions", nil)
 	expect(t, "list C1/S2", status, body, http.StatusOK)
+	var named []struct {
+		StudentID   string `json:"student_id"`
+		StudentName string `json:"student_name"`
+	}
+	dataOf(t, body, &named)
+	for _, sub := range named {
+		if sub.StudentName != "Pupil "+sub.StudentID {
+			t.Errorf("admin list student %s student_name = %q, want %q", sub.StudentID, sub.StudentName, "Pupil "+sub.StudentID)
+		}
+	}
+	if len(named) == 0 {
+		t.Error("admin list C1/S2 returned no submissions")
+	}
 	status, body = admin(http.MethodPut, "/api/v1/assignments/submissions/"+st.subS2St3+"/grade", map[string]any{"marks_obtained": 10})
 	expect(t, "grade C1/S2", status, body, http.StatusOK)
 	status, body = call(t, st.academicApp, http.MethodGet, "/api/v1/academic/teachers/"+tsStaff2+"/dashboard", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)

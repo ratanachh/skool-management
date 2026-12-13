@@ -104,15 +104,29 @@ func (r *TeacherScopeResolver) resolve(ctx context.Context, caller Caller) (doma
 // StudentSections returns the section of every pupil of classID in schoolID, keyed by student ID,
 // from member-service. A failure is domain.ErrScopeUnavailable: the section decides the scope.
 func (r *TeacherScopeResolver) StudentSections(ctx context.Context, schoolID string, classID string) (map[string]string, error) {
-	students, err := r.listClassStudents(ctx, schoolID, classID)
+	students, err := r.ClassStudents(ctx, schoolID, classID)
 	if err != nil {
 		return nil, err
 	}
 	sections := make(map[string]string, len(students))
-	for _, st := range students {
-		sections[st.ID] = st.SectionID
+	for id, st := range students {
+		sections[id] = st.SectionID
 	}
 	return sections, nil
+}
+
+// ClassStudents returns every pupil of classID in schoolID, keyed by student ID, from one
+// member-service call. A failure is domain.ErrScopeUnavailable.
+func (r *TeacherScopeResolver) ClassStudents(ctx context.Context, schoolID string, classID string) (map[string]memberclient.Student, error) {
+	students, err := r.listClassStudents(ctx, schoolID, classID)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]memberclient.Student, len(students))
+	for _, st := range students {
+		byID[st.ID] = st
+	}
+	return byID, nil
 }
 
 // listClassStudents fetches the pupils of classID in schoolID from member-service under the

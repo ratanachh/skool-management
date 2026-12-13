@@ -48,16 +48,6 @@ func TestTeacherPages_RenderNotAvailable(t *testing.T) {
 			expectText: "Marking attendance will be available here in a later update.",
 		},
 		{
-			name: "Grading",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Grading("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.grading",
-			expectText: "Grading will be available here in a later update.",
-		},
-		{
 			name: "Schedule",
 			renderFn: func() (string, error) {
 				var buf bytes.Buffer
@@ -117,11 +107,6 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 		{"Attendance", func() (string, error) {
 			var buf bytes.Buffer
 			err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-			return buf.String(), err
-		}},
-		{"Grading", func() (string, error) {
-			var buf bytes.Buffer
-			err := teacher.Grading("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
 		{"Schedule", func() (string, error) {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1671,6 +1672,61 @@ func TestAssignmentsAndGradingScale_AdditionalHandlers(t *testing.T) {
 			st, _ := callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), tc.method, tc.path, tc.body)
 			if st != tc.want {
 				t.Errorf("%s %s = %d, want %d", tc.method, tc.path, st, tc.want)
+			}
+		})
+	}
+}
+
+// TestListSubmissionsCarriesStudentName covers student_name on GET
+// /assignments/:id/submissions: each known pupil is named from member-service, and when
+// member-service cannot answer the list still answers 200 with no names.
+func TestListSubmissionsCarriesStudentName(t *testing.T) {
+	t.Parallel()
+	const school = "tenant-submission-names"
+	tests := []struct {
+		name      string
+		dir       *stubStudentDir
+		wantNames map[string]any
+	}{
+		{
+			name: "names from member-service",
+			dir: &stubStudentDir{byClass: map[string][]memberclient.Student{"c1": {
+				{ID: "std-1", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Dara", LastName: "Sok"},
+			}}},
+			wantNames: map[string]any{"std-1": "Dara Sok", "std-2": nil},
+		},
+		{
+			name:      "member-service down keeps the list",
+			dir:       &stubStudentDir{err: errors.New("member-service down")},
+			wantNames: map[string]any{"std-1": nil, "std-2": nil},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAssessmentRepository()
+			repo.assignments["asg-n"] = &domain.Assignment{ID: "asg-n", SchoolID: school, ClassID: "c1", SubjectID: "m1", Title: "Essay", MaxMarks: 20}
+			for _, id := range []string{"std-1", "std-2"} {
+				repo.submissions["sub-"+id] = &domain.AssignmentSubmission{
+					ID: "sub-" + id, SchoolID: school, AssignmentID: "asg-n", StudentID: id, Status: domain.SubmissionStatusSubmitted,
+				}
+			}
+			app := setupExamPublishApp(repo, &mockOutboxAppender{}, nil, tt.dir, nil)
+
+			status, out := callExamApp(t, app, school, "usr-admin", "SCHOOL_ADMIN", http.MethodGet, "/api/v1/assignments/asg-n/submissions", "")
+			if status != http.StatusOK {
+				t.Fatalf("list submissions = %d %v, want 200", status, out)
+			}
+			items, _ := out["data"].([]any)
+			if len(items) != len(tt.wantNames) {
+				t.Fatalf("list submissions returned %d items, want %d", len(items), len(tt.wantNames))
+			}
+			for _, it := range items {
+				item := it.(map[string]any)
+				id, _ := item["student_id"].(string)
+				if got := item["student_name"]; got != tt.wantNames[id] {
+					t.Errorf("student %s student_name = %v, want %v", id, got, tt.wantNames[id])
+				}
 			}
 		})
 	}

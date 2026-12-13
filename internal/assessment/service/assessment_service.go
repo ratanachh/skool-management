@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/pkg/apperr"
+	"github.com/ratanachh/skool-management/pkg/logger"
+	"go.uber.org/zap"
 )
 
 // DTOs for Assignments
@@ -408,7 +410,7 @@ func (s *AssessmentService) ListSubmissions(ctx context.Context, caller Caller, 
 		return nil, err
 	}
 	if scope.IsAdmin() {
-		return s.repo.ListSubmissions(ctx, schoolID, assignmentID)
+		return s.listSubmissionsForAdmin(ctx, schoolID, assignmentID)
 	}
 	asgn, err := s.repo.GetAssignment(ctx, schoolID, assignmentID)
 	if err != nil {
@@ -417,7 +419,7 @@ func (s *AssessmentService) ListSubmissions(ctx context.Context, caller Caller, 
 	if !canSeeAssignment(scope, asgn) {
 		return nil, domain.ErrAssignmentNotFound
 	}
-	sections, err := s.scope.StudentSections(ctx, schoolID, asgn.ClassID)
+	students, err := s.scope.ClassStudents(ctx, schoolID, asgn.ClassID)
 	if err != nil {
 		return nil, err
 	}
@@ -427,12 +429,41 @@ func (s *AssessmentService) ListSubmissions(ctx context.Context, caller Caller, 
 	}
 	visible := make([]*domain.AssignmentSubmission, 0, len(subs))
 	for _, sub := range subs {
-		section, ok := sections[sub.StudentID]
-		if ok && pupilFitsAssignment(asgn, section) && scope.CanTeach(asgn.ClassID, section, asgn.SubjectID) {
+		st, ok := students[sub.StudentID]
+		if ok && pupilFitsAssignment(asgn, st.SectionID) && scope.CanTeach(asgn.ClassID, st.SectionID, asgn.SubjectID) {
+			sub.StudentName = st.FullName()
 			visible = append(visible, sub)
 		}
 	}
 	return visible, nil
+}
+
+// listSubmissionsForAdmin lists every submission of the assignment and names each pupil from one
+// member-service lookup of the assignment's class. The names are best effort: when the lookup
+// fails the list is still returned, with the names left empty, and the failure is logged.
+func (s *AssessmentService) listSubmissionsForAdmin(ctx context.Context, schoolID string, assignmentID string) ([]*domain.AssignmentSubmission, error) {
+	subs, err := s.repo.ListSubmissions(ctx, schoolID, assignmentID)
+	if err != nil || len(subs) == 0 {
+		return subs, err
+	}
+	asgn, err := s.repo.GetAssignment(ctx, schoolID, assignmentID)
+	if err != nil {
+		logger.Warn("Submission list returned without student names: assignment lookup failed",
+			zap.String("school_id", schoolID), zap.String("assignment_id", assignmentID), zap.Error(err))
+		return subs, nil
+	}
+	students, err := s.scope.ClassStudents(ctx, schoolID, asgn.ClassID)
+	if err != nil {
+		logger.Warn("Submission list returned without student names: member-service lookup failed",
+			zap.String("school_id", schoolID), zap.String("assignment_id", assignmentID), zap.Error(err))
+		return subs, nil
+	}
+	for _, sub := range subs {
+		if st, ok := students[sub.StudentID]; ok {
+			sub.StudentName = st.FullName()
+		}
+	}
+	return subs, nil
 }
 
 // pupilFitsAssignment reports whether a pupil of section belongs to the assignment's audience.

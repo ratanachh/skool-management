@@ -1324,3 +1324,83 @@ func TestAssessmentService_ReadAndScaleMethods(t *testing.T) {
 		t.Errorf("GetSubmissionByStudent = %v, want ErrSubmissionNotFound", err)
 	}
 }
+
+// TestListSubmissionsNamesStudents covers the student names on an assignment's submission list:
+// filled from one member-service lookup of the class for admins and teachers, and left empty
+// (with the list still returned) for an admin when member-service cannot answer.
+func TestListSubmissionsNamesStudents(t *testing.T) {
+	t.Parallel()
+	const school = "school-names-1"
+	pupils := []memberclient.Student{
+		{ID: "st-1", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Dara", LastName: "Sok"},
+		{ID: "st-2", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Lina", LastName: "Chan"},
+		{ID: "st-other", SchoolID: "school-other", ClassID: "c1", SectionID: "s1", FirstName: "Not", LastName: "Mine"},
+	}
+	tests := []struct {
+		name      string
+		role      rbac.Role
+		students  fakeStudents
+		wantNames map[string]string
+		wantErr   error
+	}{
+		{
+			name: "admin gets names", role: rbac.RoleSchoolAdmin, students: fakeStudents{students: pupils},
+			wantNames: map[string]string{"st-1": "Dara Sok", "st-2": "Lina Chan", "st-gone": ""},
+		},
+		{
+			name: "teacher gets names of pupils in scope", role: rbac.RoleTeacher, students: fakeStudents{students: pupils},
+			wantNames: map[string]string{"st-1": "Dara Sok", "st-2": "Lina Chan"},
+		},
+		{
+			name: "admin keeps the list when member-service fails", role: rbac.RoleSchoolAdmin,
+			students:  fakeStudents{err: errors.New("member-service down")},
+			wantNames: map[string]string{"st-1": "", "st-2": "", "st-gone": ""},
+		},
+		{
+			name: "teacher scope still fails closed when member-service fails", role: rbac.RoleTeacher,
+			students: fakeStudents{err: errors.New("member-service down")},
+			wantErr:  domain.ErrScopeUnavailable,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAssessmentRepository()
+			repo.assignments["asg-n"] = &domain.Assignment{ID: "asg-n", SchoolID: school, ClassID: "c1", SubjectID: "m1", Title: "Essay", MaxMarks: 20}
+			for _, id := range []string{"st-1", "st-2", "st-gone"} {
+				repo.submissions["sub-"+id] = &domain.AssignmentSubmission{
+					ID: "sub-" + id, SchoolID: school, AssignmentID: "asg-n", StudentID: id, Status: domain.SubmissionStatusSubmitted,
+				}
+			}
+			teacher := &fakeScopeSource{scope: &academicclient.TeacherScope{
+				StaffID: "stf-1",
+				Grants:  []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1"}},
+			}}
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+				UseTeacherScope(service.NewTeacherScopeResolver(teacher, tt.students))
+
+			subs, err := svc.ListSubmissions(context.Background(), service.Caller{SchoolID: school, UserID: "usr-1", Role: tt.role}, "asg-n")
+			if tt.wantErr != nil {
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("ListSubmissions error = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ListSubmissions: %v", err)
+			}
+			got := make(map[string]string, len(subs))
+			for _, sub := range subs {
+				got[sub.StudentID] = sub.StudentName
+			}
+			if len(got) != len(tt.wantNames) {
+				t.Fatalf("ListSubmissions returned %v, want %v", got, tt.wantNames)
+			}
+			for id, want := range tt.wantNames {
+				if name, ok := got[id]; !ok || name != want {
+					t.Errorf("student %s name = %q (listed %v), want %q", id, name, ok, want)
+				}
+			}
+		})
+	}
+}

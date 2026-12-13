@@ -30,16 +30,6 @@ func (h *PageHandler) TeacherClasses(c *fiber.Ctx) error {
 	return Render(c, teacher.Classes(lang, userName, schoolName))
 }
 
-// @Description Renders grading page
-// @Router /teacher/grading [get]
-func (h *PageHandler) TeacherGrading(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
-	defer cancel()
-	_ = ctx
-	lang, userName, schoolName := h.getLangAndUser(c)
-	return Render(c, teacher.Grading(lang, userName, schoolName))
-}
-
 // @Description Renders class attendance page
 // @Router /teacher/attendance [get]
 func (h *PageHandler) TeacherAttendance(c *fiber.Ctx) error {
