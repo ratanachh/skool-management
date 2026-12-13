@@ -1,0 +1,231 @@
+package admin
+
+import (
+	"strconv"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Academic setup page (ui-spec S-AD-ACADEMIC). CSP-safe: no inline script, the Alpine component
+// "academicSetup" lives in /static/js/app.js. There is no edit or delete control because the academic
+// service has no such endpoint.
+
+const academicInputClass = inputClass + " min-h-[44px] text-base"
+
+// Academic is GET /admin/academic.
+templ Academic(page layouts.AdminContext, data AcademicData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.academic"), "academic", page) {
+		<div x-data="academicSetup" @keydown.escape.window="close" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.academic"), i18n.T(page.Lang, "admin.academic.subtitle")) {
+				if !data.LoadError {
+					@academicNewButton(page.Lang, data.SubjectsTab)
+				}
+			}
+			<nav aria-label={ i18n.T(page.Lang, "nav.academic") } class="flex gap-2">
+				@academicTab(i18n.T(page.Lang, "admin.academic.tab.years"), "/admin/academic", !data.SubjectsTab)
+				@academicTab(i18n.T(page.Lang, "admin.academic.tab.subjects"), "/admin/academic?tab=subjects", data.SubjectsTab)
+			</nav>
+			if data.Toast != "" {
+				<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.SubjectsTab {
+				@academicSubjects(page.Lang, data)
+			} else {
+				@academicYears(page.Lang, data)
+			}
+		</div>
+	}
+}
+
+templ academicTab(label string, href string, active bool) {
+	if active {
+		<a href={ templ.SafeURL(href) } aria-current="page" class={ primaryButtonClass + " " + examTouchButton }>{ label }</a>
+	} else {
+		<a href={ templ.SafeURL(href) } class={ examSecondaryButton + " inline-flex items-center justify-center" }>{ label }</a>
+	}
+}
+
+templ academicNewButton(lang string, subjects bool) {
+	<button type="button" @click="open" data-modal="new" aria-haspopup="dialog" class={ primaryButtonClass + " " + examTouchButton }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		if subjects {
+			{ i18n.T(lang, "admin.academic.newSubject") }
+		} else {
+			{ i18n.T(lang, "admin.academic.newYear") }
+		}
+	</button>
+}
+
+templ academicYears(lang string, data AcademicData) {
+	if data.LoadError {
+		@ui.ListError(lang, "/admin/academic")
+	} else {
+		if len(data.Years) == 0 {
+			@ui.ListEmpty(lang, "admin.academic.years.empty", academicNewButton(lang, false))
+		}
+		for i, row := range data.Years {
+			@academicYearCard(lang, row, i)
+		}
+		@academicModal("new", i18n.T(lang, "admin.academic.newYear")) {
+			@academicPeriodForm(lang, "new", "/admin/academic/years", data.NewToken)
+		}
+		for i, row := range data.Years {
+			@academicModal(academicModalID("term", i), i18n.T(lang, "admin.academic.addTerm")+" – "+row.Year.Name) {
+				@academicPeriodForm(lang, academicModalID("term", i), "/admin/academic/years/"+row.Year.ID+"/terms", row.TermToken)
+			}
+			if !row.Year.IsCurrent {
+				@academicModal(academicModalID("current", i), i18n.T(lang, "admin.academic.setCurrent")) {
+					@academicCurrentConfirm(lang, row)
+				}
+			}
+		}
+	}
+}
+
+templ academicYearCard(lang string, row AcademicYearRow, index int) {
+	<section class={ examCardClass } aria-labelledby={ academicModalID("year-name", index) }>
+		<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+			<div>
+				<h3 id={ academicModalID("year-name", index) } class="text-base font-semibold text-white break-words">{ row.Year.Name }</h3>
+				<p class="text-sm text-zinc-400">{ AcademicPeriod(lang, row.Year.StartDate, row.Year.EndDate) }</p>
+			</div>
+			if row.Year.IsCurrent {
+				<div>
+					@ui.Badge(i18n.T(lang, "admin.academic.current"), "success")
+				</div>
+			} else {
+				<button type="button" @click="open" data-modal={ academicModalID("current", index) } aria-haspopup="dialog" class={ examSecondaryButton }>{ i18n.T(lang, "admin.academic.setCurrent") }</button>
+			}
+		</div>
+		if len(row.Terms) == 0 {
+			<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.academic.terms.empty") }</p>
+		} else {
+			<ul role="list" class="space-y-3">
+				for _, term := range row.Terms {
+					<li class="text-sm text-zinc-300 break-words">
+						<p class="font-medium text-white">{ term.Name }</p>
+						<p class="text-sm text-zinc-400">{ AcademicPeriod(lang, term.StartDate, term.EndDate) }</p>
+					</li>
+				}
+			</ul>
+		}
+		<button type="button" @click="open" data-modal={ academicModalID("term", index) } aria-haspopup="dialog" class={ examSecondaryButton }>{ i18n.T(lang, "admin.academic.addTerm") }</button>
+	</section>
+}
+
+templ academicSubjects(lang string, data AcademicData) {
+	if data.LoadError {
+		@ui.ListError(lang, "/admin/academic?tab=subjects")
+	} else {
+		if len(data.Subjects) == 0 {
+			@ui.ListEmpty(lang, "admin.academic.subjects.empty", academicNewButton(lang, true))
+		} else {
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden">
+				<table class="w-full text-sm">
+					<thead class="text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5">
+						<tr>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.code") }</th>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.nameEn") }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, subject := range data.Subjects {
+							<tr class="border-b border-white/5 last:border-0">
+								<td class="px-4 py-3 text-zinc-300 font-mono break-all">{ subject.Code }</td>
+								<td class="px-4 py-3 text-white break-words">{ subject.Name }</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		}
+		@academicModal("new", i18n.T(lang, "admin.academic.newSubject")) {
+			<form action="/admin/academic/subjects" method="POST" hx-post="/admin/academic/subjects" hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+				@academicErrorSlot(data.NewToken)
+				@academicTextField("subject-code", "code", i18n.T(lang, "admin.academic.subject.code"), domain.SubjectCodeMaxLength)
+				@academicTextField("subject-name", "name", i18n.T(lang, "admin.academic.subject.nameEn"), domain.AcademicNameMaxLength)
+				@academicFormActions(lang, i18n.T(lang, "common.save"))
+			</form>
+		}
+	}
+}
+
+// academicModal is a dialog the academicSetup component opens by its ID.
+templ academicModal(id string, title string) {
+	<div
+		x-show={ "modal === '" + id + "'" }
+		data-dialog={ id }
+		style="display: none;"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby={ "academic-" + id + "-title" }
+		@click.self="close"
+		@keydown.tab="trap"
+	>
+		<div class="bg-[#1c1c1e] text-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-8 border border-white/5">
+			<h3 id={ "academic-" + id + "-title" } class="text-xl font-bold tracking-tight text-white mb-5 break-words">{ title }</h3>
+			{ children... }
+		</div>
+	</div>
+}
+
+templ academicPeriodForm(lang string, id string, action string, token string) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(token)
+		@academicTextField(id+"-name", "name", i18n.T(lang, "admin.academic.field.name"), domain.AcademicNameMaxLength)
+		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+			@academicDateField(id+"-start", "start_date", i18n.T(lang, "admin.exams.field.startDate"))
+			@academicDateField(id+"-end", "end_date", i18n.T(lang, "admin.exams.field.endDate"))
+		</div>
+		@academicFormActions(lang, i18n.T(lang, "common.save"))
+	</form>
+}
+
+// academicCurrentConfirm asks before the current year changes. Focus starts on Cancel.
+templ academicCurrentConfirm(lang string, row AcademicYearRow) {
+	{{ action := "/admin/academic/years/" + row.Year.ID + "/current" }}
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(row.CurrentToken)
+		<p class="text-sm text-zinc-300 break-words">{ academicYearText(lang, "admin.academic.setCurrentConfirm", row.Year.Name) }</p>
+		<p class="text-sm text-zinc-300 break-words">{ academicYearText(lang, "admin.academic.setCurrentEffect", row.Year.Name) }</p>
+		@academicFormActions(lang, i18n.T(lang, "admin.academic.setCurrent"))
+	</form>
+}
+
+// academicErrorSlot holds the form's message and its one-time token; a failed save replaces both.
+templ academicErrorSlot(token string) {
+	<div data-form-error aria-live="polite">
+		<input type="hidden" name="form_token" value={ token }/>
+	</div>
+}
+
+// AcademicFormError fills a form's error slot (values kept) with the message and a fresh token.
+templ AcademicFormError(message string, freshToken string) {
+	@FormError(message)
+	<input type="hidden" name="form_token" value={ freshToken }/>
+}
+
+templ academicTextField(id string, name string, label string, maxLength int) {
+	<div>
+		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
+		<input id={ "academic-" + id } type="text" name={ name } required maxlength={ strconv.Itoa(maxLength) } autocomplete="off" class={ academicInputClass }/>
+	</div>
+}
+
+templ academicDateField(id string, name string, label string) {
+	<div>
+		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
+		<input id={ "academic-" + id } type="date" name={ name } required class={ academicInputClass }/>
+	</div>
+}
+
+templ academicFormActions(lang string, submitLabel string) {
+	<div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+		<button type="button" @click="close" class={ examSecondaryButton }>{ i18n.T(lang, "common.cancel") }</button>
+		<button type="submit" class={ primaryButtonClass + " " + examTouchButton }>{ submitLabel }</button>
+	</div>
+}

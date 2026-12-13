@@ -107,6 +107,7 @@ func GetAdminNav(activeID string, lang string) []NavItem {
 		},
 	}
 	items = append(items, getOnboardingNav(activeID, lang)...)
+	items = append(items, getAdminAcademicNav(activeID, lang)...)
 	items = append(items, getAdminExamsNav(activeID, lang)...)
 	items = append(items, getFinanceFeesNav(activeID, lang)...)
 	items = append(items, getFinanceInvoicesNav(activeID, lang)...)

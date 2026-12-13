@@ -72,10 +72,10 @@ test('the page list', async (t) => {
   };
   const users = { parent: { username: 'p', fullName: 'P' } };
 
-  await t.test('the committed list loads and covers parent, student and teacher pages', () => {
+  await t.test('the committed list loads and covers parent, student, teacher and listed admin pages', () => {
     const data = loadPages(path.join(__dirname, 'pages.json'));
     const roles = new Set(data.pages.map((p) => p.role));
-    assert.deepEqual([...roles].sort(), ['parent', 'student', 'teacher']);
+    assert.deepEqual([...roles].sort(), ['parent', 'school_admin', 'student', 'teacher']);
     const names = data.pages.map((p) => p.name);
     assert.equal(new Set(names).size, names.length, 'page names are unique');
     assert.ok(names.includes('parent attendance') && names.includes('parent progress exam results'));
