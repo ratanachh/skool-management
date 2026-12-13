@@ -129,6 +129,16 @@
       "name": "teacher payslip detail",
       "role": "teacher",
       "path": "/teacher/payslips/ps-2026-10"
+    },
+    {
+      "name": "teacher exams",
+      "role": "teacher",
+      "path": "/teacher/exams"
+    },
+    {
+      "name": "teacher exam marksheet",
+      "role": "teacher",
+      "path": "/teacher/exams/exm-mid-1"
     }
   ]
 }
