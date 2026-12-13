@@ -164,6 +164,12 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 		writeMockNotFound(w)
 	case path == "/tenants/me/currency":
 		writeMockData(w, http.StatusOK, map[string]string{"currency": "USD"}, nil)
+	case path == "/academic/teachers/me/dashboard":
+		writeMockData(w, http.StatusOK, mockTeacherDashboard(), nil)
+	case path == "/academic/teachers/me/scope":
+		writeMockData(w, http.StatusOK, mockTeacherScope(), nil)
+	case path == "/academic/timetable/teachers/me":
+		writeMockData(w, http.StatusOK, mockTeacherSchedule(), nil)
 	case path == "/parent/children":
 		writeMockData(w, http.StatusOK, mockPortalChildren, nil)
 	case len(parts) >= 3 && parts[0] == "parent" && parts[1] == "children":
@@ -233,6 +239,57 @@ func isMockExam(examID string) bool {
 		}
 	}
 	return false
+}
+
+func mockTeacherDashboard() domain.TeacherDashboard {
+	cur := domain.TeacherScheduleSlot{
+		SlotID: "slot-1", DayOfWeek: "MONDAY", PeriodName: "Period 1", PeriodNumber: 1,
+		StartTime: "08:00", EndTime: "08:45", ClassID: "cls-5", ClassName: "Grade 5",
+		SectionID: "sec-5a", SectionName: "5A", SubjectID: "sub-math", SubjectName: "Mathematics", RoomNumber: "204",
+	}
+	return domain.TeacherDashboard{
+		TeacherID:            "stf-1",
+		TeacherName:          "Sarah Jenkins",
+		Date:                 "2026-10-12",
+		DayOfWeek:            "MONDAY",
+		TodayPeriods:         []domain.TeacherScheduleSlot{cur},
+		CurrentPeriod:        &cur,
+		TotalTodayClasses:    1,
+		PendingUngradedCount: 3,
+	}
+}
+
+func mockTeacherScope() domain.TeacherScopeView {
+	return domain.TeacherScopeView{
+		Classes: []domain.TeacherScopeClass{
+			{
+				ClassID:       "cls-5",
+				ClassName:     "Grade 5",
+				SectionID:     "sec-5a",
+				SectionName:   "5A",
+				IsHeadTeacher: true,
+				CanTakeDaily:  true,
+				CanTakePeriod: true,
+				Subjects: []domain.TeacherScopeSubject{
+					{SubjectID: "sub-math", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
+				},
+			},
+		},
+	}
+}
+
+func mockTeacherSchedule() domain.TeacherSchedule {
+	return domain.TeacherSchedule{
+		TeacherID:    "stf-1",
+		TotalPeriods: 1,
+		Slots: []domain.TeacherTimetableSlot{
+			{
+				ID: "slot-1", ClassID: "cls-5", ClassName: "Grade 5", SectionID: "sec-5a", SectionName: "5A",
+				SubjectID: "sub-math", SubjectName: "Mathematics", PeriodID: "p-1", PeriodName: "Period 1",
+				PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45", DayOfWeek: "MONDAY", RoomNumber: "204",
+			},
+		},
+	}
 }
 
 func mockTeacherAssignments() []domain.TeacherAssignment {

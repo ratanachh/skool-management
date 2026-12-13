@@ -1,15 +1,87 @@
 package teacher
 
 import (
+	"fmt"
+	"strings"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Schedule shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Schedule(lang string, userName ...string) {
+var weekdayOrder = []string{"MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"}
+
+// Schedule renders the teacher's weekly timetable from GET /academic/timetable/teachers/me (INC2-20).
+templ Schedule(lang string, sched *domain.TeacherSchedule, errMsg string, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.schedule"), "schedule", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.schedule.title"), i18n.T(lang, "teacher.schedule.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.schedule")
+		<div class="space-y-6">
+			@ui.PageHeader(i18n.T(lang, "teacher.schedule.title"), i18n.T(lang, "teacher.schedule.subtitle"))
+
+			if errMsg != "" {
+				<p role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ errMsg }</p>
+			}
+
+			if sched == nil || len(sched.Slots) == 0 {
+				if errMsg == "" {
+					<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6">
+						<p class="text-sm text-zinc-400">{ i18n.T(lang, "teacher.schedule.empty") }</p>
+					</section>
+				}
+			} else {
+				<p class="text-sm text-zinc-400">
+					{ i18n.T(lang, "teacher.schedule.totalPeriods") }: <span class="font-semibold text-white">{ fmt.Sprintf("%d", sched.TotalPeriods) }</span>
+				</p>
+
+				<div class="space-y-4">
+					for _, day := range weekdayOrder {
+						if daySlots := slotsForDay(sched.Slots, day); len(daySlots) > 0 {
+							<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-3">
+								<h2 class="text-base font-semibold text-white">{ i18n.T(lang, "teacher.schedule.day."+day) }</h2>
+								<div class="space-y-2.5">
+									for _, slot := range daySlots {
+										<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-3.5">
+											<div class="space-y-0.5 min-w-0">
+												<p class="text-sm font-semibold text-white truncate">
+													if slot.SubjectName != "" {
+														{ slot.SubjectName }
+													} else {
+														{ slot.PeriodName }
+													}
+												</p>
+												<p class="text-xs text-zinc-400">
+													{ slot.ClassName }
+													if slot.SectionName != "" {
+														<span> · { slot.SectionName }</span>
+													}
+													if slot.RoomNumber != "" {
+														<span> · { i18n.T(lang, "teacher.schedule.room") } { slot.RoomNumber }</span>
+													}
+												</p>
+											</div>
+											<div class="flex items-center gap-2 shrink-0">
+												if slot.StartTime != "" {
+													@ui.Badge(fmt.Sprintf("%s – %s", slot.StartTime, slot.EndTime), "zinc")
+												}
+											</div>
+										</div>
+									}
+								</div>
+							</section>
+						}
+					}
+				</div>
+			}
+		</div>
 	}
+}
+
+func slotsForDay(slots []domain.TeacherTimetableSlot, day string) []domain.TeacherTimetableSlot {
+	out := make([]domain.TeacherTimetableSlot, 0)
+	for _, s := range slots {
+		if strings.EqualFold(s.DayOfWeek, day) {
+			out = append(out, s)
+		}
+	}
+	return out
 }

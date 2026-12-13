@@ -7,6 +7,7 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
@@ -18,26 +19,6 @@ func TestTeacherPages_RenderNotAvailable(t *testing.T) {
 		expectText string
 	}{
 		{
-			name: "Dashboard",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Dashboard("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.dashboard",
-			expectText: "Your teaching overview will be available here in a later update.",
-		},
-		{
-			name: "Classes",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Classes("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.classes",
-			expectText: "Your class lists will be available here in a later update.",
-		},
-		{
 			name: "Attendance",
 			renderFn: func() (string, error) {
 				var buf bytes.Buffer
@@ -46,16 +27,6 @@ func TestTeacherPages_RenderNotAvailable(t *testing.T) {
 			},
 			featureKey: "teacher.notAvailable.attendance",
 			expectText: "Marking attendance will be available here in a later update.",
-		},
-		{
-			name: "Schedule",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Schedule("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.schedule",
-			expectText: "Your teaching schedule will be available here in a later update.",
 		},
 	}
 
@@ -94,24 +65,9 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 		name     string
 		renderFn func() (string, error)
 	}{
-		{"Dashboard", func() (string, error) {
-			var buf bytes.Buffer
-			err := teacher.Dashboard("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-			return buf.String(), err
-		}},
-		{"Classes", func() (string, error) {
-			var buf bytes.Buffer
-			err := teacher.Classes("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-			return buf.String(), err
-		}},
 		{"Attendance", func() (string, error) {
 			var buf bytes.Buffer
 			err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-			return buf.String(), err
-		}},
-		{"Schedule", func() (string, error) {
-			var buf bytes.Buffer
-			err := teacher.Schedule("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
 	}
@@ -157,5 +113,29 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTeacherOverviewPages_EmptyStates(t *testing.T) {
+	var dashBuf, clsBuf, schBuf bytes.Buffer
+	if err := teacher.Dashboard("en", &domain.TeacherDashboard{}, "", "Teacher", "Skool").Render(context.Background(), &dashBuf); err != nil {
+		t.Fatalf("render empty Dashboard: %v", err)
+	}
+	if !strings.Contains(dashBuf.String(), "No classes scheduled for today.") {
+		t.Errorf("empty Dashboard missing localized empty state")
+	}
+
+	if err := teacher.Classes("en", &domain.TeacherScopeView{}, "", "Teacher", "Skool").Render(context.Background(), &clsBuf); err != nil {
+		t.Fatalf("render empty Classes: %v", err)
+	}
+	if !strings.Contains(clsBuf.String(), "No classes are assigned to you yet.") {
+		t.Errorf("empty Classes missing localized empty state")
+	}
+
+	if err := teacher.Schedule("km", &domain.TeacherSchedule{}, "", "Teacher", "Skool").Render(context.Background(), &schBuf); err != nil {
+		t.Fatalf("render empty Schedule: %v", err)
+	}
+	if !strings.Contains(schBuf.String(), "មិនទាន់មានកាលវិភាគ") {
+		t.Errorf("empty Schedule missing Khmer empty state")
 	}
 }

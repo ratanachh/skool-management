@@ -1,14 +1,114 @@
 package teacher
 
 import (
+	"fmt"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Dashboard shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Dashboard(lang string, userName ...string) {
+// Dashboard renders the teacher's real-data overview (INC2-20): today's classes, current/next period,
+// pending grading count, and quick links. Lesson plans and study materials stay out (AC5).
+templ Dashboard(lang string, dash *domain.TeacherDashboard, errMsg string, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.overview"), "overview", lang, userName...) {
-		@ui.NotAvailable(lang, "teacher.notAvailable.dashboard")
+		<div class="space-y-6">
+			if errMsg != "" {
+				<p role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ errMsg }</p>
+			}
+
+			if dash != nil {
+				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+					<div class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-1">
+						<p class="text-xs font-medium uppercase tracking-wider text-zinc-400">{ i18n.T(lang, "teacher.dashboard.todayClasses") }</p>
+						<p class="text-2xl font-bold text-white">{ fmt.Sprintf("%d", dash.TotalTodayClasses) }</p>
+					</div>
+
+					<div class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-1">
+						<p class="text-xs font-medium uppercase tracking-wider text-zinc-400">{ i18n.T(lang, "teacher.dashboard.pendingGrading") }</p>
+						<p class="text-2xl font-bold text-white">{ fmt.Sprintf("%d", dash.PendingUngradedCount) }</p>
+					</div>
+
+					if dash.CurrentPeriod != nil {
+						<div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 space-y-1">
+							<p class="text-xs font-medium uppercase tracking-wider text-emerald-300">{ i18n.T(lang, "teacher.dashboard.currentPeriod") }</p>
+							<p class="text-base font-semibold text-white truncate">{ slotTitle(*dash.CurrentPeriod) }</p>
+							<p class="text-xs text-zinc-300">{ dash.CurrentPeriod.StartTime } – { dash.CurrentPeriod.EndTime }</p>
+						</div>
+					}
+
+					if dash.NextPeriod != nil {
+						<div class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-1">
+							<p class="text-xs font-medium uppercase tracking-wider text-zinc-400">{ i18n.T(lang, "teacher.dashboard.nextPeriod") }</p>
+							<p class="text-base font-semibold text-white truncate">{ slotTitle(*dash.NextPeriod) }</p>
+							<p class="text-xs text-zinc-400">{ dash.NextPeriod.StartTime } – { dash.NextPeriod.EndTime }</p>
+						</div>
+					}
+				</div>
+
+				<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-4">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h2 class="text-base font-semibold text-white">{ i18n.T(lang, "teacher.dashboard.todayTimetable") }</h2>
+						if dash.Date != "" {
+							<span class="text-xs text-zinc-400">{ dash.Date }</span>
+						}
+					</div>
+					if len(dash.TodayPeriods) == 0 {
+						<p class="text-sm text-zinc-400">{ i18n.T(lang, "teacher.dashboard.emptyToday") }</p>
+					} else {
+						<div class="space-y-3">
+							for _, slot := range dash.TodayPeriods {
+								<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-3.5">
+									<div class="space-y-0.5 min-w-0">
+										<p class="text-sm font-semibold text-white truncate">{ slotTitle(slot) }</p>
+										<p class="text-xs text-zinc-400">
+											{ slot.ClassName }
+											if slot.SectionName != "" {
+												<span> · { slot.SectionName }</span>
+											}
+											if slot.RoomNumber != "" {
+												<span> · { i18n.T(lang, "teacher.schedule.room") } { slot.RoomNumber }</span>
+											}
+										</p>
+									</div>
+									<div class="flex items-center gap-2 shrink-0">
+										@ui.Badge(fmt.Sprintf("%s – %s", slot.StartTime, slot.EndTime), "zinc")
+									</div>
+								</div>
+							}
+						</div>
+					}
+				</section>
+			}
+
+			<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-3">
+				<h2 class="text-base font-semibold text-white">{ i18n.T(lang, "teacher.dashboard.quickActions") }</h2>
+				<div class="flex flex-wrap gap-3">
+					<a href="/teacher/classes" class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition-colors">
+						{ i18n.T(lang, "teacher.dashboard.viewClasses") }
+					</a>
+					<a href="/teacher/schedule" class="inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors">
+						{ i18n.T(lang, "teacher.dashboard.viewSchedule") }
+					</a>
+					<a href="/teacher/grading" class="inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors">
+						{ i18n.T(lang, "teacher.dashboard.viewGrading") }
+					</a>
+					<a href="/teacher/exams" class="inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors">
+						{ i18n.T(lang, "teacher.dashboard.viewExams") }
+					</a>
+				</div>
+			</section>
+		</div>
 	}
+}
+
+func slotTitle(slot domain.TeacherScheduleSlot) string {
+	if slot.SubjectName != "" {
+		return slot.SubjectName
+	}
+	if slot.PeriodName != "" {
+		return slot.PeriodName
+	}
+	return slot.ClassName
 }

@@ -1,15 +1,102 @@
 package teacher
 
 import (
+	"net/url"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Classes shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Classes(lang string, userName ...string) {
+// Classes renders the teacher's assigned classes/sections from GET /academic/teachers/me/scope (INC2-20).
+templ Classes(lang string, scope *domain.TeacherScopeView, errMsg string, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.myClasses"), "classes", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.classes.title"), i18n.T(lang, "teacher.classes.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.classes")
+		<div class="space-y-6">
+			@ui.PageHeader(i18n.T(lang, "teacher.classes.title"), i18n.T(lang, "teacher.classes.subtitle"))
+
+			if errMsg != "" {
+				<p role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ errMsg }</p>
+			}
+
+			if scope == nil || len(scope.Classes) == 0 {
+				if errMsg == "" {
+					<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6">
+						<p class="text-sm text-zinc-400">{ i18n.T(lang, "teacher.classes.empty") }</p>
+					</section>
+				}
+			} else {
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+					for _, cls := range scope.Classes {
+						<article class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 flex flex-col justify-between gap-4">
+							<div class="space-y-3">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<h2 class="text-base font-semibold text-white">
+										{ cls.ClassName }
+										if cls.SectionName != "" {
+											<span> · { cls.SectionName }</span>
+										}
+									</h2>
+									if cls.IsHeadTeacher {
+										@ui.Badge(i18n.T(lang, "teacher.classes.headTeacher"), "emerald")
+									}
+								</div>
+
+								<div class="space-y-1.5">
+									<p class="text-xs font-medium uppercase tracking-wider text-zinc-400">{ i18n.T(lang, "teacher.classes.subjects") }</p>
+									if len(cls.Subjects) == 0 {
+										<p class="text-xs text-zinc-500">{ i18n.T(lang, "teacher.classes.noSubjects") }</p>
+									} else {
+										<div class="flex flex-wrap gap-1.5">
+											for _, sub := range cls.Subjects {
+												<span class="inline-flex items-center rounded-lg border border-zinc-700/80 bg-zinc-950/60 px-2.5 py-1 text-xs font-medium text-zinc-200">
+													{ subjectDisplayName(lang, sub) }
+												</span>
+											}
+										</div>
+									}
+								</div>
+							</div>
+
+							<div class="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/70">
+								<a
+									href={ templ.SafeURL(classActionURL("/teacher/attendance", cls)) }
+									class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-white transition-colors"
+								>
+									{ i18n.T(lang, "teacher.classes.takeAttendance") }
+								</a>
+								<a
+									href={ templ.SafeURL(classActionURL("/teacher/grading", cls)) }
+									class="inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-3.5 py-2 text-sm font-medium text-zinc-200 transition-colors"
+								>
+									{ i18n.T(lang, "teacher.classes.gradeHomework") }
+								</a>
+							</div>
+						</article>
+					}
+				</div>
+			}
+		</div>
 	}
+}
+
+func subjectDisplayName(lang string, sub domain.TeacherScopeSubject) string {
+	if lang == "km" && sub.NameKm != "" {
+		return sub.NameKm
+	}
+	return sub.Name
+}
+
+func classActionURL(base string, cls domain.TeacherScopeClass) string {
+	q := url.Values{}
+	if cls.ClassID != "" {
+		q.Set("class_id", cls.ClassID)
+	}
+	if cls.SectionID != "" {
+		q.Set("section_id", cls.SectionID)
+	}
+	if encoded := q.Encode(); encoded != "" {
+		return base + "?" + encoded
+	}
+	return base
 }
