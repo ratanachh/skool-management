@@ -1,14 +1,141 @@
 package teacher
 
 import (
+	"strings"
+
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Dashboard shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Dashboard(lang string, userName ...string) {
-	@layouts.TeacherLayout(i18n.T(lang, "nav.overview"), "overview", lang, userName...) {
-		@ui.NotAvailable(lang, "teacher.notAvailable.dashboard")
+// PeriodItem is one scheduled period shown on the teacher dashboard.
+type PeriodItem struct {
+	PeriodName  string
+	TimeRange   string
+	SubjectName string
+	ClassLabel  string
+	RoomNumber  string
+}
+
+// DashboardProps is the view model for the teacher dashboard (/teacher).
+type DashboardProps struct {
+	Lang                 string
+	UserName             string
+	SchoolName           string
+	Failed               bool
+	TeacherName          string
+	Date                 string
+	WeekdayKey           string
+	TotalTodayClasses    string
+	PendingUngradedCount string
+	CurrentPeriod        *PeriodItem
+	NextPeriod           *PeriodItem
+	TodayPeriods         []PeriodItem
+}
+
+func teacherGreeting(props DashboardProps) string {
+	name := strings.TrimSpace(props.TeacherName)
+	if name == "" {
+		name = strings.TrimSpace(props.UserName)
 	}
+	if name == "" {
+		return i18n.T(props.Lang, "teacher.dashboard.greetingNoName")
+	}
+	return strings.ReplaceAll(i18n.T(props.Lang, "teacher.dashboard.greeting"), "{name}", name)
+}
+
+func teacherDashboardSubtitle(props DashboardProps) string {
+	if props.WeekdayKey != "" && props.Date != "" {
+		return i18n.T(props.Lang, props.WeekdayKey) + " · " + props.Date
+	}
+	if props.Date != "" {
+		return props.Date
+	}
+	return i18n.T(props.Lang, "teacher.dashboard.subtitle")
+}
+
+templ Dashboard(props DashboardProps) {
+	@layouts.TeacherLayout(i18n.T(props.Lang, "nav.overview"), "overview", props.Lang, props.UserName, props.SchoolName) {
+		@DashboardContent(props)
+	}
+}
+
+templ DashboardContent(props DashboardProps) {
+	<div class="space-y-6">
+		@ui.PageHeader(teacherGreeting(props), teacherDashboardSubtitle(props))
+		if props.Failed {
+			@ui.ListError(props.Lang, "/teacher/")
+		} else {
+			<section class="grid grid-cols-2 gap-4" data-testid="teacher-dashboard-stats">
+				@ui.StatCard(i18n.T(props.Lang, "teacher.stats.todayClasses"), props.TotalTodayClasses, "", true, "calendar", "indigo")
+				@ui.StatCard(i18n.T(props.Lang, "teacher.stats.pendingGrading"), props.PendingUngradedCount, "", false, "clipboard-check", "amber")
+			</section>
+			if props.CurrentPeriod != nil || props.NextPeriod != nil {
+				<section class="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="teacher-highlight-periods">
+					if props.CurrentPeriod != nil {
+						@ui.Card(i18n.T(props.Lang, "teacher.dashboard.currentPeriod"), "") {
+							@periodSummaryBlock(props.Lang, *props.CurrentPeriod)
+						}
+					}
+					if props.NextPeriod != nil {
+						@ui.Card(i18n.T(props.Lang, "teacher.dashboard.nextPeriod"), "") {
+							@periodSummaryBlock(props.Lang, *props.NextPeriod)
+						}
+					}
+				</section>
+			}
+			<section data-testid="teacher-today-schedule">
+				@ui.Card(i18n.T(props.Lang, "teacher.dashboard.todayTitle"), "") {
+					if len(props.TodayPeriods) == 0 {
+						@ui.ListEmpty(props.Lang, "teacher.dashboard.todayEmpty", nil)
+					} else {
+						<ul class="divide-y divide-white/5" data-testid="today-periods-list">
+							for _, p := range props.TodayPeriods {
+								<li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+									<div class="min-w-0">
+										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectName(props.Lang, p.SubjectName) }</p>
+										<p class="text-xs text-zinc-400 mt-0.5 truncate">{ p.ClassLabel }</p>
+									</div>
+									<div class="flex flex-wrap items-center gap-2 shrink-0 text-xs text-zinc-300">
+										if p.PeriodName != "" {
+											@ui.Badge(p.PeriodName, "neutral")
+										}
+										if p.TimeRange != "" {
+											<span class="whitespace-nowrap">{ p.TimeRange }</span>
+										}
+										if p.RoomNumber != "" {
+											<span class="text-zinc-400 whitespace-nowrap">{ i18n.T(props.Lang, "teacher.dashboard.roomPrefix") } { p.RoomNumber }</span>
+										}
+									</div>
+								</li>
+							}
+						</ul>
+					}
+					<div class="mt-4 flex flex-wrap gap-4">
+						<a href="/teacher/schedule" class="inline-flex items-center min-h-11 text-sm font-medium text-indigo-400 hover:text-indigo-300">{ i18n.T(props.Lang, "teacher.dashboard.viewSchedule") }</a>
+						<a href="/teacher/classes" class="inline-flex items-center min-h-11 text-sm font-medium text-indigo-400 hover:text-indigo-300">{ i18n.T(props.Lang, "teacher.dashboard.viewClasses") }</a>
+						<a href="/teacher/grading" class="inline-flex items-center min-h-11 text-sm font-medium text-indigo-400 hover:text-indigo-300">{ i18n.T(props.Lang, "teacher.dashboard.reviewGrading") }</a>
+					</div>
+				}
+			</section>
+		}
+	</div>
+}
+
+templ periodSummaryBlock(lang string, p PeriodItem) {
+	<div class="space-y-1 min-w-0">
+		<p class="text-base font-semibold text-white truncate">{ ui.SubjectName(lang, p.SubjectName) }</p>
+		<p class="text-sm text-zinc-300 truncate">{ p.ClassLabel }</p>
+		<div class="flex flex-wrap items-center gap-2 pt-1 text-xs text-zinc-400">
+			if p.PeriodName != "" {
+				<span>{ p.PeriodName }</span>
+			}
+			if p.TimeRange != "" {
+				<span>{ p.TimeRange }</span>
+			}
+			if p.RoomNumber != "" {
+				<span>{ i18n.T(lang, "teacher.dashboard.roomPrefix") } { p.RoomNumber }</span>
+			}
+		</div>
+	</div>
 }
