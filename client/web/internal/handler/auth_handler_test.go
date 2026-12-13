@@ -544,7 +544,7 @@ func TestPostLogin_OfflineFallback(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected status 200, got %d", resp.StatusCode)
 	}
-	// Under INC1-01 / AC3, non-GET requests must never fall back to mock data
+	// Non-GET requests must never fall back to mock data
 	if hxRedirect := resp.Header.Get("HX-Redirect"); hxRedirect != "" {
 		t.Fatalf("expected no HX-Redirect on gateway failure (POST must not fall back to mock), got %q", hxRedirect)
 	}
@@ -673,7 +673,7 @@ func TestPostRefresh_GatewayFailure(t *testing.T) {
 }
 
 // TestRequireAuth_ForgedCookieRendersNoBackendData checks that a forged unsigned JWT cookie lets
-// RequireAuth render the shell, but every backend call gets 401 and no backend data is rendered (C-11).
+// RequireAuth render the shell, but every backend call gets 401 and no backend data is rendered.
 func TestRequireAuth_ForgedCookieRendersNoBackendData(t *testing.T) {
 	var gwCalls atomic.Int32
 	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -723,7 +723,7 @@ func TestRequireAuth_ForgedCookieRendersNoBackendData(t *testing.T) {
 }
 
 // TestPostLogin_SessionCookieFlagsAndLogoutClears checks that PostLogin sets HttpOnly, Secure and
-// SameSite=Lax on access_token and refresh_token, and that PostLogout clears them (C-11).
+// SameSite=Lax on access_token and refresh_token, and that PostLogout clears them.
 func TestPostLogin_SessionCookieFlagsAndLogoutClears(t *testing.T) {
 	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -796,7 +796,7 @@ func TestPostLogin_SessionCookieFlagsAndLogoutClears(t *testing.T) {
 }
 
 // TestPostLogout_CrossSubdomainOriginBlocked checks that ValidateOrigin rejects a POST whose
-// Origin is another school subdomain (C-15).
+// Origin is another school subdomain.
 func TestPostLogout_CrossSubdomainOriginBlocked(t *testing.T) {
 	app := newGatewayBackedApp(t, http.NotFoundHandler())
 	req := httptest.NewRequest(http.MethodPost, "/logout", nil)

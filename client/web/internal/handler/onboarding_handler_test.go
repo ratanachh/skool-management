@@ -149,7 +149,7 @@ func (g *onboardingFakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		g.mu.Lock()
 		g.onboardingSteps = append(g.onboardingSteps, req.Step)
-		// Enforce INC1-07 order rule:
+		// Enforce the onboarding step order rule:
 		// - step <= current is no-op (leaves stored step unchanged)
 		// - step != current + 1 returns 400 ErrOnboardingStepOutOfOrder
 		// - step == current + 1 advances step; step 5 moves status to ACTIVE
@@ -471,7 +471,7 @@ func TestAdminOnboarding_Step1_DataCallFails_StaysNoStepCall(t *testing.T) {
 	if gw.callCount("POST /api/v1/tenants/") > 0 {
 		t.Error("CompleteOnboardingStep must NOT be called when data save fails")
 	}
-	// 4. No Go error text in response body (W5)
+	// 4. No Go error text in response body
 	if strings.Contains(body, "database connection error") {
 		t.Error("raw Go error text must not be shown in response body")
 	}
@@ -675,7 +675,7 @@ func TestAdminOnboarding_Step4_AddUser_SessionOnly(t *testing.T) {
 		t.Error("CompleteOnboardingStep must NOT be called on add_user")
 	}
 
-	// When reopened via fresh GET: session users list is empty (UX B1)
+	// When reopened via fresh GET: session users list is empty
 	getResp, getBody := doOnboardingRequest(t, app, http.MethodGet, "/admin/onboarding?step=4", nil)
 	if getResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET expected 200, got %d", getResp.StatusCode)
@@ -729,7 +729,7 @@ func TestAdminOnboarding_Step4_FinishSetup_OnlyOnLastStep(t *testing.T) {
 }
 
 // TestAdminOnboarding_Step4_Finish_SendsStep4ThenStep5_StatusActive directly verifies
-// the state machine requirement from INC1-07: starting at schoolStep = 3, clicking Finish
+// the onboarding state machine requirement: starting at schoolStep = 3, clicking Finish
 // must send step 4 first, then step 5, and the school status becomes ACTIVE.
 func TestAdminOnboarding_Step4_Finish_SendsStep4ThenStep5_StatusActive(t *testing.T) {
 	gw := newOnboardingFakeGateway()

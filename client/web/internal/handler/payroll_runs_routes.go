@@ -2,7 +2,7 @@ package handler
 
 import "github.com/gofiber/fiber/v2"
 
-// setupPayrollRunsRoutes registers payroll run routes (INC1-14). The runs list itself is the
+// setupPayrollRunsRoutes registers payroll run routes. The runs list itself is the
 // default tab of GET /admin/payroll (AdminPayroll dispatches to adminPayrollRunsTab).
 func (h *PageHandler) setupPayrollRunsRoutes(router fiber.Router) {
 	router.Post("/payroll/runs", h.AdminCreatePayrollRun)

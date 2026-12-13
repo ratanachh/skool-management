@@ -1077,7 +1077,7 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Not a school admin (CTO F-5)
+          description: Not a school admin
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1148,7 +1148,7 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Not a school admin (CTO F-5)
+          description: Not a school admin
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1427,7 +1427,7 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Not a school admin (CTO F-5)
+          description: Not a school admin
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1471,7 +1471,7 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Not a school admin (CTO F-5)
+          description: Not a school admin
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1567,7 +1567,7 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Not a school admin (CTO F-5)
+          description: Not a school admin
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":

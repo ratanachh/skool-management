@@ -25,8 +25,8 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Coursework and exam administration is staff only. Students and parents read and submit through
 	// the portal routes, which verify the student is theirs (see PortalHTTPHandler).
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
-	// Exam setup writes are SCHOOL_ADMIN only (CTO F-5, C-20): a teacher adding a schedule for a
-	// foreign class or subject would change who may publish. Reads stay staff (TD-27).
+	// Exam setup writes are SCHOOL_ADMIN only: a teacher adding a schedule for a
+	// foreign class or subject would change who may publish. Reads stay staff.
 	adminOnly := middleware.RequireRole(rbac.RoleSchoolAdmin)
 
 	// 1. Homework Assignments
@@ -289,7 +289,7 @@ func (h *AssessmentHTTPHandler) ListSubmissions(c *fiber.Ctx) error {
 }
 
 // staffSubmissionViews returns the staff view of each submission: marks, feedback and graded_at
-// only on a GRADED submission (FU-W7-8).
+// only on a GRADED submission.
 func staffSubmissionViews(list []*domain.AssignmentSubmission) []*domain.AssignmentSubmission {
 	views := make([]*domain.AssignmentSubmission, 0, len(list))
 	for _, sub := range list {
@@ -349,7 +349,7 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Router       /exams/grading-scales [post]
 func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -428,7 +428,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Router       /exams [post]
 func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -509,7 +509,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Router       /exams/{id} [put]
 func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -628,7 +628,7 @@ func (h *AssessmentHTTPHandler) GetExamMarksheet(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Router       /exams/{id}/schedules [post]
 func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -657,7 +657,7 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 // @Param        scheduleId path string true "Exam schedule ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse "Not a school admin (CTO F-5)"
+// @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Failure      404 {object} response.APIResponse "Exam or schedule not found or of another school"
 // @Failure      409 {object} response.APIResponse "Marks already entered for this paper"
 // @Failure      500 {object} response.APIResponse

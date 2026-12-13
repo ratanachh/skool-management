@@ -95,7 +95,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
 	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)
 
-	// Public privacy notice (INC1-29 stub)
+	// Public privacy notice (stub)
 	h.SetupPrivacyRoutes(router)
 }
 

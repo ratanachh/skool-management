@@ -26,7 +26,7 @@ const (
 	maxAdjustmentNoteLen  = 120
 )
 
-// AdminPayrollRunDetail renders the detail page for one payroll run (INC1-15).
+// AdminPayrollRunDetail renders the detail page for one payroll run.
 // @Summary      Payroll Run Detail
 // @Description  Shows payroll run totals, payslips, optional payslip drawer/view, and disbursement report
 // @Tags         SchoolAdmin
@@ -60,7 +60,7 @@ func (h *PageHandler) AdminPayrollRunDetail(c *fiber.Ctx) error {
 	return Render(c, admin.PayrollRunDetail(req.page, data))
 }
 
-// AdminPayrollRunPayslip opens a specific payslip inside the payroll run detail view (INC1-15).
+// AdminPayrollRunPayslip opens a specific payslip inside the payroll run detail view.
 // @Summary      Payroll Run Payslip Detail
 // @Description  Shows the payroll run detail page with the requested payslip open
 // @Tags         SchoolAdmin
@@ -89,7 +89,7 @@ func (h *PageHandler) AdminPayrollRunPayslip(c *fiber.Ctx) error {
 	return Render(c, admin.PayrollRunDetail(req.page, data))
 }
 
-// AdminAddPayslipAdjustment adds a bonus, overtime, or manual adjustment to a DRAFT payslip (INC1-15).
+// AdminAddPayslipAdjustment adds a bonus, overtime, or manual adjustment to a DRAFT payslip.
 // @Summary      Add Payslip Adjustment
 // @Description  Appends an adjustment to a DRAFT payslip and re-renders the payslip and run totals from the backend
 // @Tags         SchoolAdmin
@@ -332,7 +332,7 @@ func (h *PageHandler) loadPayrollRunDetailData(
 	return data, false
 }
 
-// formatPayrollRunPeriod formats period_start in the active page language (FU-W4-6).
+// formatPayrollRunPeriod formats period_start in the active page language.
 func formatPayrollRunPeriod(lang string, run *domain.PayrollRun) string {
 	if run == nil {
 		return ""

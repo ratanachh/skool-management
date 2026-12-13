@@ -1,13 +1,16 @@
 package testutil_test
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -150,4 +153,86 @@ func TestPostgresReady(t *testing.T) {
 			t.Fatalf("WaitUntilReady() = %v, want context.DeadlineExceeded", err)
 		}
 	})
+}
+
+// TestNoStoryOrFindingIDsInSource guards against story, incident, or audit-finding identifiers
+// leaking into source comments, test messages, subtest names, or test fixtures.
+func TestNoStoryOrFindingIDsInSource(t *testing.T) {
+	t.Parallel()
+
+	repoRoot := filepath.Join("..", "..")
+	scanRoots := []string{"cmd", "internal", "pkg", filepath.Join("client", "web"), "deployments"}
+	allowedExts := map[string]bool{
+		".go":    true,
+		".templ": true,
+		".js":    true,
+		".yml":   true,
+		".yaml":  true,
+	}
+
+	// Temporary allowlist until internal/member is cleaned up in its own branch.
+	skipPrefixes := []string{
+		"internal/member/",
+	}
+
+	banned := []*regexp.Regexp{
+		regexp.MustCompile(`\b(?:W[123]|INC[12]|FU|SEC|P0|QA)-[0-9]+\b`),
+		regexp.MustCompile(`(?i)\bCTO\s+F-[0-9]+\b`),
+		regexp.MustCompile(`(?i)\bADR-[0-9]+\s+(?:security\s+)?(?:case|test)\b`),
+		regexp.MustCompile(`(?i)\bADR[0-9]+Case[0-9]+\b`),
+		regexp.MustCompile(`(?i)\b(?:stu|inv|res)-qa-[0-9]+\b`),
+		regexp.MustCompile(`(?i)\bsec` + `30\b`),
+	}
+
+	for _, root := range scanRoots {
+		absRoot := filepath.Join(repoRoot, root)
+		err := filepath.WalkDir(absRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			rel, relErr := filepath.Rel(repoRoot, path)
+			if relErr != nil {
+				return relErr
+			}
+			relSlash := filepath.ToSlash(rel)
+
+			if entry.IsDir() {
+				base := entry.Name()
+				if base == "node_modules" || base == ".git" || base == "bin" || base == "vendor" {
+					return filepath.SkipDir
+				}
+				for _, prefix := range skipPrefixes {
+					if strings.HasPrefix(relSlash+"/", prefix) {
+						return filepath.SkipDir
+					}
+				}
+				return nil
+			}
+
+			if strings.HasSuffix(relSlash, "_templ.go") || !allowedExts[filepath.Ext(relSlash)] {
+				return nil
+			}
+
+			f, openErr := os.Open(path)
+			if openErr != nil {
+				return openErr
+			}
+			defer func() { _ = f.Close() }()
+
+			scanner := bufio.NewScanner(f)
+			scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+			for lineNum := 1; scanner.Scan(); lineNum++ {
+				line := scanner.Text()
+				for _, re := range banned {
+					if m := re.FindString(line); m != "" {
+						t.Errorf("%s:%d: disallowed story/finding identifier %q", relSlash, lineNum, m)
+					}
+				}
+			}
+			return scanner.Err()
+		})
+		if err != nil {
+			t.Fatalf("walking %s: %v", root, err)
+		}
+	}
 }

@@ -19,9 +19,9 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Exam setup pages (INC2-07, ui-spec S-AD-EXAMS). CSP-safe (ui-spec I2-1.6): no inline script, the
+// Exam setup pages (ui-spec S-AD-EXAMS). CSP-safe (ui-spec I2-1.6): no inline script, the
 // Alpine component "examSetup" lives in /static/js/app.js. There is no publish button and no status
-// field anywhere on these pages (AC4): results are published from the marksheet (INC2-08).
+// field anywhere on these pages: results are published from the marksheet.
 
 const examTouchButton = "min-h-[44px] inline-flex items-center justify-center gap-2"
 const examSecondaryButton = "min-h-[44px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors"
@@ -1176,7 +1176,7 @@ func examModal(lang string, prefix string, title string) templ.Component {
 	})
 }
 
-// examForm is the new and edit exam form: name, type, year, term, dates. No status field (AC4).
+// examForm is the new and edit exam form: name, type, year, term, dates. No status field.
 func examForm(lang string, prefix string, action string, values ExamFormValues, years []ExamYearOption, token string, submitLabel string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -3208,7 +3208,7 @@ func standardScaleForm(lang string, data ExamDetailData) templ.Component {
 }
 
 // ExamSubjectsCard is the schedules card: one (class, subject) per row, always the whole class (no
-// section column or picker, F-I2-2, CTO F-12). Adding a subject swaps the card whole.
+// section column or picker: exam schedules are per class). Adding a subject swaps the card whole.
 func ExamSubjectsCard(lang string, data ExamDetailData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

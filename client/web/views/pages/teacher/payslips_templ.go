@@ -15,7 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// PayslipsPage is the shared page context for the teacher "My payslips" screens (INC1-16).
+// PayslipsPage is the shared page context for the teacher "My payslips" screens.
 type PayslipsPage struct {
 	Lang       string
 	UserName   string
@@ -48,7 +48,7 @@ type PayslipDetailData struct {
 	RetryHref string
 }
 
-// Payslips lists the signed-in teacher's own payslips from APPROVED or PAID runs (INC1-16).
+// Payslips lists the signed-in teacher's own payslips from APPROVED or PAID runs.
 func Payslips(page PayslipsPage, data PayslipsListData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -262,7 +262,7 @@ func Payslips(page PayslipsPage, data PayslipsListData) templ.Component {
 	})
 }
 
-// PayslipView shows one payslip read-only with grouped lines and a back link (INC1-16).
+// PayslipView shows one payslip read-only with grouped lines and a back link.
 func PayslipView(page PayslipsPage, data PayslipDetailData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

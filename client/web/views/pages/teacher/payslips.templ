@@ -6,7 +6,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// PayslipsPage is the shared page context for the teacher "My payslips" screens (INC1-16).
+// PayslipsPage is the shared page context for the teacher "My payslips" screens.
 type PayslipsPage struct {
 	Lang       string
 	UserName   string
@@ -39,7 +39,7 @@ type PayslipDetailData struct {
 	RetryHref string
 }
 
-// Payslips lists the signed-in teacher's own payslips from APPROVED or PAID runs (INC1-16).
+// Payslips lists the signed-in teacher's own payslips from APPROVED or PAID runs.
 templ Payslips(page PayslipsPage, data PayslipsListData) {
 	@layouts.TeacherLayout(i18n.T(page.Lang, "teacher.payslips.title"), "payslips", page.Lang, page.UserName, page.SchoolName) {
 		<div class="space-y-6">
@@ -90,7 +90,7 @@ templ Payslips(page PayslipsPage, data PayslipsListData) {
 	}
 }
 
-// PayslipView shows one payslip read-only with grouped lines and a back link (INC1-16).
+// PayslipView shows one payslip read-only with grouped lines and a back link.
 templ PayslipView(page PayslipsPage, data PayslipDetailData) {
 	@layouts.TeacherLayout(i18n.T(page.Lang, "teacher.payslips.detail.title"), "payslips", page.Lang, page.UserName, page.SchoolName) {
 		<div class="space-y-6">

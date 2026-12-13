@@ -8,8 +8,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-// Exam setup calls of the school admin exam pages (INC2-07, contract I2-C4). The writes are
-// SCHOOL_ADMIN only on the backend (CTO F-5).
+// Exam setup calls of the school admin exam pages (api contract for exam setup). The writes are
+// SCHOOL_ADMIN only on the backend.
 
 // ListExams returns the school's exams via GET /api/v1/exams, optionally filtered by year and term.
 func (c *GatewayClient) ListExams(ctx context.Context, token string, academicYearID string, termID string) ([]domain.Exam, error) {

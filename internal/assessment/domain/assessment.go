@@ -26,8 +26,8 @@ var (
 	// (exams.name is VARCHAR(150)).
 	ErrExamNameTooLong = apperr.Newf("exam name must be at most %d characters", ExamNameMaxLength)
 	ErrInvalidMarks    = apperr.New("marks must be greater than or equal to 0")
-	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (I2-C11: marks
-	// outside 0..max answer 400).
+	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (the grade
+	// table: marks outside 0..max answer 400).
 	ErrMarksAboveMax       = apperr.New("marks must not exceed the assignment's max marks")
 	ErrDuplicateSubmission = apperr.New("student has already submitted this assignment")
 	ErrEmptySubmission     = apperr.New("submission_text or submission_file_url is required")
@@ -283,7 +283,7 @@ func (s *AssignmentSubmission) IsGraded() bool {
 }
 
 // GradeView returns a copy of the submission that carries marks_obtained, feedback, graded_at and
-// graded_by only when the status is GRADED (FU-W7-8). A SUBMITTED or LATE submission never shows a
+// graded_by only when the status is GRADED. A SUBMITTED or LATE submission never shows a
 // mark, so a stale grade from earlier work can never reach a reader. Every staff and portal view
 // of a submission goes through it.
 func (s *AssignmentSubmission) GradeView() *AssignmentSubmission {

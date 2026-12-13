@@ -8,7 +8,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// ProfileBlock is the student's own allow-listed name and class from /student/me (C-04).
+// ProfileBlock is the student's own allow-listed name and class from /student/me.
 type ProfileBlock struct {
 	Failed      bool
 	Name        string
@@ -17,7 +17,7 @@ type ProfileBlock struct {
 }
 
 // AttendanceBlock is the attendance summary. Counts are pre-formatted by the handler so no
-// figure is built in the template (W7).
+// figure is built in the template.
 type AttendanceBlock struct {
 	Failed     bool
 	HasRecords bool

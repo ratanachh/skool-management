@@ -21,7 +21,7 @@ func gradesResultsPath(examID string) string { return gradesExamsPath + "/" + ex
 
 func gradesCardPath(examID string) string { return "/api/v1/student/report-cards/" + examID }
 
-// fakeGradesGateway serves the three student portal endpoints used by the grades page (INC1-24).
+// fakeGradesGateway serves the three student portal endpoints used by the grades page.
 type fakeGradesGateway struct {
 	mu      sync.Mutex
 	calls   map[string]int
@@ -123,7 +123,7 @@ func (g *fakeGradesGateway) totalCalls() int {
 	return n
 }
 
-// The figures the old mock grades page showed (W7).
+// The figures the old mock grades page showed.
 var gradesMockFigures = []string{"3.92", "4.00 Scale", "48 / 60", "Dean&#39;s List", "Top 5% Cohort", "Advanced Physics 101", "Calculus BC", "96.5%", "98.0%", "Fall Semester 2026", "Greenwood High School", "Cumulative GPA"}
 
 func TestStudentGrades_ExamsResultsAndReportCard(t *testing.T) {
@@ -217,7 +217,7 @@ func TestStudentGrades_SelectedExamAriaCurrent(t *testing.T) {
 	}
 }
 
-// Figures come from the API response: changing the backend data changes the page (W7).
+// Figures come from the API response: changing the backend data changes the page.
 func TestStudentGrades_NoHardCodedGrade(t *testing.T) {
 	gw := newFakeGradesGateway()
 	gw.results[gradesExamA] = []domain.PortalExamResult{{SubjectName: "Ceramics Studio", MarksObtained: 41.25, MaxMarks: 57, Grade: "Q7", Remarks: "zeta remark"}}

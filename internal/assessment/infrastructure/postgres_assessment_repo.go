@@ -77,7 +77,7 @@ func (r *PostgresAssessmentRepository) CreateAssignment(ctx context.Context, asg
 
 // assignmentCountsSubquery counts an assignment's submissions in total and by status. It joins on
 // sub.school_id = a.school_id as well as the assignment ID, so a submission row of another school
-// can never be counted, even one that carries the same assignment ID (FU-W7-2).
+// can never be counted, even one that carries the same assignment ID.
 const assignmentCountsSubquery = `
 	SELECT
 		COUNT(*) AS total,
@@ -197,7 +197,7 @@ func (r *PostgresAssessmentRepository) DeleteAssignment(ctx context.Context, sch
 // -------------------------------------------------------------
 
 // LockOpenAssignment re-checks, in the caller's transaction, that a student of classID/sectionID may
-// still hand in work (FU-W7-3). FOR SHARE makes a concurrent close, move or delete wait for this
+// still hand in work. FOR SHARE makes a concurrent close, move or delete wait for this
 // transaction; one already in progress is waited for and the committed row is checked again. An
 // empty section_id is class-wide, as in the homework list.
 func (r *PostgresAssessmentRepository) LockOpenAssignment(ctx context.Context, schoolID string, id string, classID string, sectionID string) (time.Time, error) {
@@ -253,7 +253,7 @@ func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub
 		return fmt.Errorf("failed to submit assignment: %w", err)
 	}
 	// A resubmission updates the existing row, which keeps its original ID; report the stored ID
-	// so callers read back the row that was written (FU-W7-4 part 1).
+	// so callers read back the row that was written.
 	sub.ID = storedID
 	return nil
 }

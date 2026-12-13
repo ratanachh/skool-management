@@ -28,15 +28,15 @@ import (
 	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
-// INC2-02 unit tests: GRADED-only marks (FU-W7-8), the grade precondition expected_submitted_at
-// (I2-C11 change 4) and the staff resubmission read-back (FU-W7-4 part 1).
+// Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
+// and the staff resubmission read-back.
 
 const unitSchool = "tenant-submission-unit"
 
 var gradeOnlyKeys = []string{"marks_obtained", "feedback", "graded_at", "graded_by"}
 
 // gradedLeftovers builds a submission that still carries marks, feedback and a grade date, as a
-// row could before FU-W7-1, in the given status.
+// row could before the graded-submission guard, in the given status.
 func gradedLeftovers(status domain.SubmissionStatus) *domain.AssignmentSubmission {
 	marks := 17.0
 	gradedAt := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
@@ -113,10 +113,10 @@ func TestGradeHandler(t *testing.T) {
 	}
 }
 
-// TestGradeSubmissionHTTPStatus covers the I2-C11 grade table on PUT
+// TestGradeSubmissionHTTPStatus covers the grade status table on PUT
 // /assignments/submissions/:id/grade: an unknown submission and another school's both answer 404
-// with the same body (QA-51-01, INC2-02 AC8), and marks outside 0..max_marks answer 400 with the
-// domain message (QA-51-04). Nothing is written on a refusal.
+// with the same body, and marks outside 0..max_marks answer 400 with the
+// domain message. Nothing is written on a refusal.
 func TestGradeSubmissionHTTPStatus(t *testing.T) {
 	t.Parallel()
 	const ownSchool = "tenant-greenwood-uuid-001"
@@ -188,8 +188,8 @@ func adminCaller(schoolID string) service.Caller {
 	return service.Caller{SchoolID: schoolID, UserID: "usr-admin-" + schoolID, Role: rbac.RoleSchoolAdmin}
 }
 
-// Exam setup writes are SCHOOL_ADMIN only (CTO F-5, C-20; INC2-03 AC12, made for the INC2-07 page).
-// Reads keep TEACHER and SCHOOL_ADMIN (TD-27).
+// Exam setup writes are SCHOOL_ADMIN only: a teacher gets 403 on every write route.
+// Reads keep TEACHER and SCHOOL_ADMIN.
 
 // examSetupWrites are the four setup writes the role guard narrows.
 var examSetupWrites = []struct {
@@ -331,7 +331,7 @@ func TestAssessmentRoutes_RoleChecks(t *testing.T) {
 	}
 }
 
-// FU-W7-1: the staff submit-on-behalf route answers 409 for a GRADED submission.
+// The staff submit-on-behalf route answers 409 for a GRADED submission.
 func TestAssessmentHTTPHandler_SubmitAssignment_GradedIs409(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -377,7 +377,7 @@ func TestAssessmentHTTPHandler_SubmitAssignment_GradedIs409(t *testing.T) {
 }
 
 // -------------------------------------------------------------
-// Mock repository: portal exam queries (INC1-05)
+// Mock repository: portal exam queries
 // -------------------------------------------------------------
 
 func (m *mockAssessmentRepository) ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*domain.Exam, error) {
@@ -549,7 +549,7 @@ type portalResp struct {
 }
 
 // -------------------------------------------------------------
-// Mock repository: portal homework query (FU-W4-10)
+// Mock repository: portal homework query
 // -------------------------------------------------------------
 
 func (m *mockAssessmentRepository) ListPublishedAssignmentsForStudent(ctx context.Context, schoolID string, classID string, sectionID string, subjectID string) ([]*domain.Assignment, error) {

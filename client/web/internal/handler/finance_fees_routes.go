@@ -2,7 +2,7 @@ package handler
 
 import "github.com/gofiber/fiber/v2"
 
-// setupFinanceFeesRoutes registers fee structure and discount routes (INC1-09).
+// setupFinanceFeesRoutes registers fee structure and discount routes.
 func (h *PageHandler) setupFinanceFeesRoutes(router fiber.Router) {
 	router.Get("/fees", h.AdminFees)
 

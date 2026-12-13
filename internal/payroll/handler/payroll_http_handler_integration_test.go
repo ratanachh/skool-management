@@ -46,9 +46,9 @@ func payrollCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, r
 	return resp.StatusCode, raw
 }
 
-// TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers verifies C-01 (tenant isolation on payroll admin
-// and self-service routes) and C-05 (staff payslips only list/return APPROVED or PAID runs; DRAFT,
-// PENDING_APPROVAL, and CANCELLED runs are excluded and return 404) against real PostgreSQL.
+// TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers verifies tenant isolation on payroll admin
+// and self-service routes, and that staff payslips only list/return APPROVED or PAID runs (DRAFT,
+// PENDING_APPROVAL, and CANCELLED runs are excluded and return 404), against real PostgreSQL.
 func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
 	defer cleanup()
@@ -84,8 +84,8 @@ func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(
 	handler.NewPayrollHTTPHandler(payrollSvc).RegisterRoutes(api)
 
 	const (
-		schoolA = "school-a-sec30"
-		schoolB = "school-b-sec30"
+		schoolA = "school-a-isolation"
+		schoolB = "school-b-isolation"
 	)
 	now := time.Now().UTC()
 	seedStaff := func(schoolID, userID, first string) (*memberDomain.StaffMember, *domain.SalaryStructure) {

@@ -25,7 +25,7 @@ func userTokenKey(c *fiber.Ctx) string {
 	return "admin"
 }
 
-// AdminPayroll renders the payroll page shell with tabs (INC1-13).
+// AdminPayroll renders the payroll page shell with tabs.
 // @Summary      School Admin Payroll Shell
 // @Description  Renders the payroll runs workflow or salary structures tab
 // @Tags         SchoolAdmin
@@ -40,7 +40,7 @@ func (h *PageHandler) AdminPayroll(c *fiber.Ctx) error {
 	defer cancel()
 
 	req := h.loadAdmin(ctx, c)
-	// Runs is the default tab (INC1-14); any value other than "salary" falls back to it.
+	// Runs is the default tab; any value other than "salary" falls back to it.
 	tab := c.Query("tab")
 	if tab != "salary" {
 		return h.adminPayrollRunsTab(ctx, c, req)

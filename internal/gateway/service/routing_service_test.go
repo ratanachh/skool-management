@@ -190,7 +190,7 @@ func resolveService(t *testing.T, svc *service.RoutingService, path string) serv
 	return ""
 }
 
-// TestRouting_PortalExamPaths checks that the INC1-05 exam list paths, and the published-only
+// TestRouting_PortalExamPaths checks that the portal exam list paths, and the published-only
 // results and report-card paths, reach assessment-service. The PARENT and STUDENT role guards
 // live on those routes in assessment-service (internal/assessment/handler/portal_http_handler.go)
 // and are covered by the assessment handler tests (TEACHER and SCHOOL_ADMIN get 403).
@@ -233,7 +233,7 @@ func TestRouting_PortalExamPaths(t *testing.T) {
 
 // TestRouting_StaffExamAndAssignmentPrefixes checks that the staff exam and homework paths, which
 // assessment-service mounts at /api/v1/exams and /api/v1/assignments, have a gateway route to
-// assessment-service (F-I2-1, INC2-02 AC5), and that look-alike prefixes are not captured.
+// assessment-service, and that look-alike prefixes are not captured.
 func TestRouting_StaffExamAndAssignmentPrefixes(t *testing.T) {
 	t.Parallel()
 	cfg := &config.Config{}
@@ -278,7 +278,7 @@ func TestRouting_StaffExamAndAssignmentPrefixes(t *testing.T) {
 
 // TestRoutingService_SchoolCurrencyGoesToTenantService mounts the routing table the way
 // handler.RegisterProxyRoutes does (router.Use per prefix, first match wins) and checks that the
-// INC1-02 currency read reaches tenant-service, the same service as the other /tenants/me routes.
+// The currency read reaches tenant-service, the same service as the other /tenants/me routes.
 func TestRoutingService_SchoolCurrencyGoesToTenantService(t *testing.T) {
 	t.Parallel()
 	routing := service.NewRoutingService(&config.Config{})

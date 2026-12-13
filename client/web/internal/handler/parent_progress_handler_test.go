@@ -34,7 +34,7 @@ type progressGateway struct {
 	fail map[string]int
 }
 
-// progressFixture holds the random figures one test run expects to see rendered (W7).
+// progressFixture holds the random figures one test run expects to see rendered.
 type progressFixture struct {
 	marks, maxMarks, total, maxTotal, percentage, rank, classSize int
 	grade, overallGrade, remark, cardRemark, subject, title       string
@@ -172,7 +172,7 @@ func progressChildPath(child string, suffix string) string {
 	return "/api/v1/parent/children/" + child + suffix
 }
 
-// Figures the old mock progress page showed (W7).
+// Figures the old mock progress page showed.
 var progressMockFigures = []string{"97.2%", "#4 of 325", "Top 1.5%", "18.0", "Fall Semester", "Alex Morgan", "STU-2026-0891", "Advanced Physics 101", "Sarah Jenkins", "Calculus BC", "Michael Chen", "96.5% (A)", "Outstanding"}
 
 func assertProgressContains(t *testing.T, body string, wanted ...string) {
@@ -565,7 +565,7 @@ func TestParentProgress_TokenForwarding(t *testing.T) {
 		{ID: parentProgressQAExamID, Name: "Quarterly Exam", Status: "PUBLISHED"},
 	}
 	gw.results[parentProgressQAChildID+"/"+parentProgressQAExamID] = []domain.PortalExamResult{
-		{ID: "res-qa-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
+		{ID: "res-test-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
 	}
 	gw.reportCards[parentProgressQAChildID+"/"+parentProgressQAExamID] = &domain.PortalReportCard{
 		ExamID:             parentProgressQAExamID,

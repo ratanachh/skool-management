@@ -1094,7 +1094,7 @@ const docTemplatefinance = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (C-14: money fields only)",
+                "description": "Lists a linked child's invoices for the authenticated PARENT as portal invoice DTOs (money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -1167,7 +1167,7 @@ const docTemplatefinance = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (C-14: money fields only)",
+                "description": "Returns one invoice of a linked child for the authenticated PARENT as the portal invoice DTO (money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -1403,7 +1403,7 @@ const docTemplatefinance = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (C-14: money fields only)",
+                "description": "Lists the authenticated STUDENT's own fee invoices as portal invoice DTOs (money fields only)",
                 "produces": [
                     "application/json"
                 ],
@@ -1469,7 +1469,7 @@ const docTemplatefinance = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (C-14: money fields only)",
+                "description": "Returns one of the authenticated STUDENT's own invoices as the portal invoice DTO (money fields only)",
                 "produces": [
                     "application/json"
                 ],

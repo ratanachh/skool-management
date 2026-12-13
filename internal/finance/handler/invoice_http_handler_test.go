@@ -761,7 +761,7 @@ func TestInvoiceHTTPHandler_BatchGenerate_FeeStructureClassMatrix(t *testing.T) 
 	}
 }
 
-// TestAdminInvoiceRoutes_KeepGuardianFields is the criterion 3 regression (UX B6): the admin
+// TestAdminInvoiceRoutes_KeepGuardianFields is the criterion 3 regression: the admin
 // invoice routes still return the guardian contact fields.
 func TestAdminInvoiceRoutes_KeepGuardianFields(t *testing.T) {
 	repo := newMockFinanceRepository()

@@ -11,7 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
-// Exam setup render tests (INC2-07).
+// Exam setup render tests.
 
 func TestExamTypeLabelsCopyFormalStudentLabels(t *testing.T) {
 	tests := []struct {

@@ -19,9 +19,9 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
-// Exam setup pages of the school admin (INC2-07, ui-spec S-AD-EXAMS). Only the admin group reaches
-// these handlers: a teacher or parent opening the URL gets the not-found page from RequireRole (AC6).
-// The backend accepts the writes from SCHOOL_ADMIN only (CTO F-5).
+// Exam setup pages of the school admin (ui-spec S-AD-EXAMS). Only the admin group reaches
+// these handlers: a teacher or parent opening the URL gets the not-found page from RequireRole.
+// The backend accepts the writes from SCHOOL_ADMIN only.
 
 const (
 	examNewForm      = "exam.new"
@@ -43,8 +43,8 @@ var examNotices = map[string]string{
 	"saved":   "admin.exams.saved",
 }
 
-// standardGradeRules is the standard A-F scale the page offers when the school has none (AC3, flows
-// INC2-07 C). The bands follow the A-F letters of Cambodian school reports.
+// standardGradeRules is the standard A-F scale the page offers when the school has none. The
+// page lets the admin keep or change it. The bands follow the A-F letters of Cambodian school reports.
 var standardGradeRules = []domain.GradeRule{
 	{MinScore: 90, MaxScore: 100, Grade: "A", GPAPoint: 4.0},
 	{MinScore: 80, MaxScore: 89.99, Grade: "B", GPAPoint: 3.5},
@@ -394,7 +394,7 @@ func (h *PageHandler) AdminSetExamScale(c *fiber.Ctx) error {
 }
 
 // AdminCreateStandardScale creates the standard A-F scale inline, when the school has no scale yet,
-// and picks it for the exam (AC3, flows INC2-07 C).
+// and picks it for the exam.
 // @Summary      Create standard grading scale
 // @Description  Creates the standard A-F grading scale when the school has none, picks it for this exam and re-renders the grading scale card
 // @Tags         SchoolAdmin
@@ -634,7 +634,7 @@ func parseScheduleForm(form admin.ExamScheduleForm, data admin.ExamDetailData) (
 }
 
 // examSaveError is the message of a failed write: the backend's own message for a rejected request
-// (apperr, AC5), the generic message otherwise.
+// (apperr), the generic message otherwise.
 func examSaveError(lang string, action string, err error) string {
 	if message, ok := client.ValidationMessage(err); ok {
 		return message

@@ -87,7 +87,7 @@ func TestTeacherPages_RenderNotAvailable(t *testing.T) {
 				t.Errorf("%s missing data-testid='not-available'", tt.name)
 			}
 
-			// Attendance must not contain any form or post action to submit attendance (AC9)
+			// Attendance must not contain any form or post action to submit attendance
 			if tt.name == "Attendance" {
 				if strings.Contains(strings.ToLower(html), `action="/teacher/attendance"`) || strings.Contains(strings.ToLower(html), `hx-post="/teacher/attendance"`) {
 					t.Errorf("Attendance page must post nothing (no attendance form or hx-post)")
@@ -98,7 +98,7 @@ func TestTeacherPages_RenderNotAvailable(t *testing.T) {
 }
 
 func TestTeacherPages_NoInventedDigits(t *testing.T) {
-	// Teacher pages show no invented figures, names, or dates (C3, AC9).
+	// Teacher pages show no invented figures, names, or dates.
 	// Within the main content area (inside the not-available container), there must be no digits.
 	pages := []struct {
 		name     string

@@ -889,7 +889,7 @@ func accessLines(logs *observer.ObservedLogs) []observer.LoggedEntry {
 	return logs.FilterMessage(handler.AccessLogMessage).All()
 }
 
-// AC2 and AC4 through the real router: an unauthenticated request with a body and a query value is
+// Through the real router: an unauthenticated request with a body and a query value is
 // logged once, with empty identity, its status and request ID, and without the body or query.
 func TestGatewayAccessLog_UnauthenticatedStudentRequest(t *testing.T) {
 	app, logs := newLoggedGateway(t, &config.Config{Port: 8000})

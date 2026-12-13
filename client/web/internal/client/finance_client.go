@@ -10,7 +10,7 @@ import (
 )
 
 // -------------------------------------------------------------
-// Fee Structures (INC1-09)
+// Fee Structures
 // -------------------------------------------------------------
 
 // ListFeeStructures lists fee structures matching the filter via GET /api/v1/fee-structures.
@@ -74,7 +74,7 @@ func (c *GatewayClient) DeleteFeeStructure(ctx context.Context, token string, id
 }
 
 // -------------------------------------------------------------
-// Student Discounts (INC1-09)
+// Student Discounts
 // -------------------------------------------------------------
 
 // ListDiscounts lists student discounts via GET /api/v1/discounts.
@@ -125,7 +125,7 @@ func (c *GatewayClient) DeleteDiscount(ctx context.Context, token string, id str
 }
 
 // -------------------------------------------------------------
-// Invoices & Batch Generation (INC1-10, INC1-11)
+// Invoices & Batch Generation
 // -------------------------------------------------------------
 
 // GenerateInvoices batch generates invoices via POST /api/v1/invoices/batch-generate.
@@ -180,7 +180,7 @@ func (c *GatewayClient) CancelInvoice(ctx context.Context, token string, id stri
 }
 
 // -------------------------------------------------------------
-// Payments (INC1-11)
+// Payments
 // -------------------------------------------------------------
 
 // RecordOfflinePayment records a cash/bank payment via POST /api/v1/invoices/:id/payments/offline.
@@ -204,7 +204,7 @@ func (c *GatewayClient) ListInvoicePayments(ctx context.Context, token string, i
 }
 
 // -------------------------------------------------------------
-// Defaulters & Reporting (INC1-12)
+// Defaulters & Reporting
 // -------------------------------------------------------------
 
 // ListDefaulters lists fee defaulters via GET /api/v1/finance-reports/defaulters.

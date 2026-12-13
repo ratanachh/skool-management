@@ -20,7 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 )
 
-// PayrollRunsData is the runs tab of the payroll page (INC1-14).
+// PayrollRunsData is the runs tab of the payroll page.
 type PayrollRunsData struct {
 	Runs          []domain.PayrollRun
 	LoadError     bool
@@ -39,7 +39,7 @@ type PayrollRunsData struct {
 	DefaultYear  int
 }
 
-// PayrollRunActions lists the workflow actions valid for a run status (INC1-14 AC3).
+// PayrollRunActions lists the workflow actions valid for a run status.
 func PayrollRunActions(status domain.PayrollRunStatus) []string {
 	switch status {
 	case domain.PayrollRunStatusDraft:
@@ -54,7 +54,7 @@ func PayrollRunActions(status domain.PayrollRunStatus) []string {
 }
 
 // PayrollActorLabel shows who did a step: "You" for the signed-in user, otherwise "Another admin"
-// with the last six characters of the stored ID, and "—" when nobody did (UX B2).
+// with the last six characters of the stored ID, and "—" when nobody did.
 func PayrollActorLabel(lang string, currentUserID string, storedUserID string) string {
 	stored := strings.TrimSpace(storedUserID)
 	switch {

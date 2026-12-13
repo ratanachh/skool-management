@@ -30,7 +30,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// INC2-02 integration tests against real PostgreSQL with the assessment migrations applied.
+// Integration tests against real PostgreSQL with the assessment migrations applied.
 
 const (
 	submissionSchoolA = "tenant-submission-a"
@@ -119,8 +119,8 @@ func (e *submissionEnv) call(t *testing.T, school string, method string, path st
 	return resp.StatusCode, out
 }
 
-// TestGradePreconditionAndGradedOnlyViews covers AC7 (expected_submitted_at → 409, nothing
-// written; re-grading allowed) and AC3 (no grade keys on SUBMITTED or LATE in the staff list or
+// TestGradePreconditionAndGradedOnlyViews covers the grade precondition (expected_submitted_at → 409, nothing
+// written; re-grading allowed) and the graded-only views (no grade keys on SUBMITTED or LATE in the staff list or
 // the portal view) on real PostgreSQL timestamps.
 func TestGradePreconditionAndGradedOnlyViews(t *testing.T) {
 	e := newSubmissionEnv(t)
@@ -224,9 +224,9 @@ func jsonKeys(t *testing.T, v any) map[string]any {
 	return m
 }
 
-// TestGradeMarksBoundedByMaxMarks_Integration checks the I2-C11 grade table against real
+// TestGradeMarksBoundedByMaxMarks_Integration checks the grade status table against real
 // PostgreSQL: marks above the assignment's max_marks (20 in the fixture) answer 400 with the
-// apperr message and write nothing (QA-51-04); marks equal to max_marks grade.
+// apperr message and write nothing; marks equal to max_marks grade.
 func TestGradeMarksBoundedByMaxMarks_Integration(t *testing.T) {
 	e := newSubmissionEnv(t)
 	ctx := context.Background()
@@ -270,7 +270,7 @@ func TestGradeMarksBoundedByMaxMarks_Integration(t *testing.T) {
 	}
 }
 
-// Independent QA tests for INC2-02 (PR #51) against real PostgreSQL: the expected_submitted_at
+// Independent tests of the grade precondition against real PostgreSQL: the expected_submitted_at
 // precondition under concurrency, its timestamp semantics, tenant isolation of the 409, the outbox
 // on a refused grade, and stale marks on the staff submit response.
 
@@ -392,13 +392,13 @@ func TestGradePrecondition_NoCrossTenantOracle_Integration(t *testing.T) {
 	if crossStatus == http.StatusConflict || crossStatus != unknownStatus || crossOut["error"] != unknownOut["error"] {
 		t.Errorf("school B on school A's ID = %d %v, unknown ID = %d %v; want the same non-409 answer", crossStatus, crossOut, unknownStatus, unknownOut)
 	}
-	// D-api A5 and the I2-C11 grade table: "Other school / unknown" is 404 (QA-51-01).
+	// The grade status table: "Other school / unknown" is 404.
 	if crossStatus != http.StatusNotFound || unknownStatus != http.StatusNotFound {
-		t.Errorf("grade from school B on school A's ID = %d, unknown ID = %d; want 404 for both (QA-51-01)", crossStatus, unknownStatus)
+		t.Errorf("grade from school B on school A's ID = %d, unknown ID = %d; want 404 for both", crossStatus, unknownStatus)
 	}
 	// Without a precondition too: the plain grade path is the same route.
 	if status, out := e.call(t, submissionSchoolB, http.MethodPut, "/api/v1/assignments/submissions/"+sub.ID+"/grade", `{"marks_obtained": 20}`); status != http.StatusNotFound {
-		t.Errorf("unguarded grade from school B on school A's ID = %d %v, want 404 (QA-51-01)", status, out)
+		t.Errorf("unguarded grade from school B on school A's ID = %d %v, want 404", status, out)
 	}
 	if row := e.stored(t, submissionSchoolA, sub.ID); row.status != "SUBMITTED" || row.marks != nil {
 		t.Errorf("school A's row after school B's attempt = %+v, want untouched", row)
@@ -408,7 +408,7 @@ func TestGradePrecondition_NoCrossTenantOracle_Integration(t *testing.T) {
 	}
 }
 
-// TestStaffSubmitResponse_NoStaleMarks_Integration covers FU-W7-8 on the staff submit path: a
+// TestStaffSubmitResponse_NoStaleMarks_Integration covers the staff submit path: a
 // resubmission over a SUBMITTED row that still carries a stale pre-#46 grade answers 201 with no
 // grade keys, and so does the staff list afterwards.
 func TestStaffSubmitResponse_NoStaleMarks_Integration(t *testing.T) {
@@ -621,7 +621,7 @@ func TestExamSetupRejectsTeacherWithTestcontainers(t *testing.T) {
 	if status, envelope := call("SCHOOL_ADMIN", http.MethodPost, examPath+"/schedules", examSetupWrites[2].body); status != http.StatusCreated {
 		t.Errorf("admin create schedule: status %d %v", status, envelope)
 	}
-	// A duplicate (class, subject) is a conflict (INC2-07 AC2).
+	// A duplicate (class, subject) is a conflict.
 	if status, _ := call("SCHOOL_ADMIN", http.MethodPost, examPath+"/schedules", examSetupWrites[2].body); status != http.StatusConflict {
 		t.Errorf("duplicate schedule: status %d, want 409", status)
 	}
@@ -638,7 +638,7 @@ func TestExamSetupRejectsTeacherWithTestcontainers(t *testing.T) {
 	}
 }
 
-// Exam setup writes across schools (CTO F-5, C-01). An admin of one school must not reach another
+// Exam setup writes across schools. An admin of one school must not reach another
 // school's exam through an ID taken from the URL or the body, and the answer must not tell a
 // foreign exam apart from an exam that does not exist (no existence oracle).
 
@@ -934,9 +934,9 @@ func (s *integrationScopeSource) PeriodSlots(_ context.Context, _ string, _ stri
 	return &academicclient.PeriodSlots{}, nil
 }
 
-// TestExamPublish_ADR004Case7AndPortal_Integration verifies ADR-004 security case 7, outbox event
+// TestExamPublish_TeacherScopeAndPortal_Integration verifies teacher-scope publish authorization, outbox event
 // emission, locked-once-published 409s, and portal exam visibility against real PostgreSQL.
-func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
+func TestExamPublish_TeacherScopeAndPortal_Integration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("integration test")
 	}
@@ -1042,7 +1042,7 @@ func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
 		t.Fatalf("portal saw %d exams before publish, want 0", len(beforePortal))
 	}
 
-	// ADR-004 case 7:
+	// Teacher-scope publish authorization:
 	// 1. One schedule of another teacher's subject -> 403
 	if st := call(schoolA, "usr-whole", rbac.RoleTeacher, http.MethodPost, "/api/v1/exams/"+exMulti.ID+"/publish", ""); st != http.StatusForbidden {
 		t.Errorf("teacher missing one schedule: status = %d, want 403", st)
@@ -1103,7 +1103,7 @@ func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
 		}
 	}
 
-	// 8. Portal now sees exWhole (AC8).
+	// 8. Portal now sees exWhole.
 	afterPortal, err := portalSvc.ListPublishedExamsForStudent(ctx, schoolA, "cls-1")
 	if err != nil {
 		t.Fatal(err)

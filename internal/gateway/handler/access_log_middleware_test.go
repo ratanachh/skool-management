@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// accessLogFields is exactly what an access-log line may carry (C-08).
+// accessLogFields is exactly what an access-log line may carry.
 var accessLogFields = []string{"method", "path", "request_id", "role", "status", "tenant_id", "time", "user_id"}
 
 const testRequestID = "0b6f7c1e-6a43-4c39-9a51-4f2f3c1d2e10"

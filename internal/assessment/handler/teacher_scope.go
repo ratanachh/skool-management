@@ -20,7 +20,7 @@ func callerOf(c *fiber.Ctx) service.Caller {
 	}
 }
 
-// statusFor maps the errors of a staff request to their HTTP status (api-contract I2-C0): 503 when
+// statusFor maps the errors of a staff request to their HTTP status (api contract, staff errors): 503 when
 // the teacher's scope could not be resolved, 403 when it does not cover the request, 404 when the
 // record is missing, of another school or not visible to the teacher, 400 for a pupil outside the
 // class and other request errors named here, otherwise fallback.

@@ -39,7 +39,7 @@ type AssetHandler struct {
 type Option func(*AssetHandler)
 
 // WithPresignedRoutes enables or disables the presign and chunked-multipart routes.
-// They are off by default (SEC-73-12) until large-document quotas are in place.
+// They are off by default until large-document quotas are in place.
 func WithPresignedRoutes(enabled bool) Option {
 	return func(h *AssetHandler) {
 		h.enablePresigned = enabled
@@ -68,7 +68,7 @@ func (h *AssetHandler) RegisterRoutes(router fiber.Router) {
 	// /public/<file> reads a shared object at the public bucket root.
 	assets.Get("/public/*", h.GetPublicAsset)
 
-	// Protected asset endpoints: staff only (C-09). No portal feature uses files in increment 1,
+	// Protected asset endpoints: staff only. No portal feature uses files in increment 1,
 	// so PARENT and STUDENT are refused before any key, body or object is looked at.
 	assets.Get("/private/*", requireStaffRole, h.GetPrivateAsset)
 	assets.Post("/upload", requireStaffRole, h.UploadSmallAsset)
@@ -83,7 +83,7 @@ func (h *AssetHandler) RegisterRoutes(router fiber.Router) {
 	assets.Delete("/*", requireStaffRole, h.DeleteAsset)
 }
 
-// errAssetForbidden is the one generic answer every refused role gets (C-10): it names no key,
+// errAssetForbidden is the one generic answer every refused role gets: it names no key,
 // tenant or file.
 var errAssetForbidden = apperr.New("Forbidden")
 
@@ -100,7 +100,7 @@ func IsStaffRole(role rbac.Role) bool {
 	return assetStaffRoles[role]
 }
 
-// requireStaffRole refuses every caller whose verified role is not a staff role (C-09).
+// requireStaffRole refuses every caller whose verified role is not a staff role.
 func requireStaffRole(c *fiber.Ctx) error {
 	if !IsStaffRole(middleware.UserRole(c)) {
 		setFailureHeaders(c)

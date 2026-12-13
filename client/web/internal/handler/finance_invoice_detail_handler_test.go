@@ -650,7 +650,7 @@ func TestFinanceInvoiceDetail_RoleForbidden(t *testing.T) {
 
 const offlinePaymentKey = "POST /api/v1/invoices/inv-1/payments/offline"
 
-// invoiceDetailRequest sends an INC1-11 request as the school admin, with or without htmx.
+// invoiceDetailRequest sends an invoice detail request as the school admin, with or without htmx.
 func invoiceDetailRequest(t *testing.T, app *fiber.App, method string, path string, form url.Values, htmx bool) (*http.Response, string) {
 	t.Helper()
 	var reader io.Reader
@@ -1050,7 +1050,7 @@ func TestFinanceInvoiceDetail_CurrencyFailure(t *testing.T) {
 	})
 }
 
-// TD-02: the balance check and precision validation work on integer minor units.
+// The balance check and precision validation work on integer minor units.
 func TestFinanceInvoiceDetail_MinorUnitBoundary(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1177,7 +1177,7 @@ func TestFinanceInvoiceDetail_MinorUnitBoundary(t *testing.T) {
 
 var invoiceDetailRowHrefRe = regexp.MustCompile(`href="(/admin/invoices/inv-[0-9]+)"`)
 
-// INC1-10 AC6 to INC1-11: each invoice list row links to a detail page that renders.
+// Each invoice list row links to a detail page that renders.
 func TestFinanceInvoiceDetail_ListRowsLinkToDetail(t *testing.T) {
 	gw := newInvoiceDetailGateway()
 	gw.overrides["GET /api/v1/invoices"] = func(w http.ResponseWriter, _ *http.Request) {

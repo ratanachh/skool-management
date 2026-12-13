@@ -15,7 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-// Exam setup gateway calls (INC2-07): paths, query, bodies and error mapping.
+// Exam setup gateway calls: paths, query, bodies and error mapping.
 func TestExamSetupClientCallsGatewayContract(t *testing.T) {
 	var seen []string
 	bodies := map[string]string{}

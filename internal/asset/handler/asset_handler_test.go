@@ -914,7 +914,7 @@ func send(t *testing.T, app *fiber.App, r assetRoute) (int, string) {
 	return resp.StatusCode, string(got)
 }
 
-// C-09 AC1/AC4: PARENT, STUDENT and a caller with no role get a generic 403 on every protected
+// PARENT, STUDENT and a caller with no role get a generic 403 on every protected
 // route, storage is never touched, and the body carries no file data, key or tenant.
 func TestProtectedAssetRoutes_RefuseNonStaff(t *testing.T) {
 	for _, role := range []string{"PARENT", "STUDENT", "", "UNKNOWN"} {
@@ -941,7 +941,7 @@ func TestProtectedAssetRoutes_RefuseNonStaff(t *testing.T) {
 	}
 }
 
-// C-09 AC2: staff behaviour is unchanged on every protected route.
+// Staff behaviour is unchanged on every protected route.
 func TestProtectedAssetRoutes_AllowStaff(t *testing.T) {
 	for _, role := range []string{"SCHOOL_ADMIN", "TEACHER", "SUPER_ADMIN"} {
 		for _, r := range protectedRoutes() {
@@ -1255,7 +1255,7 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 		if tenantID != "" {
 			c.Locals(middleware.LocalTenantID, tenantID)
 		}
-		c.Locals(middleware.LocalUserID, "usr-sec30")
+		c.Locals(middleware.LocalUserID, "usr-isolation")
 		if role != "" {
 			c.Locals(middleware.LocalUserRole, role)
 		}
@@ -1265,8 +1265,8 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 	return app
 }
 
-// TestAssetSecurity_PrivateFileAccessAndHeaders re-runs C-09 (role guard on private files), C-15 (CSP + nosniff on
-// every file delivery; SVG opens as a download), and C-01 (cross-tenant private asset key isolation) against develop.
+// TestAssetSecurity_PrivateFileAccessAndHeaders re-runs the role guard on private files, CSP + nosniff on
+// every file delivery (SVG opens as a download), and cross-tenant private asset key isolation.
 func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 	t.Run("PARENT and STUDENT receive 403 on all private asset operations", func(t *testing.T) {
 		for _, role := range []string{"PARENT", "STUDENT"} {

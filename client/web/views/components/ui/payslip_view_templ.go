@@ -62,7 +62,7 @@ type PayslipDetail struct {
 }
 
 // BuildPayslipDetail groups the payslip lines (Earnings, Bonuses, Deductions, Adjustments) and
-// computes each group's subtotal in integer minor units (TD-02). When emptyAdjustmentsKey is
+// computes each group's subtotal in integer minor units. When emptyAdjustmentsKey is
 // non-empty, an empty Adjustments group is retained so the caller's empty-state text is displayed.
 func BuildPayslipDetail(p *domain.Payslip, period string, statusKey string, statusTone string, emptyAdjustmentsKey string) *PayslipDetail {
 	earningsMinor := ToMinorUnits(p.BaseSalary)
@@ -124,7 +124,7 @@ func BuildPayslipDetail(p *domain.Payslip, period string, statusKey string, stat
 	}
 }
 
-// PayslipView renders the shared itemized payslip breakdown (FU-W4-3) with an optional footer slot
+// PayslipView renders the shared itemized payslip breakdown with an optional footer slot
 // (e.g. the admin adjustment form rendered after the read-only totals).
 func PayslipView(lang string, currency string, detail *PayslipDetail, footer templ.Component) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {

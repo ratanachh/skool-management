@@ -1273,7 +1273,7 @@ func TestSuperAdmin_ChangePlanAndCancel_Matrix(t *testing.T) {
 	}
 }
 
-// QA (INC1-01 AC6): the stats on the overview, subscriptions and logs pages show a localized
+// QA: the stats on the overview, subscriptions and logs pages show a localized
 // error when their backend call fails, and real (zero) figures when the backend has no data.
 func TestSuperAdmin_StatsErrorAndEmpty(t *testing.T) {
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")
@@ -1366,7 +1366,7 @@ func TestSuperAdmin_StatsErrorAndEmpty(t *testing.T) {
 	}
 }
 
-// QA (INC1-01, tenant isolation): a school-scoped user (admin or teacher of school A) cannot read
+// Tenant isolation: a school-scoped user (admin or teacher of school A) cannot read
 // platform subscriptions or audit logs, nor change or cancel any tenant's subscription; the
 // gateway is never called with a write.
 func TestSuperAdmin_RoutesRejectSchoolUsers(t *testing.T) {
@@ -1414,7 +1414,7 @@ func TestSuperAdmin_RoutesRejectSchoolUsers(t *testing.T) {
 	}
 }
 
-// QA (INC1-01 AC7): change-plan and cancel forward the caller's own bearer token, so the backend
+// QA: change-plan and cancel forward the caller's own bearer token, so the backend
 // can scope the write; they never act without it.
 func TestSuperAdmin_ChangePlanAndCancelForwardCallerToken(t *testing.T) {
 	token := makeHandlerTestJWT("superadmin", "superadmin", "Global Admin")

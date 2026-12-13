@@ -1012,8 +1012,8 @@ paths:
       - invoices
   /parent/children/{studentId}/invoices:
     get:
-      description: 'Lists a linked child''s invoices for the authenticated PARENT
-        as portal invoice DTOs (C-14: money fields only)'
+      description: Lists a linked child's invoices for the authenticated PARENT as
+        portal invoice DTOs (money fields only)
       parameters:
       - description: Student ID
         in: path
@@ -1057,8 +1057,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices/{invoiceId}:
     get:
-      description: 'Returns one invoice of a linked child for the authenticated PARENT
-        as the portal invoice DTO (C-14: money fields only)'
+      description: Returns one invoice of a linked child for the authenticated PARENT
+        as the portal invoice DTO (money fields only)
       parameters:
       - description: Student ID
         in: path
@@ -1206,8 +1206,8 @@ paths:
       - payments
   /student/invoices:
     get:
-      description: 'Lists the authenticated STUDENT''s own fee invoices as portal
-        invoice DTOs (C-14: money fields only)'
+      description: Lists the authenticated STUDENT's own fee invoices as portal invoice
+        DTOs (money fields only)
       parameters:
       - description: Filter by status
         in: query
@@ -1246,8 +1246,8 @@ paths:
       - student-portal
   /student/invoices/{invoiceId}:
     get:
-      description: 'Returns one of the authenticated STUDENT''s own invoices as the
-        portal invoice DTO (C-14: money fields only)'
+      description: Returns one of the authenticated STUDENT's own invoices as the
+        portal invoice DTO (money fields only)
       parameters:
       - description: Invoice ID
         in: path

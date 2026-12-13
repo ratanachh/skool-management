@@ -2432,7 +2432,7 @@ func onboardingStep4(lang string, data domain.OnboardingWizardData) templ.Compon
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 199, "</button></div></div><!-- Session users list (UX B1) --><div class=\"space-y-3\"><h4 class=\"text-xs font-semibold text-zinc-400 uppercase tracking-wider\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 199, "</button></div></div><!-- Session users list --><div class=\"space-y-3\"><h4 class=\"text-xs font-semibold text-zinc-400 uppercase tracking-wider\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

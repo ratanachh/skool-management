@@ -25,7 +25,7 @@ import (
 const tuitionShortIDLen = 8
 
 // ParentTuition renders the parent's tuition page: the invoices of every linked child (or of the
-// child chosen with ?child=), with outstanding and paid totals, from the portal endpoints (INC1-21).
+// child chosen with ?child=), with outstanding and paid totals, from the portal endpoints.
 // @Summary Parent tuition
 // @Description Renders the linked children's invoices with amounts paid and due; no online payment
 // @Tags parent
@@ -73,7 +73,7 @@ func (h *PageHandler) ParentTuition(c *fiber.Ctx) error {
 
 	currency, err := h.tuitionCurrency(c)
 	if err != nil {
-		// Never guess a currency (W9): the money blocks show their error state instead.
+		// Never guess a currency: the money blocks show their error state instead.
 		log.Printf("parent tuition: %v", err)
 		props.InvoicesFailed = true
 		return Render(c, parent.Tuition(props))
@@ -91,7 +91,7 @@ func (h *PageHandler) ParentTuition(c *fiber.Ctx) error {
 }
 
 // ParentTuitionInvoice renders one invoice of a linked child: lines, totals, amount paid and
-// amount due. There is no payments list (DR-5) and no online payment.
+// amount due. There is no payments list and no online payment.
 // @Summary Parent tuition invoice
 // @Description Renders one invoice of a linked child with its lines, amount paid and amount due
 // @Tags parent
@@ -141,7 +141,7 @@ func (h *PageHandler) ParentTuitionInvoice(c *fiber.Ctx) error {
 }
 
 // tuitionCurrency returns the school currency and treats an empty one as an error, because
-// money.Format would otherwise fall back to a default currency (W9).
+// money.Format would otherwise fall back to a default currency.
 func (h *PageHandler) tuitionCurrency(c *fiber.Ctx) (string, error) {
 	currency, err := h.schoolCurrency(c)
 	if err != nil {
@@ -153,7 +153,7 @@ func (h *PageHandler) tuitionCurrency(c *fiber.Ctx) (string, error) {
 	return currency, nil
 }
 
-// parentTuitionProps reads the page language, user and the refreshed session token (FU-W4-1).
+// parentTuitionProps reads the page language, user and the refreshed session token.
 func (h *PageHandler) parentTuitionProps(c *fiber.Ctx) (parent.TuitionProps, string) {
 	lang, userName, schoolName := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
@@ -197,7 +197,7 @@ func (h *PageHandler) loadTuitionRows(ctx context.Context, token string, childre
 	return rows, nil
 }
 
-// tuitionRow maps an allow-listed portal invoice to a list row. Only C-14 fields are used.
+// tuitionRow maps an allow-listed portal invoice to a list row. Only the allow-listed money fields are used.
 func tuitionRow(child parent.ChildCard, inv domain.PortalInvoice) parent.TuitionInvoiceRow {
 	statusKey, variant := tuitionStatus(inv.Status)
 	return parent.TuitionInvoiceRow{
@@ -231,7 +231,7 @@ func tuitionTotals(rows []parent.TuitionInvoiceRow) (float64, float64) {
 }
 
 // tuitionInvoiceDetail maps an allow-listed portal invoice to the invoice view. No guardian
-// fields exist on the DTO (C-14) and no payments are fetched (DR-5).
+// fields exist on the DTO and no payments are fetched.
 func tuitionInvoiceDetail(inv *domain.PortalInvoice) *parent.TuitionInvoiceDetail {
 	statusKey, variant := tuitionStatus(inv.Status)
 	lines := make([]parent.TuitionInvoiceLine, 0, len(inv.LineItems))

@@ -106,7 +106,7 @@ func (h *PageHandler) AdminInvoices(c *fiber.Ctx) error {
 		},
 	)
 
-	// Amounts are never shown in a guessed currency (INC1-03 AC2).
+	// Amounts are never shown in a guessed currency.
 	data.ListErr = listErr != nil || currencyErr != nil
 	if !data.ListErr {
 		data.Invoices, data.Page, data.TotalPages = paginateInvoices(invoices, page, pageSize)
@@ -137,7 +137,7 @@ func (h *PageHandler) AdminGenerateInvoices(c *fiber.Ctx) error {
 	token, _ := c.Locals("token").(string)
 	userID := getUserID(c)
 
-	// A rejected form keeps the user's token valid for the retry (DR-6b).
+	// A rejected form keeps the user's token valid for the retry.
 	retry := func(message string) error {
 		return Render(c, admin.InvoiceGenerateResult(lang, admin.InvoiceGenerateOutcome{
 			Message:   message,
@@ -271,7 +271,7 @@ func parseInvoiceDate(raw string) (time.Time, bool) {
 }
 
 // errFeeClassMismatch marks a class or section target outside a class-specific fee structure's
-// class (FU-W4-8, SEC-INC1-10-01). The finance service rejects it too, for every client.
+// class. The finance service rejects it too, for every client.
 var errFeeClassMismatch = errors.New("fee structure applies to a different class")
 
 // feeStructureAppliesTo reports whether the fee structure may bill classID: a school-wide structure
@@ -320,7 +320,7 @@ func (h *PageHandler) generateTargets(ctx context.Context, token string, input g
 }
 
 // generateFailureMessage shows an apperr message from the service; anything else is logged and
-// answered with a generic message (W5, C-10).
+// answered with a generic message, so internal errors never reach the page.
 func generateFailureMessage(lang string, action string, err error) string {
 	if message, ok := client.ValidationMessage(err); ok {
 		return message

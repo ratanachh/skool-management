@@ -758,7 +758,7 @@ func requireSubjectName[T any](t *testing.T, label string, items []T, idAndName 
 	t.Fatalf("%s: %s item missing", label, subjectID)
 }
 
-// TestPortalService_SubjectNames_NoCacheOnRepeatedCalls checks C-03: homework, exam results and report
+// TestPortalService_SubjectNames_NoCacheOnRepeatedCalls checks that subject names are not cached: homework, exam results and report
 // cards never cache subject names across requests.
 func TestPortalService_SubjectNames_NoCacheOnRepeatedCalls(t *testing.T) {
 	t.Parallel()
@@ -862,7 +862,7 @@ func TestPortalService_SubjectNames_FailureLogsOnceWithoutPIIOnAllEndpoints(t *t
 			repo := newHomeworkFixtureRepo(t)
 			seedExam(t, repo, examSchoolA, examPublished, domain.ExamStatusPublished, "2026-10-01", classMine)
 			if err := repo.UpsertBatchExamResults(context.Background(), []*domain.ExamResult{{
-				ID: "res-qa-1", SchoolID: examSchoolA, ExamID: examPublished, ExamScheduleID: "sch-" + examPublished + "-math",
+				ID: "res-test-1", SchoolID: examSchoolA, ExamID: examPublished, ExamScheduleID: "sch-" + examPublished + "-math",
 				StudentID: studentMine, SubjectID: "sub-math", MarksObtained: 88, MaxMarks: 100, Percentage: 88, Grade: "A", GPAPoint: 4, IsPassed: true,
 			}}); err != nil {
 				t.Fatalf("seed result: %v", err)
@@ -990,7 +990,7 @@ func storedPrior(t *testing.T, repo *mockAssessmentRepository) *domain.Assignmen
 	return sub
 }
 
-// FU-W7-1: a GRADED submission cannot be resubmitted. Anything earlier can.
+// A GRADED submission cannot be resubmitted. Anything earlier can.
 func TestPortalService_SubmitStudentHomework_GradedGuard(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

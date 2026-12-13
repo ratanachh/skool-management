@@ -84,9 +84,9 @@ func forgeJWT(claims map[string]any) string {
 	return hdr + "." + pay + "." + sig
 }
 
-// TestGatewaySecurity_ForgedJWTAndAccessLog verifies C-11 (forged/unsigned JWTs and spoofed
-// X-* headers fail at the gateway with 401 before reaching any backend) and re-runs C-08 (access log
-// records required fields for minors' record paths without query strings or bodies).
+// TestGatewaySecurity_ForgedJWTAndAccessLog verifies that forged/unsigned JWTs and spoofed
+// X-* headers fail at the gateway with 401 before reaching any backend, and that the access log
+// records required fields for minors' record paths without query strings or bodies.
 func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 	var upstreamHits atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -118,7 +118,7 @@ func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 	forgedParentJWT := forgeJWT(map[string]any{
 		"sub":       "forged-parent",
 		"role":      "PARENT",
-		"tenant_id": "school-a-sec30",
+		"tenant_id": "school-a-isolation",
 	})
 
 	protectedPaths := []string{
@@ -134,7 +134,7 @@ func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+forgedParentJWT)
 		req.Header.Set("X-User-ID", "spoofed-admin")
 		req.Header.Set("X-User-Role", "SUPER_ADMIN")
-		req.Header.Set("X-Tenant-ID", "school-a-sec30")
+		req.Header.Set("X-Tenant-ID", "school-a-isolation")
 		resp, err := app.Test(req, 5000)
 		if err != nil {
 			t.Fatalf("GET %s: %v", p, err)
@@ -149,33 +149,33 @@ func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 		t.Fatalf("upstream received %d requests with forged JWTs, want 0", hits)
 	}
 
-	// Verify C-08 access log lines were emitted for the 4 minors' record paths (not /tenants/me/currency)
+	// Verify access log lines were emitted for the 4 minors' record paths (not /tenants/me/currency)
 	// and contain no query params or body secrets.
 	accessEntries := logs.FilterMessage(handler.AccessLogMessage).All()
 	if len(accessEntries) != 4 {
-		t.Fatalf("got %d C-08 access log entries, want 4", len(accessEntries))
+		t.Fatalf("got %d access log entries, want 4", len(accessEntries))
 	}
 	for _, entry := range accessEntries {
 		m := entry.ContextMap()
 		for _, reqField := range []string{"time", "tenant_id", "user_id", "role", "method", "path", "status", "request_id"} {
 			if _, ok := m[reqField]; !ok {
-				t.Errorf("missing C-08 field %q in %v", reqField, m)
+				t.Errorf("missing access log field %q in %v", reqField, m)
 			}
 		}
 		pathStr, _ := m["path"].(string)
 		if strings.Contains(pathStr, "?") || strings.Contains(pathStr, "leak") {
-			t.Errorf("C-08 path leaked query string: %q", pathStr)
+			t.Errorf("access log path leaked query string: %q", pathStr)
 		}
 		for _, f := range entry.Context {
 			if strings.Contains(f.String, "do-not-log") || strings.Contains(f.String, "leak") {
-				t.Errorf("C-08 field %s leaked secret: %q", f.Key, f.String)
+				t.Errorf("access log field %s leaked secret: %q", f.Key, f.String)
 			}
 		}
 	}
 
-	// Verify valid authenticated request logs identity fields accurately (C-08).
+	// Verify valid authenticated request logs identity fields accurately.
 	okAuth := service.NewAuthService(validator{claims: &iamclaims.TokenClaims{
-		UserID: "usr-p1", TenantID: "school-a-sec30", Roles: []string{"PARENT"},
+		UserID: "usr-p1", TenantID: "school-a-isolation", Roles: []string{"PARENT"},
 	}})
 	appOK := fiber.New()
 	appOK.Use(handler.NewRequestIDMiddleware())
@@ -196,7 +196,7 @@ func TestGatewaySecurity_ForgedJWTAndAccessLog(t *testing.T) {
 	}
 	allEntries := logs.FilterMessage(handler.AccessLogMessage).All()
 	last := allEntries[len(allEntries)-1].ContextMap()
-	if last["tenant_id"] != "school-a-sec30" || last["user_id"] != "usr-p1" || last["role"] != "PARENT" || last["path"] != "/api/v1/parent/children/std-1/invoices" {
-		t.Errorf("unexpected C-08 identity log fields: %v", last)
+	if last["tenant_id"] != "school-a-isolation" || last["user_id"] != "usr-p1" || last["role"] != "PARENT" || last["path"] != "/api/v1/parent/children/std-1/invoices" {
+		t.Errorf("unexpected access log identity fields: %v", last)
 	}
 }

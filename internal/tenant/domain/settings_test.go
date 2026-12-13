@@ -32,7 +32,7 @@ func TestSchoolTenant_CurrencyOrDefault(t *testing.T) {
 		})
 	}
 	if domain.DefaultCurrency != "USD" {
-		t.Errorf("DefaultCurrency = %q, want USD (the INC1-03 formatter default)", domain.DefaultCurrency)
+		t.Errorf("DefaultCurrency = %q, want USD (the currency formatter default)", domain.DefaultCurrency)
 	}
 }
 

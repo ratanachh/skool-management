@@ -241,7 +241,7 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 // file answers domain.ErrEmptySubmission, and a link that is not https answers
 // domain.ErrInvalidSubmissionLink, before the assignment is looked up. Homework that passes
 // this first check but is no longer open to the student at the write answers
-// domain.ErrAssignmentClosed (FU-W7-3).
+// domain.ErrAssignmentClosed.
 func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, assignmentID string, dto SubmitAssignmentDTO) (*domain.PortalSubmission, error) {
 	if strings.TrimSpace(dto.SubmissionText) == "" && strings.TrimSpace(dto.SubmissionFileURL) == "" {
 		return nil, domain.ErrEmptySubmission

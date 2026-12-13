@@ -83,7 +83,7 @@ func (stubPolicies) GetPolicies(context.Context, string) (*tenantclient.Policies
 type stubGuardians struct{}
 
 func (stubGuardians) VerifyGuardianClaim(_ context.Context, schoolID, admission, birth, email string) (string, bool, error) {
-	if schoolID == "school-a-sec30" && admission == "ADM-2026-01" && birth == "2014-03-09" && email == "guardian@alpha.edu" {
+	if schoolID == "school-a-isolation" && admission == "ADM-2026-01" && birth == "2014-03-09" && email == "guardian@alpha.edu" {
 		return "std-a1", true, nil
 	}
 	return "", false, nil
@@ -101,9 +101,9 @@ func (m *recordingMailer) SendForTenant(_ context.Context, _ string, msg mailer.
 	return nil
 }
 
-// TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers verifies C-13 (parent self-registration rejects wrong
-// admission number, DOB, or email with a uniform response and sends no link) and C-01 (cross-tenant
-// audit log and custom-permission isolation) against real PostgreSQL.
+// TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers verifies that parent self-registration rejects a wrong
+// admission number, DOB, or email with a uniform response and sends no link, and cross-tenant
+// audit log and custom-permission isolation, against real PostgreSQL.
 func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, authMigrations.MigrationFiles)
 	defer cleanup()
@@ -118,7 +118,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 		t.Fatalf("NewPostgresAuditLogRepository: %v", err)
 	}
 
-	cfg := &config.Config{Auth: config.AuthConfig{SealingKey: "sec30-parent-reg-sealing-key-12345"}}
+	cfg := &config.Config{Auth: config.AuthConfig{SealingKey: "isolation-parent-reg-sealing-key-12345"}}
 	idp := &mockIDP{}
 	svc := service.NewAuthServiceWithClient(cfg, idp, stubTokenVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
 	mail := &recordingMailer{sent: make(chan mailer.Message, 8)}
@@ -158,7 +158,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 
 	t.Run("wrong admission, birth date, or email produces identical response and sends no email", func(t *testing.T) {
 		// Valid claim sends one email.
-		validStatus, validBody := postReg("school-a-sec30", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`)
+		validStatus, validBody := postReg("school-a-isolation", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`)
 		if validStatus != http.StatusAccepted {
 			t.Fatalf("valid parent registration status = %d, want 202 (%s)", validStatus, validBody)
 		}
@@ -173,10 +173,10 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 			tenantID string
 			body     string
 		}{
-			{"wrong email with right admission and DOB", "school-a-sec30", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"attacker@alpha.edu"}`},
-			{"wrong DOB with right admission and email", "school-a-sec30", `{"admission_number":"ADM-2026-01","date_of_birth":"2015-01-01","email":"guardian@alpha.edu"}`},
-			{"wrong admission with right DOB and email", "school-a-sec30", `{"admission_number":"ADM-9999-99","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`},
-			{"other school tenant", "school-b-sec30", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`},
+			{"wrong email with right admission and DOB", "school-a-isolation", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"attacker@alpha.edu"}`},
+			{"wrong DOB with right admission and email", "school-a-isolation", `{"admission_number":"ADM-2026-01","date_of_birth":"2015-01-01","email":"guardian@alpha.edu"}`},
+			{"wrong admission with right DOB and email", "school-a-isolation", `{"admission_number":"ADM-9999-99","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`},
+			{"other school tenant", "school-b-isolation", `{"admission_number":"ADM-2026-01","date_of_birth":"2014-03-09","email":"guardian@alpha.edu"}`},
 		}
 		for _, tc := range badCases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -196,7 +196,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/parent-registration/confirm",
 			strings.NewReader(`{"token":"forged.token.value","first_name":"Attacker","last_name":"One","password":"Str0ng!Password"}`))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Test-Tenant", "school-a-sec30")
+		req.Header.Set("X-Test-Tenant", "school-a-isolation")
 		resp, err := app.Test(req, -1)
 		if err != nil {
 			t.Fatal(err)
@@ -213,22 +213,22 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 	t.Run("cross-tenant audit logs and permission grants are isolated in real Postgres", func(t *testing.T) {
 		now := time.Now().UTC()
 		uA := &domain.UserAccount{
-			ID: "u-auth-a1", ExternalID: "ext-a1", TenantID: "school-a-sec30", Subdomain: "alpha",
+			ID: "u-auth-a1", ExternalID: "ext-a1", TenantID: "school-a-isolation", Subdomain: "alpha",
 			Username: "teacher.a", Email: "ta@alpha.edu", Role: rbac.RoleTeacher, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := userRepo.Save(ctx, uA); err != nil {
 			t.Fatalf("Save(uA): %v", err)
 		}
 		if err := auditRepo.Record(ctx, &domain.AuditLog{
-			ID: "aud-a1", TenantID: "school-a-sec30", UserID: uA.ID, Action: "SECRET_SCHOOL_A_ACTION",
+			ID: "aud-a1", TenantID: "school-a-isolation", UserID: uA.ID, Action: "SECRET_SCHOOL_A_ACTION",
 			IPAddress: "10.0.0.1", Timestamp: now,
 		}); err != nil {
 			t.Fatalf("Record audit: %v", err)
 		}
 
 		// School B admin queries /auth/audit-logs -> never sees School A's audit entry.
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/audit-logs?tenant_id=school-a-sec30", nil)
-		req.Header.Set("X-Test-Tenant", "school-b-sec30")
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/audit-logs?tenant_id=school-a-isolation", nil)
+		req.Header.Set("X-Test-Tenant", "school-b-isolation")
 		req.Header.Set("X-Test-User", "u-admin-b")
 		req.Header.Set("X-Test-Role", "SCHOOL_ADMIN")
 		resp, err := app.Test(req, -1)
@@ -247,7 +247,7 @@ func TestAuthSecurity_ParentRegistrationAndTenantIsolation_WithTestcontainers(t 
 		// School B admin cannot grant permissions to School A user.
 		grantReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/users/"+uA.ID+"/permissions", strings.NewReader(`{"permissions":["member:read"]}`))
 		grantReq.Header.Set("Content-Type", "application/json")
-		grantReq.Header.Set("X-Test-Tenant", "school-b-sec30")
+		grantReq.Header.Set("X-Test-Tenant", "school-b-isolation")
 		grantReq.Header.Set("X-Test-User", "u-admin-b")
 		grantReq.Header.Set("X-Test-Role", "SCHOOL_ADMIN")
 		grantResp, err := app.Test(grantReq, -1)

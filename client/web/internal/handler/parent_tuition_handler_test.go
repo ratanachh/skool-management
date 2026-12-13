@@ -19,7 +19,7 @@ import (
 )
 
 // tuitionGuardianFields are filled on every invoice the fake gateway returns, as a regressed
-// finance service would send them. None may reach the page (C-14).
+// finance service would send them. None may reach the page.
 var tuitionGuardianFields = map[string]any{
 	"guardian_name":  "Chenda Guardian-Secret",
 	"guardian_phone": "+855-12-999-888",
@@ -67,7 +67,7 @@ func newTuitionGateway() *tuitionGateway {
 	}
 }
 
-// withGuardianFields encodes v and adds the C-14 excluded fields to every invoice object.
+// withGuardianFields encodes v and adds the excluded guardian fields to every invoice object.
 func withGuardianFields(v any) any {
 	raw, _ := json.Marshal(v)
 	if strings.HasPrefix(string(raw), "[") {
@@ -160,7 +160,7 @@ func tuitionAssertContains(t *testing.T, body string, wanted ...string) {
 }
 
 // tuitionForbidden is text the tuition pages must never show: online payment, PDF downloads,
-// guardian contacts and other C-14 fields, Go error text and the old mock figures (W5, W7).
+// guardian contacts and other excluded fields, Go error text and the old mock figures.
 func tuitionForbidden() []string {
 	out := []string{"Pay online", "Pay Online", "Download PDF", "Receipt", rawPortalError, "pq:", "$3,500.00", "$350.00", "INV-2026-9021", "INV-2026-9022", "Jan 15, 2027", "Fall Semester"}
 	for _, v := range tuitionGuardianFields {
@@ -185,7 +185,7 @@ func TestParentTuition_AllChildrenInvoices(t *testing.T) {
 		"A1B2C3D4", "E5F6A7B8", "C9D0E1F2", "Term One Fees", "Term Two Fees", "Dara Sok", "Vanna Chan",
 		`href="/parent/tuition/stu-1/invoices/a1b2c3d4-0000-4000-8000-000000000001"`,
 		`href="/parent/tuition/stu-2/invoices/c9d0e1f2-0000-4000-8000-000000000003"`,
-		// total, paid and balance through the formatter (W9)
+		// total, paid and balance through the formatter
 		"$1,525.00", "$275.50", "$1,249.50", "$640.00", "$0.00",
 		// totals: outstanding 1249.50 (cancelled excluded), paid 275.50 + 640 = 915.50
 		`data-testid="tuition-totals"`, "$915.50",
@@ -196,7 +196,7 @@ func TestParentTuition_AllChildrenInvoices(t *testing.T) {
 	)
 	assertNotContains(t, body, tuitionForbidden()...)
 	if gw.paymentCalls() != 0 {
-		t.Errorf("no payments endpoint may be called (DR-5)")
+		t.Errorf("no payments endpoint may be called")
 	}
 }
 
@@ -283,7 +283,7 @@ func TestParentTuition_Errors(t *testing.T) {
 				t.Fatalf("status = %d, want 200 with the error state", status)
 			}
 			tuitionAssertContains(t, body, "Something went wrong")
-			// Never guess a currency, never show part of the totals (W9).
+			// Never guess a currency, never show part of the totals.
 			assertNotContains(t, body, `data-testid="tuition-totals"`, `data-testid="tuition-invoices"`, "$")
 			assertNotContains(t, body, tuitionForbidden()...)
 		})
@@ -318,7 +318,7 @@ func TestParentTuitionInvoice_Detail(t *testing.T) {
 		"Tuition fee", "TRANSPORT", "$1,300.00", "$200.00", "$1,400.00",
 		// sub-total, discount total, late fine total, total
 		"$1,600.00", "$100.00", "$25.00", "$1,525.00",
-		// amount_paid and amount_due (DR-5: instead of a payments list)
+		// amount_paid and amount_due, instead of a payments list
 		`data-testid="tuition-amount-paid"`, "$275.50", `data-testid="tuition-amount-due"`, "$1,249.50",
 		`href="/parent/tuition?child=stu-1"`, "Back to tuition",
 		"To pay, please visit the school office.",
@@ -329,7 +329,7 @@ func TestParentTuitionInvoice_Detail(t *testing.T) {
 		t.Errorf("invoice detail endpoint calls = %d, want 1", gw.callCount(tuitionInvoice1API))
 	}
 	if gw.paymentCalls() != 0 {
-		t.Errorf("no payments endpoint may be called (DR-5)")
+		t.Errorf("no payments endpoint may be called")
 	}
 }
 
@@ -404,7 +404,7 @@ func TestParentTuition_ForbiddenForOtherRoles(t *testing.T) {
 }
 
 // TestParentTuition_TokenForwarding verifies that the parent's bearer token from cookies
-// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping (INC1-21).
+// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping.
 func TestParentTuition_TokenForwarding(t *testing.T) {
 	var mu sync.Mutex
 	authHeaders := make(map[string]string)
@@ -422,15 +422,15 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalStudent{
-					{ID: "stu-qa-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
+					{ID: "stu-test-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
 				},
 			})
-		case r.URL.Path == "/api/v1/parent/children/stu-qa-1/invoices":
+		case r.URL.Path == "/api/v1/parent/children/stu-test-1/invoices":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalInvoice{
 					{
-						ID:          "inv-qa-1",
+						ID:          "inv-test-1",
 						Status:      "PARTIALLY_PAID",
 						PeriodLabel: "Term One",
 						DueDate:     "2026-10-15",
@@ -440,11 +440,11 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 					},
 				},
 			})
-		case r.URL.Path == "/api/v1/parent/children/stu-qa-1/invoices/inv-qa-1":
+		case r.URL.Path == "/api/v1/parent/children/stu-test-1/invoices/inv-test-1":
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": &domain.PortalInvoice{
-					ID:          "inv-qa-1",
+					ID:          "inv-test-1",
 					Status:      "PARTIALLY_PAID",
 					PeriodLabel: "Term One",
 					DueDate:     "2026-10-15",
@@ -479,7 +479,7 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 	}
 
 	// 2. Verify tuition invoice detail token forwarding
-	reqDetail := httptest.NewRequest(http.MethodGet, "/parent/tuition/stu-qa-1/invoices/inv-qa-1", nil)
+	reqDetail := httptest.NewRequest(http.MethodGet, "/parent/tuition/stu-test-1/invoices/inv-test-1", nil)
 	reqDetail.AddCookie(&http.Cookie{Name: "access_token", Value: expectedToken})
 	respDetail, err := app.Test(reqDetail, 5000)
 	if err != nil {
@@ -497,8 +497,8 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 	expectedPaths := []string{
 		"/api/v1/tenants/me/currency",
 		"/api/v1/parent/children",
-		"/api/v1/parent/children/stu-qa-1/invoices",
-		"/api/v1/parent/children/stu-qa-1/invoices/inv-qa-1",
+		"/api/v1/parent/children/stu-test-1/invoices",
+		"/api/v1/parent/children/stu-test-1/invoices/inv-test-1",
 	}
 
 	for _, path := range expectedPaths {
@@ -510,7 +510,7 @@ func TestParentTuition_TokenForwarding(t *testing.T) {
 }
 
 // TestParentTuition_CancelledVariations verifies that case and whitespace variations
-// on CANCELLED are completely excluded from both outstanding and paid totals (INC1-21).
+// on CANCELLED are completely excluded from both outstanding and paid totals.
 func TestParentTuition_CancelledVariations(t *testing.T) {
 	gw := newTuitionGateway()
 	gw.invoices["stu-1"] = []domain.PortalInvoice{
@@ -535,7 +535,7 @@ func TestParentTuition_CancelledVariations(t *testing.T) {
 }
 
 // TestParentTuition_InvoiceLineNoDiscount verifies that invoice line items without discount
-// render cleanly without showing discount text or 0 discount amounts (INC1-21).
+// render cleanly without showing discount text or 0 discount amounts.
 func TestParentTuition_InvoiceLineNoDiscount(t *testing.T) {
 	gw := newTuitionGateway()
 	gw.invoices["stu-1"] = []domain.PortalInvoice{
@@ -567,10 +567,10 @@ func TestParentTuition_InvoiceLineNoDiscount(t *testing.T) {
 }
 
 // TestParentTuition_InvoiceDetail_PrivacyFooterLink verifies that TuitionInvoice view
-// renders the privacy notice link in both English and Khmer (C-07, DR-1e, INC1-21).
+// renders the privacy notice link in both English and Khmer.
 func TestParentTuition_InvoiceDetail_PrivacyFooterLink(t *testing.T) {
 	detail := &parent.TuitionInvoiceDetail{
-		Number:    "INV-QA01",
+		Number:    "INV-0001",
 		DueDate:   "2026-12-01",
 		Total:     250,
 		AmountDue: 250,
@@ -607,7 +607,7 @@ func TestParentTuition_InvoiceDetail_PrivacyFooterLink(t *testing.T) {
 }
 
 // TestParentTuition_UnauthenticatedRedirect verifies that unauthenticated requests
-// are redirected to /login with 302 (INC1-21).
+// are redirected to /login with 302.
 func TestParentTuition_UnauthenticatedRedirect(t *testing.T) {
 	gw := newTuitionGateway()
 	app := parentApp(t, gw)

@@ -15,7 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
-// TeacherPayslips lists the signed-in teacher's own payslips (INC1-16).
+// TeacherPayslips lists the signed-in teacher's own payslips.
 // @Summary      Teacher My Payslips
 // @Description  Lists the teacher's own payslips from APPROVED or PAID payroll runs, newest first
 // @Tags         Teacher
@@ -50,7 +50,7 @@ func (h *PageHandler) TeacherPayslips(c *fiber.Ctx) error {
 	return Render(c, teacher.Payslips(page, data))
 }
 
-// TeacherPayslipDetail shows one of the signed-in teacher's own payslips read-only (INC1-16).
+// TeacherPayslipDetail shows one of the signed-in teacher's own payslips read-only.
 // @Summary      Teacher Payslip Detail
 // @Description  Shows the lines of one of the teacher's own payslips from an APPROVED or PAID run
 // @Tags         Teacher
@@ -77,7 +77,7 @@ func (h *PageHandler) TeacherPayslipDetail(c *fiber.Ctx) error {
 		data.LoadError = true
 		return Render(c, teacher.PayslipView(page, data))
 	}
-	// The gateway already hides payslips of non-final runs (C-05); this guards against a regression.
+	// The gateway already hides payslips of non-final runs; this guards against a regression.
 	if !isFinalPayslip(payslip.Status) {
 		return renderPayslipNotFound(c, page)
 	}
@@ -146,7 +146,7 @@ func buildPayslipCards(payslips []domain.Payslip) []teacher.PayslipCard {
 	return cards
 }
 
-// buildPayslipDetail delegates to the shared ui.BuildPayslipDetail component (FU-W4-3, TD-02).
+// buildPayslipDetail delegates to the shared ui.BuildPayslipDetail component.
 func buildPayslipDetail(p *domain.Payslip) *ui.PayslipDetail {
 	key, tone := payslipStatus(p.Status)
 	return ui.BuildPayslipDetail(p, p.PeriodLabel, key, tone, "")

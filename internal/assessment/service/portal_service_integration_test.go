@@ -641,7 +641,7 @@ const (
 	guardClass   = "cls-guard"
 )
 
-// guardEnv is a real-PostgreSQL environment for the FU-W7-1 graded-submission guard (PR #46).
+// guardEnv is a real-PostgreSQL environment for the graded-submission guard.
 type guardEnv struct {
 	pool      *pgxpool.Pool
 	repo      *infrastructure.PostgresAssessmentRepository
@@ -793,8 +793,8 @@ func assertGradedUnchanged(t *testing.T, before guardRow, after guardRow) {
 	}
 }
 
-// TestSubmissionGradedGuard_ConflictContract_Integration checks the 409 contract on both paths
-// (QA-46 criteria 1-3): the exact apperr message, no internal detail, no write; and that first
+// TestSubmissionGradedGuard_ConflictContract_Integration checks the 409 contract on both paths:
+// the exact apperr message, no internal detail, no write; and that first
 // submissions and ungraded resubmissions still succeed with SUBMITTED or LATE.
 func TestSubmissionGradedGuard_ConflictContract_Integration(t *testing.T) {
 	if testing.Short() {
@@ -881,7 +881,7 @@ func TestSubmissionGradedGuard_ConflictContract_Integration(t *testing.T) {
 	})
 }
 
-// TestSubmissionGradedGuard_TenantIsolation_Integration (QA-46 criterion 4): another school
+// TestSubmissionGradedGuard_TenantIsolation_Integration: another school
 // aiming at school A's assignment ID, with the same student and class IDs, writes nothing and
 // never touches school A's graded row; school B's own same-ID student is unaffected by A's grade.
 func TestSubmissionGradedGuard_TenantIsolation_Integration(t *testing.T) {
@@ -942,7 +942,7 @@ func waitBlocked(t *testing.T, pool *pgxpool.Pool, n int) {
 	t.Fatalf("timed out waiting for %d blocked sessions", n)
 }
 
-// TestSubmissionGradedGuard_Race_Integration (QA-46 criterion 5): a grade committed while a
+// TestSubmissionGradedGuard_Race_Integration: a grade committed while a
 // resubmission is in flight is never lost, through the production service and repository code.
 func TestSubmissionGradedGuard_Race_Integration(t *testing.T) {
 	if testing.Short() {

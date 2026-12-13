@@ -454,22 +454,22 @@ func (m *module) parse(t *testing.T, name string, src any) *ast.File {
 //     third-party packages;
 //   - everything in outboundFiles, which exempts whole files: a raw client or a
 //     new exported helper there, another constructor in pkg/internalhttp, or
-//     tenantresolver.New ignoring its base URL (QA-60-03);
+//     tenantresolver.New ignoring its base URL;
 //   - the approved form on a zero or hand-built config.Config, a wrong default
 //     host or port passed to TargetURL, and changed bindings or defaults in
-//     pkg/config, or a TargetURL there that ignores Host (QA-60-02);
-//   - an endpoint swapped in the gateway's routing map (QA-60-02);
+//     pkg/config, or a TargetURL there that ignores Host;
+//   - an endpoint swapped in the gateway's routing map;
 //   - stdlib dialers missing from outboundSymbols, such as net/smtp,
-//     net/textproto, log/syslog, httptest and syscall (QA-60-02);
+//     net/textproto, log/syslog, httptest and syscall;
 //   - an environment variable set at run time before the config is loaded, and a
-//     main package nested below cmd/<name> (QA-60-02);
+//     main package nested below cmd/<name>;
 //   - Compose settings other than those in composeService: an override file,
 //     include, entrypoint, another dockerfile, a duplicate hostname, a target's
-//     changed PORT, and ENV in a Dockerfile (QA-60-04);
+//     changed PORT, and ENV in a Dockerfile;
 //   - a client's base URL changed after construction (an Option or setter in a
 //     new file of pkg/internalhttp or tenantresolver), a client package using an
 //     internalhttp.Client built for another service or held in a package
-//     variable, and go:linkname (QA-60-07).
+//     variable, and go:linkname.
 func (m *module) inspect(t *testing.T, path string, files []*ast.File) (map[string]bool, []string) {
 	t.Helper()
 	info := &types.Info{

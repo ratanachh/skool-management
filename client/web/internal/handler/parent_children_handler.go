@@ -9,7 +9,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/parent"
 )
 
-// ParentChildren renders the children linked to the authenticated guardian (INC1-18).
+// ParentChildren renders the children linked to the authenticated guardian.
 // @Summary Parent children list
 // @Description Renders the parent's linked children from GET /parent/children
 // @Tags parent

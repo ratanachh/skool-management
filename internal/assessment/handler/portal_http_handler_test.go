@@ -29,12 +29,12 @@ import (
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
-// TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates is the second-vendor QA check for
-// INC1-30. It adds what the PR's matrix leaves out:
+// TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates is the second check of the
+// student portal routes. It adds what the PR's matrix leaves out:
 //   - cases (b) and (c) on GET /student/homework/:id/submission and POST .../submissions
 //     (another school's or another class's assignment), including proof that a rejected POST
 //     writes no row;
-//   - C-05 for the COMPLETED and ONGOING exam states (marks entered, not yet published) on both
+//   - unpublished exams stay hidden for the COMPLETED and ONGOING exam states (marks entered, not yet published) on both
 //     portals, with body checks, and positive controls so the checks cannot pass on empty data.
 func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
@@ -42,8 +42,8 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 
 	ctx := context.Background()
 	const (
-		schoolA = "school-a-qa30"
-		schoolB = "school-b-qa30"
+		schoolA = "school-a-matrix"
+		schoolB = "school-b-matrix"
 		class10 = "cls-10"
 		class11 = "cls-11"
 		secA    = "sec-10a"
@@ -68,16 +68,16 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	now := time.Now().UTC()
 
 	for _, a := range []*domain.Assignment{
-		{ID: "qa30-asgn-a1", SchoolID: schoolA, ClassID: class10, SectionID: secA, SubjectID: "sub-math", TeacherID: "stf-1", Title: "QA30 A1 Homework", DueDate: now.Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished, CreatedAt: now, UpdatedAt: now},
-		{ID: "qa30-asgn-a2", SchoolID: schoolA, ClassID: class11, SectionID: secA, SubjectID: "sub-math", TeacherID: "stf-1", Title: "QA30 A2 Homework", DueDate: now.Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished, CreatedAt: now, UpdatedAt: now},
+		{ID: "matrix-asgn-a1", SchoolID: schoolA, ClassID: class10, SectionID: secA, SubjectID: "sub-math", TeacherID: "stf-1", Title: "Matrix A1 Homework", DueDate: now.Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished, CreatedAt: now, UpdatedAt: now},
+		{ID: "matrix-asgn-a2", SchoolID: schoolA, ClassID: class11, SectionID: secA, SubjectID: "sub-math", TeacherID: "stf-1", Title: "Matrix A2 Homework", DueDate: now.Add(48 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished, CreatedAt: now, UpdatedAt: now},
 	} {
 		if err := repo.CreateAssignment(ctx, a); err != nil {
 			t.Fatalf("CreateAssignment(%s): %v", a.ID, err)
 		}
 	}
 	if err := repo.SubmitAssignment(ctx, &domain.AssignmentSubmission{
-		ID: "qa30-subm-a1", SchoolID: schoolA, AssignmentID: "qa30-asgn-a1", StudentID: stdA1,
-		SubmittedAt: now, Status: domain.SubmissionStatusSubmitted, SubmissionText: "QA30SubmissionA1",
+		ID: "matrix-subm-a1", SchoolID: schoolA, AssignmentID: "matrix-asgn-a1", StudentID: stdA1,
+		SubmittedAt: now, Status: domain.SubmissionStatusSubmitted, SubmissionText: "MatrixSubmissionA1",
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatalf("SubmitAssignment: %v", err)
@@ -91,7 +91,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			createStatus = domain.ExamStatusOngoing
 		}
 		ex := &domain.Exam{
-			ID: examID, SchoolID: schoolA, AcademicYearID: "ay-2026", Name: "QA30Exam-" + examID,
+			ID: examID, SchoolID: schoolA, AcademicYearID: "ay-2026", Name: "MatrixExam-" + examID,
 			ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-01", EndDate: "2026-10-05",
 			Status: createStatus, CreatedAt: now, UpdatedAt: now,
 		}
@@ -108,7 +108,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		}
 		if _, err := assessSvc.RecordBatchMarksheet(ctx, adminCaller(schoolA), examID, service.BatchMarksheetEntryDTO{
 			ExamScheduleID: sched.ID,
-			Entries:        []service.StudentMarkEntryDTO{{StudentID: stdA1, MarksObtained: marks, Remarks: "QA30Mark-" + examID}},
+			Entries:        []service.StudentMarkEntryDTO{{StudentID: stdA1, MarksObtained: marks, Remarks: "MatrixMark-" + examID}},
 		}); err != nil {
 			t.Fatalf("RecordBatchMarksheet(%s): %v", examID, err)
 		}
@@ -118,9 +118,9 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			}
 		}
 	}
-	seedExam("qa30-ex-pub", domain.ExamStatusPublished, 81)
-	seedExam("qa30-ex-completed", domain.ExamStatusCompleted, 72)
-	seedExam("qa30-ex-ongoing", domain.ExamStatusOngoing, 63)
+	seedExam("matrix-ex-pub", domain.ExamStatusPublished, 81)
+	seedExam("matrix-ex-completed", domain.ExamStatusCompleted, 72)
+	seedExam("matrix-ex-ongoing", domain.ExamStatusOngoing, 63)
 
 	countSubmissions := func(t *testing.T) int {
 		t.Helper()
@@ -132,18 +132,18 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	}
 
 	t.Run("submission routes cases b and c", func(t *testing.T) {
-		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/homework/qa30-asgn-a1/submission", schoolA, "usr-std-a1", "STUDENT", ""); st != http.StatusOK || !strings.Contains(string(raw), "QA30SubmissionA1") {
+		if st, raw := assessmentCall(t, app, http.MethodGet, "/api/v1/student/homework/matrix-asgn-a1/submission", schoolA, "usr-std-a1", "STUDENT", ""); st != http.StatusOK || !strings.Contains(string(raw), "MatrixSubmissionA1") {
 			t.Fatalf("control: own submission = %d %s", st, raw)
 		}
 		before := countSubmissions(t)
 		cases := []struct {
 			name, method, path, tenantID, userID, body string
 		}{
-			{"b/GET A1 submission as student of school B", http.MethodGet, "/api/v1/student/homework/qa30-asgn-a1/submission", schoolB, "usr-std-b1", ""},
-			{"b/POST to school A assignment as student of school B", http.MethodPost, "/api/v1/student/homework/qa30-asgn-a1/submissions", schoolB, "usr-std-b1", `{"submission_text":"QA30 forged"}`},
-			{"c/POST to another class's assignment (A2 -> class 10)", http.MethodPost, "/api/v1/student/homework/qa30-asgn-a1/submissions", schoolA, "usr-std-a2", `{"submission_text":"QA30 forged"}`},
-			{"c/POST to another class's assignment (A1 -> class 11)", http.MethodPost, "/api/v1/student/homework/qa30-asgn-a2/submissions", schoolA, "usr-std-a1", `{"submission_text":"QA30 forged"}`},
-			{"c/POST to a guessed unknown assignment ID", http.MethodPost, "/api/v1/student/homework/qa30-asgn-guess/submissions", schoolA, "usr-std-a1", `{"submission_text":"QA30 forged"}`},
+			{"b/GET A1 submission as student of school B", http.MethodGet, "/api/v1/student/homework/matrix-asgn-a1/submission", schoolB, "usr-std-b1", ""},
+			{"b/POST to school A assignment as student of school B", http.MethodPost, "/api/v1/student/homework/matrix-asgn-a1/submissions", schoolB, "usr-std-b1", `{"submission_text":"Matrix forged"}`},
+			{"c/POST to another class's assignment (A2 -> class 10)", http.MethodPost, "/api/v1/student/homework/matrix-asgn-a1/submissions", schoolA, "usr-std-a2", `{"submission_text":"Matrix forged"}`},
+			{"c/POST to another class's assignment (A1 -> class 11)", http.MethodPost, "/api/v1/student/homework/matrix-asgn-a2/submissions", schoolA, "usr-std-a1", `{"submission_text":"Matrix forged"}`},
+			{"c/POST to a guessed unknown assignment ID", http.MethodPost, "/api/v1/student/homework/matrix-asgn-guess/submissions", schoolA, "usr-std-a1", `{"submission_text":"Matrix forged"}`},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -151,7 +151,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 				if st != http.StatusForbidden && st != http.StatusNotFound {
 					t.Errorf("status = %d, want 403/404 (%s)", st, raw)
 				}
-				for _, secret := range []string{"QA30SubmissionA1", "QA30 A1 Homework", "QA30 A2 Homework"} {
+				for _, secret := range []string{"MatrixSubmissionA1", "Matrix A1 Homework", "Matrix A2 Homework"} {
 					if strings.Contains(string(raw), secret) {
 						t.Errorf("leaked %q: %s", secret, raw)
 					}
@@ -172,10 +172,10 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		}
 		for _, l := range lists {
 			st, raw := assessmentCall(t, app, http.MethodGet, l.path, schoolA, l.userID, l.role, "")
-			if st != http.StatusOK || !strings.Contains(string(raw), "qa30-ex-pub") {
+			if st != http.StatusOK || !strings.Contains(string(raw), "matrix-ex-pub") {
 				t.Fatalf("control: %s = %d %s", l.path, st, raw)
 			}
-			for _, hidden := range []string{"qa30-ex-completed", "qa30-ex-ongoing"} {
+			for _, hidden := range []string{"matrix-ex-completed", "matrix-ex-ongoing"} {
 				if strings.Contains(string(raw), hidden) {
 					t.Errorf("%s lists unpublished exam %s: %s", l.path, hidden, raw)
 				}
@@ -183,16 +183,16 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 		}
 		// Positive control on the detail routes: the published exam is readable on both portals.
 		for _, p := range []struct{ path, userID, role string }{
-			{"/api/v1/student/exams/qa30-ex-pub/results", "usr-std-a1", "STUDENT"},
-			{"/api/v1/student/report-cards/qa30-ex-pub", "usr-std-a1", "STUDENT"},
-			{"/api/v1/parent/children/" + stdA1 + "/exams/qa30-ex-pub/results", "usr-par-a1", "PARENT"},
-			{"/api/v1/parent/children/" + stdA1 + "/report-cards/qa30-ex-pub", "usr-par-a1", "PARENT"},
+			{"/api/v1/student/exams/matrix-ex-pub/results", "usr-std-a1", "STUDENT"},
+			{"/api/v1/student/report-cards/matrix-ex-pub", "usr-std-a1", "STUDENT"},
+			{"/api/v1/parent/children/" + stdA1 + "/exams/matrix-ex-pub/results", "usr-par-a1", "PARENT"},
+			{"/api/v1/parent/children/" + stdA1 + "/report-cards/matrix-ex-pub", "usr-par-a1", "PARENT"},
 		} {
 			if st, raw := assessmentCall(t, app, http.MethodGet, p.path, schoolA, p.userID, p.role, ""); st != http.StatusOK {
 				t.Fatalf("control: %s = %d %s", p.path, st, raw)
 			}
 		}
-		for _, hidden := range []string{"qa30-ex-completed", "qa30-ex-ongoing"} {
+		for _, hidden := range []string{"matrix-ex-completed", "matrix-ex-ongoing"} {
 			for _, p := range []struct{ path, userID, role string }{
 				{"/api/v1/student/exams/" + hidden + "/results", "usr-std-a1", "STUDENT"},
 				{"/api/v1/student/report-cards/" + hidden, "usr-std-a1", "STUDENT"},
@@ -203,7 +203,7 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 				if st != http.StatusNotFound {
 					t.Errorf("%s = %d, want 404 (%s)", p.path, st, raw)
 				}
-				if strings.Contains(string(raw), "QA30Mark-") || strings.Contains(string(raw), "QA30Exam-") {
+				if strings.Contains(string(raw), "MatrixMark-") || strings.Contains(string(raw), "MatrixExam-") {
 					t.Errorf("%s leaked marks or exam data: %s", p.path, raw)
 				}
 			}

@@ -74,7 +74,7 @@ func TestPayrollRoutes_RBAC(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// INC1-06: staff self-service shows only payslips of APPROVED or PAID runs.
+// Staff self-service shows only payslips of APPROVED or PAID runs.
 // ---------------------------------------------------------------------------
 
 // selfServiceRepo is an in-memory PayrollRepository holding only what the self-service and
@@ -297,7 +297,7 @@ func TestGetMyPayslip_RepositoryErrorIsGeneric500(t *testing.T) {
 	}
 }
 
-// The school-admin route still returns payslips of every run status (regression for INC1-06).
+// The school-admin route still returns payslips of every run status (regression for the staff payslip filter).
 func TestListPayslipsByRun_AdminSeesEveryStatus(t *testing.T) {
 	app, _ := newSelfServiceApp(t)
 	for _, st := range allRunStatuses {
