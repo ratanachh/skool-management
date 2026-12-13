@@ -149,12 +149,18 @@ func (s *InvoiceService) GenerateBatchInvoices(ctx context.Context, schoolID str
 		}
 
 		invoiceIDs := make([]string, 0, len(result.Created))
+		invoices := make([]domain.InvoiceStudentRef, 0, len(result.Created))
 		for _, inv := range result.Created {
 			invoiceIDs = append(invoiceIDs, inv.ID)
+			invoices = append(invoices, domain.InvoiceStudentRef{
+				InvoiceID: inv.ID,
+				StudentID: inv.StudentID,
+			})
 		}
-		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventInvoicesBatchGenerated, schoolID, domain.InvoicesBatchGeneratedPayload{
+		return publishBatchGeneratedEvents(ctx, s.outbox, tx, domain.InvoicesBatchGeneratedPayload{
 			SchoolID: schoolID, ClassID: dto.ClassID, PeriodLabel: dto.PeriodLabel,
-			CreatedCount: len(result.Created), SkippedCount: result.SkippedCount, InvoiceIDs: invoiceIDs,
+			CreatedCount: len(result.Created), SkippedCount: result.SkippedCount,
+			InvoiceIDs: invoiceIDs, Invoices: invoices,
 		})
 	})
 	if err != nil {
@@ -287,7 +293,10 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context, schoolID st
 	}
 
 	var refreshed int
+	var overdueInvoices []domain.InvoiceStudentRef
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		refreshed = 0
+		overdueInvoices = nil
 		for _, candidate := range candidates {
 			// Re-read under a row lock: candidates were listed before this transaction began and
 			// may predate a payment, whose amount_paid the write below would otherwise undo.
@@ -295,16 +304,27 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context, schoolID st
 			if err != nil {
 				return err
 			}
+			wasOverdue := inv.Status == domain.InvoiceStatusOverdue
 			changed, err := refreshInvoice(ctx, txRepo, inv)
 			if err != nil {
 				return err
 			}
 			if changed {
 				refreshed++
+				// Only invoices that became overdue in this refresh: one already overdue whose
+				// late fine changed must not notify the family again.
+				if !wasOverdue && inv.Status == domain.InvoiceStatusOverdue {
+					overdueInvoices = append(overdueInvoices, domain.InvoiceStudentRef{
+						InvoiceID: inv.ID,
+						StudentID: inv.StudentID,
+					})
+				}
 			}
 		}
-		return publishFinanceEvent(ctx, s.outbox, tx, domain.EventInvoicesOverdueRefreshed, schoolID, domain.InvoicesOverdueRefreshedPayload{
-			SchoolID: schoolID, RefreshedCount: refreshed,
+		return publishOverdueRefreshedEvents(ctx, s.outbox, tx, domain.InvoicesOverdueRefreshedPayload{
+			SchoolID:       schoolID,
+			RefreshedCount: refreshed,
+			Invoices:       overdueInvoices,
 		})
 	})
 	if err != nil {
@@ -401,4 +421,39 @@ func (s *InvoiceService) CancelInvoice(ctx context.Context, schoolID string, id 
 		return nil, err
 	}
 	return s.repo.GetInvoice(ctx, schoolID, id)
+}
+
+const maxEventBatchIDs = 2000
+
+func publishBatchGeneratedEvents(ctx context.Context, outboxStore OutboxAppender, tx pgx.Tx, base domain.InvoicesBatchGeneratedPayload) error {
+	if len(base.Invoices) <= maxEventBatchIDs {
+		return publishFinanceEvent(ctx, outboxStore, tx, domain.EventInvoicesBatchGenerated, base.SchoolID, base)
+	}
+	for start := 0; start < len(base.Invoices); start += maxEventBatchIDs {
+		end := min(start+maxEventBatchIDs, len(base.Invoices))
+		chunk := base
+		chunk.Invoices = base.Invoices[start:end]
+		if len(base.InvoiceIDs) >= end {
+			chunk.InvoiceIDs = base.InvoiceIDs[start:end]
+		}
+		if err := publishFinanceEvent(ctx, outboxStore, tx, domain.EventInvoicesBatchGenerated, base.SchoolID, chunk); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func publishOverdueRefreshedEvents(ctx context.Context, outboxStore OutboxAppender, tx pgx.Tx, base domain.InvoicesOverdueRefreshedPayload) error {
+	if len(base.Invoices) <= maxEventBatchIDs {
+		return publishFinanceEvent(ctx, outboxStore, tx, domain.EventInvoicesOverdueRefreshed, base.SchoolID, base)
+	}
+	for start := 0; start < len(base.Invoices); start += maxEventBatchIDs {
+		end := min(start+maxEventBatchIDs, len(base.Invoices))
+		chunk := base
+		chunk.Invoices = base.Invoices[start:end]
+		if err := publishFinanceEvent(ctx, outboxStore, tx, domain.EventInvoicesOverdueRefreshed, base.SchoolID, chunk); err != nil {
+			return err
+		}
+	}
+	return nil
 }

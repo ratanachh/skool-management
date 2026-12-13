@@ -2,7 +2,10 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -227,5 +230,246 @@ func TestAttendanceService_SummaryAndAlerts(t *testing.T) {
 	}
 	if alerts, err := svc.GetLowAttendanceAlerts(ctx, school, "c1", "sec1", 75.0); err != nil || len(alerts) != 0 {
 		t.Errorf("GetLowAttendanceAlerts = (%+v, %v)", alerts, err)
+	}
+}
+
+func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T) {
+	t.Parallel()
+
+	type legacyAttendanceRecordedPayload struct {
+		SchoolID       string `json:"school_id"`
+		ClassID        string `json:"class_id"`
+		SectionID      string `json:"section_id"`
+		Date           string `json:"date"`
+		TotalProcessed int    `json:"total_processed"`
+		AbsentCount    int    `json:"absent_count"`
+	}
+
+	tests := []struct {
+		name       string
+		mode       domain.AttendanceMode
+		periodID   string
+		records    []service.BatchStudentStatusDTO
+		wantAbsent []string
+		wantLate   []string
+	}{
+		{
+			name: "daily mode separates absent and late student IDs",
+			mode: domain.ModeDaily,
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusPresent},
+				{StudentID: "std-2", Status: domain.StatusAbsent},
+				{StudentID: "std-3", Status: domain.StatusLate},
+				{StudentID: "std-4", Status: domain.StatusAbsent},
+				{StudentID: "std-5", Status: domain.StatusExcused},
+			},
+			wantAbsent: []string{"std-2", "std-4"},
+			wantLate:   []string{"std-3"},
+		},
+		{
+			name:     "period mode preserves attendance_mode and period_id",
+			mode:     domain.ModePeriod,
+			periodID: "period-02",
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusLate},
+				{StudentID: "std-2", Status: domain.StatusPresent},
+			},
+			wantAbsent: nil,
+			wantLate:   []string{"std-1"},
+		},
+		{
+			name: "empty attendance mode defaults to DAILY in event",
+			mode: "",
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusAbsent},
+			},
+			wantAbsent: []string{"std-1"},
+			wantLate:   nil,
+		},
+		{
+			name: "lowercase daily attendance mode normalizes to DAILY in event",
+			mode: domain.AttendanceMode("daily"),
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusAbsent},
+			},
+			wantAbsent: []string{"std-1"},
+			wantLate:   nil,
+		},
+		{
+			name:     "lowercase period attendance mode normalizes to PERIOD in event",
+			mode:     domain.AttendanceMode("period"),
+			periodID: "period-02",
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusLate},
+			},
+			wantAbsent: nil,
+			wantLate:   []string{"std-1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			attRepo := newMockAttendanceRepository()
+			outbox := &mockOutboxAppender{}
+			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+
+			_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-att-evt"), service.RecordBatchAttendanceDTO{
+				ClassID:        "cls-1",
+				SectionID:      "sec-1",
+				Date:           "2026-09-01",
+				AttendanceMode: tt.mode,
+				PeriodID:       tt.periodID,
+				Records:        tt.records,
+			})
+			if err != nil {
+				t.Fatalf("RecordBatchAttendance() error = %v", err)
+			}
+			if len(outbox.appended) != 1 {
+				t.Fatalf("emitted %d events, want 1", len(outbox.appended))
+			}
+			evt := outbox.appended[0]
+			if evt.Type != domain.EventAttendanceRecorded {
+				t.Fatalf("event type = %q, want %q", evt.Type, domain.EventAttendanceRecorded)
+			}
+
+			var got domain.AttendanceRecordedPayload
+			if err := json.Unmarshal(evt.Payload, &got); err != nil {
+				t.Fatalf("unmarshal AttendanceRecordedPayload: %v", err)
+			}
+			wantMode := tt.mode
+			switch wantMode {
+			case "", "daily":
+				wantMode = domain.ModeDaily
+			case "period":
+				wantMode = domain.ModePeriod
+			}
+			if got.AttendanceMode != wantMode || got.PeriodID != tt.periodID {
+				t.Errorf("mode/period = (%q, %q), want (%q, %q)", got.AttendanceMode, got.PeriodID, wantMode, tt.periodID)
+			}
+			if !slices.Equal(got.AbsentStudentIDs, tt.wantAbsent) {
+				t.Errorf("absent_student_ids = %v, want %v", got.AbsentStudentIDs, tt.wantAbsent)
+			}
+			if !slices.Equal(got.LateStudentIDs, tt.wantLate) {
+				t.Errorf("late_student_ids = %v, want %v", got.LateStudentIDs, tt.wantLate)
+			}
+			if got.RecordedAt.IsZero() {
+				t.Errorf("recorded_at is zero, want non-zero timestamp")
+			}
+
+			var raw map[string]any
+			if err := json.Unmarshal(evt.Payload, &raw); err != nil {
+				t.Fatalf("unmarshal raw payload: %v", err)
+			}
+			for _, forbidden := range []string{"student_name", "student_names", "name", "names"} {
+				if _, ok := raw[forbidden]; ok {
+					t.Errorf("payload unexpectedly contains %q", forbidden)
+				}
+			}
+
+			var legacy legacyAttendanceRecordedPayload
+			if err := json.Unmarshal(evt.Payload, &legacy); err != nil {
+				t.Fatalf("legacy unmarshal failed: %v", err)
+			}
+			if legacy.SchoolID != "school-att-evt" || legacy.TotalProcessed != len(tt.records) || legacy.AbsentCount != len(tt.wantAbsent) {
+				t.Errorf("legacy decoded = %+v, want school=school-att-evt processed=%d absent=%d", legacy, len(tt.records), len(tt.wantAbsent))
+			}
+		})
+	}
+}
+
+func TestRecordBatchAttendance_SplitsLargeBatches(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		absent     int
+		late       int
+		wantEvents int
+	}{
+		{name: "exact 2000 boundary emits single event", absent: 1500, late: 500, wantEvents: 1},
+		{name: "2010 IDs splits across two events", absent: 2005, late: 5, wantEvents: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			attRepo := newMockAttendanceRepository()
+			outbox := &mockOutboxAppender{}
+			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+
+			records := make([]service.BatchStudentStatusDTO, 0, tt.absent+tt.late)
+			for i := range tt.absent {
+				records = append(records, service.BatchStudentStatusDTO{
+					StudentID: fmt.Sprintf("absent-%04d", i),
+					Status:    domain.StatusAbsent,
+				})
+			}
+			for i := range tt.late {
+				records = append(records, service.BatchStudentStatusDTO{
+					StudentID: fmt.Sprintf("late-%04d", i),
+					Status:    domain.StatusLate,
+				})
+			}
+
+			_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-large"), service.RecordBatchAttendanceDTO{
+				ClassID:        "cls-1",
+				SectionID:      "sec-1",
+				Date:           "2026-09-01",
+				AttendanceMode: domain.ModeDaily,
+				Records:        records,
+			})
+			if err != nil {
+				t.Fatalf("RecordBatchAttendance() error = %v", err)
+			}
+			if len(outbox.appended) != tt.wantEvents {
+				t.Fatalf("emitted %d events, want %d", len(outbox.appended), tt.wantEvents)
+			}
+
+			var totalAbsent, totalLate int
+			for i, evt := range outbox.appended {
+				var p domain.AttendanceRecordedPayload
+				if err := json.Unmarshal(evt.Payload, &p); err != nil {
+					t.Fatalf("event %d unmarshal: %v", i, err)
+				}
+				if len(p.AbsentStudentIDs)+len(p.LateStudentIDs) > 2000 {
+					t.Errorf("event %d carries %d IDs, want <= 2000", i, len(p.AbsentStudentIDs)+len(p.LateStudentIDs))
+				}
+				totalAbsent += len(p.AbsentStudentIDs)
+				totalLate += len(p.LateStudentIDs)
+			}
+			if totalAbsent != tt.absent || totalLate != tt.late {
+				t.Errorf("chunked totals = (%d absent, %d late), want (%d, %d)", totalAbsent, totalLate, tt.absent, tt.late)
+			}
+		})
+	}
+}
+
+func TestRecordBatchAttendance_DuplicateStudentIsNotReportedAbsentWhenLastStatusIsPresent(t *testing.T) {
+	t.Parallel()
+	attRepo := newMockAttendanceRepository()
+	outbox := &mockOutboxAppender{}
+	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+
+	// The repository upserts row by row, so the last entry for a student is what is stored.
+	_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-att-dup"), service.RecordBatchAttendanceDTO{
+		ClassID: "cls-1", SectionID: "sec-1", Date: "2026-09-01", AttendanceMode: domain.ModeDaily,
+		Records: []service.BatchStudentStatusDTO{
+			{StudentID: "st1", Status: domain.StatusAbsent},
+			{StudentID: "st1", Status: domain.StatusPresent},
+		},
+	})
+	if err != nil {
+		return // rejecting duplicate students is an acceptable outcome
+	}
+	if len(outbox.appended) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(outbox.appended))
+	}
+	var got domain.AttendanceRecordedPayload
+	if err := json.Unmarshal(outbox.appended[0].Payload, &got); err != nil {
+		t.Fatalf("unmarshal AttendanceRecordedPayload: %v", err)
+	}
+	if slices.Contains(got.AbsentStudentIDs, "st1") {
+		t.Errorf("absent_student_ids = %v, want st1 absent from the list: its stored status is PRESENT", got.AbsentStudentIDs)
 	}
 }

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -143,6 +144,9 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 
 	var entities []*domain.AttendanceRecord
 	var present, absent, late, excused, halfDay int
+	var absentStudentIDs, lateStudentIDs []string
+	storedStatus := make(map[string]domain.AttendanceStatus, len(dto.Records))
+	var studentOrder []string
 
 	for _, entry := range dto.Records {
 		status := entry.Status
@@ -181,6 +185,11 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 
 		entities = append(entities, rec)
 
+		if _, seen := storedStatus[entry.StudentID]; !seen {
+			studentOrder = append(studentOrder, entry.StudentID)
+		}
+		storedStatus[entry.StudentID] = status
+
 		switch status {
 		case domain.StatusPresent:
 			present++
@@ -195,13 +204,34 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		}
 	}
 
+	// The repository upserts row by row, so a student listed more than once is stored with their
+	// last status: the event lists are built from that, never from an earlier entry.
+	for _, studentID := range studentOrder {
+		switch storedStatus[studentID] {
+		case domain.StatusAbsent:
+			absentStudentIDs = append(absentStudentIDs, studentID)
+		case domain.StatusLate:
+			lateStudentIDs = append(lateStudentIDs, studentID)
+		}
+	}
+
+	recordedAt := time.Now().UTC()
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AttendanceRepository, tx pgx.Tx) error {
 		if err := txRepo.UpsertBatchAttendance(ctx, entities); err != nil {
 			return err
 		}
-		return publishAssessmentEvent(ctx, s.outbox, tx, domain.EventAttendanceRecorded, schoolID, domain.AttendanceRecordedPayload{
-			SchoolID: schoolID, ClassID: dto.ClassID, SectionID: dto.SectionID, Date: dto.Date,
-			TotalProcessed: len(entities), AbsentCount: absent,
+		return publishAttendanceRecordedEvents(ctx, s.outbox, tx, domain.AttendanceRecordedPayload{
+			SchoolID:         schoolID,
+			ClassID:          dto.ClassID,
+			SectionID:        dto.SectionID,
+			Date:             dto.Date,
+			AttendanceMode:   domain.AttendanceMode(strings.ToUpper(string(dto.AttendanceMode))),
+			PeriodID:         dto.PeriodID,
+			TotalProcessed:   len(entities),
+			AbsentCount:      len(absentStudentIDs),
+			AbsentStudentIDs: absentStudentIDs,
+			LateStudentIDs:   lateStudentIDs,
+			RecordedAt:       recordedAt,
 		})
 	})
 	if err != nil {
@@ -341,4 +371,34 @@ func (s *AttendanceService) GetLowAttendanceAlerts(ctx context.Context, schoolID
 		threshold = 75.0
 	}
 	return s.repo.GetLowAttendanceStudents(ctx, schoolID, classID, sectionID, threshold)
+}
+
+const maxEventBatchIDs = 2000
+
+// publishAttendanceRecordedEvents splits absent and late student IDs across multiple events when
+// their combined count exceeds maxEventBatchIDs so each message stays well under NATS's 1 MB limit.
+func publishAttendanceRecordedEvents(ctx context.Context, outboxStore OutboxAppender, tx pgx.Tx, base domain.AttendanceRecordedPayload) error {
+	absent := base.AbsentStudentIDs
+	late := base.LateStudentIDs
+	if len(absent)+len(late) <= maxEventBatchIDs {
+		return publishAssessmentEvent(ctx, outboxStore, tx, domain.EventAttendanceRecorded, base.SchoolID, base)
+	}
+	for len(absent) > 0 || len(late) > 0 {
+		chunk := base
+		remaining := maxEventBatchIDs
+
+		takeAbsent := min(len(absent), remaining)
+		chunk.AbsentStudentIDs = absent[:takeAbsent]
+		absent = absent[takeAbsent:]
+		remaining -= takeAbsent
+
+		takeLate := min(len(late), remaining)
+		chunk.LateStudentIDs = late[:takeLate]
+		late = late[takeLate:]
+
+		if err := publishAssessmentEvent(ctx, outboxStore, tx, domain.EventAttendanceRecorded, base.SchoolID, chunk); err != nil {
+			return err
+		}
+	}
+	return nil
 }

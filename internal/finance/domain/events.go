@@ -39,20 +39,28 @@ type StudentDiscountChangedPayload struct {
 	Value             float64 `json:"value,omitempty"`
 }
 
+// InvoiceStudentRef pairs an invoice ID with the student it belongs to.
+type InvoiceStudentRef struct {
+	InvoiceID string `json:"invoice_id"`
+	StudentID string `json:"student_id"`
+}
+
 // InvoicesBatchGeneratedPayload backs EventInvoicesBatchGenerated.
 type InvoicesBatchGeneratedPayload struct {
-	SchoolID     string   `json:"school_id"`
-	ClassID      string   `json:"class_id"`
-	PeriodLabel  string   `json:"period_label"`
-	CreatedCount int      `json:"created_count"`
-	SkippedCount int      `json:"skipped_count"`
-	InvoiceIDs   []string `json:"invoice_ids,omitempty"`
+	SchoolID     string              `json:"school_id"`
+	ClassID      string              `json:"class_id"`
+	PeriodLabel  string              `json:"period_label"`
+	CreatedCount int                 `json:"created_count"`
+	SkippedCount int                 `json:"skipped_count"`
+	InvoiceIDs   []string            `json:"invoice_ids,omitempty"`
+	Invoices     []InvoiceStudentRef `json:"invoices,omitempty"`
 }
 
 // InvoicesOverdueRefreshedPayload backs EventInvoicesOverdueRefreshed.
 type InvoicesOverdueRefreshedPayload struct {
-	SchoolID       string `json:"school_id"`
-	RefreshedCount int    `json:"refreshed_count"`
+	SchoolID       string              `json:"school_id"`
+	RefreshedCount int                 `json:"refreshed_count"`
+	Invoices       []InvoiceStudentRef `json:"invoices,omitempty"`
 }
 
 // InvoiceCancelledPayload backs EventInvoiceCancelled.
