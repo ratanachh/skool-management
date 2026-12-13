@@ -58,14 +58,14 @@ func Logs(
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n\t\t\tdocument.addEventListener('htmx:afterSwap', function(evt) {\n\t\t\t\tif (evt.detail && evt.detail.target && evt.detail.target.id === 'logs-table-container' && window.Alpine) {\n\t\t\t\t\twindow.Alpine.initTree(evt.detail.target);\n\t\t\t\t}\n\t\t\t});\n\n\t\t\tfunction logsData(initialLevel) {\n\t\t\t\treturn {\n\t\t\t\t\tactiveLevel: initialLevel || 'all',\n\t\t\t\t\tshowModal: false,\n\t\t\t\t\tisFullscreen: false,\n\t\t\t\t\tmodalTitle: '',\n\t\t\t\t\tmodalDetails: '',\n\t\t\t\t\tmodalMeta: {},\n\t\t\t\t\tsetLevel(lvl) {\n\t\t\t\t\t\tthis.activeLevel = lvl;\n\t\t\t\t\t\tconst inp = document.getElementById('logs-level-filter');\n\t\t\t\t\t\tif (inp) { inp.value = lvl; }\n\t\t\t\t\t},\n\t\t\t\t\topenModal(data) {\n\t\t\t\t\t\tthis.modalTitle = data.action || 'Log Event Details';\n\t\t\t\t\t\tthis.modalDetails = data.details || '';\n\t\t\t\t\t\tthis.modalMeta = data;\n\t\t\t\t\t\tthis.isFullscreen = false;\n\t\t\t\t\t\tthis.showModal = true;\n\t\t\t\t\t}\n\t\t\t\t};\n\t\t\t}\n\n\t\t\tfunction resetLogsFilters() {\n\t\t\t\tconst searchInp = document.getElementById('logs-search-input');\n\t\t\t\tif (searchInp) searchInp.value = '';\n\t\t\t\tconst tenantSel = document.getElementById('logs-tenant-filter');\n\t\t\t\tif (tenantSel) tenantSel.value = 'all';\n\t\t\t\tconst lvlInp = document.getElementById('logs-level-filter');\n\t\t\t\tif (lvlInp) lvlInp.value = 'all';\n\t\t\t\tif (window.Alpine) {\n\t\t\t\t\tconst root = document.querySelector('[x-data*=\"logsData\"]');\n\t\t\t\t\tif (root && root._x_dataStack && root._x_dataStack[0]) {\n\t\t\t\t\t\troot._x_dataStack[0].activeLevel = 'all';\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif (window.htmx) {\n\t\t\t\t\twindow.htmx.ajax('GET', '/superadmin/logs/table?level=all&tenant_id=all&q=', {\n\t\t\t\t\t\ttarget: '#logs-table-container',\n\t\t\t\t\t\tindicator: '#table-spinner'\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t}\n\t\t</script> <div x-data=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<script>\n\t\t\tdocument.addEventListener('htmx:after:swap', function(evt) {\n\t\t\t\tvar target = evt.detail && evt.detail.ctx && evt.detail.ctx.target;\n\t\t\t\tif (target && target.id === 'logs-table-container' && window.Alpine) {\n\t\t\t\t\twindow.Alpine.initTree(target);\n\t\t\t\t}\n\t\t\t});\n\n\t\t\tfunction logsData(initialLevel) {\n\t\t\t\treturn {\n\t\t\t\t\tactiveLevel: initialLevel || 'all',\n\t\t\t\t\tshowModal: false,\n\t\t\t\t\tisFullscreen: false,\n\t\t\t\t\tmodalTitle: '',\n\t\t\t\t\tmodalDetails: '',\n\t\t\t\t\tmodalMeta: {},\n\t\t\t\t\tsetLevel(lvl) {\n\t\t\t\t\t\tthis.activeLevel = lvl;\n\t\t\t\t\t\tconst inp = document.getElementById('logs-level-filter');\n\t\t\t\t\t\tif (inp) { inp.value = lvl; }\n\t\t\t\t\t},\n\t\t\t\t\topenModal(data) {\n\t\t\t\t\t\tthis.modalTitle = data.action || 'Log Event Details';\n\t\t\t\t\t\tthis.modalDetails = data.details || '';\n\t\t\t\t\t\tthis.modalMeta = data;\n\t\t\t\t\t\tthis.isFullscreen = false;\n\t\t\t\t\t\tthis.showModal = true;\n\t\t\t\t\t}\n\t\t\t\t};\n\t\t\t}\n\n\t\t\tfunction resetLogsFilters() {\n\t\t\t\tconst searchInp = document.getElementById('logs-search-input');\n\t\t\t\tif (searchInp) searchInp.value = '';\n\t\t\t\tconst tenantSel = document.getElementById('logs-tenant-filter');\n\t\t\t\tif (tenantSel) tenantSel.value = 'all';\n\t\t\t\tconst lvlInp = document.getElementById('logs-level-filter');\n\t\t\t\tif (lvlInp) lvlInp.value = 'all';\n\t\t\t\tif (window.Alpine) {\n\t\t\t\t\tconst root = document.querySelector('[x-data*=\"logsData\"]');\n\t\t\t\t\tif (root && root._x_dataStack && root._x_dataStack[0]) {\n\t\t\t\t\t\troot._x_dataStack[0].activeLevel = 'all';\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif (window.htmx) {\n\t\t\t\t\twindow.htmx.ajax('GET', '/superadmin/logs/table?level=all&tenant_id=all&q=', {\n\t\t\t\t\t\ttarget: '#logs-table-container',\n\t\t\t\t\t\tindicator: '#table-spinner'\n\t\t\t\t\t});\n\t\t\t\t}\n\t\t\t}\n\t\t</script> <div x-data=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf("logsData('%s')", ActiveLevel(filter.Level))).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 77, Col: 68}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 78, Col: 68}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var3)
 			if templ_7745c5c3_Err != nil {
@@ -123,7 +123,7 @@ func Logs(
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templruntime.NewAttributeExpression(ActiveLevel(filter.Level)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 132, Col: 96}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 133, Col: 96}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var4)
 			if templ_7745c5c3_Err != nil {
@@ -136,7 +136,7 @@ func Logs(
 			var templ_7745c5c3_Var5 string
 			templ_7745c5c3_Var5, templ_7745c5c3_Err = templruntime.NewAttributeExpression(filter.Search).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 140, Col: 29}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 141, Col: 29}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var5)
 			if templ_7745c5c3_Err != nil {
@@ -174,7 +174,7 @@ func Logs(
 				var templ_7745c5c3_Var6 string
 				templ_7745c5c3_Var6, templ_7745c5c3_Err = templruntime.NewAttributeExpression(t.Subdomain).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 169, Col: 36}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 170, Col: 36}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var6)
 				if templ_7745c5c3_Err != nil {
@@ -197,7 +197,7 @@ func Logs(
 				var templ_7745c5c3_Var7 string
 				templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(t.Name)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 169, Col: 119}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 170, Col: 119}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 				if templ_7745c5c3_Err != nil {
@@ -210,7 +210,7 @@ func Logs(
 				var templ_7745c5c3_Var8 string
 				templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinStringErrs(t.Subdomain)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 169, Col: 136}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 170, Col: 136}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 				if templ_7745c5c3_Err != nil {
@@ -229,7 +229,7 @@ func Logs(
 				var templ_7745c5c3_Var9 string
 				templ_7745c5c3_Var9, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d events recorded", data.Total))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 249, Col: 55}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 250, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var9))
 				if templ_7745c5c3_Err != nil {
@@ -283,7 +283,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprintf("%d events recorded", data.Total))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 379, Col: 50}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 380, Col: 50}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 			if templ_7745c5c3_Err != nil {
@@ -315,7 +315,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var12 string
 			templ_7745c5c3_Var12, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "superadmin.logs.empty"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 413, Col: 95}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 414, Col: 95}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var12))
 			if templ_7745c5c3_Err != nil {
@@ -344,7 +344,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var13 string
 			templ_7745c5c3_Var13, templ_7745c5c3_Err = templ.JoinStringErrs(platforminfo.FormatDateTime(log.Timestamp))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 443, Col: 51}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 444, Col: 51}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var13))
 			if templ_7745c5c3_Err != nil {
@@ -365,7 +365,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var14 string
 			templ_7745c5c3_Var14, templ_7745c5c3_Err = templ.JoinStringErrs(log.Resource)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 451, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 452, Col: 21}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var14))
 			if templ_7745c5c3_Err != nil {
@@ -378,7 +378,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var15 string
 			templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(tenantDisplay)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 456, Col: 23}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 457, Col: 23}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 			if templ_7745c5c3_Err != nil {
@@ -391,7 +391,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var16 string
 			templ_7745c5c3_Var16, templ_7745c5c3_Err = templ.JoinStringErrs(log.Action)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 461, Col: 19}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 462, Col: 19}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var16))
 			if templ_7745c5c3_Err != nil {
@@ -404,7 +404,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var17 string
 			templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(actorDisplay)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 465, Col: 62}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 466, Col: 62}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 			if templ_7745c5c3_Err != nil {
@@ -422,7 +422,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 				var templ_7745c5c3_Var18 string
 				templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(log.IPAddress)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 467, Col: 72}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 468, Col: 72}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 				if templ_7745c5c3_Err != nil {
@@ -440,7 +440,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var19 string
 			templ_7745c5c3_Var19, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.Action).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 474, Col: 32}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 475, Col: 32}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var19)
 			if templ_7745c5c3_Err != nil {
@@ -453,7 +453,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var20 string
 			templ_7745c5c3_Var20, templ_7745c5c3_Err = templruntime.NewAttributeExpression(actorDisplay).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 475, Col: 36}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 476, Col: 36}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var20)
 			if templ_7745c5c3_Err != nil {
@@ -466,7 +466,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var21 string
 			templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tenantDisplay).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 476, Col: 35}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 477, Col: 35}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 			if templ_7745c5c3_Err != nil {
@@ -479,7 +479,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var22 string
 			templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.IPAddress).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 477, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 478, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 			if templ_7745c5c3_Err != nil {
@@ -492,7 +492,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var23 string
 			templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.UserAgent).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 478, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 479, Col: 31}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 			if templ_7745c5c3_Err != nil {
@@ -505,7 +505,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			var templ_7745c5c3_Var24 string
 			templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression(detailsJSON).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 479, Col: 34}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 480, Col: 34}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 			if templ_7745c5c3_Err != nil {

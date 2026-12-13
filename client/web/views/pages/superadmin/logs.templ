@@ -23,9 +23,10 @@ templ Logs(
 ) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.systemLogs"), "logs", lang, user, schoolName...) {
 		<script>
-			document.addEventListener('htmx:afterSwap', function(evt) {
-				if (evt.detail && evt.detail.target && evt.detail.target.id === 'logs-table-container' && window.Alpine) {
-					window.Alpine.initTree(evt.detail.target);
+			document.addEventListener('htmx:after:swap', function(evt) {
+				var target = evt.detail && evt.detail.ctx && evt.detail.ctx.target;
+				if (target && target.id === 'logs-table-container' && window.Alpine) {
+					window.Alpine.initTree(target);
 				}
 			});
 
