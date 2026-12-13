@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // Event type names published by assessment-service. Framework-free, no eventbus/pgx imports,
 // per the domain-purity rule.
 const (
@@ -24,12 +26,17 @@ const (
 
 // AttendanceRecordedPayload backs EventAttendanceRecorded.
 type AttendanceRecordedPayload struct {
-	SchoolID       string `json:"school_id"`
-	ClassID        string `json:"class_id"`
-	SectionID      string `json:"section_id"`
-	Date           string `json:"date"`
-	TotalProcessed int    `json:"total_processed"`
-	AbsentCount    int    `json:"absent_count"`
+	SchoolID         string         `json:"school_id"`
+	ClassID          string         `json:"class_id"`
+	SectionID        string         `json:"section_id"`
+	Date             string         `json:"date"`
+	AttendanceMode   AttendanceMode `json:"attendance_mode,omitempty"`
+	PeriodID         string         `json:"period_id,omitempty"`
+	TotalProcessed   int            `json:"total_processed"`
+	AbsentCount      int            `json:"absent_count"`
+	AbsentStudentIDs []string       `json:"absent_student_ids,omitempty"`
+	LateStudentIDs   []string       `json:"late_student_ids,omitempty"`
+	RecordedAt       time.Time      `json:"recorded_at,omitempty"`
 }
 
 // AssignmentChangedPayload backs EventAssignmentCreated/Updated/Deleted.
