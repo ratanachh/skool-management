@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 )
 
 func newMaterialApp(t *testing.T) (*fiber.App, *mockAcademicRepository) {
@@ -282,6 +283,68 @@ func TestStudyMaterialRoutes_LearnersSeeOnlyPublishedMaterials(t *testing.T) {
 	}
 	if n := repo.materials["mat-draft"].DownloadCount; n != 0 {
 		t.Errorf("a hidden draft's download count = %d, want 0", n)
+	}
+}
+
+// Students see only the published materials of their own class and parents only those of their
+// children's classes, plus the school's materials with no class. A user member-service links to no
+// student sees nothing, and when member-service cannot answer the request fails with 503.
+func TestStudyMaterialRoutes_LearnersSeeOnlyTheirClassesMaterials(t *testing.T) {
+	t.Parallel()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	repo.classes["c-a2"] = &domain.GradeClass{ID: "c-a2", SchoolID: fixSchoolA, Name: "Grade 2", Code: "G2"}
+	for id, class := range map[string]string{"mat-class-a2": "c-a2", "mat-whole-school": ""} {
+		repo.materials[id] = &domain.StudyMaterial{ID: id, SchoolID: fixSchoolA, TeacherID: "stf-a1", ClassID: class, SubjectID: "math-a",
+			Title: id, FileURL: "https://example.test/" + id, MaterialType: domain.MaterialTypeDocument, Status: domain.MaterialStatusPublished}
+	}
+	app := setupScopedAcademicApp(repo, fixtureGrants())
+	classA := []string{"mat-a1", "mat-a2"}
+	tests := []struct {
+		name string
+		who  caller
+		want []string
+	}{
+		{"student of class A", studentA, append(slices.Clone(classA), "mat-whole-school")},
+		{"student of class A2", studentA2, []string{"mat-class-a2", "mat-whole-school"}},
+		{"parent of children in both classes", parentA, append(slices.Clone(classA), "mat-class-a2", "mat-whole-school")},
+		{"user linked to no student", caller{fixSchoolA, "u-nobody", "STUDENT"}, nil},
+		{"student of another school", caller{fixSchoolB, "u-st", "STUDENT"}, nil},
+	}
+	all := []string{"mat-a1", "mat-a2", "mat-a1-draft", "mat-class-a2", "mat-whole-school", "mat-b1"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := send(t, app, tt.who, "GET", "/materials", "")
+			if status != 200 {
+				t.Fatalf("list = %d %s", status, body)
+			}
+			got := materialIDs(t, body)
+			slices.Sort(got)
+			want := slices.Clone(tt.want)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("listed %v, want %v", got, want)
+			}
+			if _, body := send(t, app, tt.who, "GET", "/materials?class_id=c-a2", ""); tt.who == studentA && slices.Contains(materialIDs(t, body), "mat-class-a2") {
+				t.Errorf("filtering by class A2 widens a class A student's list: %s", body)
+			}
+			for _, id := range all {
+				status, _ := send(t, app, tt.who, "GET", "/materials/"+id, "")
+				if want := map[bool]int{true: 200, false: 404}[slices.Contains(tt.want, id)]; status != want {
+					t.Errorf("get %s = %d, want %d", id, status, want)
+				}
+			}
+		})
+	}
+
+	down := setupLearnerAcademicApp(repo, fixtureGrants(), &mockLearnerDirectory{err: memberclient.ErrUnavailable})
+	for _, path := range []string{"/materials", "/materials/mat-a1"} {
+		if status, body := send(t, down, studentA, "GET", path, ""); status != 503 || strings.Contains(body, "example.test") {
+			t.Errorf("GET %s with member-service down = %d %s, want 503 and no material", path, status, body)
+		}
+	}
+	if n := repo.materials["mat-class-a2"].DownloadCount; n != 2 {
+		t.Errorf("class A2's material download count = %d, want 2 (student A2 and the parent)", n)
 	}
 }
 

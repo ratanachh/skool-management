@@ -149,12 +149,13 @@ func lessonCreateStatus(err error) int {
 	return lessonStatus(err, fiber.StatusBadRequest)
 }
 
-// lessonStatus maps a lesson plan or study material error: 503 when the teacher's scope or the staff
-// lookup could not answer, 403 when a teacher writes outside their own name or grants, 404 when the
+// lessonStatus maps a lesson plan or study material error: 503 when the teacher's scope, the staff
+// lookup or a learner's class lookup could not answer, 403 when a teacher writes outside their own name or grants, 404 when the
 // record is missing or not the caller's to see, otherwise fallback.
 func lessonStatus(err error, fallback int) int {
 	switch {
-	case errors.Is(err, domain.ErrTeacherScopeUnavailable), errors.Is(err, domain.ErrStaffLookupUnavailable):
+	case errors.Is(err, domain.ErrTeacherScopeUnavailable), errors.Is(err, domain.ErrStaffLookupUnavailable),
+		errors.Is(err, domain.ErrLearnerScopeUnavailable):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrNotLessonAuthor):
 		return fiber.StatusForbidden

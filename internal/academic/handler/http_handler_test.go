@@ -17,6 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/handler"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 )
 
 // mockTxRunner runs fn directly against the wrapped mockAcademicRepository with a nil pgx.Tx —
@@ -639,25 +640,25 @@ func (m *mockAcademicRepository) ListStudyMaterials(ctx context.Context, schoolI
 }
 
 // GetVisibleStudyMaterial mirrors the repository's SQL rule with domain.StudyMaterial.VisibleToLearners.
-func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string, classes []domain.LearnerClass) (*domain.StudyMaterial, error) {
 	mat, err := m.GetStudyMaterial(ctx, schoolID, id)
 	if err != nil {
 		return nil, err
 	}
-	if !mat.VisibleToLearners(time.Now()) {
+	if !mat.VisibleToLearners(time.Now()) || !mat.InLearnerClasses(classes) {
 		return nil, domain.ErrMaterialNotFound
 	}
 	return mat, nil
 }
 
-func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
+func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, classes []domain.LearnerClass) ([]*domain.StudyMaterial, error) {
 	all, err := m.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "")
 	if err != nil {
 		return nil, err
 	}
 	var list []*domain.StudyMaterial
 	for _, mat := range all {
-		if mat.VisibleToLearners(time.Now()) {
+		if mat.VisibleToLearners(time.Now()) && mat.InLearnerClasses(classes) {
 			list = append(list, mat)
 		}
 	}
@@ -841,12 +842,66 @@ func fixtureStaff() *mockStaffDirectory {
 	}
 }
 
-// setupScopedAcademicApp serves repo with the teacher-scope resolver wired in, as cmd/academic-service
-// does. A request's school, user and role are its X-Tenant-ID, X-Test-User and X-Test-Role headers.
+// mockLearnerDirectory stands in for member-service's student lookups. students maps a school and
+// user ("school/user") to the student IDs they may see; classes maps a student ID to their enrolment.
+// err fails every call.
+type mockLearnerDirectory struct {
+	students map[string][]string
+	classes  map[string]memberclient.Student
+	err      error
+}
+
+func (m *mockLearnerDirectory) GetAuthorizedStudents(ctx context.Context, schoolID string, userID string) (*memberclient.AuthorizedStudents, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	ids, ok := m.students[schoolID+"/"+userID]
+	if !ok {
+		return nil, memberclient.ErrAccessDenied
+	}
+	return &memberclient.AuthorizedStudents{StudentIDs: ids}, nil
+}
+
+func (m *mockLearnerDirectory) GetStudent(ctx context.Context, schoolID string, studentID string) (*memberclient.Student, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	st, ok := m.classes[studentID]
+	if !ok || st.SchoolID != schoolID {
+		return nil, errors.New("student not found")
+	}
+	return &st, nil
+}
+
+// fixtureLearners: student A (u-st) is in class c-a; parent A (u-pa) has that child and one in class
+// c-a2; student A2 (u-st2) is in class c-a2 only.
+func fixtureLearners() *mockLearnerDirectory {
+	return &mockLearnerDirectory{
+		students: map[string][]string{
+			fixSchoolA + "/u-st":  {"st-a1"},
+			fixSchoolA + "/u-pa":  {"st-a1", "st-a2"},
+			fixSchoolA + "/u-st2": {"st-a2"},
+		},
+		classes: map[string]memberclient.Student{
+			"st-a1": {ID: "st-a1", SchoolID: fixSchoolA, ClassID: "c-a"},
+			"st-a2": {ID: "st-a2", SchoolID: fixSchoolA, ClassID: "c-a2"},
+		},
+	}
+}
+
+// setupScopedAcademicApp serves repo with the teacher-scope resolver and the fixture's learners wired
+// in, as cmd/academic-service does. A request's school, user and role are its X-Tenant-ID,
+// X-Test-User and X-Test-Role headers.
 func setupScopedAcademicApp(repo *mockAcademicRepository, grants *fakeGrantRepo) *fiber.App {
+	return setupLearnerAcademicApp(repo, grants, fixtureLearners())
+}
+
+// setupLearnerAcademicApp is setupScopedAcademicApp with the given member-service student lookups.
+func setupLearnerAcademicApp(repo *mockAcademicRepository, grants *fakeGrantRepo, learners service.LearnerDirectory) *fiber.App {
 	staff := fixtureStaff()
 	scope := service.NewTeacherScopeService(grants, repo, staff)
-	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(staff), service.WithTeacherScope(scope))
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{},
+		service.WithStaffDirectory(staff), service.WithTeacherScope(scope), service.WithLearnerDirectory(learners))
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		// Clone: fiber reuses the header buffer, and the mock repository keeps the strings it gets.
@@ -868,7 +923,9 @@ var (
 	teachA2  = caller{fixSchoolA, "u-a2", "TEACHER"}
 	teachB1  = caller{fixSchoolB, "u-b1", "TEACHER"}
 	studentA = caller{fixSchoolA, "u-st", "STUDENT"}
-	parentA  = caller{fixSchoolA, "u-pa", "PARENT"}
+	// studentA2 is a student of class c-a2, which the teacher fixture does not have.
+	studentA2 = caller{fixSchoolA, "u-st2", "STUDENT"}
+	parentA   = caller{fixSchoolA, "u-pa", "PARENT"}
 )
 
 // send makes one request as who and returns the status and body of the answer.

@@ -49,7 +49,7 @@ func main() {
 	// Teacher scope (ADR-004): who teaches what lives here, but staff IDs map to users only in
 	// member-service, so the one resolver asks member-service and fails closed when it cannot.
 	scopeSvc := service.NewTeacherScopeService(repo, repo, memberSvcClient)
-	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox, service.WithStaffDirectory(memberSvcClient), service.WithTeacherScope(scopeSvc))
+	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox, service.WithStaffDirectory(memberSvcClient), service.WithTeacherScope(scopeSvc), service.WithLearnerDirectory(memberSvcClient))
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{

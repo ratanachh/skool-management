@@ -16,7 +16,7 @@ import (
 
 // ListStudyMaterials godoc
 // @Summary      List study materials
-// @Description  Retrieve downloadable educational digital resources filtered by subject, class, or teacher
+// @Description  Retrieve downloadable educational digital resources filtered by subject, class, or teacher. Students and parents get only published materials of their own or their children's classes (503 when enrolment cannot be checked)
 // @Tags         study-materials
 // @Produce      json
 // @Param        teacher_id query string false "Teacher ID filter"
@@ -48,7 +48,7 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 
 // GetStudyMaterial godoc
 // @Summary      Get study material by ID
-// @Description  Retrieve study material details and increment download counter
+// @Description  Retrieve study material details and increment download counter. Students and parents get only published materials of their own or their children's classes
 // @Tags         study-materials
 // @Produce      json
 // @Param        id path string true "Study Material ID"

@@ -68,6 +68,31 @@ const visibleToLearnersSQL = `
 		  AND ((sm.status = 'PUBLISHED' AND (sm.publish_at IS NULL OR sm.publish_at <= NOW()))
 		    OR (sm.status = 'SCHEDULED' AND sm.publish_at <= NOW()))`
 
+// learnerClassSQL keeps the materials of a learner's classes, given as two parallel text arrays:
+// $n the class IDs and $n+1 the section IDs (” for a student with no section). A material matches
+// a class when its class (if any) and its section (if any) are that enrolment's; a material with
+// neither class nor section is the whole school's. Empty arrays keep only the school's materials.
+func learnerClassSQL(n int) string {
+	return fmt.Sprintf(`
+		  AND ((sm.class_id IS NULL AND sm.section_id IS NULL)
+		    OR EXISTS (
+		      SELECT 1 FROM unnest($%d::text[], $%d::text[]) AS lc(class_id, section_id)
+		      WHERE (sm.class_id IS NULL OR sm.class_id = lc.class_id)
+		        AND (sm.section_id IS NULL OR sm.section_id = lc.section_id)))`, n, n+1)
+}
+
+// learnerClassArrays splits classes into the two arrays learnerClassSQL reads. They are never nil,
+// so the query receives empty arrays rather than NULL.
+func learnerClassArrays(classes []domain.LearnerClass) ([]string, []string) {
+	classIDs := make([]string, 0, len(classes))
+	sectionIDs := make([]string, 0, len(classes))
+	for _, c := range classes {
+		classIDs = append(classIDs, c.ClassID)
+		sectionIDs = append(sectionIDs, c.SectionID)
+	}
+	return classIDs, sectionIDs
+}
+
 func scanStudyMaterial(row pgx.Row) (*domain.StudyMaterial, error) {
 	var sm domain.StudyMaterial
 	var matTypeStr, statusStr string
@@ -88,20 +113,20 @@ func scanStudyMaterial(row pgx.Row) (*domain.StudyMaterial, error) {
 }
 
 func (r *PostgresAcademicRepository) GetStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
-	return r.getStudyMaterial(ctx, schoolID, id, false)
-}
-
-func (r *PostgresAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
-	return r.getStudyMaterial(ctx, schoolID, id, true)
-}
-
-func (r *PostgresAcademicRepository) getStudyMaterial(ctx context.Context, schoolID string, id string, visibleOnly bool) (*domain.StudyMaterial, error) {
 	query := studyMaterialSelect + `
 		WHERE sm.id = $1 AND sm.school_id = $2`
-	if visibleOnly {
-		query += visibleToLearnersSQL
-	}
-	sm, err := scanStudyMaterial(r.db.QueryRow(ctx, query, id, schoolID))
+	return r.getStudyMaterial(ctx, query, id, schoolID)
+}
+
+func (r *PostgresAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string, classes []domain.LearnerClass) (*domain.StudyMaterial, error) {
+	classIDs, sectionIDs := learnerClassArrays(classes)
+	query := studyMaterialSelect + `
+		WHERE sm.id = $1 AND sm.school_id = $2` + visibleToLearnersSQL + learnerClassSQL(3)
+	return r.getStudyMaterial(ctx, query, id, schoolID, classIDs, sectionIDs)
+}
+
+func (r *PostgresAcademicRepository) getStudyMaterial(ctx context.Context, query string, args ...any) (*domain.StudyMaterial, error) {
+	sm, err := scanStudyMaterial(r.db.QueryRow(ctx, query, args...))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrMaterialNotFound
@@ -111,27 +136,31 @@ func (r *PostgresAcademicRepository) getStudyMaterial(ctx context.Context, schoo
 	return sm, nil
 }
 
-func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
-	return r.listStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, status, false)
-}
-
-func (r *PostgresAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
-	return r.listStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "", true)
-}
-
-func (r *PostgresAcademicRepository) listStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string, visibleOnly bool) ([]*domain.StudyMaterial, error) {
-	query := studyMaterialSelect + `
+// studyMaterialFilterSQL is the WHERE clause of a material list: $1 school, then optional ($n = ”
+// means any) $2 teacher, $3 class (materials with no class always match) and $4 subject.
+const studyMaterialFilterSQL = `
 		WHERE sm.school_id = $1
 		  AND (sm.teacher_id = $2 OR $2 = '')
 		  AND (sm.class_id = $3 OR $3 = '' OR sm.class_id IS NULL)
-		  AND (sm.subject_id = $4 OR $4 = '')
-		  AND (sm.status = $5 OR $5 = '')`
-	if visibleOnly {
-		query += visibleToLearnersSQL
-	}
-	query += `
+		  AND (sm.subject_id = $4 OR $4 = '')`
+
+const studyMaterialOrderSQL = `
 		ORDER BY sm.created_at DESC`
-	rows, err := r.db.Query(ctx, query, schoolID, teacherID, classID, subjectID, status)
+
+func (r *PostgresAcademicRepository) ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
+	query := studyMaterialSelect + studyMaterialFilterSQL + `
+		  AND (sm.status = $5 OR $5 = '')` + studyMaterialOrderSQL
+	return r.listStudyMaterials(ctx, query, schoolID, teacherID, classID, subjectID, status)
+}
+
+func (r *PostgresAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, classes []domain.LearnerClass) ([]*domain.StudyMaterial, error) {
+	classIDs, sectionIDs := learnerClassArrays(classes)
+	query := studyMaterialSelect + studyMaterialFilterSQL + visibleToLearnersSQL + learnerClassSQL(5) + studyMaterialOrderSQL
+	return r.listStudyMaterials(ctx, query, schoolID, teacherID, classID, subjectID, classIDs, sectionIDs)
+}
+
+func (r *PostgresAcademicRepository) listStudyMaterials(ctx context.Context, query string, args ...any) ([]*domain.StudyMaterial, error) {
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query study materials: %w", err)
 	}

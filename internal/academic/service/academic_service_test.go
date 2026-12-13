@@ -647,25 +647,25 @@ func (m *mockAcademicRepository) ListStudyMaterials(ctx context.Context, schoolI
 }
 
 // GetVisibleStudyMaterial mirrors the repository's SQL rule with domain.StudyMaterial.VisibleToLearners.
-func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*domain.StudyMaterial, error) {
+func (m *mockAcademicRepository) GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string, classes []domain.LearnerClass) (*domain.StudyMaterial, error) {
 	mat, err := m.GetStudyMaterial(ctx, schoolID, id)
 	if err != nil {
 		return nil, err
 	}
-	if !mat.VisibleToLearners(time.Now()) {
+	if !mat.VisibleToLearners(time.Now()) || !mat.InLearnerClasses(classes) {
 		return nil, domain.ErrMaterialNotFound
 	}
 	return mat, nil
 }
 
-func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*domain.StudyMaterial, error) {
+func (m *mockAcademicRepository) ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, classes []domain.LearnerClass) ([]*domain.StudyMaterial, error) {
 	all, err := m.ListStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, "")
 	if err != nil {
 		return nil, err
 	}
 	var list []*domain.StudyMaterial
 	for _, mat := range all {
-		if mat.VisibleToLearners(time.Now()) {
+		if mat.VisibleToLearners(time.Now()) && mat.InLearnerClasses(classes) {
 			list = append(list, mat)
 		}
 	}

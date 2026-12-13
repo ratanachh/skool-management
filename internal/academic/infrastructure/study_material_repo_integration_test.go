@@ -75,7 +75,8 @@ func TestStudyMaterialRepo_VisibleToLearnersOnlyWhenPublished(t *testing.T) {
 			VALUES ($1, 'a', 'a-staff', 'a-class', 'a-subject', 'Material', 'https://example.test/m', $2, `+tt.publishAt+`)`, tt.id, tt.status)
 	}
 
-	list, err := s.repo.ListVisibleStudyMaterials(ctx, "a", "", "", "")
+	classA := []domain.LearnerClass{{ClassID: "a-class", SectionID: "a-section"}}
+	list, err := s.repo.ListVisibleStudyMaterials(ctx, "a", "", "", "", classA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +92,7 @@ func TestStudyMaterialRepo_VisibleToLearnersOnlyWhenPublished(t *testing.T) {
 			if listed[tt.id] != tt.visible {
 				t.Errorf("listed = %v, want %v", listed[tt.id], tt.visible)
 			}
-			_, err := s.repo.GetVisibleStudyMaterial(ctx, "a", tt.id)
+			_, err := s.repo.GetVisibleStudyMaterial(ctx, "a", tt.id, classA)
 			if tt.visible && err != nil {
 				t.Errorf("get: %v, want it", err)
 			}
@@ -103,7 +104,94 @@ func TestStudyMaterialRepo_VisibleToLearnersOnlyWhenPublished(t *testing.T) {
 			}
 		})
 	}
-	if _, err := s.repo.GetVisibleStudyMaterial(ctx, "a", "b-material"); !errors.Is(err, domain.ErrMaterialNotFound) {
+	if _, err := s.repo.GetVisibleStudyMaterial(ctx, "a", "b-material", classA); !errors.Is(err, domain.ErrMaterialNotFound) {
 		t.Errorf("get school b's published material as school a: %v, want not found", err)
+	}
+}
+
+// A learner sees only the published materials of their own classes: a material for a class (any
+// section), for their exact section, or for the whole school (no class, no section). A student of
+// class A gets nothing of class B, of another section of class A, or of another school; a parent
+// with children in two classes gets both; a caller with no class gets only the school's materials.
+func TestStudyMaterialRepo_VisibleToLearnersOnlyInTheirClasses(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	s.exec(t, `DELETE FROM study_materials WHERE school_id = 'a'`)
+	s.exec(t, `INSERT INTO sections (id, school_id, class_id, name) VALUES ('a-section-other', 'a', 'a-class', 'Other')`)
+	materials := []struct{ id, class, section string }{ // "" stores NULL
+		{"a-whole-school", "", ""},
+		{"a-class-a", "a-class", ""},
+		{"a-class-a-own-section", "a-class", "a-section"},
+		{"a-class-a-other-section", "a-class", "a-section-other"},
+		{"a-class-b", "a-class2", ""},
+		{"a-class-b-section", "a-class2", "a-section2"},
+		{"a-section-only", "", "a-section"},
+	}
+	for _, m := range materials {
+		s.exec(t, `INSERT INTO study_materials (id, school_id, teacher_id, class_id, section_id, subject_id, title, file_url, status)
+			VALUES ($1, 'a', 'a-staff', NULLIF($2, ''), NULLIF($3, ''), 'a-subject', 'Material', 'https://example.test/m', 'PUBLISHED')`,
+			m.id, m.class, m.section)
+	}
+	s.exec(t, `INSERT INTO study_materials (id, school_id, teacher_id, class_id, subject_id, title, file_url, status)
+		VALUES ('b-class', 'b', 'b-staff', 'b-class', 'b-subject', 'Material', 'https://example.test/m', 'PUBLISHED')`)
+
+	studentA := []domain.LearnerClass{{ClassID: "a-class", SectionID: "a-section"}}
+	tests := []struct {
+		name    string
+		classes []domain.LearnerClass
+		want    []string
+	}{
+		{"student of class A, section A", studentA,
+			[]string{"a-whole-school", "a-class-a", "a-class-a-own-section", "a-section-only"}},
+		{"student of class A with no section", []domain.LearnerClass{{ClassID: "a-class"}},
+			[]string{"a-whole-school", "a-class-a"}},
+		{"student of class B", []domain.LearnerClass{{ClassID: "a-class2", SectionID: "a-section2"}},
+			[]string{"a-whole-school", "a-class-b", "a-class-b-section"}},
+		{"parent of children in class A and class B", append(slices.Clone(studentA), domain.LearnerClass{ClassID: "a-class2", SectionID: "a-section2"}),
+			[]string{"a-whole-school", "a-class-a", "a-class-a-own-section", "a-section-only", "a-class-b", "a-class-b-section"}},
+		{"learner with no class", nil, []string{"a-whole-school"}},
+		{"class of another school", []domain.LearnerClass{{ClassID: "b-class", SectionID: "b-section"}}, []string{"a-whole-school"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list, err := s.repo.ListVisibleStudyMaterials(ctx, "a", "", "", "", tt.classes)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(list))
+			for _, m := range list {
+				got = append(got, m.ID)
+			}
+			slices.Sort(got)
+			want := slices.Clone(tt.want)
+			slices.Sort(want)
+			if !slices.Equal(got, want) {
+				t.Errorf("listed %v, want %v", got, want)
+			}
+			for _, m := range materials {
+				_, err := s.repo.GetVisibleStudyMaterial(ctx, "a", m.id, tt.classes)
+				visible := slices.Contains(tt.want, m.id)
+				if visible && err != nil {
+					t.Errorf("get %s: %v, want it", m.id, err)
+				}
+				if !visible && !errors.Is(err, domain.ErrMaterialNotFound) {
+					t.Errorf("get %s: %v, want not found", m.id, err)
+				}
+			}
+			if _, err := s.repo.GetVisibleStudyMaterial(ctx, "a", "b-class", tt.classes); !errors.Is(err, domain.ErrMaterialNotFound) {
+				t.Errorf("get school b's material as school a: %v, want not found", err)
+			}
+		})
+	}
+
+	// The class filter of the list narrows within the learner's classes and never widens them.
+	list, err := s.repo.ListVisibleStudyMaterials(ctx, "a", "", "a-class2", "", studentA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range list {
+		if m.ClassID == "a-class2" {
+			t.Errorf("class filter for class B lists %s to a student of class A", m.ID)
+		}
 	}
 }
