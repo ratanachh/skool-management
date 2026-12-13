@@ -209,6 +209,53 @@ func TestMFALogin_EnrollmentActivatesWithFirstCode(t *testing.T) {
 	}
 }
 
+// A school suspended while one of its users is between the password and the authenticator code is
+// refused at the MFA steps too, with sign-in's answer, after the code is checked.
+func TestMFALogin_SchoolSuspendedDuringTheChallenge(t *testing.T) {
+	tests := []struct {
+		name     string
+		enrolled bool
+		status   string
+		readErr  error
+		wantErr  error
+	}{
+		{name: "enrolled user of a suspended school", enrolled: true, status: "SUSPENDED", wantErr: domain.ErrSchoolSuspended},
+		{name: "enrolling user of a deactivated school", status: "DEACTIVATED", wantErr: domain.ErrSchoolSuspended},
+		{name: "status that can't be read refuses too", enrolled: true, readErr: errors.New("tenant-service down"), wantErr: domain.ErrPolicyUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
+			f.addUser(t, "teacher.a", rbac.RoleTeacher)
+			f.idp.totpEnrolled["kc-teacher.a"] = tt.enrolled
+			schools := &fakeSchools{out: map[string]string{}}
+			f.svc.UseSchoolStatus(schools)
+			ctx := context.Background()
+			resp := f.login(t, "teacher.a")
+
+			// The platform suspends the school while the user reads their authenticator app.
+			if tt.status != "" {
+				schools.out[policyTenant] = tt.status
+			}
+			schools.err = tt.readErr
+
+			if !tt.enrolled {
+				enrollment, err := f.svc.StartMFAEnrollment(ctx, service.MFAEnrollDTO{Challenge: resp.MFAChallenge})
+				if !errors.Is(err, tt.wantErr) || enrollment != nil {
+					t.Errorf("StartMFAEnrollment = %+v, %v; want %v", enrollment, err, tt.wantErr)
+				}
+			}
+			if _, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: "000000"}, "", ""); !errors.Is(err, domain.ErrInvalidMFACode) {
+				t.Errorf("wrong code: err = %v, want ErrInvalidMFACode: the code is checked first", err)
+			}
+			done, err := f.svc.CompleteMFALogin(ctx, service.MFALoginDTO{Challenge: resp.MFAChallenge, Code: mockTOTPCode}, "", "")
+			if !errors.Is(err, tt.wantErr) || done != nil {
+				t.Errorf("CompleteMFALogin = %+v, %v; want %v and no tokens", done, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestMFALogin_WrongCodesLockTheAccount(t *testing.T) {
 	f := newPolicyFixture(t, tenantclient.Policies{RequireStaff2FA: true})
 	f.addUser(t, "teacher.a", rbac.RoleTeacher)

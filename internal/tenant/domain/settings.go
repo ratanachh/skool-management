@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
@@ -18,6 +19,17 @@ var (
 	ErrInvalidCurrency = apperr.New("currency must be a three-letter ISO 4217 code such as USD")
 	ErrInvalidCountry  = apperr.New("country must be a two-letter ISO 3166 code such as KH")
 	ErrInvalidLanguage = apperr.New("default language must be en or km")
+
+	ErrNameTooLong           = apperr.Newf("school name must be at most %d characters", MaxNameLength)
+	ErrEmailTooLong          = apperr.Newf("contact email must be at most %d characters", MaxEmailLength)
+	ErrRegistrationNoTooLong = apperr.Newf("registration number must be at most %d characters", MaxRegistrationNoLength)
+)
+
+// The longest values the tenants table holds (VARCHAR(n) counts characters, not bytes).
+const (
+	MaxNameLength           = 255
+	MaxEmailLength          = 255
+	MaxRegistrationNoLength = 100
 )
 
 var (
@@ -97,6 +109,23 @@ func (t *SchoolTenant) ApplySettings(update TenantSettingsUpdate) error {
 	if update.ParentSelfRegistration != nil {
 		t.Policies.ParentSelfRegistration = *update.ParentSelfRegistration
 	}
+	return t.ValidateSettings()
+}
+
+// ValidateRegistration checks a school about to be registered with the same rules a settings save
+// uses, so a school can't be created with values it could never save again. Regional values left
+// empty follow the defaults, as they do once the school is stored.
+func (t *SchoolTenant) ValidateRegistration() error {
+	if err := t.Validate(); err != nil {
+		return &ValidationError{Err: err}
+	}
+	check := *t
+	check.Regional.applyDefaults()
+	return check.ValidateSettings()
+}
+
+// ValidateSettings checks everything a school manages about itself. A failure is a *ValidationError.
+func (t *SchoolTenant) ValidateSettings() error {
 	if err := t.validateSettings(); err != nil {
 		return &ValidationError{Err: err}
 	}
@@ -106,6 +135,15 @@ func (t *SchoolTenant) ApplySettings(update TenantSettingsUpdate) error {
 func (t *SchoolTenant) validateSettings() error {
 	if err := t.Validate(); err != nil {
 		return err
+	}
+	if utf8.RuneCountInString(t.Name) > MaxNameLength {
+		return ErrNameTooLong
+	}
+	if utf8.RuneCountInString(t.Email) > MaxEmailLength {
+		return ErrEmailTooLong
+	}
+	if utf8.RuneCountInString(t.RegistrationNo) > MaxRegistrationNoLength {
+		return ErrRegistrationNoTooLong
 	}
 	if _, err := mail.ParseAddress(t.Email); err != nil {
 		return ErrInvalidEmail
@@ -124,13 +162,23 @@ func (t *SchoolTenant) validateSettings() error {
 	if !currencyRegex.MatchString(t.Regional.Currency) {
 		return ErrInvalidCurrency
 	}
-	if _, err := time.LoadLocation(t.Regional.Timezone); err != nil || t.Regional.Timezone == "" {
+	if !isIANATimezone(t.Regional.Timezone) {
 		return ErrInvalidTimezone
 	}
 	if t.Regional.DefaultLanguage != "en" && t.Regional.DefaultLanguage != "km" {
 		return ErrInvalidLanguage
 	}
 	return nil
+}
+
+// isIANATimezone accepts only a named IANA zone. time.LoadLocation also takes "" (UTC) and "Local"
+// (the server's own zone), which would tie a school's clock to the host it happens to run on.
+func isIANATimezone(name string) bool {
+	if name == "" || name == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(name)
+	return err == nil
 }
 
 // isSafeLogoURL allows an empty logo, a same-origin path, or an https URL. The value is rendered into

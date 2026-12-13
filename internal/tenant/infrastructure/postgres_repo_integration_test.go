@@ -695,6 +695,37 @@ func TestTenantRepository_WritesTouchOnlyOneSchool(t *testing.T) {
 	})
 }
 
+// UpdateStatus is handed a stale copy's id only: whatever else the row holds when it runs stays.
+func TestUpdateStatus_WritesOnlyTheStatus(t *testing.T) {
+	f, cleanup := newConfigFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	school := f.register(t, "status-only")
+	if _, err := f.pool.Exec(ctx, "UPDATE tenants SET name = 'Renamed', email = 'new@status-only.edu', onboarding_step = 3, registration_no = 'R-9' WHERE id = $1", school.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.repo.UpdateStatus(ctx, school.ID, domain.StatusSuspended); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := f.repo.FindByID(ctx, school.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.StatusSuspended {
+		t.Errorf("status = %s, want SUSPENDED", got.Status)
+	}
+	if got.Name != "Renamed" || got.Email != "new@status-only.edu" || got.OnboardingStep != 3 || got.RegistrationNo != "R-9" {
+		t.Errorf("a status write changed other columns: %+v", got)
+	}
+	t.Run("an unknown school is not found", func(t *testing.T) {
+		if err := f.repo.UpdateStatus(ctx, "no-such-school", domain.StatusActive); !errors.Is(err, domain.ErrTenantNotFound) {
+			t.Errorf("err = %v, want ErrTenantNotFound", err)
+		}
+	})
+}
+
 func TestTenantConfig_NeverCarriesPlatformSecrets(t *testing.T) {
 	f, cleanup := newConfigFixture(t)
 	defer cleanup()

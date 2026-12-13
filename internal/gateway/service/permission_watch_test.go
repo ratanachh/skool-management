@@ -97,15 +97,29 @@ type fakeWatcher struct {
 	stream  string
 	subject string
 	handler func(context.Context, eventbus.Event)
+	// created answers StreamCreated; nil means a stream created at the zero time.
+	created func() (time.Time, error)
+	// watchCtx is the context of the last Watch, cancelled when that watch is dropped.
+	watchCtx context.Context
 }
 
-func (w *fakeWatcher) Watch(_ context.Context, stream string, subject string, handler func(context.Context, eventbus.Event)) error {
+func (w *fakeWatcher) StreamCreated(context.Context, string) (time.Time, error) {
+	w.mu.Lock()
+	created := w.created
+	w.mu.Unlock()
+	if created == nil {
+		return time.Time{}, nil
+	}
+	return created()
+}
+
+func (w *fakeWatcher) Watch(ctx context.Context, stream string, subject string, handler func(context.Context, eventbus.Event)) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.err != nil {
 		return w.err
 	}
-	w.stream, w.subject, w.handler = stream, subject, handler
+	w.stream, w.subject, w.handler, w.watchCtx = stream, subject, handler, ctx
 	return nil
 }
 

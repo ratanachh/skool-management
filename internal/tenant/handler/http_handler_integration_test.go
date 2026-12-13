@@ -281,19 +281,33 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 	})
 
 	t.Run("name longer than the column is a bad request", func(t *testing.T) {
-		t.Skip("known bug: a school name over 255 characters answers 500 instead of 400")
 		status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"`+strings.Repeat("n", 256)+`"}`)
 		if status != http.StatusBadRequest {
 			t.Errorf("status = %d, want 400 (%s)", status, raw)
 		}
 	})
 
-	t.Run("a school registered with a bad email can still save its settings", func(t *testing.T) {
-		t.Skip("known bug: registration accepts an invalid admin email, then every settings save fails until it is fixed")
-		bad := register(t, `{"school_name":"Gamma","subdomain":"gamma","admin_email":"not-an-email"}`)
-		status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", bad, `{"currency":"KHR"}`)
+	t.Run("registration number longer than the column is a bad request", func(t *testing.T) {
+		status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"registration_number":"`+strings.Repeat("9", 101)+`"}`)
+		if status != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400 (%s)", status, raw)
+		}
+	})
+
+	t.Run("a Khmer name at the column limit is stored", func(t *testing.T) {
+		status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, `{"name":"`+strings.Repeat("ក", 255)+`"}`)
 		if status != http.StatusOK {
 			t.Errorf("status = %d, want 200 (%s)", status, raw)
+		}
+	})
+
+	t.Run("a registration with a bad email is refused and stores no school", func(t *testing.T) {
+		status, raw := tenantCall(t, app, http.MethodPost, "/api/v1/tenants", "SUPER_ADMIN", "", `{"school_name":"Gamma","subdomain":"gamma","admin_email":"not-an-email"}`)
+		if status != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400 (%s)", status, raw)
+		}
+		if status, raw := tenantCall(t, app, http.MethodGet, "/api/v1/tenants/public/gamma", "", "", ""); status != http.StatusNotFound {
+			t.Errorf("refused school resolves: %d (%s)", status, raw)
 		}
 	})
 

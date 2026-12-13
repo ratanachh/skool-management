@@ -34,14 +34,21 @@ func newTenantCache(maxEntries int, now func() time.Time) *tenantCache {
 // lookup returns the unexpired entry for a subdomain, negative entries included. An entry that
 // names another school is a miss.
 func (c *tenantCache) lookup(subdomain string) (Tenant, bool) {
+	tenant, _, ok := c.lookupUntil(subdomain)
+	return tenant, ok
+}
+
+// lookupUntil is lookup that also returns how long the entry has left.
+func (c *tenantCache) lookupUntil(subdomain string) (Tenant, time.Duration, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	entry, exists := c.items[subdomain]
-	if !exists || entry.tenant.Subdomain != subdomain || c.now().After(entry.expiresAt) {
-		return Tenant{}, false
+	now := c.now()
+	if !exists || entry.tenant.Subdomain != subdomain || now.After(entry.expiresAt) {
+		return Tenant{}, 0, false
 	}
-	return entry.tenant, true
+	return entry.tenant, entry.expiresAt.Sub(now), true
 }
 
 // store saves an entry that expires after ttl. When the cache is full a negative entry is dropped

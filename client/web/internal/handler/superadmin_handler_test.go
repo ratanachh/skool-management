@@ -762,39 +762,73 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 		}
 	})
 
-	t.Run("gateway domain error is not leaked to client (AC8)", func(t *testing.T) {
-		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"success": false,
-				"error":   "subdomain is already registered",
-			})
-		}, false)
+	// A refused value is answered with its reason, which htmx swaps into the modal's error slot above
+	// the still-filled form (a 200: htmx 4 would put any other answer where a new school's row goes);
+	// without htmx the status is kept. An outage keeps its details out of the answer.
+	refusals := []struct {
+		name        string
+		noHTMX      bool
+		status      int
+		body        string
+		wantStatus  int
+		wantText    string
+		mustNotShow string
+	}{
+		{name: "taken subdomain", status: http.StatusConflict, body: `{"success":false,"error":"subdomain is already registered"}`,
+			wantStatus: http.StatusConflict, wantText: "This subdomain is already taken. Choose another one."},
+		{name: "refused value shows the API's reason", status: http.StatusBadRequest, body: `{"success":false,"error":"contact email is not a valid email address"}`,
+			wantStatus: http.StatusBadRequest, wantText: "contact email is not a valid email address"},
+		{name: "server error stays generic", status: http.StatusInternalServerError, body: `{"success":false,"error":"pq: relation tenants password=hunter2"}`,
+			wantStatus: http.StatusInternalServerError, wantText: "Something went wrong. Please try again.", mustNotShow: "hunter2"},
+		{name: "refusal without a message stays generic", status: http.StatusBadRequest, body: `<html>proxy error</html>`,
+			wantStatus: http.StatusInternalServerError, wantText: "Something went wrong. Please try again.", mustNotShow: "proxy"},
+		{name: "taken subdomain without htmx keeps its status", noHTMX: true, status: http.StatusConflict, body: `{"success":false,"error":"subdomain is already registered"}`,
+			wantStatus: http.StatusConflict, wantText: "This subdomain is already taken. Choose another one."},
+	}
+	for _, tt := range refusals {
+		t.Run(tt.name, func(t *testing.T) {
+			app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tt.status)
+				_, _ = io.WriteString(w, tt.body)
+			}, false)
 
-		form := "school_name=Taken+School&subdomain=taken&admin_email=admin@taken.edu"
-		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+			form := "school_name=Taken+School&subdomain=taken&admin_email=admin@taken.edu"
+			req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if !tt.noHTMX {
+				req.Header.Set("HX-Request", "true")
+			}
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
 
-		resp, err := app.Test(req, 5_000)
-		if err != nil {
-			t.Fatalf("request failed: %v", err)
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusInternalServerError {
-			t.Errorf("status = %d, want 500", resp.StatusCode)
-		}
-		body, _ := io.ReadAll(resp.Body)
-		bodyStr := string(body)
-		if !strings.Contains(bodyStr, "Something went wrong. Please try again.") {
-			t.Errorf("expected generic error message, got %s", bodyStr)
-		}
-		if strings.Contains(bodyStr, "subdomain is already registered") {
-			t.Errorf("leaked raw error to client: %s", bodyStr)
-		}
-	})
+			resp, err := app.Test(req, 5_000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			wantStatus := tt.wantStatus
+			if !tt.noHTMX {
+				wantStatus = http.StatusOK
+				if resp.Header.Get("HX-Retarget") != "#provision-error" || resp.Header.Get("HX-Reswap") != "innerHTML" {
+					t.Errorf("HX-Retarget %q, HX-Reswap %q: want the answer in the form's error slot",
+						resp.Header.Get("HX-Retarget"), resp.Header.Get("HX-Reswap"))
+				}
+				if !strings.Contains(string(body), `role="alert"`) {
+					t.Errorf("body = %s, want the form error fragment", body)
+				}
+			}
+			if resp.StatusCode != wantStatus {
+				t.Errorf("status = %d, want %d (body %s)", resp.StatusCode, wantStatus, body)
+			}
+			if !strings.Contains(string(body), tt.wantText) {
+				t.Errorf("body = %s, want it to contain %q", body, tt.wantText)
+			}
+			if tt.mustNotShow != "" && strings.Contains(string(body), tt.mustNotShow) {
+				t.Errorf("leaked upstream detail: %s", body)
+			}
+		})
+	}
 
 	t.Run("successful provisioning with HTMX returns row and OOB mobile card", func(t *testing.T) {
 		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
@@ -841,6 +875,10 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d, want 200", resp.StatusCode)
+		}
+		// The event closes and clears the provisioning modal.
+		if got := resp.Header.Get("HX-Trigger"); got != "tenant-provisioned" {
+			t.Errorf("HX-Trigger = %q, want tenant-provisioned", got)
 		}
 
 		body, _ := io.ReadAll(resp.Body)

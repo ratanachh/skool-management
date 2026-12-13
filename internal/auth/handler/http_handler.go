@@ -107,6 +107,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/refresh [post]
@@ -120,6 +121,10 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 	}
 
 	resp, err := h.svc.RefreshToken(ctx, dto.RefreshToken)
+	if errors.Is(err, domain.ErrSchoolSuspended) {
+		// The session is valid; the school isn't. Answered as sign-in answers it.
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusUnauthorized, err)
 	}
@@ -454,6 +459,7 @@ func (h *AuthHandler) AdminRequestPasswordReset(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login/mfa [post]
 func (h *AuthHandler) CompleteMFALogin(c *fiber.Ctx) error {
@@ -481,6 +487,7 @@ func (h *AuthHandler) CompleteMFALogin(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.MFAEnrollment}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login/mfa/enroll [post]
@@ -509,6 +516,8 @@ func mfaErrorResponse(c *fiber.Ctx, err error) error {
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
 	case errors.Is(err, domain.ErrMFAAlreadyEnrolled):
 		return response.Error(c, fiber.StatusConflict, domain.ErrMFAAlreadyEnrolled.Error())
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
 	default:
 		// Not 502/503, for the same reason as Login.
 		return response.Error(c, fiber.StatusInternalServerError, "Sign-in is temporarily unavailable. Please try again shortly.")

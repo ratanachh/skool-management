@@ -153,6 +153,7 @@
 	"superadmin.tenants.planStarter": "Starter Plan",
 	"superadmin.tenants.studentsCount": "students",
 	"superadmin.tenants.facultyCount": "faculty members",
+	"superadmin.tenants.subdomainTaken": "This subdomain is already taken. Choose another one.",
 	"superadmin.tenants.modalTitle": "Provision New School Tenant",
 	"superadmin.tenants.modalSubtitle": "Deploy a new isolated multi-tenant instance for an academic institution.",
 	"superadmin.tenants.schoolNameLabel": "School / Institution Name",

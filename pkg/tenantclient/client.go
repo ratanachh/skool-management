@@ -3,6 +3,7 @@ package tenantclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -62,12 +63,19 @@ type Status struct {
 	InService bool   `json:"in_service"`
 }
 
+// ErrTenantNotFound is GetStatus's answer when tenant-service has no school with the ID: an answer
+// from the service, unlike a failure to reach it.
+var ErrTenantNotFound = errors.New("tenant-service has no school with this ID")
+
 // GetStatus returns a school's status. Callers refusing a suspended school must treat an error as
 // "can't tell", never as "in service".
 func (c *Client) GetStatus(ctx context.Context, tenantID string) (*Status, error) {
 	resp, err := c.http.Get(ctx, tenantID, "/tenant/status", nil)
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", ErrTenantNotFound, tenantID)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("tenant-service returned status %d for tenant status", resp.StatusCode)

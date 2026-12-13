@@ -92,27 +92,80 @@ func TestApplySettings_Validation(t *testing.T) {
 func TestApplySettings_ValuesTheStoreCannotHoldAreRejected(t *testing.T) {
 	str := func(value string) *string { return &value }
 	tests := []struct {
-		name   string
-		update domain.TenantSettingsUpdate
-		bug    string
+		name    string
+		update  domain.TenantSettingsUpdate
+		wantErr error
 	}{
 		// "Local" is the server's own zone, not an IANA name: every school would follow the host clock.
-		{name: "Local is not an IANA timezone", update: domain.TenantSettingsUpdate{Timezone: str("Local")}, bug: "timezone \"Local\" passes time.LoadLocation and is accepted"},
-		// tenants.name is VARCHAR(255): a longer name passes validation and fails in the database as a 500.
-		{name: "name longer than the column", update: domain.TenantSettingsUpdate{Name: str(strings.Repeat("n", 256))}, bug: "no length limit on name, the database rejects it as a server error"},
+		{name: "Local is not an IANA timezone", update: domain.TenantSettingsUpdate{Timezone: str("Local")}, wantErr: domain.ErrInvalidTimezone},
+		// tenants.name is VARCHAR(255): a longer name would fail in the database as a 500.
+		{name: "name longer than the column", update: domain.TenantSettingsUpdate{Name: str(strings.Repeat("n", 256))}, wantErr: domain.ErrNameTooLong},
+		// The limit counts characters, as VARCHAR does: 255 Khmer letters fit although they are 765 bytes.
+		{name: "Khmer name at the column limit", update: domain.TenantSettingsUpdate{Name: str(strings.Repeat("ក", 255))}},
+		{name: "Khmer name over the column limit", update: domain.TenantSettingsUpdate{Name: str(strings.Repeat("ក", 256))}, wantErr: domain.ErrNameTooLong},
 		// tenants.registration_no is VARCHAR(100).
-		{name: "registration number longer than the column", update: domain.TenantSettingsUpdate{RegistrationNo: str(strings.Repeat("9", 101))}, bug: "no length limit on registration number, the database rejects it as a server error"},
+		{name: "registration number longer than the column", update: domain.TenantSettingsUpdate{RegistrationNo: str(strings.Repeat("9", 101))}, wantErr: domain.ErrRegistrationNoTooLong},
+		{name: "registration number at the column limit", update: domain.TenantSettingsUpdate{RegistrationNo: str(strings.Repeat("9", 100))}},
+		// tenants.email is VARCHAR(255).
+		{name: "email longer than the column", update: domain.TenantSettingsUpdate{Email: str(strings.Repeat("a", 250) + "@school.edu")}, wantErr: domain.ErrEmailTooLong},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Skip("known bug: " + tt.bug)
 			tenant := &domain.SchoolTenant{
 				Name: "School", Subdomain: "school", Email: "office@school.edu",
 				Regional: domain.TenantRegional{Country: "KH", Currency: "USD", Timezone: "UTC", DefaultLanguage: "en"},
 			}
+			err := tenant.ApplySettings(tt.update)
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
 			var validation *domain.ValidationError
-			if err := tenant.ApplySettings(tt.update); !errors.As(err, &validation) {
-				t.Errorf("ApplySettings error = %v, want a ValidationError", err)
+			if !errors.As(err, &validation) || !errors.Is(err, tt.wantErr) {
+				t.Errorf("ApplySettings error = %v, want a ValidationError wrapping %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidateRegistration(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(tenant *domain.SchoolTenant)
+		wantErr error
+	}{
+		// Stored empty, so the school keeps following the defaults; validation must not fill them in.
+		{name: "empty regional values follow the defaults", change: func(tenant *domain.SchoolTenant) { tenant.Regional = domain.TenantRegional{} }},
+		{name: "invalid admin email", change: func(tenant *domain.SchoolTenant) { tenant.Email = "not-an-email" }, wantErr: domain.ErrInvalidEmail},
+		{name: "invalid primary color", change: func(tenant *domain.SchoolTenant) { tenant.Branding.PrimaryColor = "red;}" }, wantErr: domain.ErrInvalidColor},
+		{name: "platform default timezone Local", change: func(tenant *domain.SchoolTenant) { tenant.Regional.Timezone = "Local" }, wantErr: domain.ErrInvalidTimezone},
+		{name: "name longer than the column", change: func(tenant *domain.SchoolTenant) { tenant.Name = strings.Repeat("n", 256) }, wantErr: domain.ErrNameTooLong},
+		{name: "invalid subdomain", change: func(tenant *domain.SchoolTenant) { tenant.Subdomain = "a.b" }, wantErr: domain.ErrInvalidSubdomain},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tenant := &domain.SchoolTenant{
+				Name: "School", Subdomain: "school", Email: "office@school.edu",
+				Branding: domain.TenantBranding{PrimaryColor: "#2563EB", LogoURL: "/branding/school-logo.png"},
+				Regional: domain.TenantRegional{Country: "KH", Currency: "USD", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"},
+			}
+			tt.change(tenant)
+			regionalBefore := tenant.Regional
+			err := tenant.ValidateRegistration()
+			if tt.wantErr == nil {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if tenant.Regional != regionalBefore {
+					t.Errorf("validation changed the regional values to %+v", tenant.Regional)
+				}
+				return
+			}
+			var validation *domain.ValidationError
+			if !errors.As(err, &validation) || !errors.Is(err, tt.wantErr) {
+				t.Errorf("ValidateRegistration error = %v, want a ValidationError wrapping %v", err, tt.wantErr)
 			}
 		})
 	}

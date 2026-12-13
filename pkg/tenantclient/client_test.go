@@ -66,11 +66,13 @@ func TestGetStatus(t *testing.T) {
 		body    string
 		want    tenantclient.Status
 		wantErr bool
+		// wantNotFound: the error is ErrTenantNotFound, an answer rather than an outage.
+		wantNotFound bool
 	}{
 		{name: "reads a school in service", status: 200, body: `{"success":true,"data":{"id":"t-1","status":"ACTIVE","in_service":true}}`, want: tenantclient.Status{ID: "t-1", Status: "ACTIVE", InService: true}},
 		{name: "reads a suspended school", status: 200, body: `{"success":true,"data":{"id":"t-1","status":"SUSPENDED","in_service":false}}`, want: tenantclient.Status{ID: "t-1", Status: "SUSPENDED"}},
 		{name: "an answer about another school is an error", status: 200, body: `{"success":true,"data":{"id":"t-2","status":"ACTIVE","in_service":true}}`, wantErr: true},
-		{name: "an unknown school is an error", status: 404, body: `{}`, wantErr: true},
+		{name: "an unknown school is ErrTenantNotFound", status: 404, body: `{}`, wantErr: true, wantNotFound: true},
 		{name: "a server error is an error", status: 500, body: `{}`, wantErr: true},
 		{name: "a malformed answer is an error", status: 200, body: `not json`, wantErr: true},
 	}
@@ -94,6 +96,9 @@ func TestGetStatus(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected an error, got %+v", got)
+				}
+				if errors.Is(err, tenantclient.ErrTenantNotFound) != tt.wantNotFound {
+					t.Errorf("err = %v; ErrTenantNotFound wanted: %v", err, tt.wantNotFound)
 				}
 				return
 			}

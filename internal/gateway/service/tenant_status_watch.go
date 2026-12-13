@@ -28,17 +28,23 @@ type TenantCache interface {
 // tenant-service publishes it, instead of after the cache TTL. The TTL is still the backstop: while
 // the listener isn't connected, a change takes up to that long.
 type TenantStatusListener struct {
-	cache TenantCache
-	retry time.Duration
+	cache  TenantCache
+	timing watchTiming
 }
 
 func NewTenantStatusListener(cache TenantCache) *TenantStatusListener {
-	return &TenantStatusListener{cache: cache, retry: PermissionWatchRetry}
+	return &TenantStatusListener{cache: cache, timing: defaultWatchTiming()}
 }
 
-// UseRetryInterval changes how long Run waits between attempts to start watching.
+// UseRetryInterval changes the longest Run waits between attempts to start watching.
 func (l *TenantStatusListener) UseRetryInterval(d time.Duration) {
-	l.retry = d
+	l.timing.retry = d
+}
+
+// UseStreamCheckInterval changes how often a running watch checks that the stream is still the one
+// it started on.
+func (l *TenantStatusListener) UseStreamCheckInterval(d time.Duration) {
+	l.timing.check = d
 }
 
 // HandleEvent drops what is cached about the school whose status changed. An event that doesn't say
@@ -61,8 +67,8 @@ func (l *TenantStatusListener) HandleEvent(_ context.Context, evt eventbus.Event
 }
 
 // Run watches for school status changes until ctx is cancelled, retrying while NATS or the stream
-// isn't available.
+// isn't available, and watching again when the stream is wiped and created anew.
 func (l *TenantStatusListener) Run(ctx context.Context, connect ConnectWatcher) {
-	watchEvents(ctx, connect, tenantEventsStream, tenantStatusChangedSubjects, l.HandleEvent, l.retry,
+	watchEvents(ctx, connect, tenantEventsStream, tenantStatusChangedSubjects, l.HandleEvent, l.timing,
 		"school status changes", "they apply when the tenant cache expires")
 }

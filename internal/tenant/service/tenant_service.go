@@ -145,7 +145,9 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		UpdatedAt:      time.Now(),
 	}
 
-	if err := tenant.Validate(); err != nil {
+	// The same rules as a settings save: a school registered with a value it can't save again would
+	// have every later settings save refused until someone fixed that value.
+	if err := tenant.ValidateRegistration(); err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
 
@@ -240,24 +242,30 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 	return tenant, nil
 }
 
-// UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED)
+// UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED). The row is read
+// and locked inside the transaction and only the status is written, so a concurrent rename or
+// onboarding step is neither undone nor checked against a stale status.
 func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string, newStatus domain.TenantStatus) (*domain.SchoolTenant, error) {
-	tenant, err := s.repo.FindByID(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+	if !newStatus.IsKnown() {
+		return nil, domain.ErrUnknownStatus
 	}
 
-	if !tenant.CanTransitionTo(newStatus) {
-		return nil, fmt.Errorf("%w from %s to %s", domain.ErrInvalidStatusChange, tenant.Status, newStatus)
-	}
-
-	tenant.Status = newStatus
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
-		if err := txRepo.Update(ctx, tenant); err != nil {
+	var tenant *domain.SchoolTenant
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		current, err := txRepo.FindByIDForUpdate(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+		}
+		if !current.CanTransitionTo(newStatus) {
+			return fmt.Errorf("%w from %s to %s", domain.ErrInvalidStatusChange, current.Status, newStatus)
+		}
+		if err := txRepo.UpdateStatus(ctx, current.ID, newStatus); err != nil {
 			return fmt.Errorf("failed to persist status transition: %w", err)
 		}
-		return s.publish(ctx, tx, domain.EventTenantStatusChanged, tenant.ID, domain.TenantStatusChangedPayload{
-			TenantID: tenant.ID, Subdomain: tenant.Subdomain, NewStatus: string(newStatus),
+		current.Status = newStatus
+		tenant = current
+		return s.publish(ctx, tx, domain.EventTenantStatusChanged, current.ID, domain.TenantStatusChangedPayload{
+			TenantID: current.ID, Subdomain: current.Subdomain, NewStatus: string(newStatus),
 		})
 	})
 	if err != nil {
@@ -319,14 +327,21 @@ func (s *TenantService) GetTenantByID(ctx context.Context, id string) (*domain.S
 	return s.repo.FindByID(ctx, id)
 }
 
-// ListTenants retrieves paginated tenants with optional status filter
-func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page int, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+// ListPaging returns the page and page size a tenant list really uses: page 1 for a page below 1,
+// and 20 for a page size outside 1-100.
+func ListPaging(page int, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
+	return page, pageSize
+}
+
+// ListTenants retrieves paginated tenants with optional status filter
+func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page int, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+	page, pageSize = ListPaging(page, pageSize)
 	offset := (page - 1) * pageSize
 	return s.repo.List(ctx, status, offset, pageSize)
 }

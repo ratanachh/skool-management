@@ -346,18 +346,28 @@ func TestGateway_TrafficOfManySchoolsIsNeverMixed(t *testing.T) {
 // address and an access token that provider signed for a super admin.
 func serveWithSignedTokens(t *testing.T, tenantService http.HandlerFunc, memberService http.HandlerFunc) (string, string) {
 	t.Helper()
+	return serveWithSignedTokensFor(t, "SUPER_ADMIN", "", tenantService, memberService)
+}
+
+// serveWithSignedTokensFor is serveWithSignedTokens for a user with role, of the school tenantID
+// ("" for none).
+func serveWithSignedTokensFor(t *testing.T, userRole string, tenantID string, tenantService http.HandlerFunc, memberService http.HandlerFunc) (string, string) {
+	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	role := base64.StdEncoding.EncodeToString([]byte("SUPER_ADMIN"))
+	metadata := []map[string]string{{"key": "role", "value": base64.StdEncoding.EncodeToString([]byte(userRole))}}
+	if tenantID != "" {
+		metadata = append(metadata, map[string]string{"key": "tenant_id", "value": base64.StdEncoding.EncodeToString([]byte(tenantID))})
+	}
 	identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/oauth/v2/keys":
 			_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]any{{"use": "sig", "kty": "RSA", "kid": "kid-1", "alg": "RS256",
 				"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
 		case strings.HasPrefix(r.URL.Path, "/v2/users/"):
-			_ = json.NewEncoder(w).Encode(map[string]any{"metadata": []map[string]string{{"key": "role", "value": role}}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"metadata": metadata})
 		default:
 			_, _ = io.WriteString(w, `{"access_token":"test","expires_in":3600}`)
 		}
@@ -381,6 +391,7 @@ func serveWithSignedTokens(t *testing.T, tenantService http.HandlerFunc, memberS
 	cfg.Services.TenantService.URL = tenants.URL
 	cfg.Services.MemberService.URL = member.URL
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
 	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -396,6 +407,71 @@ func serveWithSignedTokens(t *testing.T, tenantService http.HandlerFunc, memberS
 		t.Fatal(err)
 	}
 	return "http://" + ln.Addr().String(), signed
+}
+
+// The suspended-school check is wired on every signed-in route group: a school user of a suspended
+// school is refused before anything is proxied, a user of an active school and a super admin are
+// not. Removing NewTenantStatusMiddleware from SetupRoutes fails this test.
+func TestGateway_SignedInRoutesRefuseASuspendedSchool(t *testing.T) {
+	paths := []string{
+		"/api/v1/students",       // member-service
+		"/api/v1/tenants/me",     // tenant-service
+		"/api/v1/auth/me",        // auth-service
+		"/api/v1/classes",        // academic-service
+		"/api/v1/tenants/lookup", // the gateway's own tenant lookup
+	}
+	tests := []struct {
+		name        string
+		role        string
+		status      string
+		wantRefused bool
+	}{
+		{name: "school admin of a suspended school", role: "SCHOOL_ADMIN", status: "SUSPENDED", wantRefused: true},
+		{name: "teacher of a deactivated school", role: "TEACHER", status: "DEACTIVATED", wantRefused: true},
+		{name: "school admin of an active school", role: "SCHOOL_ADMIN", status: "ACTIVE"},
+		{name: "super admin acting on a suspended school", role: "SUPER_ADMIN", status: "SUSPENDED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var proxied atomic.Int32
+			downstream := func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/internal/tenant/status" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+						"id": "school-1", "status": tt.status, "in_service": tt.status == "ACTIVE"}})
+					return
+				}
+				if strings.HasPrefix(r.URL.Path, "/api/v1/internal/") {
+					_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{}})
+					return
+				}
+				proxied.Add(1)
+				_, _ = io.WriteString(w, `{"success":true}`)
+			}
+			gatewayURL, token := serveWithSignedTokensFor(t, tt.role, "school-1", downstream, downstream)
+			client := &http.Client{Timeout: 10 * time.Second}
+			for _, path := range paths {
+				req, _ := http.NewRequest(http.MethodGet, gatewayURL+path, nil)
+				req.Header.Set("Authorization", "Bearer "+token)
+				resp, err := client.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				refused := resp.StatusCode == http.StatusForbidden && strings.Contains(string(raw), "suspended")
+				if refused != tt.wantRefused {
+					t.Errorf("GET %s = %d %s; refused as suspended: %v, want %v", path, resp.StatusCode, raw, refused, tt.wantRefused)
+				}
+				// A service this test doesn't run answers 502 after the check; a status it couldn't read, 500.
+				if !tt.wantRefused && resp.StatusCode == http.StatusInternalServerError {
+					t.Errorf("GET %s = %d %s; want it to pass the status check", path, resp.StatusCode, raw)
+				}
+			}
+			if tt.wantRefused && proxied.Load() != 0 {
+				t.Errorf("%d requests of a suspended school reached a service", proxied.Load())
+			}
+		})
+	}
 }
 
 // A super admin acts on the school a request names, whichever other schools share the connections.
