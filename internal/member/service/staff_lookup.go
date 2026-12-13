@@ -12,25 +12,45 @@ import (
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
+// StaffProfile is what other services may learn about a staff member from a user ID: the staff ID,
+// the staff role and the display name. Nothing else leaves member-service.
+type StaffProfile struct {
+	StaffID string
+	Role    string
+	Name    string
+}
+
 // StaffIDByUser returns the ID of the staff member of schoolID linked to the platform user userID,
 // for other services' authorization checks (teacher scope, docs/arch/adr/004-teacher-scope.md). A
 // user with no staff row, or whose employment has ended (TERMINATED), gets "" and no error: they
 // hold no teaching grants. Any other failure is an error, so callers fail closed.
 func (s *MemberService) StaffIDByUser(ctx context.Context, schoolID string, userID string) (string, error) {
+	profile, err := s.StaffProfileByUser(ctx, schoolID, userID)
+	if err != nil {
+		return "", err
+	}
+	return profile.StaffID, nil
+}
+
+// StaffProfileByUser is StaffIDByUser with the staff role and display name, for services that show
+// who a user is (a message recipient). The same rules apply: no staff row, or a TERMINATED one, gives
+// an empty profile and no error.
+func (s *MemberService) StaffProfileByUser(ctx context.Context, schoolID string, userID string) (StaffProfile, error) {
 	if schoolID == "" || userID == "" {
-		return "", nil
+		return StaffProfile{}, nil
 	}
 	staff, err := s.repo.GetStaffByUserID(ctx, schoolID, userID)
 	if errors.Is(err, domain.ErrStaffNotFound) {
-		return "", nil
+		return StaffProfile{}, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("resolve staff by user: %w", err)
+		return StaffProfile{}, fmt.Errorf("resolve staff by user: %w", err)
 	}
 	if staff.SchoolID != schoolID || staff.Status == domain.StaffStatusTerminated {
-		return "", nil
+		return StaffProfile{}, nil
 	}
-	return staff.ID, nil
+	name := strings.TrimSpace(staff.FirstName + " " + staff.LastName)
+	return StaffProfile{StaffID: staff.ID, Role: string(staff.Role), Name: name}, nil
 }
 
 // MaxStaffExistsIDs caps the IDs one ExistingStaffIDs call may ask for.

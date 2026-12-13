@@ -1037,7 +1037,7 @@ func TestCommunicationService_Updates(t *testing.T) {
 		expires := start.Add(time.Hour)
 		got, err := svc.UpdateAnnouncement(ctx, "school-1", f.annID, service.UpdateAnnouncementDTO{
 			Content: "new body", Priority: domain.PriorityUrgent, TargetAudience: domain.AudienceSpecificClasses,
-			ClassIDs: []string{"c1"}, AttachmentURLs: []string{"https://x"}, IsPinned: true, ExpiresAt: &expires,
+			ClassIDs: []string{"c1"}, AttachmentURLs: []string{"https://x"}, IsPinned: ptr(true), ExpiresAt: &expires,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1061,7 +1061,7 @@ func TestCommunicationService_Updates(t *testing.T) {
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
 		got, err := svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{
 			Title: "Moved", Description: "d", EventType: domain.EventTypeSports,
-			StartDateTime: start, EndDateTime: start.Add(time.Hour), IsAllDay: true, TargetAudience: domain.AudienceParents,
+			StartDateTime: start, EndDateTime: start.Add(time.Hour), IsAllDay: ptr(true), TargetAudience: domain.AudienceParents,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -1071,7 +1071,7 @@ func TestCommunicationService_Updates(t *testing.T) {
 			got.Location != "Hall" || !got.IsAllDay || got.TargetAudience != domain.AudienceParents {
 			t.Errorf("after update: %+v", got)
 		}
-		got, err = svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Location: "Field", IsAllDay: true})
+		got, err = svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Location: "Field", IsAllDay: ptr(true)})
 		if err != nil || got.Location != "Field" || got.Title != "Moved" {
 			t.Errorf("second update: %+v, %v", got, err)
 		}
@@ -1079,7 +1079,6 @@ func TestCommunicationService_Updates(t *testing.T) {
 
 	t.Run("an announcement update that leaves out the pin keeps it", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: a partial update clears the pinned flag")
 		f := newFailureFixture(t)
 		f.repo.announcements[f.annID].IsPinned = true
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
@@ -1094,7 +1093,6 @@ func TestCommunicationService_Updates(t *testing.T) {
 
 	t.Run("an event update that leaves out all-day keeps it", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: a partial update clears the all-day flag")
 		f := newFailureFixture(t)
 		f.repo.events[f.eventID].IsAllDay = true
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
@@ -1156,7 +1154,6 @@ func TestCommunicationService_InputRules(t *testing.T) {
 
 	t.Run("a message without a recipient or content is refused", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: a message without a recipient or content is accepted")
 		f := newFailureFixture(t)
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
 		for _, dto := range []service.SendDirectMessageDTO{{Content: "hi"}, {RecipientID: "u2"}, {RecipientID: "u2", Content: "  "}} {
@@ -1168,7 +1165,6 @@ func TestCommunicationService_InputRules(t *testing.T) {
 
 	t.Run("a stream post without class, title or content is refused", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: a stream post without class, title or content is accepted")
 		f := newFailureFixture(t)
 		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
 		for _, dto := range []service.CreateStreamPostDTO{
@@ -1250,5 +1246,25 @@ func TestCommunicationService_ValidationAndNegativePaths(t *testing.T) {
 	}
 	if posts, err := svc.ListStreamPosts(ctx, school, "c1", ""); err != nil || len(posts) != 0 {
 		t.Errorf("ListStreamPosts = (%v, %v), want empty", posts, err)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestDTOs_ServerSetFieldsAreNotReadFromJSON(t *testing.T) {
+	t.Parallel()
+	body := []byte(`{"published_by_user_id":"x","publisher_name":"x","created_by_user_id":"x","teacher_id":"x","teacher_name":"x","recipient_role":"x","recipient_name":"x"}`)
+	var ann service.CreateAnnouncementDTO
+	var ev service.CreateCalendarEventDTO
+	var post service.CreateStreamPostDTO
+	var msg service.SendDirectMessageDTO
+	for _, dto := range []any{&ann, &ev, &post, &msg} {
+		if err := json.Unmarshal(body, dto); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ann.PublishedByUserID != "" || ann.PublisherName != "" || ev.CreatedByUserID != "" || post.TeacherID != "" ||
+		post.TeacherName != "" || msg.RecipientRole != "" || msg.RecipientName != "" {
+		t.Errorf("a server-set field was read from the body: %+v %+v %+v %+v", ann, ev, post, msg)
 	}
 }

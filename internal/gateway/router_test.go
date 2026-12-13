@@ -390,6 +390,8 @@ func serveWithSignedTokensFor(t *testing.T, userRole string, tenantID string, te
 	cfg.Zitadel.MachineKeyPath = keyFile
 	cfg.Services.TenantService.URL = tenants.URL
 	cfg.Services.MemberService.URL = member.URL
+	// notification-service is answered by the same fake as member-service.
+	cfg.Services.NotificationService.URL = member.URL
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
 	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
 	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
@@ -407,6 +409,71 @@ func serveWithSignedTokensFor(t *testing.T, userRole string, tenantID string, te
 		t.Fatal(err)
 	}
 	return "http://" + ln.Addr().String(), signed
+}
+
+// A signed-in request to each communication route reaches notification-service on the same path,
+// carrying the gateway's signed identity, which notification-service checks role and audience
+// against. Paths it does not serve are not forwarded.
+func TestGateway_CommunicationRoutesReachNotificationService(t *testing.T) {
+	var mu sync.Mutex
+	got := map[string]string{}
+	downstream := func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/internal/") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"id": "school-1", "status": "ACTIVE", "in_service": true}})
+			return
+		}
+		mu.Lock()
+		got[r.Method+" "+r.URL.Path] = r.Header.Get(servicetoken.GatewayHeader)
+		mu.Unlock()
+		_, _ = io.WriteString(w, `{"success":true}`)
+	}
+	gatewayURL, token := serveWithSignedTokensFor(t, "STUDENT", "school-1", downstream, downstream)
+	client := &http.Client{Timeout: 10 * time.Second}
+	send := func(method string, path string) int {
+		req, _ := http.NewRequest(method, gatewayURL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, rt := range []struct{ method, path string }{
+		{"GET", "/api/v1/announcements"},
+		{"GET", "/api/v1/announcements/ann-1"},
+		{"GET", "/api/v1/events"},
+		{"GET", "/api/v1/events/calendar.ics"},
+		{"GET", "/api/v1/events/ev-1"},
+		{"GET", "/api/v1/messages/inbox"},
+		{"GET", "/api/v1/messages/conversations/usr-2"},
+		{"PUT", "/api/v1/messages/msg-1/read"},
+		{"GET", "/api/v1/class-streams"},
+		{"DELETE", "/api/v1/class-streams/post-1"},
+	} {
+		if status := send(rt.method, rt.path); status != http.StatusOK {
+			t.Errorf("%s %s = %d, want 200 from notification-service", rt.method, rt.path, status)
+		}
+		mu.Lock()
+		identity, reached := got[rt.method+" "+rt.path]
+		mu.Unlock()
+		if !reached || identity == "" {
+			t.Errorf("%s %s reached notification-service = %v with identity %q", rt.method, rt.path, reached, identity)
+		}
+	}
+	for _, path := range []string{"/api/v1/notification", "/api/v1/bulletins", "/api/v1/bulletins/announcements"} {
+		if status := send("GET", path); status != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404 at the gateway", path, status)
+		}
+		mu.Lock()
+		_, reached := got["GET "+path]
+		mu.Unlock()
+		if reached {
+			t.Errorf("GET %s was forwarded", path)
+		}
+	}
 }
 
 // The suspended-school check is wired on every signed-in route group: a school user of a suspended

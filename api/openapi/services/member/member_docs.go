@@ -368,14 +368,14 @@ const docTemplatemember = `{
         },
         "/internal/staff/by-user/{userId}": {
             "get": {
-                "description": "Returns the ID of the staff member of the token's school linked to the user, or an empty\nstaff_id when the user has no staff row there (or is TERMINATED). The school comes from the\nservice token. Not routed by the API gateway.",
+                "description": "Returns the ID, role and name of the staff member of the token's school linked to the user, or an empty\nstaff_id when the user has no staff row there (or is TERMINATED). The school comes from the\nservice token. Not routed by the API gateway.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "internal"
                 ],
-                "summary": "[Internal] Resolve a platform user to their staff ID",
+                "summary": "[Internal] Resolve a platform user to their staff ID, role and name",
                 "parameters": [
                     {
                         "type": "string",
@@ -4051,6 +4051,12 @@ const docTemplatemember = `{
         "handler.StaffByUserResponse": {
             "type": "object",
             "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
                 "staff_id": {
                     "type": "string"
                 }

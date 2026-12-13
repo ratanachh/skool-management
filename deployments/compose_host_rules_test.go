@@ -23,7 +23,7 @@ var serviceCalls = map[string][]string{
 	"tenant-service":       {"member"},
 	"academic-service":     {"member"},
 	"assessment-service":   {"academic", "member"},
-	"notification-service": {"tenant"},
+	"notification-service": {"tenant", "academic", "member"},
 	"finance-service":      {"member"},
 	"member-service":       {"academic"},
 	"bootstrap-service":    {},

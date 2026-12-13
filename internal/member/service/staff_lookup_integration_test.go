@@ -27,7 +27,7 @@ func TestPostgresExistingStaffIDs_WithTestcontainers(t *testing.T) {
 	}
 	svc := service.NewMemberService(repo, repo, outbox.NewStore())
 	for _, staff := range []domain.StaffMember{
-		{ID: "a-1", SchoolID: "a", UserID: "a-user", EmployeeCode: "1", Email: "1@a", Status: domain.StaffStatusActive},
+		{ID: "a-1", SchoolID: "a", UserID: "a-user", EmployeeCode: "1", Email: "1@a", FirstName: "Dara", LastName: "Sok", Role: domain.StaffRoleAdmin, Status: domain.StaffStatusActive},
 		{ID: "a-2", SchoolID: "a", UserID: "a-gone", EmployeeCode: "2", Email: "2@a", Status: domain.StaffStatusTerminated},
 		{ID: "b-1", SchoolID: "b", UserID: "b-user", EmployeeCode: "1", Email: "1@b", Status: domain.StaffStatusActive},
 	} {
@@ -48,6 +48,15 @@ func TestPostgresExistingStaffIDs_WithTestcontainers(t *testing.T) {
 	for userID, want := range map[string]string{"a-user": "a-1", "a-gone": "", "b-user": "", "nobody": ""} {
 		if got, err := svc.StaffIDByUser(ctx, "a", userID); err != nil || got != want {
 			t.Errorf("StaffIDByUser(%s) = %q, %v, want %q", userID, got, err, want)
+		}
+	}
+	want := service.StaffProfile{StaffID: "a-1", Role: "SCHOOL_ADMIN", Name: "Dara Sok"}
+	if got, err := svc.StaffProfileByUser(ctx, "a", "a-user"); err != nil || got != want {
+		t.Errorf("StaffProfileByUser(a-user) = %+v, %v, want %+v", got, err, want)
+	}
+	for _, userID := range []string{"a-gone", "b-user", "nobody"} {
+		if got, err := svc.StaffProfileByUser(ctx, "a", userID); err != nil || got != (service.StaffProfile{}) {
+			t.Errorf("StaffProfileByUser(%s) = %+v, %v, want empty", userID, got, err)
 		}
 	}
 }

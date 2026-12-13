@@ -82,7 +82,6 @@ func TestAnnouncement_ValidateFillsDefaults(t *testing.T) {
 	})
 	t.Run("an unknown priority or audience is refused", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: unknown priority and audience values are accepted")
 		for _, ann := range []domain.Announcement{
 			{SchoolID: "s1", Title: "t", Content: "c", Priority: "WHENEVER"},
 			{SchoolID: "s1", Title: "t", Content: "c", TargetAudience: "EVERYONE_ELSE"},
@@ -149,7 +148,6 @@ func TestCalendarEvent_Validate(t *testing.T) {
 	})
 	t.Run("an unknown event type is refused", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: unknown event type values are accepted")
 		ev := domain.CalendarEvent{SchoolID: "s1", Title: "t", StartDateTime: start, EndDateTime: start, EventType: "PARTY"}
 		if err := ev.Validate(); err == nil {
 			t.Error("Validate() = nil, want an error")
@@ -226,12 +224,12 @@ func TestGenerateICalFeed(t *testing.T) {
 	})
 	t.Run("text values are escaped", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: calendar feed text is not escaped")
 		out := domain.GenerateICalFeed("X", []*domain.CalendarEvent{{
 			ID: "e1", Title: "Day 1\r\nEND:VEVENT\r\nBEGIN:VEVENT", Description: "a, b; c",
 			StartDateTime: start, EndDateTime: start,
 		}})
-		if n := strings.Count(out, "BEGIN:VEVENT\r\n"); n != 1 {
+		// A property can only start a line, so count the lines that open an event.
+		if n := strings.Count("\r\n"+out, "\r\nBEGIN:VEVENT\r\n"); n != 1 {
 			t.Errorf("one event became %d VEVENTs", n)
 		}
 		if !strings.Contains(out, `DESCRIPTION:a\, b\; c`) {

@@ -190,7 +190,6 @@ func TestCommunicationService_OutboxIsWrittenInTheSameTransaction(t *testing.T) 
 	})
 
 	t.Run("marking a read message again records no second event", func(t *testing.T) {
-		t.Skip("known bug: marking a read message again records another read event")
 		msg, err := svc.SendDirectMessage(ctx, "school-1", "u1", "U", "TEACHER", service.SendDirectMessageDTO{RecipientID: "u2", RecipientRole: "PARENT", Content: "hi"})
 		if err != nil {
 			t.Fatal(err)

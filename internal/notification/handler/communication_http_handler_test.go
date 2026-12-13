@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -18,7 +20,9 @@ import (
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/handler"
 	"github.com/ratanachh/skool-management/internal/notification/service"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
@@ -51,10 +55,94 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 	return nil
 }
 
-// newCommunicationServiceForTest wires a CommunicationService against an in-memory repo with
-// no-frills tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newCommunicationServiceForTest(repo domain.CommunicationRepository) *service.CommunicationService {
-	return service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+// newCommunicationServiceForTest wires the access rules over a CommunicationService against an
+// in-memory repo with no-frills tx/outbox mocks, and the school directory below.
+func newCommunicationServiceForTest(repo domain.CommunicationRepository) *service.CommunicationAccess {
+	dir := newSchoolDirectory()
+	return service.NewCommunicationAccess(service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}), dir, dir)
+}
+
+// schoolDirectory stands in for academic-service's teacher scope and member-service's directory.
+// down makes every lookup fail, as an outage would.
+type schoolDirectory struct {
+	staff    map[string]memberclient.StaffProfile
+	families map[string]*memberclient.AuthorizedStudents
+	students map[string]*memberclient.Student
+	scopes   map[string]*academicclient.TeacherScope
+	down     bool
+}
+
+var errLookupDown = errors.New("dial tcp 10.0.0.9:8084: connection refused")
+
+func key(schoolID string, id string) string { return schoolID + "|" + id }
+
+// newSchoolDirectory holds school-a's people: admin-a; teacher-a teaches all of class c1,
+// teacher-a2 section s2a of class c2; student-a is in c1/s1a with parent-a; student-a2 is in c2/s2b
+// with parent-a2. school-b has admin-b. The older endpoint-flow app acts as admin usr-staff-01.
+func newSchoolDirectory() *schoolDirectory {
+	d := &schoolDirectory{
+		staff: map[string]memberclient.StaffProfile{
+			key("school-a", "admin-a"):                       {StaffID: "stf-admin", Role: "SCHOOL_ADMIN", Name: "Ada Admin"},
+			key("school-a", "teacher-a"):                     {StaffID: "stf-ta", Role: "TEACHER", Name: "Tia Teacher"},
+			key("school-a", "teacher-a2"):                    {StaffID: "stf-ta2", Role: "TEACHER", Name: "Tom Teacher"},
+			key("school-a", "clerk-a"):                       {StaffID: "stf-clerk", Role: "ACCOUNTANT", Name: "Cal Clerk"},
+			key("school-b", "admin-b"):                       {StaffID: "stf-b", Role: "SCHOOL_ADMIN", Name: "Bea Admin"},
+			key("tenant-greenwood-uuid-001", "usr-staff-01"): {StaffID: "stf-01", Role: "SCHOOL_ADMIN", Name: "Staff One"},
+		},
+		families: map[string]*memberclient.AuthorizedStudents{
+			key("school-a", "student-a"):                    {Role: "STUDENT", StudentIDs: []string{"st-a"}},
+			key("school-a", "parent-a"):                     {Role: "PARENT", StudentIDs: []string{"st-a"}},
+			key("school-a", "student-a2"):                   {Role: "STUDENT", StudentIDs: []string{"st-a2"}},
+			key("school-a", "parent-a2"):                    {Role: "PARENT", StudentIDs: []string{"st-a2"}},
+			key("tenant-greenwood-uuid-001", "parent-jane"): {Role: "PARENT", StudentIDs: []string{}},
+		},
+		students: map[string]*memberclient.Student{
+			key("school-a", "st-a"):  {ID: "st-a", FirstName: "Sam", LastName: "Student", ClassID: "c1", SectionID: "s1a"},
+			key("school-a", "st-a2"): {ID: "st-a2", FirstName: "Sue", LastName: "Student", ClassID: "c2", SectionID: "s2b"},
+		},
+		scopes: map[string]*academicclient.TeacherScope{
+			key("school-a", "teacher-a"):  {StaffID: "stf-ta", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SubjectID: "m1", Source: "mapping"}}},
+			key("school-a", "teacher-a2"): {StaffID: "stf-ta2", Grants: []academicclient.TeacherGrant{{ClassID: "c2", SectionID: "s2a", SubjectID: "m1", Source: "mapping"}}},
+		},
+	}
+	return d
+}
+
+func (d *schoolDirectory) TeacherScope(_ context.Context, schoolID string, userID string) (*academicclient.TeacherScope, error) {
+	if d.down {
+		return nil, errLookupDown
+	}
+	if scope, ok := d.scopes[key(schoolID, userID)]; ok {
+		return scope, nil
+	}
+	return &academicclient.TeacherScope{StaffID: d.staff[key(schoolID, userID)].StaffID}, nil
+}
+
+func (d *schoolDirectory) StaffProfileByUser(_ context.Context, schoolID string, userID string) (memberclient.StaffProfile, error) {
+	if d.down {
+		return memberclient.StaffProfile{}, errLookupDown
+	}
+	return d.staff[key(schoolID, userID)], nil
+}
+
+func (d *schoolDirectory) GetAuthorizedStudents(_ context.Context, schoolID string, userID string) (*memberclient.AuthorizedStudents, error) {
+	if d.down {
+		return nil, errLookupDown
+	}
+	if f, ok := d.families[key(schoolID, userID)]; ok {
+		return f, nil
+	}
+	return nil, memberclient.ErrAccessDenied
+}
+
+func (d *schoolDirectory) GetStudent(_ context.Context, schoolID string, studentID string) (*memberclient.Student, error) {
+	if d.down {
+		return nil, errLookupDown
+	}
+	if st, ok := d.students[key(schoolID, studentID)]; ok {
+		return st, nil
+	}
+	return nil, errors.New("student not found")
 }
 
 type mockCommunicationRepository struct {
@@ -292,7 +380,7 @@ func setupTestCommunicationApp(repo domain.CommunicationRepository) *fiber.App {
 		}
 		c.Locals("tenant_id", tenantID)
 		c.Locals("user_id", "usr-staff-01")
-		c.Locals("user_role", "TEACHER")
+		c.Locals("user_role", "SCHOOL_ADMIN")
 		return c.Next()
 	})
 
@@ -406,6 +494,11 @@ const callerHeader = "X-Test-Caller"
 // newGuardedApp mounts the routes the way cmd/notification-service does (RequireTenant on
 // /api/v1), with the caller's identity placed in locals as the identity middleware would.
 func newGuardedApp(repo domain.CommunicationRepository) *fiber.App {
+	return newGuardedAppWith(repo, newSchoolDirectory())
+}
+
+// newGuardedAppWith is newGuardedApp with the given directory.
+func newGuardedAppWith(repo domain.CommunicationRepository, dir *schoolDirectory) *fiber.App {
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		var who caller
@@ -426,7 +519,8 @@ func newGuardedApp(repo domain.CommunicationRepository) *fiber.App {
 	})
 	api := app.Group("/api/v1")
 	api.Use(middleware.RequireTenant())
-	handler.NewCommunicationHTTPHandler(newCommunicationServiceForTest(repo)).RegisterRoutes(api)
+	svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+	handler.NewCommunicationHTTPHandler(service.NewCommunicationAccess(svc, dir, dir)).RegisterRoutes(api)
 	return app
 }
 
@@ -706,7 +800,6 @@ func TestCommunicationHTTPHandler_RequestErrors(t *testing.T) {
 
 	t.Run("updating an unknown record answers 404", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: updating an unknown record answers 400 instead of 404")
 		for _, path := range []string{"/api/v1/announcements/nope", "/api/v1/events/nope"} {
 			if r := call(t, s.app, schoolAdmin, "PUT", path, `{"title":"x"}`); r.status != 404 {
 				t.Errorf("PUT %s = %d, want 404", path, r.status)
@@ -826,7 +919,7 @@ func TestCommunicationHTTPHandler_DatabaseFailureIsAGeneric500(t *testing.T) {
 	for _, rt := range allRoutes(s) {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
 			t.Parallel()
-			r := call(t, app, teacherA, rt.method, rt.path, rt.body)
+			r := call(t, app, schoolAdmin, rt.method, rt.path, rt.body)
 			if r.status != fiber.StatusInternalServerError || r.body.Success {
 				t.Fatalf("got %d: %s", r.status, r.raw)
 			}
@@ -921,7 +1014,6 @@ func TestCommunicationHTTPHandler_RoleRules(t *testing.T) {
 	for _, who := range []caller{studentA, parentA} {
 		t.Run(who.role+" cannot manage notices", func(t *testing.T) {
 			t.Parallel()
-			t.Skip("known bug: role is not checked on this route")
 			s := seed(t)
 			for _, rt := range writes(s) {
 				if r := call(t, s.app, who, rt.method, rt.path, rt.body); r.status != fiber.StatusForbidden {
@@ -933,7 +1025,6 @@ func TestCommunicationHTTPHandler_RoleRules(t *testing.T) {
 
 	t.Run("a teacher cannot delete another teacher's stream post", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: role is not checked on this route")
 		s := seed(t)
 		if r := call(t, s.app, teacherA2, "DELETE", "/api/v1/class-streams/"+s.postID, ""); r.status != fiber.StatusForbidden && r.status != fiber.StatusNotFound {
 			t.Errorf("status = %d, want 403 or 404", r.status)
@@ -942,23 +1033,24 @@ func TestCommunicationHTTPHandler_RoleRules(t *testing.T) {
 
 	t.Run("the author is the caller, not a body field", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: the author can be set in the request body")
 		s := seed(t)
-		for _, rt := range []struct{ path, body, field string }{
-			{"/api/v1/announcements", `{"title":"t","content":"c","published_by_user_id":"admin-a"}`, "published_by_user_id"},
-			{"/api/v1/events", `{"title":"t","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z","created_by_user_id":"admin-a"}`, "created_by_user_id"},
-			{"/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c","teacher_id":"teacher-a2"}`, "teacher_id"},
+		for _, rt := range []struct {
+			who               caller
+			path, body, field string
+		}{
+			{schoolAdmin, "/api/v1/announcements", `{"title":"t","content":"c","published_by_user_id":"teacher-a"}`, "published_by_user_id"},
+			{schoolAdmin, "/api/v1/events", `{"title":"t","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z","created_by_user_id":"teacher-a"}`, "created_by_user_id"},
+			{teacherA, "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c","teacher_id":"teacher-a2"}`, "teacher_id"},
 		} {
-			r := call(t, s.app, teacherA, "POST", rt.path, rt.body)
-			if r.status != 201 || r.dataField(t, rt.field) != "teacher-a" {
-				t.Errorf("POST %s: %s = %v, want the caller", rt.path, rt.field, r.dataField(t, rt.field))
+			r := call(t, s.app, rt.who, "POST", rt.path, rt.body)
+			if r.status != 201 || r.dataField(t, rt.field) != rt.who.user {
+				t.Errorf("POST %s: %d %s = %v, want the caller", rt.path, r.status, rt.field, r.dataField(t, rt.field))
 			}
 		}
 	})
 
 	t.Run("a student does not see announcements for teachers", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("known bug: the audience filter is chosen by the caller")
 		s := seed(t)
 		for _, path := range []string{"/api/v1/announcements?audience=TEACHERS", "/api/v1/announcements", "/api/v1/announcements/" + s.teacherOnlyAnn} {
 			r := call(t, s.app, studentA, "GET", path, "")
@@ -970,7 +1062,8 @@ func TestCommunicationHTTPHandler_RoleRules(t *testing.T) {
 }
 
 func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
-	app := setupTestCommunicationApp(newMockCommunicationRepository())
+	repo := newMockCommunicationRepository()
+	app := setupTestCommunicationApp(repo)
 
 	call := func(method string, path string, body string) *http.Response {
 		t.Helper()
@@ -1013,7 +1106,7 @@ func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/announcements/missing-id", "", http.StatusNotFound},
 		{http.MethodPut, "/api/v1/announcements/" + annID, `{"title":"Holiday Updated"}`, http.StatusOK},
 		{http.MethodPut, "/api/v1/announcements/" + annID, `{`, http.StatusBadRequest},
-		{http.MethodPut, "/api/v1/announcements/missing-id", `{"title":"X"}`, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/announcements/missing-id", `{"title":"X"}`, http.StatusNotFound},
 		{http.MethodDelete, "/api/v1/announcements/" + annID, "", http.StatusOK},
 		{http.MethodDelete, "/api/v1/announcements/missing-id", "", http.StatusNotFound},
 	} {
@@ -1049,7 +1142,7 @@ func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
 		{http.MethodGet, "/api/v1/events/missing-id", "", http.StatusNotFound},
 		{http.MethodPut, "/api/v1/events/" + evID, `{"title":"Sports Day Updated"}`, http.StatusOK},
 		{http.MethodPut, "/api/v1/events/" + evID, `{`, http.StatusBadRequest},
-		{http.MethodPut, "/api/v1/events/missing-id", `{"title":"X"}`, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/events/missing-id", `{"title":"X"}`, http.StatusNotFound},
 		{http.MethodGet, "/api/v1/events/calendar.ics", "", http.StatusOK},
 		{http.MethodDelete, "/api/v1/events/" + evID, "", http.StatusOK},
 		{http.MethodDelete, "/api/v1/events/missing-id", "", http.StatusNotFound},
@@ -1068,14 +1161,19 @@ func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 
-	resp = call(http.MethodPost, "/api/v1/messages", `{"recipient_id":"usr-staff-01","recipient_name":"Staff","recipient_role":"TEACHER","content":"Ping"}`)
+	resp = call(http.MethodPost, "/api/v1/messages", `{"recipient_id":"parent-jane","recipient_name":"Staff","recipient_role":"TEACHER","content":"Ping"}`)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST /messages = %d, want 201", resp.StatusCode)
 	}
 	var msgCreate map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&msgCreate)
 	_ = resp.Body.Close()
-	msgID := msgCreate["data"].(map[string]any)["id"].(string)
+	if msgCreate["data"].(map[string]any)["recipient_role"] != "PARENT" {
+		t.Errorf("recipient role = %v, want the server's PARENT", msgCreate["data"].(map[string]any)["recipient_role"])
+	}
+	// A reply addressed to the caller, so the caller can mark it read.
+	repo.messages["reply-1"] = &domain.DirectMessage{ID: "reply-1", SchoolID: "tenant-greenwood-uuid-001", SenderID: "parent-jane", RecipientID: "usr-staff-01", Content: "Pong"}
+	msgID := "reply-1"
 
 	for _, tc := range []struct {
 		method, path string
@@ -1124,5 +1222,344 @@ func TestCommunicationHTTPHandler_AllRoutesAndErrorPaths(t *testing.T) {
 		if r.StatusCode != tc.want {
 			t.Errorf("%s %s = %d, want %d", tc.method, tc.path, r.StatusCode, tc.want)
 		}
+	}
+}
+
+var (
+	studentA2 = caller{school: "school-a", user: "student-a2", role: "STUDENT"}
+	parentA2  = caller{school: "school-a", user: "parent-a2", role: "PARENT"}
+)
+
+// audienceWorld holds one announcement and one event per audience, and two stream posts: one to
+// the whole of class c1 by teacher-a, one to section s2a of class c2 by teacher-a2.
+type audienceWorld struct {
+	app     *fiber.App
+	repo    *mockCommunicationRepository
+	dir     *schoolDirectory
+	ann, ev map[string]string
+	postC1  string
+	postC2a string
+}
+
+func newAudienceWorld(t *testing.T) *audienceWorld {
+	t.Helper()
+	w := &audienceWorld{repo: newMockCommunicationRepository(), dir: newSchoolDirectory(), ann: map[string]string{}, ev: map[string]string{}}
+	w.app = newGuardedAppWith(w.repo, w.dir)
+	for name, body := range map[string]string{
+		"ALL":      `{"title":"For ALL","content":"c"}`,
+		"TEACHERS": `{"title":"For TEACHERS","content":"c","target_audience":"TEACHERS"}`,
+		"PARENTS":  `{"title":"For PARENTS","content":"c","target_audience":"PARENTS"}`,
+		"STUDENTS": `{"title":"For STUDENTS","content":"c","target_audience":"STUDENTS"}`,
+		"C1":       `{"title":"For C1","content":"c","target_audience":"SPECIFIC_CLASSES","class_ids":["c1"]}`,
+		"C2":       `{"title":"For C2","content":"c","target_audience":"SPECIFIC_CLASSES","class_ids":["c2"]}`,
+	} {
+		r := call(t, w.app, schoolAdmin, "POST", "/api/v1/announcements", body)
+		if r.status != 201 {
+			t.Fatalf("seed announcement %s: %d %s", name, r.status, r.raw)
+		}
+		w.ann[name] = r.dataField(t, "id").(string)
+	}
+	for _, aud := range []string{"ALL", "TEACHERS", "PARENTS", "STUDENTS"} {
+		r := call(t, w.app, schoolAdmin, "POST", "/api/v1/events", `{"title":"Event `+aud+`","target_audience":"`+aud+`","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z"}`)
+		if r.status != 201 {
+			t.Fatalf("seed event %s: %d %s", aud, r.status, r.raw)
+		}
+		w.ev[aud] = r.dataField(t, "id").(string)
+	}
+	r := call(t, w.app, teacherA, "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"C1 news","content":"c"}`)
+	if r.status != 201 {
+		t.Fatalf("seed c1 post: %d %s", r.status, r.raw)
+	}
+	w.postC1 = r.dataField(t, "id").(string)
+	r = call(t, w.app, teacherA2, "POST", "/api/v1/class-streams", `{"class_id":"c2","section_id":"s2a","title":"S2a news","content":"c"}`)
+	if r.status != 201 {
+		t.Fatalf("seed s2a post: %d %s", r.status, r.raw)
+	}
+	w.postC2a = r.dataField(t, "id").(string)
+	return w
+}
+
+// titles lists the titles in a list response.
+func (r apiResult) titles(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	list, _ := r.body.Data.([]any)
+	for _, item := range list {
+		out = append(out, item.(map[string]any)["title"].(string))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestCommunicationHTTPHandler_EachRoleReadsOnlyItsAudience(t *testing.T) {
+	t.Parallel()
+	w := newAudienceWorld(t)
+	all := []string{"For ALL", "For C1", "For C2", "For PARENTS", "For STUDENTS", "For TEACHERS"}
+	allEvents := []string{"Event ALL", "Event PARENTS", "Event STUDENTS", "Event TEACHERS"}
+	tests := []struct {
+		who           caller
+		announcements []string
+		events        []string
+		c1Posts       int
+		readsC2aPost  bool
+	}{
+		{schoolAdmin, all, allEvents, 1, true},
+		{teacherA, all, allEvents, 1, false},
+		{teacherA2, all, allEvents, 0, true},
+		{studentA, []string{"For ALL", "For C1", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 1, false},
+		{parentA, []string{"For ALL", "For C1", "For PARENTS"}, []string{"Event ALL", "Event PARENTS"}, 1, false},
+		{studentA2, []string{"For ALL", "For C2", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 0, false},
+		{parentA2, []string{"For ALL", "For C2", "For PARENTS"}, []string{"Event ALL", "Event PARENTS"}, 0, false},
+		{adminB, nil, nil, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.who.school+" "+tt.who.user, func(t *testing.T) {
+			t.Parallel()
+			r := call(t, w.app, tt.who, "GET", "/api/v1/announcements", "")
+			if got := r.titles(t); strings.Join(got, ",") != strings.Join(tt.announcements, ",") {
+				t.Errorf("announcements = %v, want %v", got, tt.announcements)
+			}
+			// A filter for another audience narrows the list; it never widens it.
+			r = call(t, w.app, tt.who, "GET", "/api/v1/announcements?audience=TEACHERS", "")
+			for _, title := range r.titles(t) {
+				if !slices.Contains(tt.announcements, title) {
+					t.Errorf("audience filter shows %q", title)
+				}
+			}
+			for name, id := range w.ann {
+				want := 404
+				if slices.Contains(tt.announcements, "For "+name) {
+					want = 200
+				}
+				if r := call(t, w.app, tt.who, "GET", "/api/v1/announcements/"+id, ""); r.status != want {
+					t.Errorf("GET announcement %s = %d, want %d", name, r.status, want)
+				}
+			}
+			r = call(t, w.app, tt.who, "GET", "/api/v1/events", "")
+			if got := r.titles(t); strings.Join(got, ",") != strings.Join(tt.events, ",") {
+				t.Errorf("events = %v, want %v", got, tt.events)
+			}
+			for aud, id := range w.ev {
+				want := 404
+				if slices.Contains(tt.events, "Event "+aud) {
+					want = 200
+				}
+				if r := call(t, w.app, tt.who, "GET", "/api/v1/events/"+id, ""); r.status != want {
+					t.Errorf("GET event %s = %d, want %d", aud, r.status, want)
+				}
+			}
+			r = call(t, w.app, tt.who, "GET", "/api/v1/events/calendar.ics", "")
+			if n := strings.Count(r.raw, "BEGIN:VEVENT"); r.status != 200 || n != len(tt.events) {
+				t.Errorf("calendar feed = %d with %d events, want %d", r.status, n, len(tt.events))
+			}
+			for _, aud := range []string{"ALL", "TEACHERS", "PARENTS", "STUDENTS"} {
+				if strings.Contains(r.raw, "SUMMARY:Event "+aud+"\r\n") != slices.Contains(tt.events, "Event "+aud) {
+					t.Errorf("calendar feed and event list disagree on %s", aud)
+				}
+			}
+			r = call(t, w.app, tt.who, "GET", "/api/v1/class-streams?class_id=c1", "")
+			if r.status != 200 || r.dataLen(t) != tt.c1Posts {
+				t.Errorf("c1 stream = %d with %d posts, want %d", r.status, r.dataLen(t), tt.c1Posts)
+			}
+			wantPost := 404
+			if tt.readsC2aPost {
+				wantPost = 200
+			}
+			if r := call(t, w.app, tt.who, "GET", "/api/v1/class-streams/"+w.postC2a, ""); r.status != wantPost {
+				t.Errorf("GET s2a post = %d, want %d", r.status, wantPost)
+			}
+			r = call(t, w.app, tt.who, "GET", "/api/v1/class-streams?class_id=c2&section_id=s2a", "")
+			if got := r.dataLen(t); (got == 1) != tt.readsC2aPost {
+				t.Errorf("s2a stream holds %d posts, reads = %v", got, tt.readsC2aPost)
+			}
+		})
+	}
+}
+
+func TestCommunicationHTTPHandler_EachRoleWritesOnlyWhatItOwns(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, method, path, body string
+		who                      caller
+		want                     int
+	}{
+		// Announcements and events: admins only.
+		{"admin posts an announcement", "POST", "/api/v1/announcements", `{"title":"t","content":"c"}`, schoolAdmin, 201},
+		{"teacher cannot post an announcement", "POST", "/api/v1/announcements", `{"title":"t","content":"c"}`, teacherA, 403},
+		{"teacher cannot change an announcement", "PUT", "/api/v1/announcements/{annALL}", `{"title":"x"}`, teacherA, 403},
+		{"teacher cannot delete an announcement", "DELETE", "/api/v1/announcements/{annALL}", "", teacherA, 403},
+		{"student cannot post an announcement", "POST", "/api/v1/announcements", `{"title":"t","content":"c"}`, studentA, 403},
+		{"parent cannot delete an announcement", "DELETE", "/api/v1/announcements/{annALL}", "", parentA, 403},
+		{"admin posts an event", "POST", "/api/v1/events", `{"title":"t","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z"}`, schoolAdmin, 201},
+		{"teacher cannot post an event", "POST", "/api/v1/events", `{"title":"t","start_datetime":"2026-10-01T08:00:00Z","end_datetime":"2026-10-01T09:00:00Z"}`, teacherA, 403},
+		{"teacher cannot change an event", "PUT", "/api/v1/events/{evALL}", `{"title":"x"}`, teacherA, 403},
+		{"student cannot delete an event", "DELETE", "/api/v1/events/{evALL}", "", studentA, 403},
+		{"another school's admin cannot change an announcement", "PUT", "/api/v1/announcements/{annALL}", `{"title":"x"}`, adminB, 404},
+		{"another school's admin cannot delete an event", "DELETE", "/api/v1/events/{evALL}", "", adminB, 404},
+		// Stream posts: teachers in their own classes, admins anywhere.
+		{"teacher posts to their whole class", "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`, teacherA, 201},
+		{"teacher posts to a section of their whole class", "POST", "/api/v1/class-streams", `{"class_id":"c1","section_id":"s1a","title":"t","content":"c"}`, teacherA, 201},
+		{"teacher cannot post to another class", "POST", "/api/v1/class-streams", `{"class_id":"c2","title":"t","content":"c"}`, teacherA, 403},
+		{"section teacher posts to their section", "POST", "/api/v1/class-streams", `{"class_id":"c2","section_id":"s2a","title":"t","content":"c"}`, teacherA2, 201},
+		{"section teacher cannot post to the whole class", "POST", "/api/v1/class-streams", `{"class_id":"c2","title":"t","content":"c"}`, teacherA2, 403},
+		{"section teacher cannot post to another section", "POST", "/api/v1/class-streams", `{"class_id":"c2","section_id":"s2b","title":"t","content":"c"}`, teacherA2, 403},
+		{"admin posts to any class", "POST", "/api/v1/class-streams", `{"class_id":"c2","title":"t","content":"c"}`, schoolAdmin, 201},
+		{"student cannot post", "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`, studentA, 403},
+		{"parent cannot post", "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`, parentA, 403},
+		{"teacher of another school cannot post", "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`, caller{school: "school-b", user: "teacher-a", role: "TEACHER"}, 403},
+		{"teacher deletes their own post", "DELETE", "/api/v1/class-streams/{postC1}", "", teacherA, 200},
+		{"teacher cannot delete another teacher's post", "DELETE", "/api/v1/class-streams/{postC1}", "", teacherA2, 404},
+		{"student cannot delete a post", "DELETE", "/api/v1/class-streams/{postC1}", "", studentA, 403},
+		{"admin deletes any post", "DELETE", "/api/v1/class-streams/{postC2a}", "", schoolAdmin, 200},
+		{"another school's admin cannot delete a post", "DELETE", "/api/v1/class-streams/{postC1}", "", adminB, 404},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newAudienceWorld(t)
+			path := strings.NewReplacer("{annALL}", w.ann["ALL"], "{evALL}", w.ev["ALL"], "{postC1}", w.postC1, "{postC2a}", w.postC2a).Replace(tt.path)
+			before := len(w.repo.announcements) + len(w.repo.events) + len(w.repo.streamPosts)
+			r := call(t, w.app, tt.who, tt.method, path, tt.body)
+			if r.status != tt.want {
+				t.Fatalf("status = %d, want %d: %s", r.status, tt.want, r.raw)
+			}
+			after := len(w.repo.announcements) + len(w.repo.events) + len(w.repo.streamPosts)
+			if tt.want >= 400 && (before != after || w.repo.announcements[w.ann["ALL"]].Title != "For ALL" || w.repo.events[w.ev["ALL"]].Title != "Event ALL") {
+				t.Error("a refused write changed stored data")
+			}
+		})
+	}
+}
+
+func TestCommunicationHTTPHandler_MessagesFollowTheSchoolsRelationships(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		who           caller
+		to            string
+		want          int
+		wantRole      string
+		wantName      string
+		wantSenderNam string
+	}{
+		{"admin messages a student", schoolAdmin, "student-a2", 201, "STUDENT", "Sue Student", "Ada Admin"},
+		{"admin messages a parent", schoolAdmin, "parent-a", 201, "PARENT", "", "Ada Admin"},
+		{"teacher messages a parent outside their classes", teacherA, "parent-a2", 201, "PARENT", "", "Tia Teacher"},
+		{"teacher messages another teacher", teacherA, "teacher-a2", 201, "TEACHER", "Tom Teacher", "Tia Teacher"},
+		{"parent messages their child's teacher", parentA, "teacher-a", 201, "TEACHER", "Tia Teacher", ""},
+		{"parent messages an admin", parentA, "admin-a", 201, "SCHOOL_ADMIN", "Ada Admin", ""},
+		{"parent cannot message another class's teacher", parentA, "teacher-a2", 403, "", "", ""},
+		{"parent cannot message other staff", parentA, "clerk-a", 403, "", "", ""},
+		{"parent cannot message a student", parentA, "student-a2", 403, "", "", ""},
+		{"parent cannot message another parent", parentA, "parent-a2", 403, "", "", ""},
+		{"student messages their teacher", studentA, "teacher-a", 201, "TEACHER", "Tia Teacher", "Sam Student"},
+		{"student messages an admin", studentA, "admin-a", 201, "SCHOOL_ADMIN", "Ada Admin", "Sam Student"},
+		{"student cannot message another class's teacher", studentA, "teacher-a2", 403, "", "", ""},
+		{"student cannot message a parent", studentA, "parent-a", 403, "", "", ""},
+		{"student cannot message a teacher of another section", studentA2, "teacher-a2", 403, "", "", ""},
+		{"admin gets 404 for someone not in the school", schoolAdmin, "ghost", 404, "", "", ""},
+		{"parent gets 403 for someone not in the school", parentA, "ghost", 403, "", "", ""},
+		{"another school's admin cannot message a school-a parent", adminB, "parent-a", 404, "", "", ""},
+		{"nobody messages themselves", teacherA, "teacher-a", 400, "", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockCommunicationRepository()
+			app := newGuardedApp(repo)
+			// The body claims a role and name; the server must ignore both.
+			r := call(t, app, tt.who, "POST", "/api/v1/messages", `{"recipient_id":"`+tt.to+`","recipient_role":"SUPER_ADMIN","recipient_name":"Principal","content":"hello"}`)
+			if r.status != tt.want {
+				t.Fatalf("status = %d, want %d: %s", r.status, tt.want, r.raw)
+			}
+			if tt.want != 201 {
+				if len(repo.messages) != 0 {
+					t.Error("a refused message was stored")
+				}
+				return
+			}
+			if r.dataField(t, "recipient_role") != tt.wantRole || (r.dataField(t, "recipient_name") != nil && r.dataField(t, "recipient_name") != tt.wantName) ||
+				r.dataField(t, "sender_id") != tt.who.user || r.dataField(t, "sender_role") != tt.who.role {
+				t.Errorf("message = %s", r.raw)
+			}
+			for _, m := range repo.messages {
+				if m.RecipientRole != tt.wantRole || m.RecipientName != tt.wantName || m.SenderName != tt.wantSenderNam {
+					t.Errorf("stored recipient %q/%q sender %q, want %q/%q sender %q", m.RecipientRole, m.RecipientName, m.SenderName, tt.wantRole, tt.wantName, tt.wantSenderNam)
+				}
+			}
+		})
+	}
+}
+
+func TestCommunicationHTTPHandler_UnreadableRelationshipsFailClosed(t *testing.T) {
+	t.Parallel()
+	repo := newMockCommunicationRepository()
+	dir := newSchoolDirectory()
+	app := newGuardedAppWith(repo, dir)
+	if r := call(t, app, teacherA, "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`); r.status != 201 {
+		t.Fatalf("seed post: %d %s", r.status, r.raw)
+	}
+	if r := call(t, app, schoolAdmin, "POST", "/api/v1/announcements", `{"title":"t","content":"c"}`); r.status != 201 {
+		t.Fatalf("seed announcement: %d %s", r.status, r.raw)
+	}
+	dir.down = true
+	var postID, annID string
+	for id := range repo.streamPosts {
+		postID = id
+	}
+	for id := range repo.announcements {
+		annID = id
+	}
+	tests := []struct {
+		name, method, path, body string
+		who                      caller
+	}{
+		{"student list of announcements", "GET", "/api/v1/announcements", "", studentA},
+		{"parent read of one announcement", "GET", "/api/v1/announcements/" + annID, "", parentA},
+		{"student list of events", "GET", "/api/v1/events", "", studentA},
+		{"parent calendar feed", "GET", "/api/v1/events/calendar.ics", "", parentA},
+		{"teacher list of a class stream", "GET", "/api/v1/class-streams?class_id=c1", "", teacherA},
+		{"student read of a stream post", "GET", "/api/v1/class-streams/" + postID, "", studentA},
+		{"teacher post to a class stream", "POST", "/api/v1/class-streams", `{"class_id":"c1","title":"t","content":"c"}`, teacherA},
+		{"parent message", "POST", "/api/v1/messages", `{"recipient_id":"teacher-a","content":"c"}`, parentA},
+		{"admin message", "POST", "/api/v1/messages", `{"recipient_id":"parent-a","content":"c"}`, schoolAdmin},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := call(t, app, tt.who, tt.method, tt.path, tt.body)
+			if r.status != fiber.StatusServiceUnavailable || r.body.Error != domain.ErrAccessUnavailable.Error() || strings.Contains(r.raw, "10.0.0.9") {
+				t.Fatalf("got %d: %s", r.status, r.raw)
+			}
+		})
+	}
+	if len(repo.streamPosts) != 1 || len(repo.messages) != 0 {
+		t.Error("a request that failed closed changed stored data")
+	}
+}
+
+// The route guard refuses a role before the body is read, so a refused write never reaches the
+// service, whatever the body holds.
+func TestCommunicationHTTPHandler_RouteGuardRefusesBeforeTheBodyIsRead(t *testing.T) {
+	t.Parallel()
+	app := newGuardedApp(newMockCommunicationRepository())
+	for _, tt := range []struct {
+		method, path string
+		who          caller
+	}{
+		{"POST", "/api/v1/announcements", teacherA},
+		{"PUT", "/api/v1/announcements/x", teacherA},
+		{"DELETE", "/api/v1/announcements/x", parentA},
+		{"POST", "/api/v1/events", teacherA},
+		{"PUT", "/api/v1/events/x", studentA},
+		{"DELETE", "/api/v1/events/x", teacherA},
+		{"POST", "/api/v1/class-streams", studentA},
+		{"DELETE", "/api/v1/class-streams/x", parentA},
+	} {
+		t.Run(tt.who.role+" "+tt.method+" "+tt.path, func(t *testing.T) {
+			r := call(t, app, tt.who, tt.method, tt.path, `{"title":`)
+			if r.status != fiber.StatusForbidden || r.body.Error != "Forbidden: insufficient role privileges" {
+				t.Fatalf("got %d: %s", r.status, r.raw)
+			}
+		})
 	}
 }
