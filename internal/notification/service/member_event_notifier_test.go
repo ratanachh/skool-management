@@ -96,12 +96,33 @@ func TestMemberEventNotifier_Failures(t *testing.T) {
 			t.Errorf("err = %v, announcements = %d; want nil, 0", err, len(announcer.created))
 		}
 	})
-	t.Run("a malformed payload is dropped for good", func(t *testing.T) {
-		evt := memberEvent(t, service.EventPayrollRunPaid, map[string]string{})
-		evt.Payload = json.RawMessage(`"not an object"`)
-		err := service.NewMemberEventNotifier(&recordingAnnouncer{}).HandleEvent(context.Background(), evt)
-		if !errors.Is(err, eventbus.ErrPermanent) {
-			t.Errorf("err = %v, want a permanent failure", err)
+	for _, eventType := range []string{service.EventMemberStaffLeaveApproved, service.EventMemberStudentEnrolled, service.EventPayrollRunPaid} {
+		t.Run("a malformed "+eventType+" payload is dropped for good", func(t *testing.T) {
+			evt := memberEvent(t, eventType, map[string]string{})
+			evt.Payload = json.RawMessage(`"not an object"`)
+			announcer := &recordingAnnouncer{}
+			err := service.NewMemberEventNotifier(announcer).HandleEvent(context.Background(), evt)
+			if !errors.Is(err, eventbus.ErrPermanent) {
+				t.Errorf("err = %v, want a permanent failure", err)
+			}
+			if len(announcer.created) != 0 {
+				t.Errorf("announced %d times", len(announcer.created))
+			}
+		})
+	}
+	t.Run("the announcement goes to the event's school as a system notice", func(t *testing.T) {
+		announcer := &recordingAnnouncer{}
+		evt := memberEvent(t, service.EventMemberStudentEnrolled, map[string]string{"first_name": "A", "last_name": "B", "admission_number": "7"})
+		evt.TenantID = "school-9"
+		if err := service.NewMemberEventNotifier(announcer).HandleEvent(context.Background(), evt); err != nil {
+			t.Fatal(err)
+		}
+		if len(announcer.schoolIDs) != 1 || announcer.schoolIDs[0] != "school-9" {
+			t.Fatalf("school ids = %v", announcer.schoolIDs)
+		}
+		dto := announcer.created[0]
+		if dto.Priority != domain.PriorityNormal || dto.TargetAudience != domain.AudienceTeachers || dto.PublishedByUserID == "" || dto.PublisherName == "" {
+			t.Errorf("dto = %+v", dto)
 		}
 	})
 	t.Run("a failed announcement is retried", func(t *testing.T) {
