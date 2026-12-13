@@ -51,6 +51,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	teacherGroup.Get("/attendance", h.TeacherAttendance)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
 	h.setupTeacherPayslipsRoutes(teacherGroup)
+	h.setupTeacherExamsRoutes(teacherGroup)
 
 	// Student Subpages
 	studentGroup := router.Group("/student", authMw, middleware.RequireRole("student"))

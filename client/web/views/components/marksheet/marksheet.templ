@@ -1,0 +1,389 @@
+package marksheet
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+)
+
+// MarksheetData holds all view state for the shared teacher/admin marksheet component (INC2-08).
+type MarksheetData struct {
+	Lang                 string
+	ExamID               string
+	ExamName             string
+	ExamType             string
+	ExamStatus           string
+	StartDate            string
+	EndDate              string
+	Schedules            []domain.TeacherExamSchedule
+	SelectedSchedule     *domain.TeacherExamSchedule
+	Pupils               []domain.MarksheetPupilRow
+	EnteredCount         int
+	TotalCount           int
+	CanPublish           bool
+	PublishBlockedReason string
+	BasePath             string
+	SaveAction           string
+	PublishAction        string
+	SaveToken            string
+	PublishToken         string
+	BackHref             string
+	BackLabel            string
+	Notice               string
+	Error                string
+}
+
+// IsPublished reports whether the exam has already been published and is read-only.
+func (d MarksheetData) IsPublished() bool {
+	return d.ExamStatus == domain.ExamStatusPublished || d.PublishBlockedReason == domain.PublishBlockedAlreadyPublished
+}
+
+func scheduleLabel(s domain.TeacherExamSchedule) string {
+	cls := s.ClassName
+	if cls == "" {
+		cls = s.ClassID
+	}
+	sub := s.SubjectName
+	if sub == "" {
+		sub = s.SubjectID
+	}
+	return cls + " · " + sub
+}
+
+func formatMarkValue(m *float64) string {
+	if m == nil {
+		return ""
+	}
+	return strconv.FormatFloat(*m, 'f', -1, 64)
+}
+
+func formatMaxMarks(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func blockedReasonKey(reason string) string {
+	switch reason {
+	case domain.PublishBlockedNotWholeClassOwner:
+		return "marksheet.blocked.notWholeClassOwner"
+	case domain.PublishBlockedNoSchedules:
+		return "marksheet.blocked.noSchedules"
+	case domain.PublishBlockedAlreadyPublished:
+		return "marksheet.blocked.alreadyPublished"
+	default:
+		return ""
+	}
+}
+
+func statusBadgeVariant(status string) string {
+	if status == domain.ExamStatusPublished {
+		return "success"
+	}
+	return "info"
+}
+
+func statusBadgeLabel(lang string, status string) string {
+	if status == domain.ExamStatusPublished {
+		return i18n.T(lang, "marksheet.published")
+	}
+	return i18n.T(lang, "marksheet.scheduled")
+}
+
+// Marksheet renders the shared exam marksheet and publish controls for teacher and admin routes.
+templ Marksheet(data MarksheetData) {
+	<div id="marksheet-root" x-data="{ confirmPublish: false }" class="space-y-6">
+		if data.BackHref != "" {
+			<a href={ templ.SafeURL(data.BackHref) } class="inline-flex items-center min-h-[44px] gap-1.5 text-sm text-zinc-400 hover:text-white" data-testid="marksheet-back-link">
+				<span aria-hidden="true">&larr;</span>
+				<span>{ data.BackLabel }</span>
+			</a>
+		}
+
+		<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+			<div class="space-y-1 min-w-0">
+				<div class="flex flex-wrap items-center gap-3">
+					<h1 class="text-xl sm:text-2xl font-bold tracking-tight text-white break-words" data-testid="marksheet-exam-name">{ data.ExamName }</h1>
+					@ui.Badge(statusBadgeLabel(data.Lang, data.ExamStatus), statusBadgeVariant(data.ExamStatus))
+				</div>
+				if data.StartDate != "" {
+					<p class="text-sm text-zinc-400">{ data.StartDate } – { data.EndDate }</p>
+				}
+			</div>
+
+			if data.CanPublish {
+				<button
+					type="button"
+					@click="confirmPublish = true"
+					data-testid="publish-exam-button"
+					class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+				>
+					{ i18n.T(data.Lang, "marksheet.publish") }
+				</button>
+			}
+		</div>
+
+		if data.Notice != "" {
+			<p role="status" data-testid="marksheet-notice" class="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">
+				{ data.Notice }
+			</p>
+		}
+
+		if data.Error != "" {
+			<p role="alert" data-testid="marksheet-error" class="px-4 py-3 rounded-xl bg-red-500/10 border border-red-500/20 text-sm text-red-300">
+				{ data.Error }
+			</p>
+		}
+
+		if data.IsPublished() {
+			<p role="status" data-testid="marksheet-published-readonly" class="px-4 py-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm text-blue-200">
+				{ i18n.T(data.Lang, "marksheet.publishedReadOnly") }
+			</p>
+		} else if !data.CanPublish {
+			if key := blockedReasonKey(data.PublishBlockedReason); key != "" {
+				<p role="status" data-testid="publish-blocked-reason" class="px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-sm text-amber-200">
+					{ i18n.T(data.Lang, key) }
+				</p>
+			}
+		}
+
+		if len(data.Schedules) == 0 {
+			<section class="rounded-2xl border border-white/10 bg-zinc-900/50 p-6 text-sm text-zinc-300" data-testid="marksheet-no-schedules">
+				{ i18n.T(data.Lang, "marksheet.noSchedules") }
+			</section>
+		} else {
+			<section class="space-y-3" aria-labelledby="marksheet-schedules-heading">
+				<h2 id="marksheet-schedules-heading" class="text-sm font-medium text-zinc-400">
+					{ i18n.T(data.Lang, "marksheet.schedules") }
+				</h2>
+				<div class="flex flex-wrap gap-2" role="tablist" aria-label={ i18n.T(data.Lang, "marksheet.schedules") }>
+					for _, sched := range data.Schedules {
+						if data.SelectedSchedule != nil && sched.ID == data.SelectedSchedule.ID {
+							<a
+								href={ templ.SafeURL(data.BasePath + "?schedule_id=" + sched.ID) }
+								aria-current="page"
+								data-testid="schedule-tab-active"
+								class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-sm font-semibold text-emerald-200"
+							>
+								{ scheduleLabel(sched) }
+							</a>
+						} else {
+							<a
+								href={ templ.SafeURL(data.BasePath + "?schedule_id=" + sched.ID) }
+								data-testid="schedule-tab"
+								class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-xl bg-zinc-900/60 border border-white/10 hover:border-white/25 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
+							>
+								{ scheduleLabel(sched) }
+							</a>
+						}
+					}
+				</div>
+			</section>
+
+			if data.SelectedSchedule != nil {
+				<section class="rounded-2xl border border-white/10 bg-zinc-900/50 p-4 sm:p-6 space-y-4">
+					<div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+						<div class="space-y-1">
+							<h3 class="text-base font-semibold text-white">{ scheduleLabel(*data.SelectedSchedule) }</h3>
+							<p class="text-xs sm:text-sm text-zinc-400">
+								{ i18n.T(data.Lang, "marksheet.date") }: { data.SelectedSchedule.ExamDate }
+								· { i18n.T(data.Lang, "marksheet.maxMarks") }: { formatMaxMarks(data.SelectedSchedule.MaxMarks) }
+								· { i18n.T(data.Lang, "marksheet.passMarks") }: { formatMaxMarks(data.SelectedSchedule.PassMarks) }
+							</p>
+						</div>
+						<span class="text-xs sm:text-sm font-medium text-zinc-300" data-testid="marksheet-progress">
+							{ fmt.Sprintf(i18n.T(data.Lang, "marksheet.enteredProgress"), data.EnteredCount, data.TotalCount) }
+						</span>
+					</div>
+
+					if len(data.Pupils) == 0 {
+						<p class="text-sm text-zinc-400 py-4" data-testid="marksheet-no-students">
+							{ i18n.T(data.Lang, "marksheet.noStudents") }
+						</p>
+					} else if data.IsPublished() {
+						<div class="space-y-3" data-testid="marksheet-readonly-list">
+							for _, pupil := range data.Pupils {
+								<div class="rounded-xl border border-white/10 bg-zinc-950/60 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+									<div class="min-w-0">
+										<p class="text-sm font-semibold text-white break-words">{ pupil.StudentName }</p>
+										<p class="text-xs text-zinc-400">
+											if pupil.AdmissionNumber != "" {
+												{ pupil.AdmissionNumber }
+												if pupil.SectionName != "" {
+													<span> · </span>
+												}
+											}
+											if pupil.SectionName != "" {
+												{ pupil.SectionName }
+											}
+										</p>
+									</div>
+									<div class="flex flex-wrap items-center gap-4 text-sm">
+										if pupil.IsAbsent {
+											@ui.Badge(i18n.T(data.Lang, "marksheet.absent"), "warning")
+										} else if pupil.MarksObtained != nil {
+											<span class="font-semibold text-white">{ formatMarkValue(pupil.MarksObtained) } / { formatMaxMarks(data.SelectedSchedule.MaxMarks) }</span>
+										} else {
+											<span class="text-zinc-500">—</span>
+										}
+										if pupil.Grade != "" {
+											@ui.Badge(pupil.Grade, "info")
+										}
+										if pupil.Remarks != "" {
+											<span class="text-xs text-zinc-400 break-words">{ pupil.Remarks }</span>
+										}
+									</div>
+								</div>
+							}
+						</div>
+					} else {
+						<form
+							method="POST"
+							action={ templ.SafeURL(data.SaveAction) }
+							hx-post={ data.SaveAction }
+							hx-target="#marksheet-root"
+							hx-swap="outerHTML"
+							hx-disabled-elt="find button[type=submit]"
+							class="space-y-4"
+							data-testid="marksheet-form"
+						>
+							<input type="hidden" name="form_token" value={ data.SaveToken }/>
+							<input type="hidden" name="exam_schedule_id" value={ data.SelectedSchedule.ID }/>
+
+							<div class="space-y-3">
+								for _, pupil := range data.Pupils {
+									<div class="rounded-xl border border-white/10 bg-zinc-950/60 p-4 space-y-3" data-testid="marksheet-pupil-row">
+										<input type="hidden" name="student_id" value={ pupil.StudentID }/>
+										<div class="flex flex-wrap items-center justify-between gap-2">
+											<div class="min-w-0">
+												<p class="text-sm font-semibold text-white break-words">{ pupil.StudentName }</p>
+												<p class="text-xs text-zinc-400">
+													if pupil.AdmissionNumber != "" {
+														{ pupil.AdmissionNumber }
+														if pupil.SectionName != "" {
+															<span> · </span>
+														}
+													}
+													if pupil.SectionName != "" {
+														{ pupil.SectionName }
+													}
+												</p>
+											</div>
+											if pupil.Grade != "" {
+												@ui.Badge(pupil.Grade, "info")
+											}
+										</div>
+
+										<div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+											<div class="sm:col-span-4">
+												<label for={ "marks-" + pupil.StudentID } class="block text-xs font-medium text-zinc-400 mb-1">
+													{ i18n.T(data.Lang, "marksheet.marks") } (0–{ formatMaxMarks(data.SelectedSchedule.MaxMarks) })
+												</label>
+												<input
+													id={ "marks-" + pupil.StudentID }
+													type="number"
+													name={ "marks_" + pupil.StudentID }
+													min="0"
+													max={ formatMaxMarks(data.SelectedSchedule.MaxMarks) }
+													step="0.01"
+													inputmode="decimal"
+													value={ formatMarkValue(pupil.MarksObtained) }
+													class="w-full min-h-[44px] rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-white focus:border-emerald-500 focus:outline-none"
+												/>
+											</div>
+											<div class="sm:col-span-3">
+												<label class="inline-flex items-center gap-2 min-h-[44px] px-3 rounded-xl border border-white/10 bg-zinc-900 text-sm text-zinc-200 cursor-pointer w-full">
+													<input
+														type="checkbox"
+														name={ "absent_" + pupil.StudentID }
+														value="1"
+														checked?={ pupil.IsAbsent }
+														class="h-4 w-4 rounded border-zinc-600 text-emerald-500 focus:ring-emerald-500"
+													/>
+													<span>{ i18n.T(data.Lang, "marksheet.absent") }</span>
+												</label>
+											</div>
+											<div class="sm:col-span-5">
+												<label for={ "remarks-" + pupil.StudentID } class="block text-xs font-medium text-zinc-400 mb-1">
+													{ i18n.T(data.Lang, "marksheet.remarks") }
+												</label>
+												<input
+													id={ "remarks-" + pupil.StudentID }
+													type="text"
+													name={ "remarks_" + pupil.StudentID }
+													value={ pupil.Remarks }
+													maxlength="250"
+													placeholder={ i18n.T(data.Lang, "marksheet.remarksPlaceholder") }
+													class="w-full min-h-[44px] rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
+												/>
+											</div>
+										</div>
+									</div>
+								}
+							</div>
+
+							<div class="flex justify-end pt-2">
+								<button
+									type="submit"
+									data-testid="save-marks-button"
+									class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+								>
+									{ i18n.T(data.Lang, "marksheet.save") }
+								</button>
+							</div>
+						</form>
+					}
+				</section>
+			}
+		}
+
+		if data.CanPublish {
+			<div
+				x-show="confirmPublish"
+				x-cloak
+				role="dialog"
+				aria-modal="true"
+				aria-labelledby="publish-confirm-title"
+				data-testid="publish-confirm-dialog"
+				class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+			>
+				<div class="w-full max-w-md rounded-2xl border border-white/15 bg-zinc-900 p-6 space-y-4 shadow-xl">
+					<h2 id="publish-confirm-title" class="text-lg font-semibold text-white">
+						{ i18n.T(data.Lang, "marksheet.publishConfirmTitle") }
+					</h2>
+					<p class="text-sm text-zinc-300">
+						{ i18n.T(data.Lang, "marksheet.publishConfirmBody") }
+					</p>
+					<div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+						<button
+							type="button"
+							@click="confirmPublish = false"
+							data-testid="publish-cancel-button"
+							class="inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl border border-white/15 bg-zinc-800 hover:bg-zinc-700 text-sm font-medium text-zinc-200 transition-colors"
+						>
+							{ i18n.T(data.Lang, "common.cancel") }
+						</button>
+						<form
+							method="POST"
+							action={ templ.SafeURL(data.PublishAction) }
+							hx-post={ data.PublishAction }
+							hx-target="#marksheet-root"
+							hx-swap="outerHTML"
+							hx-disabled-elt="find button[type=submit]"
+						>
+							<input type="hidden" name="form_token" value={ data.PublishToken }/>
+							<button
+								type="submit"
+								data-testid="publish-confirm-button"
+								class="w-full sm:w-auto inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors"
+							>
+								{ i18n.T(data.Lang, "marksheet.publishConfirmAction") }
+							</button>
+						</form>
+					</div>
+				</div>
+			</div>
+		}
+	</div>
+}
