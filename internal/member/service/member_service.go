@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
@@ -238,16 +240,21 @@ type WithdrawStudentDTO struct {
 //
 // userIDs maps the email of each demo login of schoolID to its user ID in the identity provider.
 // A seeded staff member whose email matches one, ignoring case, is linked to that login, so the
-// login resolves to the staff row; a staff member already linked keeps their user ID. Running it
-// again changes nothing.
-func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolID string, userIDs map[string]string) error {
+// login resolves to the staff row; a staff member already linked keeps their user ID. The seeded
+// student and their seeded guardian are linked to the demo student and parent logins the same way
+// (see linkSeededFamily). placement is the academic seed's class and section the seeded student is
+// enrolled in. Running it again changes nothing.
+func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolID string, userIDs map[string]string, placement SeedPlacement) error {
 	if schoolID == "" {
 		schoolID = "tenant-greenwood-uuid-001"
 	}
 
 	existing, err := s.repo.ListStaff(ctx, schoolID, "", "", "", "")
 	if err == nil && len(existing) > 0 {
-		return s.linkSeededStaff(ctx, existing, userIDs)
+		if err := s.linkSeededStaff(ctx, existing, userIDs); err != nil {
+			return err
+		}
+		return s.linkSeededFamily(ctx, schoolID, userIDs, placement)
 	}
 
 	joining := time.Date(2023, 8, 15, 0, 0, 0, 0, time.UTC)
@@ -300,18 +307,18 @@ func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolI
 
 	stdDob1 := time.Date(2010, 5, 14, 0, 0, 0, 0, time.UTC)
 	_ = s.repo.CreateStudent(ctx, &domain.Student{
-		ID:              "std-alex",
+		ID:              seededStudentID,
 		SchoolID:        schoolID,
 		AdmissionNumber: "ADM-2026-001",
 		FirstName:       "Alex",
 		LastName:        "Morgan",
 		Gender:          "MALE",
 		DateOfBirth:     &stdDob1,
-		ClassID:         "cls-g10",
-		SectionID:       "sec-10a",
+		ClassID:         placement.ClassID,
+		SectionID:       placement.SectionID,
 		RollNumber:      1,
-		GuardianName:    "Robert Morgan",
-		GuardianEmail:   "robert.morgan@gmail.com",
+		GuardianName:    "Mary Morgan",
+		GuardianEmail:   seededGuardianEmail,
 		GuardianPhone:   "+1-555-0192",
 		Status:          domain.StudentStatusEnrolled,
 		CreatedAt:       time.Now(),
@@ -322,7 +329,120 @@ func (s *MemberService) SyncInitialStaffAndStudents(ctx context.Context, schoolI
 	if err != nil {
 		return fmt.Errorf("list the seeded staff: %w", err)
 	}
-	return s.linkSeededStaff(ctx, seeded, userIDs)
+	if err := s.linkSeededStaff(ctx, seeded, userIDs); err != nil {
+		return err
+	}
+	return s.linkSeededFamily(ctx, schoolID, userIDs, placement)
+}
+
+// SeedPlacement is the class and section, from the academic seed of the same school, that the
+// seeded student is enrolled in. Empty IDs leave the student unplaced.
+type SeedPlacement struct {
+	ClassID   string
+	SectionID string
+}
+
+const (
+	seededStudentID     = "std-alex"
+	seededGuardianID    = "gdn-mary"
+	seededStudentEmail  = "alex.morgan@student.greenwood.edu"
+	seededGuardianEmail = "mary.morgan@gmail.com"
+	// legacySeedClassID is the placeholder class ID older seeds gave the seeded student; it
+	// matches no academic class, so a later run replaces it with placement.
+	legacySeedClassID = "cls-g10"
+)
+
+// linkSeededFamily links the seeded student to the demo student login and gives them a guardian
+// record, created once and linked to the demo parent login, so both portals resolve. A student
+// still on the legacy placeholder class, or on none, is moved to placement. A student or guardian
+// already linked keeps their user ID, and a login already linked to another record of the school is
+// left alone. Nothing happens when the seeded student was removed.
+func (s *MemberService) linkSeededFamily(ctx context.Context, schoolID string, userIDs map[string]string, placement SeedPlacement) error {
+	logins := make(map[string]string, len(userIDs))
+	for email, userID := range userIDs {
+		logins[strings.ToLower(strings.TrimSpace(email))] = userID
+	}
+	studentLogin, err := s.freeLogin(ctx, schoolID, logins[seededStudentEmail])
+	if err != nil {
+		return err
+	}
+	parentLogin, err := s.freeLogin(ctx, schoolID, logins[seededGuardianEmail])
+	if err != nil {
+		return err
+	}
+
+	student, err := s.repo.GetStudent(ctx, schoolID, seededStudentID)
+	if errors.Is(err, domain.ErrStudentNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load the seeded student: %w", err)
+	}
+	changed := false
+	if placement.ClassID != "" && (student.ClassID == "" || student.ClassID == legacySeedClassID) {
+		student.ClassID, student.SectionID = placement.ClassID, placement.SectionID
+		changed = true
+	}
+	if student.UserID == "" && studentLogin != "" {
+		student.UserID = studentLogin
+		changed = true
+	}
+	if changed {
+		student.UpdatedAt = time.Now()
+		if err := s.repo.UpdateStudent(ctx, student); err != nil {
+			return fmt.Errorf("update the seeded student: %w", err)
+		}
+	}
+
+	guardian, err := s.repo.GetGuardian(ctx, schoolID, seededGuardianID)
+	switch {
+	case errors.Is(err, domain.ErrGuardianNotFound):
+		now := time.Now()
+		guardian = &domain.Guardian{
+			ID: seededGuardianID, SchoolID: schoolID, UserID: parentLogin, FirstName: "Mary", LastName: "Morgan",
+			Relationship: "MOTHER", Email: seededGuardianEmail, Phone: "+1-555-0192",
+			IsPrimary: true, EmergencyContact: true, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := s.repo.CreateGuardian(ctx, guardian); err != nil {
+			return fmt.Errorf("create the seeded guardian: %w", err)
+		}
+		if err := s.repo.LinkStudentGuardian(ctx, &domain.StudentGuardian{
+			ID: uuid.New().String(), SchoolID: schoolID, StudentID: student.ID, GuardianID: guardian.ID,
+			Relationship: guardian.Relationship, IsPrimary: true, CreatedAt: now, UpdatedAt: now,
+		}); err != nil {
+			return fmt.Errorf("link the seeded guardian to the seeded student: %w", err)
+		}
+	case err != nil:
+		return fmt.Errorf("load the seeded guardian: %w", err)
+	case guardian.UserID == "" && parentLogin != "":
+		guardian.UserID = parentLogin
+		guardian.UpdatedAt = time.Now()
+		if err := s.repo.UpdateGuardian(ctx, guardian); err != nil {
+			return fmt.Errorf("link the seeded guardian to their login: %w", err)
+		}
+	}
+	return nil
+}
+
+// freeLogin returns userID when no student or guardian of schoolID is linked to it yet, and ""
+// otherwise or when userID is empty: a login links to one member record per school.
+func (s *MemberService) freeLogin(ctx context.Context, schoolID string, userID string) (string, error) {
+	if userID == "" {
+		return "", nil
+	}
+	if _, err := s.repo.GetStudentByUserID(ctx, schoolID, userID); !errors.Is(err, domain.ErrStudentNotFound) {
+		if err != nil {
+			return "", fmt.Errorf("check the login of the seeded student: %w", err)
+		}
+		return "", nil
+	}
+	if _, err := s.repo.GetGuardianByUserID(ctx, schoolID, userID); !errors.Is(err, domain.ErrGuardianNotFound) {
+		if err != nil {
+			return "", fmt.Errorf("check the login of the seeded guardian: %w", err)
+		}
+		return "", nil
+	}
+	return userID, nil
 }
 
 // linkSeededStaff sets the user ID of each staff member without one whose email is a key of

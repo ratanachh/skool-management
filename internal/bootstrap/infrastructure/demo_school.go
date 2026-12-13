@@ -5,7 +5,9 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"sort"
 
+	academicDomain "github.com/ratanachh/skool-management/internal/academic/domain"
 	academicInfra "github.com/ratanachh/skool-management/internal/academic/infrastructure"
 	academicService "github.com/ratanachh/skool-management/internal/academic/service"
 	bootstrapDomain "github.com/ratanachh/skool-management/internal/bootstrap/domain"
@@ -23,9 +25,13 @@ import (
 // here rather than in those services so that a real deployment's services never write demo data on
 // startup. Each seed does nothing once the school has data, so running it again is safe.
 //
+// The seeded student is enrolled in the academic seed's demo class (demoClassCode, its first
+// section), looked up by code because the academic seed gives its classes random IDs.
+//
 // A database whose URL is empty is skipped. It applies migrations itself rather than waiting for the
 // service to: migrate serializes concurrent runs with a lock, and only the first one has anything to do.
 func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string, users bootstrapDomain.SeededUsers) error {
+	var placement memberService.SeedPlacement
 	if academicDBURL != "" {
 		db, err := openMigrated(ctx, academicDBURL, academicMigrations.MigrationFiles)
 		if err != nil {
@@ -40,6 +46,9 @@ func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, mem
 		if err := svc.SyncInitialAcademicStructures(ctx, DemoTenantID); err != nil {
 			return fmt.Errorf("failed to seed academic structures: %w", err)
 		}
+		if placement, err = demoPlacement(ctx, repo); err != nil {
+			return err
+		}
 	}
 	if memberDBURL != "" {
 		db, err := openMigrated(ctx, memberDBURL, memberMigrations.MigrationFiles)
@@ -52,11 +61,45 @@ func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, mem
 			return fmt.Errorf("member repository: %w", err)
 		}
 		svc := memberService.NewMemberService(repo, repo, outbox.NewStore())
-		if err := svc.SyncInitialStaffAndStudents(ctx, DemoTenantID, users.ForTenant(DemoTenantID)); err != nil {
+		if err := svc.SyncInitialStaffAndStudents(ctx, DemoTenantID, users.ForTenant(DemoTenantID), placement); err != nil {
 			return fmt.Errorf("failed to seed staff and students: %w", err)
 		}
 	}
 	return nil
+}
+
+// classLister is the part of the academic repository demoPlacement reads.
+type classLister interface {
+	ListClasses(ctx context.Context, schoolID string) ([]*academicDomain.GradeClass, error)
+	ListSections(ctx context.Context, schoolID string, classID string) ([]*academicDomain.Section, error)
+}
+
+// demoClassCode is the code of the academic seed's class the seeded student is enrolled in.
+const demoClassCode = "G10"
+
+// demoPlacement finds the demo school's class demoClassCode and its first section by name. Neither
+// existing (an admin removed them) leaves the student unplaced rather than failing the seed.
+func demoPlacement(ctx context.Context, repo classLister) (memberService.SeedPlacement, error) {
+	classes, err := repo.ListClasses(ctx, DemoTenantID)
+	if err != nil {
+		return memberService.SeedPlacement{}, fmt.Errorf("list the demo classes: %w", err)
+	}
+	for _, class := range classes {
+		if class.Code != demoClassCode {
+			continue
+		}
+		sections, err := repo.ListSections(ctx, DemoTenantID, class.ID)
+		if err != nil {
+			return memberService.SeedPlacement{}, fmt.Errorf("list the sections of the demo class: %w", err)
+		}
+		placement := memberService.SeedPlacement{ClassID: class.ID}
+		if len(sections) > 0 {
+			sort.Slice(sections, func(i int, j int) bool { return sections[i].Name < sections[j].Name })
+			placement.SectionID = sections[0].ID
+		}
+		return placement, nil
+	}
+	return memberService.SeedPlacement{}, nil
 }
 
 func openMigrated(ctx context.Context, dbURL string, migrations embed.FS) (*database.DB, error) {

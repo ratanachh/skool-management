@@ -70,6 +70,21 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 	users := domain.SeededUsers{}
 	users.Add(infrastructure.DemoTenantID, "Sarah.Jenkins@Greenwood.EDU", "user-sarah")
 	users.Add("tenant-oakridge-uuid-002", "marcus.vance@greenwood.edu", "user-marcus-elsewhere")
+	users.Add(infrastructure.DemoTenantID, "alex.morgan@student.greenwood.edu", "user-alex")
+	users.Add(infrastructure.DemoTenantID, "mary.morgan@gmail.com", "user-mary")
+	queryString := func(dbURL string, query string) string {
+		t.Helper()
+		pool, err := pgxpool.New(ctx, dbURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		var value string
+		if err := pool.QueryRow(ctx, query, infrastructure.DemoTenantID).Scan(&value); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		return value
+	}
 	staffUsers := func() string {
 		t.Helper()
 		pool, err := pgxpool.New(ctx, memberURL)
@@ -106,6 +121,20 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		}
 		if !strings.Contains(links, "staff-marcus=@") {
 			t.Errorf("staff = %s, want staff-marcus unlinked: the login with his email is another school's", links)
+		}
+		// The seeded student is in the academic seed's Grade 10, Section A, and resolves from the
+		// student login; the seeded guardian resolves from the parent login and is linked to them.
+		place := queryString(academicURL, `SELECT c.id || '/' || s.id FROM classes c JOIN sections s ON s.class_id = c.id
+			WHERE c.school_id = $1 AND c.code = 'G10' AND s.name = 'Section A'`)
+		student := queryString(memberURL, `SELECT class_id || '/' || section_id || ' ' || user_id FROM students
+			WHERE school_id = $1 AND id = 'std-alex'`)
+		if student != place+" user-alex" {
+			t.Errorf("seeded student = %q, want %q", student, place+" user-alex")
+		}
+		family := queryString(memberURL, `SELECT g.user_id || '>' || sg.student_id FROM guardians g
+			JOIN student_guardians sg ON sg.guardian_id = g.id WHERE g.school_id = $1`)
+		if family != "user-mary>std-alex" {
+			t.Errorf("seeded guardian = %q, want user-mary>std-alex", family)
 		}
 	})
 	t.Run("running it again changes nothing", func(t *testing.T) {

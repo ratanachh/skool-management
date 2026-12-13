@@ -89,15 +89,19 @@ func main() {
 	// Everything below is tenant data: a request without a school stops here.
 	api.Use(middleware.RequireTenant())
 
-	// Register HTTP Route Handlers
-	httpHandler.RegisterRoutes(api)
-
-	portalHandler.RegisterRoutes(api)
-
-	salaryHandler.RegisterRoutes(api)
-	payrollHandler.RegisterRoutes(api)
+	registerTenantRoutes(api, httpHandler, portalHandler, salaryHandler, payrollHandler)
 
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("member-service stopped: %v", err)
 	}
+}
+
+// registerTenantRoutes registers the tenant routes of this service. Fiber serves a request with the
+// first matching route, so payroll goes first: its fixed GET /staff/payslips paths must come before
+// the member routes' GET /staff/:id, which would otherwise take "payslips" for a staff ID.
+func registerTenantRoutes(api fiber.Router, member *handler.MemberHTTPHandler, portal *handler.PortalHTTPHandler, salary *payrollHandlerPkg.SalaryHTTPHandler, payroll *payrollHandlerPkg.PayrollHTTPHandler) {
+	salary.RegisterRoutes(api)
+	payroll.RegisterRoutes(api)
+	member.RegisterRoutes(api)
+	portal.RegisterRoutes(api)
 }
