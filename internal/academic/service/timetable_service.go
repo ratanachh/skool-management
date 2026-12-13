@@ -98,6 +98,7 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 		return nil, err
 	}
 
+	prevStart, prevEnd, prevDay := existing.StartTime, existing.EndTime, existing.DayOfWeek
 	if dto.Name != "" {
 		existing.Name = dto.Name
 	}
@@ -122,9 +123,34 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 		return nil, err
 	}
 
+	timeOrDayChanged := existing.StartTime != prevStart || existing.EndTime != prevEnd || existing.DayOfWeek != prevDay
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if timeOrDayChanged {
+			if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetableDayKey(existing.DayOfWeek)); err != nil {
+				return err
+			}
+		}
 		if err := txRepo.UpdatePeriod(ctx, existing); err != nil {
 			return err
+		}
+		if timeOrDayChanged {
+			slots, err := txRepo.ListSlots(ctx, schoolID, "", "", "", "")
+			if err != nil {
+				return fmt.Errorf("list period slots: %w", err)
+			}
+			for _, slot := range slots {
+				if slot.PeriodID != id {
+					continue
+				}
+				if slot.DayOfWeek != existing.DayOfWeek {
+					if err := txRepo.LockSchoolKey(ctx, schoolID, domain.TimetableDayKey(slot.DayOfWeek)); err != nil {
+						return err
+					}
+				}
+				if err := checkSlotConflict(ctx, txRepo, slot, slot.ID); err != nil {
+					return err
+				}
+			}
 		}
 		return s.publish(ctx, tx, domain.EventPeriodUpdated, schoolID, domain.PeriodChangedPayload{
 			PeriodID: existing.ID, SchoolID: schoolID, Name: existing.Name,
@@ -151,8 +177,8 @@ func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id 
 // Timetable Slots & Conflict Resolution
 // -------------------------------------------------------------
 
-func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot *domain.TimetableSlot) error {
-	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, slot.AcademicYearID, slot.AcademicTermID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, "")
+func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot *domain.TimetableSlot, excludeSlotID string) error {
+	conflict, err := repo.CheckSlotConflict(ctx, slot.SchoolID, slot.AcademicYearID, slot.AcademicTermID, string(slot.DayOfWeek), slot.PeriodID, slot.TeacherID, slot.RoomNumber, slot.ClassID, slot.SectionID, excludeSlotID)
 	if err != nil {
 		return fmt.Errorf("failed checking schedule conflicts: %w", err)
 	}
@@ -213,7 +239,7 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto A
 			return err
 		}
 		// The conflict check reads only records the parent check has already accepted.
-		if err := checkSlotConflict(ctx, txRepo, slot); err != nil {
+		if err := checkSlotConflict(ctx, txRepo, slot, ""); err != nil {
 			return err
 		}
 		if err := txRepo.CreateSlot(ctx, slot); err != nil {

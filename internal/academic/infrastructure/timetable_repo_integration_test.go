@@ -3,7 +3,9 @@ package infrastructure_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -254,5 +256,46 @@ func TestAssignSlot_ClashesOnlyWithinTheYearAndOverlappingTerms(t *testing.T) {
 		if status, answer := book(st.year, st.term); status != st.want {
 			t.Errorf("%s: %d %s, want %d", st.name, status, answer, st.want)
 		}
+	}
+}
+
+func TestUpdatePeriod_RechecksBookedSlots(t *testing.T) {
+	s := twoSchools(t)
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time, day_of_week)
+		VALUES ('a-period-2', 'a', 'P2', 2, '09:00', '09:50', 'MONDAY')`)
+	body := slotRequest("a", "-class2", "MONDAY")
+	body["period_id"] = "a-period-2"
+	if st, ans := s.post(t, "a", "SCHOOL_ADMIN", "/timetable/slots", body); st != http.StatusCreated {
+		t.Fatalf("book P2 = %d %s, want 201", st, ans)
+	}
+
+	putPeriod := func(payload string) (int, string) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/academic/timetable/periods/a-period-2", strings.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", "a")
+		req.Header.Set("X-Test-Role", "SCHOOL_ADMIN")
+		resp, err := s.app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+
+	// Changing P2 to 08:30-09:20 overlaps a-period (08:00-08:50), where a-staff is already booked -> 409 and times unchanged.
+	st, ans := putPeriod(`{"start_time":"08:30","end_time":"09:20"}`)
+	if st != http.StatusConflict {
+		t.Errorf("overlapping UpdatePeriod = %d %s, want 409", st, ans)
+	}
+	if n := s.count(t, `SELECT count(*) FROM timetable_periods WHERE id = 'a-period-2' AND start_time = '09:00' AND end_time = '09:50'`); n != 1 {
+		t.Errorf("P2 times changed after failed UpdatePeriod")
+	}
+
+	// Non-overlapping time change -> 200.
+	st, ans = putPeriod(`{"start_time":"09:00","end_time":"09:45"}`)
+	if st != http.StatusOK {
+		t.Errorf("non-overlapping UpdatePeriod = %d %s, want 200", st, ans)
 	}
 }

@@ -421,8 +421,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -466,6 +478,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -522,6 +540,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -530,6 +554,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -584,6 +614,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -598,6 +634,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -634,6 +676,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -642,6 +690,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -697,8 +751,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -742,6 +808,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -798,6 +870,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -806,6 +884,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -860,6 +944,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -874,6 +964,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -910,6 +1006,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -918,6 +1020,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2626,6 +2734,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4905,6 +5019,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
@@ -5022,6 +5142,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -5082,6 +5208,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -5396,6 +5528,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "429": {
                         "description": "Too Many Requests",
                         "schema": {
@@ -5444,6 +5582,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -5916,7 +6060,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_service.CancelInvoiceDTO"
+                            "$ref": "#/definitions/service.CancelInvoiceDTO"
                         }
                     }
                 ],
@@ -6018,7 +6162,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_service.RecordOfflinePaymentDTO"
+                            "$ref": "#/definitions/service.RecordOfflinePaymentDTO"
                         }
                     }
                 ],
@@ -6081,7 +6225,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_service.InitiateOnlinePaymentDTO"
+                            "$ref": "#/definitions/service.InitiateOnlinePaymentDTO"
                         }
                     }
                 ],
@@ -6189,7 +6333,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_service.ConfirmOnlinePaymentDTO"
+                            "$ref": "#/definitions/service.ConfirmOnlinePaymentDTO"
                         }
                     }
                 ],
@@ -7453,6 +7597,57 @@ const docTemplate = `{
                 }
             }
         },
+        "/exams/mine": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "List exams in caller's teaching scope",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam status filter",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Academic Year ID filter",
+                        "name": "academic_year_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/exams/{id}": {
             "get": {
                 "security": [
@@ -7620,6 +7815,62 @@ const docTemplate = `{
             }
         },
         "/exams/{id}/marksheet": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns visible schedules, selected schedule pupils with saved marks (null when not entered), entered/total counts, and can_publish with publish_blocked_reason.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Get exam marksheet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Schedule ID",
+                        "name": "schedule_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam or schedule not found or not in scope",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions or student directory unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {
@@ -7688,6 +7939,76 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/exams/{id}/publish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets an exam to PUBLISHED and emits assessment.exam.published.v1. SCHOOL_ADMIN may publish any exam with schedules; TEACHER may publish only when every schedule is in their whole-class G1 scope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Publish exam results",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Exam has no schedules",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to publish",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Exam already published",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8372,7 +8693,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Search and list parents and guardians registered in the school",
+                "description": "Search and list guardians. School admins get every guardian of the school; a teacher gets the\ncontact of guardians of students of their own classes only.",
                 "produces": [
                     "application/json"
                 ],
@@ -8397,6 +8718,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8466,7 +8793,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve guardian profile details",
+                "description": "Guardian profile. School admins get the full record; a teacher gets the contact of a guardian of\na student of their own classes; any other guardian is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -8498,6 +8825,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8722,7 +9055,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_service.CancelInvoiceDTO"
+                            "$ref": "#/definitions/service.CancelInvoiceDTO"
                         }
                     }
                 ],
@@ -8825,7 +9158,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_service.RecordOfflinePaymentDTO"
+                            "$ref": "#/definitions/service.RecordOfflinePaymentDTO"
                         }
                     }
                 ],
@@ -8889,7 +9222,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_service.InitiateOnlinePaymentDTO"
+                            "$ref": "#/definitions/service.InitiateOnlinePaymentDTO"
                         }
                     }
                 ],
@@ -9029,7 +9362,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin queue of submitted student leave requests, optionally filtered by status",
+                "description": "Queue of submitted student leave requests, optionally filtered by student and status. A school\nadmin sees every request of the school; a teacher only those of students of their own classes\n(ADR-004 grants). 503 when a teacher's class assignments cannot be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -9063,6 +9396,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -9074,7 +9413,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin reviews a submitted student leave/absence excuse request",
+                "description": "Decides a PENDING student leave request; the reviewer is the caller. A teacher may decide only\nrequests of students of their own classes (others are 404). A request already decided is 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9130,6 +9469,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -10301,7 +10646,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_service.ConfirmOnlinePaymentDTO"
+                            "$ref": "#/definitions/service.ConfirmOnlinePaymentDTO"
                         }
                     }
                 ],
@@ -12069,7 +12414,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Teacher/School Admin confirms, declines, or completes a requested PTM appointment",
+                "description": "The teacher the appointment is addressed to, or a school admin, confirms, declines, or completes\nit. For any other teacher the appointment is 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12437,7 +12782,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get directory of school teachers and administrative staff with optional filtering",
+                "description": "Get directory of school teachers and administrative staff with optional filtering. School admins\nget full records; everyone else gets work details only (no identity documents, date of birth,\nemergency contact, login or bank details).",
                 "produces": [
                     "application/json"
                 ],
@@ -12573,7 +12918,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Administrative officer reviews and approves/rejects a pending leave request",
+                "description": "Approves or rejects a PENDING leave. The approver is the caller (never the body); nobody may\ndecide their own leave (403). A leave already decided is 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12611,6 +12956,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -12826,7 +13177,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve detailed employee profile and qualifications",
+                "description": "Retrieve an employee profile. School admins get the full record; everyone else gets work details\nonly (no identity documents, date of birth, emergency contact, login or bank details).",
                 "produces": [
                     "application/json"
                 ],
@@ -12984,7 +13335,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get leave request history for a staff member",
+                "description": "Get leave request history for a staff member. A teacher may read only their own (any other id\nis 404); school admins may read anyone's.",
                 "produces": [
                     "application/json"
                 ],
@@ -13014,6 +13365,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -13028,7 +13385,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Employee applies for annual, sick, or casual time off",
+                "description": "Employee applies for annual, sick, or casual time off. A teacher may file only their own leave\n(the id must be their staff record; any other is 404). School admins may file for anyone.",
                 "consumes": [
                     "application/json"
                 ],
@@ -13066,6 +13423,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -13130,7 +13493,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add an annual/periodic performance evaluation with 1-5 rating and goals",
+                "description": "Add an annual/periodic performance evaluation with 1-5 rating and goals. The reviewer is the\ncaller (never the body); nobody may review their own staff record (403).",
                 "consumes": [
                     "application/json"
                 ],
@@ -13168,6 +13531,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -13971,7 +14340,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve student directory filtered by class, section, or status",
+                "description": "Retrieve the student directory filtered by class, section, or status. School admins get full\nrecords; a teacher gets only the students of their own classes (ADR-004 grants), as name,\nclass and photo. 503 when a teacher's class assignments cannot be read.",
                 "produces": [
                     "application/json"
                 ],
@@ -13997,6 +14366,24 @@ const docTemplate = `{
                         "description": "Enrollment status filter",
                         "name": "status",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search name or admission number",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page number. Sending page, page_size or q returns a paginated response",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "page_size",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -14006,8 +14393,26 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14022,7 +14427,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "End-of-year batch promotion tool to advance students from source class/section to target class/section",
+                "description": "End-of-year batch promotion tool to advance students from source class/section to target class/section.\nsource_class_id is required; named student_ids must all be in it, or nothing changes. The processor is the caller.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14052,7 +14457,13 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Bad Request",
+                        "description": "No source class",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "A named student is not in the source class of this school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14134,7 +14545,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve complete profile and guardian details for a student",
+                "description": "A school admin gets the complete profile. A teacher gets name, class and photo of a student of\ntheir own classes (ADR-004 grants); any other student is 404, as if it did not exist.",
                 "produces": [
                     "application/json"
                 ],
@@ -14158,6 +14569,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -14166,6 +14589,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14248,7 +14677,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve parent and guardian profiles mapped to a specific student",
+                "description": "Guardians of a student. School admins get full records; a teacher gets name, relationship and\ncontact for a student of their own classes (ADR-004 grants); any other student is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -14272,8 +14701,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14286,7 +14727,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Associate an existing parent/guardian profile with a student",
+                "description": "Associate an existing parent/guardian profile with a student. Both must be of the caller's\nschool; otherwise 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14350,7 +14791,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve history of promotions, retentions, and transfers",
+                "description": "Retrieve history of promotions, retentions, and transfers. A teacher may read it only for a\nstudent of their own classes (others are 404).",
                 "produces": [
                     "application/json"
                 ],
@@ -14374,8 +14815,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -14518,7 +14971,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Find sibling pupils sharing parents/guardians with the student",
+                "description": "Find sibling pupils sharing parents/guardians with the student. A teacher sees only siblings in\ntheir own classes, as name, class and photo; a student outside their classes is 404.",
                 "produces": [
                     "application/json"
                 ],
@@ -14542,8 +14995,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -15558,6 +16023,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -16374,6 +16845,40 @@ const docTemplate = `{
                 "PTMStatusCancelled"
             ]
         },
+        "domain.PaymentMode": {
+            "type": "string",
+            "enum": [
+                "CASH",
+                "BANK_TRANSFER",
+                "ABA_PAYWAY",
+                "STRIPE",
+                "PAYPAL",
+                "BANK_QR"
+            ],
+            "x-enum-varnames": [
+                "PaymentModeCash",
+                "PaymentModeBankTransfer",
+                "PaymentModeABAPayway",
+                "PaymentModeStripe",
+                "PaymentModePayPal",
+                "PaymentModeBankQR"
+            ]
+        },
+        "domain.PaymentStatus": {
+            "type": "string",
+            "enum": [
+                "RECORDED",
+                "CONFIRMED",
+                "FAILED",
+                "REFUNDED"
+            ],
+            "x-enum-varnames": [
+                "PaymentStatusRecorded",
+                "PaymentStatusConfirmed",
+                "PaymentStatusFailed",
+                "PaymentStatusRefunded"
+            ]
+        },
         "domain.PayslipLineItemCategory": {
             "type": "string",
             "enum": [
@@ -16382,7 +16887,8 @@ const docTemplate = `{
                 "UNPAID_LEAVE",
                 "BONUS",
                 "OVERTIME",
-                "ADJUSTMENT"
+                "ADJUSTMENT",
+                "DEDUCTION_SHORTFALL"
             ],
             "x-enum-comments": {
                 "LineItemAdjustment": "manual correction, positive or negative"
@@ -16393,7 +16899,8 @@ const docTemplate = `{
                 "",
                 "",
                 "",
-                "manual correction, positive or negative"
+                "manual correction, positive or negative",
+                ""
             ],
             "x-enum-varnames": [
                 "LineItemAllowance",
@@ -16401,7 +16908,8 @@ const docTemplate = `{
                 "LineItemUnpaidLeave",
                 "LineItemBonus",
                 "LineItemOvertime",
-                "LineItemAdjustment"
+                "LineItemAdjustment",
+                "LineItemDeductionShortfall"
             ]
         },
         "domain.PeriodType": {
@@ -17881,198 +18389,6 @@ const docTemplate = `{
                 }
             }
         },
-        "github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode": {
-            "type": "string",
-            "enum": [
-                "BANK_TRANSFER",
-                "STRIPE_BILLING",
-                "ABA_PAYWAY"
-            ],
-            "x-enum-varnames": [
-                "PaymentModeBankTransfer",
-                "PaymentModeStripeBilling",
-                "PaymentModeABAPayway"
-            ]
-        },
-        "github_com_ratanachh_skool-management_internal_billing_domain.PaymentStatus": {
-            "type": "string",
-            "enum": [
-                "RECORDED",
-                "CONFIRMED",
-                "FAILED",
-                "REFUNDED"
-            ],
-            "x-enum-varnames": [
-                "PaymentStatusRecorded",
-                "PaymentStatusConfirmed",
-                "PaymentStatusFailed",
-                "PaymentStatusRefunded"
-            ]
-        },
-        "github_com_ratanachh_skool-management_internal_billing_service.CancelInvoiceDTO": {
-            "type": "object",
-            "properties": {
-                "reason": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_billing_service.ConfirmOnlinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "gateway_reference": {
-                    "type": "string"
-                },
-                "status": {
-                    "description": "CONFIRMED or FAILED",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentStatus"
-                        }
-                    ]
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_billing_service.InitiateOnlinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "gateway_reference": {
-                    "type": "string"
-                },
-                "mode": {
-                    "description": "STRIPE_BILLING or ABA_PAYWAY",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode"
-                        }
-                    ]
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_billing_service.RecordOfflinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "mode": {
-                    "description": "BANK_TRANSFER",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode"
-                        }
-                    ]
-                },
-                "notes": {
-                    "type": "string"
-                },
-                "transaction_ref": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode": {
-            "type": "string",
-            "enum": [
-                "CASH",
-                "BANK_TRANSFER",
-                "ABA_PAYWAY",
-                "STRIPE",
-                "PAYPAL",
-                "BANK_QR"
-            ],
-            "x-enum-varnames": [
-                "PaymentModeCash",
-                "PaymentModeBankTransfer",
-                "PaymentModeABAPayway",
-                "PaymentModeStripe",
-                "PaymentModePayPal",
-                "PaymentModeBankQR"
-            ]
-        },
-        "github_com_ratanachh_skool-management_internal_finance_domain.PaymentStatus": {
-            "type": "string",
-            "enum": [
-                "RECORDED",
-                "CONFIRMED",
-                "FAILED",
-                "REFUNDED"
-            ],
-            "x-enum-varnames": [
-                "PaymentStatusRecorded",
-                "PaymentStatusConfirmed",
-                "PaymentStatusFailed",
-                "PaymentStatusRefunded"
-            ]
-        },
-        "github_com_ratanachh_skool-management_internal_finance_service.CancelInvoiceDTO": {
-            "type": "object",
-            "properties": {
-                "reason": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_finance_service.ConfirmOnlinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "gateway_reference": {
-                    "type": "string"
-                },
-                "status": {
-                    "description": "CONFIRMED or FAILED",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentStatus"
-                        }
-                    ]
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_finance_service.InitiateOnlinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "gateway_reference": {
-                    "type": "string"
-                },
-                "mode": {
-                    "description": "ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode"
-                        }
-                    ]
-                }
-            }
-        },
-        "github_com_ratanachh_skool-management_internal_finance_service.RecordOfflinePaymentDTO": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "type": "number"
-                },
-                "mode": {
-                    "description": "CASH or BANK_TRANSFER",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode"
-                        }
-                    ]
-                },
-                "notes": {
-                    "type": "string"
-                },
-                "transaction_ref": {
-                    "type": "string"
-                }
-            }
-        },
         "handler.SchoolCurrency": {
             "type": "object",
             "properties": {
@@ -18525,9 +18841,6 @@ const docTemplate = `{
                 "notes": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "source_academic_year_id": {
                     "type": "string"
                 },
@@ -18577,6 +18890,14 @@ const docTemplate = `{
                 }
             }
         },
+        "service.CancelInvoiceDTO": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "service.CancelSubscriptionDTO": {
             "type": "object",
             "properties": {
@@ -18601,6 +18922,22 @@ const docTemplate = `{
             "properties": {
                 "new_plan_id": {
                     "type": "string"
+                }
+            }
+        },
+        "service.ConfirmOnlinePaymentDTO": {
+            "type": "object",
+            "properties": {
+                "gateway_reference": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "CONFIRMED or FAILED",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.PaymentStatus"
+                        }
+                    ]
                 }
             }
         },
@@ -19063,12 +19400,6 @@ const docTemplate = `{
                 },
                 "review_date": {
                     "type": "string"
-                },
-                "reviewer_id": {
-                    "type": "string"
-                },
-                "reviewer_name": {
-                    "type": "string"
                 }
             }
         },
@@ -19492,6 +19823,25 @@ const docTemplate = `{
                 }
             }
         },
+        "service.InitiateOnlinePaymentDTO": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "gateway_reference": {
+                    "type": "string"
+                },
+                "mode": {
+                    "description": "ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.PaymentMode"
+                        }
+                    ]
+                }
+            }
+        },
         "service.LinkGuardianDTO": {
             "type": "object",
             "properties": {
@@ -19648,9 +19998,6 @@ const docTemplate = `{
                 "notes": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "target_academic_year_id": {
                     "type": "string"
                 },
@@ -19751,6 +20098,28 @@ const docTemplate = `{
                 },
                 "taken_by_teacher_id": {
                     "description": "Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field\nstays one increment for old clients, then goes.",
+                    "type": "string"
+                }
+            }
+        },
+        "service.RecordOfflinePaymentDTO": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "mode": {
+                    "description": "CASH or BANK_TRANSFER",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.PaymentMode"
+                        }
+                    ]
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "transaction_ref": {
                     "type": "string"
                 }
             }
@@ -19884,9 +20253,6 @@ const docTemplate = `{
                 "class_id": {
                     "type": "string"
                 },
-                "processed_by": {
-                    "type": "string"
-                },
                 "reason": {
                     "type": "string"
                 },
@@ -19898,9 +20264,6 @@ const docTemplate = `{
         "service.ReviewLeaveDTO": {
             "type": "object",
             "properties": {
-                "approved_by": {
-                    "type": "string"
-                },
                 "rejection_reason": {
                     "type": "string"
                 },
@@ -20244,6 +20607,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "completion_percentage": {
+                    "description": "CompletionPercentage is nil when the request leaves it out: the stored progress is kept.",
                     "type": "integer"
                 },
                 "duration_periods": {
@@ -20612,9 +20976,6 @@ const docTemplate = `{
         "service.WithdrawStudentDTO": {
             "type": "object",
             "properties": {
-                "processed_by": {
-                    "type": "string"
-                },
                 "reason": {
                     "type": "string"
                 },
