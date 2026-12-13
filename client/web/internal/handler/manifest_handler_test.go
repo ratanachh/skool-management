@@ -204,3 +204,34 @@ func TestServiceWorkerAndOfflinePage(t *testing.T) {
 		t.Fatalf("expected offline title, got: %s", string(b))
 	}
 }
+
+func TestServiceWorker_ServedNoCacheWithBuildVersionInCacheName(t *testing.T) {
+	// The handler reads ./static/js/sw.js relative to the web client root.
+	t.Chdir("../..")
+	t.Setenv("BUILD_VERSION", "qa-build-42")
+
+	app := fiber.New()
+	handler.NewManifestHandler(nil).SetupRoutes(app)
+
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if err != nil {
+		t.Fatalf("GET /sw.js: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("/sw.js status = %d, want 200", res.StatusCode)
+	}
+	if got := res.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("Cache-Control = %q, want no-cache", got)
+	}
+	if got := res.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/javascript") {
+		t.Fatalf("Content-Type = %q, want application/javascript", got)
+	}
+	b, _ := io.ReadAll(res.Body)
+	body := string(b)
+	if !strings.Contains(body, "'skool-pwa-qa-build-42'") {
+		t.Fatalf("cache name must include the build version, got: %.200s", body)
+	}
+	if strings.Contains(body, "__BUILD_VERSION__") {
+		t.Fatal("build version placeholder left in served worker")
+	}
+}
