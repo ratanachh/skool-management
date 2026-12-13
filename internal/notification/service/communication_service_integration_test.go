@@ -15,6 +15,7 @@ import (
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -251,5 +252,61 @@ func TestMemberEventNotifier_RedeliveredEventAnnouncesOnce(t *testing.T) {
 		if a.TargetAudience != domain.AudienceTeachers || !strings.Contains(a.Content, "run-7") || a.SchoolID != "school-1" {
 			t.Errorf("announcement = %+v", a)
 		}
+	}
+}
+
+func TestMemberEventNotifier_SkipsSchoolsOutOfServiceOnPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, notificationMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresCommunicationRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewCommunicationService(repo, repo, outbox.NewStore())
+	gate := tenantclient.NewGate(schoolStatuses{
+		"school-active":      "ACTIVE",
+		"school-suspended":   "SUSPENDED",
+		"school-deactivated": "DEACTIVATED",
+	}, time.Minute)
+	// Wired as notification-service's main wires its consumers: the gate before the inbox.
+	handle := gate.Events("notification-test", outbox.NewInbox(pool).Idempotent("notification-test", service.NewMemberEventNotifier(svc).HandleEvent))
+
+	tests := []struct {
+		schoolID          string
+		wantAnnouncements int
+	}{
+		{schoolID: "school-active", wantAnnouncements: 1},
+		{schoolID: "school-suspended", wantAnnouncements: 0},
+		{schoolID: "school-deactivated", wantAnnouncements: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.schoolID, func(t *testing.T) {
+			evt, err := eventbus.NewEvent(service.EventPayrollRunPaid, tt.schoolID, "member-service", map[string]string{"run_id": "run-9"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := handle(ctx, evt); err != nil {
+				t.Fatalf("err = %v, want the event acknowledged", err)
+			}
+
+			list, err := svc.ListAnnouncements(ctx, tt.schoolID, "", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(list) != tt.wantAnnouncements {
+				t.Fatalf("announcements = %d, want %d", len(list), tt.wantAnnouncements)
+			}
+			var recorded int
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM processed_events WHERE tenant_id = $1`, tt.schoolID).Scan(&recorded); err != nil {
+				t.Fatal(err)
+			}
+			if recorded != tt.wantAnnouncements {
+				t.Fatalf("inbox rows = %d, want %d (a skipped event never reaches the inbox)", recorded, tt.wantAnnouncements)
+			}
+		})
 	}
 }

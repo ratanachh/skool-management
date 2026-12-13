@@ -4,11 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // recordingAnnouncer records the announcements it's asked to create.
@@ -131,6 +134,77 @@ func TestMemberEventNotifier_Failures(t *testing.T) {
 			memberEvent(t, service.EventPayrollRunPaid, map[string]string{"run_id": "r"}))
 		if !errors.Is(err, dbDown) || errors.Is(err, eventbus.ErrPermanent) {
 			t.Errorf("err = %v, want the retryable store error", err)
+		}
+	})
+}
+
+// schoolStatuses answers tenant-service's status lookup from a map; a missing school is unknown.
+type schoolStatuses map[string]string
+
+func (s schoolStatuses) GetStatus(_ context.Context, tenantID string) (*tenantclient.Status, error) {
+	status, ok := s[tenantID]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", tenantclient.ErrTenantNotFound, tenantID)
+	}
+	return &tenantclient.Status{ID: tenantID, Status: status, InService: status == "ACTIVE" || status == "TRIAL"}, nil
+}
+
+// unreadableStatuses is tenant-service while it can't be reached.
+type unreadableStatuses struct{}
+
+func (unreadableStatuses) GetStatus(context.Context, string) (*tenantclient.Status, error) {
+	return nil, errors.New("tenant-service unreachable")
+}
+
+func TestMemberEventNotifier_PausedForSchoolsOutOfService(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		status       string
+		wantAnnounce bool
+	}{
+		{name: "an active school is notified", status: "ACTIVE", wantAnnounce: true},
+		{name: "a trial school is notified", status: "TRIAL", wantAnnounce: true},
+		{name: "a suspended school is skipped", status: "SUSPENDED"},
+		{name: "a deactivated school is skipped", status: "DEACTIVATED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			announcer := &recordingAnnouncer{}
+			gate := tenantclient.NewGate(schoolStatuses{"school-1": tt.status}, time.Minute)
+			handle := gate.Events("notification-test", service.NewMemberEventNotifier(announcer).HandleEvent)
+
+			for _, evt := range []eventbus.Event{
+				memberEvent(t, service.EventMemberStudentEnrolled, map[string]string{"first_name": "Dara", "last_name": "Chan", "admission_number": "A-1"}),
+				memberEvent(t, service.EventPayrollRunPaid, map[string]string{"run_id": "run-1"}),
+			} {
+				if err := handle(context.Background(), evt); err != nil {
+					t.Fatalf("%s: err = %v, want the event acknowledged", evt.Type, err)
+				}
+			}
+
+			wantCount := 0
+			if tt.wantAnnounce {
+				wantCount = 2
+			}
+			if len(announcer.created) != wantCount {
+				t.Fatalf("announcements = %d, want %d", len(announcer.created), wantCount)
+			}
+		})
+	}
+
+	t.Run("an event is retried, not announced, while the status can't be read", func(t *testing.T) {
+		t.Parallel()
+		announcer := &recordingAnnouncer{}
+		handle := tenantclient.NewGate(unreadableStatuses{}, time.Minute).Events("notification-test", service.NewMemberEventNotifier(announcer).HandleEvent)
+
+		err := handle(context.Background(), memberEvent(t, service.EventPayrollRunPaid, map[string]string{"run_id": "run-1"}))
+		if err == nil || errors.Is(err, eventbus.ErrPermanent) {
+			t.Fatalf("err = %v, want a retryable error", err)
+		}
+		if len(announcer.created) != 0 {
+			t.Fatalf("announced %d times while the school's status was unknown", len(announcer.created))
 		}
 	})
 }

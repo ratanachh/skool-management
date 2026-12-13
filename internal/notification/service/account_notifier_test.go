@@ -8,11 +8,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/mailer"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 type recordingMailer struct {
@@ -228,6 +230,38 @@ func TestAccountNotifier_UsesThePlatformName(t *testing.T) {
 			}
 			if !strings.Contains(m.sent[0].TextBody, tt.wantBody) || !strings.Contains(m.sent[0].HTMLBody, tt.wantBody) {
 				t.Errorf("bodies don't contain %q", tt.wantBody)
+			}
+		})
+	}
+}
+
+func TestAccountNotifier_PausedForSchoolsOutOfService(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		status   string
+		wantSent bool
+	}{
+		{name: "an active school's user is emailed", status: "ACTIVE", wantSent: true},
+		{name: "a suspended school's user is not emailed", status: "SUSPENDED"},
+		{name: "a deactivated school's user is not emailed", status: "DEACTIVATED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := &recordingMailer{}
+			gate := tenantclient.NewGate(schoolStatuses{"tenant-greenwood-uuid-001": tt.status}, time.Minute)
+			handle := gate.Events("notification-test", service.NewAccountNotifier(m, "http://x").HandleAuthEvent)
+			evt := passwordChangedEvent(t, map[string]any{
+				"user_id": "u1", "tenant_id": "tenant-greenwood-uuid-001", "subdomain": "greenwood",
+				"username": "dara", "email": "dara@example.com", "full_name": "Dara", "method": "self",
+			})
+
+			if err := handle(context.Background(), evt); err != nil {
+				t.Fatalf("err = %v, want the event acknowledged", err)
+			}
+			if got := len(m.sent) == 1; got != tt.wantSent {
+				t.Fatalf("emails sent = %d, want sent %v", len(m.sent), tt.wantSent)
 			}
 		})
 	}

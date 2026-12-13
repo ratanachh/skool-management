@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/mailer"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // @title           Skool Notification & Communication Service API
@@ -71,10 +72,14 @@ func main() {
 	// at-least-once) creates one announcement or sends one email, not two.
 	inbox := outbox.NewInbox(rt.DB.Pool)
 	rt.Go(inbox.PruneDaily)
-	if err := rt.Bus.Subscribe(rt.Ctx, "MEMBER_EVENTS", "skool.member.>", "notification-service-member-events", inbox.Idempotent("notification-service-member-events", memberEventHandler)); err != nil {
+	// A suspended or deactivated school gets no notifications: its events are skipped (logged and
+	// acknowledged), and held back for retry while tenant-service can't tell its status. The status
+	// is read before the inbox opens its transaction, so no database connection waits on it.
+	schools := tenantclient.NewGate(tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner()), tenantclient.DefaultGateTTL)
+	if err := rt.Bus.Subscribe(rt.Ctx, "MEMBER_EVENTS", "skool.member.>", "notification-service-member-events", schools.Events("notification-service-member-events", inbox.Idempotent("notification-service-member-events", memberEventHandler))); err != nil {
 		log.Fatalf("Failed to subscribe to MEMBER_EVENTS: %v", err)
 	}
-	if err := rt.Bus.Subscribe(rt.Ctx, "PAYROLL_EVENTS", "skool.payroll.>", "notification-service-payroll-events", inbox.Idempotent("notification-service-payroll-events", memberEventHandler)); err != nil {
+	if err := rt.Bus.Subscribe(rt.Ctx, "PAYROLL_EVENTS", "skool.payroll.>", "notification-service-payroll-events", schools.Events("notification-service-payroll-events", inbox.Idempotent("notification-service-payroll-events", memberEventHandler))); err != nil {
 		log.Fatalf("Failed to subscribe to PAYROLL_EVENTS: %v", err)
 	}
 
@@ -87,7 +92,7 @@ func main() {
 	if err := rt.Bus.EnsureStream(ctx, "AUTH_EVENTS", []string{"skool.auth.>"}); err != nil {
 		log.Fatalf("Failed to ensure AUTH_EVENTS stream: %v", err)
 	}
-	if err := rt.Bus.Subscribe(rt.Ctx, "AUTH_EVENTS", "skool.auth.>", "notification-service-auth-events", inbox.Idempotent("notification-service-auth-events", accountNotifier.HandleAuthEvent)); err != nil {
+	if err := rt.Bus.Subscribe(rt.Ctx, "AUTH_EVENTS", "skool.auth.>", "notification-service-auth-events", schools.Events("notification-service-auth-events", inbox.Idempotent("notification-service-auth-events", accountNotifier.HandleAuthEvent))); err != nil {
 		log.Fatalf("Failed to subscribe to AUTH_EVENTS: %v", err)
 	}
 
