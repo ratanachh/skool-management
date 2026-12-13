@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -561,4 +562,74 @@ func assertSingleEvent[T any](t *testing.T, outboxMock *mockOutboxAppender, want
 		t.Fatalf("failed to unmarshal payload: %v", err)
 	}
 	check(payload)
+}
+
+func TestCommunicationService_ValidationAndNegativePaths(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockCommunicationRepository()
+	svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+	const school = "school-neg-1"
+
+	// Announcement validation & not-found
+	if _, err := svc.CreateAnnouncement(ctx, school, service.CreateAnnouncementDTO{Title: "", Content: "body"}); err == nil {
+		t.Error("CreateAnnouncement empty title: expected error")
+	}
+	if _, err := svc.GetAnnouncement(ctx, school, "missing"); !errors.Is(err, domain.ErrAnnouncementNotFound) {
+		t.Errorf("GetAnnouncement(missing) = %v, want ErrAnnouncementNotFound", err)
+	}
+	if _, err := svc.UpdateAnnouncement(ctx, school, "missing", service.UpdateAnnouncementDTO{Title: "x"}); !errors.Is(err, domain.ErrAnnouncementNotFound) {
+		t.Errorf("UpdateAnnouncement(missing) = %v, want ErrAnnouncementNotFound", err)
+	}
+	if err := svc.DeleteAnnouncement(ctx, school, "missing"); !errors.Is(err, domain.ErrAnnouncementNotFound) {
+		t.Errorf("DeleteAnnouncement(missing) = %v, want ErrAnnouncementNotFound", err)
+	}
+
+	// CalendarEvent validation & not-found
+	if _, err := svc.CreateCalendarEvent(ctx, school, service.CreateCalendarEventDTO{Title: ""}); err == nil {
+		t.Error("CreateCalendarEvent empty title: expected error")
+	}
+	now := time.Now()
+	if _, err := svc.CreateCalendarEvent(ctx, school, service.CreateCalendarEventDTO{
+		Title: "Bad Range", EventType: domain.EventTypeHoliday, StartDateTime: now.Add(time.Hour), EndDateTime: now,
+	}); err == nil {
+		t.Error("CreateCalendarEvent end before start: expected error")
+	}
+	if _, err := svc.GetCalendarEvent(ctx, school, "missing"); !errors.Is(err, domain.ErrEventNotFound) {
+		t.Errorf("GetCalendarEvent(missing) = %v, want ErrEventNotFound", err)
+	}
+	if _, err := svc.UpdateCalendarEvent(ctx, school, "missing", service.UpdateCalendarEventDTO{Title: "x"}); !errors.Is(err, domain.ErrEventNotFound) {
+		t.Errorf("UpdateCalendarEvent(missing) = %v, want ErrEventNotFound", err)
+	}
+	if err := svc.DeleteCalendarEvent(ctx, school, "missing"); !errors.Is(err, domain.ErrEventNotFound) {
+		t.Errorf("DeleteCalendarEvent(missing) = %v, want ErrEventNotFound", err)
+	}
+
+	// DirectMessage & StreamPost read/list/not-found paths
+	if err := svc.MarkMessageAsRead(ctx, school, "missing", "u2"); !errors.Is(err, domain.ErrDirectMessageNotFound) {
+		t.Errorf("MarkMessageAsRead(missing) = %v, want ErrDirectMessageNotFound", err)
+	}
+	if _, err := svc.GetStreamPost(ctx, school, "missing"); !errors.Is(err, domain.ErrStreamPostNotFound) {
+		t.Errorf("GetStreamPost(missing) = %v, want ErrStreamPostNotFound", err)
+	}
+	if err := svc.DeleteStreamPost(ctx, school, "missing"); !errors.Is(err, domain.ErrStreamPostNotFound) {
+		t.Errorf("DeleteStreamPost(missing) = %v, want ErrStreamPostNotFound", err)
+	}
+	if list, err := svc.ListAnnouncements(ctx, school, "", "", ""); err != nil || len(list) != 0 {
+		t.Errorf("ListAnnouncements = (%v, %v), want empty", list, err)
+	}
+	if evs, err := svc.ListCalendarEvents(ctx, school, "", "", ""); err != nil || len(evs) != 0 {
+		t.Errorf("ListCalendarEvents = (%v, %v), want empty", evs, err)
+	}
+	if ics, err := svc.ExportICalFeed(ctx, school, "Greenwood"); err != nil || !strings.Contains(ics, "BEGIN:VCALENDAR") {
+		t.Errorf("ExportICalFeed = (%q, %v), want VCALENDAR", ics, err)
+	}
+	if conv, err := svc.ListConversation(ctx, school, "u1", "u2"); err != nil || len(conv) != 0 {
+		t.Errorf("ListConversation = (%v, %v), want empty", conv, err)
+	}
+	if inbox, err := svc.ListUserInbox(ctx, school, "u1"); err != nil || len(inbox) != 0 {
+		t.Errorf("ListUserInbox = (%v, %v), want empty", inbox, err)
+	}
+	if posts, err := svc.ListStreamPosts(ctx, school, "c1", ""); err != nil || len(posts) != 0 {
+		t.Errorf("ListStreamPosts = (%v, %v), want empty", posts, err)
+	}
 }
