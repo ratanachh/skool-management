@@ -141,3 +141,15 @@ func TestConfigValidate_RefusesDebugModeInProduction(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfig_TWAAssetLinks(t *testing.T) {
+	t.Setenv("TWA_PACKAGE_NAME", "  com.skool.app  ")
+	t.Setenv("TWA_SHA256_FINGERPRINT", "  14:6D:E9:83  ")
+	cfg := LoadConfig()
+	if cfg.TWAPackageName != "com.skool.app" {
+		t.Errorf("TWAPackageName = %q, want %q", cfg.TWAPackageName, "com.skool.app")
+	}
+	if cfg.TWASigningFingerprint != "14:6D:E9:83" {
+		t.Errorf("TWASigningFingerprint = %q, want %q", cfg.TWASigningFingerprint, "14:6D:E9:83")
+	}
+}

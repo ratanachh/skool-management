@@ -220,6 +220,7 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	app.Use(handler.GatewayNoticeMiddleware())
 	handler.SetupGatewayNoticeRoutes(app, gatewayClient)
 	handler.NewManifestHandler(gatewayClient).SetupRoutes(app)
+	handler.NewAssetLinksHandler(cfg).SetupRoutes(app)
 
 	// Handlers setup
 	authHandler := handler.NewAuthHandler(cfg, gatewayClient)
