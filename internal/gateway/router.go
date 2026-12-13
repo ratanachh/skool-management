@@ -46,9 +46,10 @@ type GatewayServer struct {
 	tenantStatus handler.TenantStatusChecker
 	tenantCache  service.TenantCache
 	// tokens is the token validator, whose cached user metadata permission changes drop.
-	tokens   *zitadel.JWTValidator
-	assets   *assetService.AssetService
-	policies *service.PlatformPolicyService
+	tokens                *zitadel.JWTValidator
+	assets                *assetService.AssetService
+	enablePresignedRoutes bool
+	policies              *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.IdentitySigner
 }
@@ -155,18 +156,19 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	auth := service.NewAuthService(tokens)
 	app.Server().HeaderReceived = handler.NewBodyLimit(auth, cfg.Storage.MaxSmallUploadSize)
 	return &GatewayServer{
-		web:          cfg.Web,
-		app:          app,
-		routing:      routing,
-		resilience:   resilience,
-		docs:         service.NewDocsService(),
-		auth:         auth,
-		tokens:       tokens,
-		tenantLookup: tenantLookup,
-		tenantIDs:    resolver,
-		tenantStatus: resolver,
-		tenantCache:  resolver,
-		assets:       assetSvc,
+		web:                   cfg.Web,
+		app:                   app,
+		routing:               routing,
+		resilience:            resilience,
+		docs:                  service.NewDocsService(),
+		auth:                  auth,
+		tokens:                tokens,
+		tenantLookup:          tenantLookup,
+		tenantIDs:             resolver,
+		tenantStatus:          resolver,
+		tenantCache:           resolver,
+		assets:                assetSvc,
+		enablePresignedRoutes: cfg.Storage.EnablePresignedRoutes,
 
 		policies:       policies,
 		identitySigner: identitySigner,
@@ -262,7 +264,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	api.Get("/ready", probes.Ready)
 	handler.NewTenantLookupHandler(s.tenantLookup).RegisterRoutes(api)
 	if s.assets != nil {
-		assetHandler.NewAssetHandler(s.assets).RegisterRoutes(api)
+		assetHandler.NewAssetHandler(s.assets, assetHandler.WithPresignedRoutes(s.enablePresignedRoutes)).RegisterRoutes(api)
 	}
 	handler.RegisterAuthRateLimits(api)
 	handler.RegisterProxyRoutes(api, s.routing, s.resilience, s.identitySigner)

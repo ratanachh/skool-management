@@ -138,7 +138,7 @@ func setupTestApp(mockCli *mockStorageClient, authTenantID string) *fiber.App {
 		MaxSmallUploadSize: 10 * 1024 * 1024,  // 10 MB limit for testing
 		MaxLargeUploadSize: 100 * 1024 * 1024, // 100 MB limit for testing
 	})
-	assetHandler := handler.NewAssetHandler(assetSvc)
+	assetHandler := handler.NewAssetHandler(assetSvc, handler.WithPresignedRoutes(true))
 
 	// Middleware mocking authentication/tenant identification
 	app.Use(func(c *fiber.Ctx) error {
@@ -850,7 +850,7 @@ func appWithRole(cli *mockStorageClient, role string) *fiber.App {
 		}
 		return c.Next()
 	})
-	handler.NewAssetHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	handler.NewAssetHandler(svc, handler.WithPresignedRoutes(true)).RegisterRoutes(app.Group("/api/v1"))
 	return app
 }
 
@@ -1261,7 +1261,7 @@ func newAssetSecurityApp(cli storage.Client, tenantID, role string) *fiber.App {
 		}
 		return c.Next()
 	})
-	handler.NewAssetHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	handler.NewAssetHandler(svc, handler.WithPresignedRoutes(true)).RegisterRoutes(app.Group("/api/v1"))
 	return app
 }
 
@@ -1334,6 +1334,63 @@ func TestAssetSecurity_PrivateFileAccessAndHeaders(t *testing.T) {
 			if calls.Load() != 0 {
 				t.Errorf("%s touched storage %d times", r.name, calls.Load())
 			}
+		}
+	})
+}
+
+func TestRegisterRoutes_PresignedDisabledByDefault(t *testing.T) {
+	mockCli := &mockStorageClient{
+		getObjectFunc: func(_ context.Context, _ string, _ string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+			return io.NopCloser(strings.NewReader("ok")), storage.ObjectInfo{ContentType: "text/plain", Size: 2}, nil
+		},
+	}
+	svc := service.NewAssetService(mockCli, service.AssetServiceConfig{
+		PublicBucket:  "pub",
+		PrivateBucket: "priv",
+	})
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, "tenant_1")
+		c.Locals(middleware.LocalUserID, "user_1")
+		c.Locals(middleware.LocalUserRole, "SCHOOL_ADMIN")
+		return c.Next()
+	})
+	handler.NewAssetHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+	disabled := []struct {
+		name string
+		path string
+		body string
+	}{
+		{"presign download", "/api/v1/assets/private/presign-download", `{"object_key":"tenant_1/docs/a.pdf"}`},
+		{"presign upload", "/api/v1/assets/upload/presign", `{"file_name":"a.pdf","content_type":"application/pdf","file_size":100,"visibility":"private","category":"docs"}`},
+		{"multipart initiate", "/api/v1/assets/upload/multipart/initiate", `{"file_name":"a.mp4","content_type":"video/mp4","file_size":1000,"visibility":"private","category":"docs"}`},
+		{"multipart presign parts", "/api/v1/assets/upload/multipart/presign-parts", `{"object_key":"tenant_1/docs/a.mp4","upload_id":"u1","part_numbers":[1]}`},
+		{"multipart complete", "/api/v1/assets/upload/multipart/complete", `{"object_key":"tenant_1/docs/a.mp4","upload_id":"u1","parts":[{"part_number":1,"etag":"e"}]}`},
+		{"multipart abort", "/api/v1/assets/upload/multipart/abort", `{"object_key":"tenant_1/docs/a.mp4","upload_id":"u1"}`},
+	}
+	for _, tc := range disabled {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+				t.Errorf("%s: status = %d, want 404 or 405 when presigned routes are off by default", tc.path, resp.StatusCode)
+			}
+		})
+	}
+
+	t.Run("private download remains mounted", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/assets/private/tenant_1/docs/a.pdf", nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("GET private asset: status = %d, want 200", resp.StatusCode)
 		}
 	})
 }

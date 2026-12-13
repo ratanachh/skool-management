@@ -13,6 +13,9 @@ var (
 	ErrSubmissionNotFound   = apperr.New("assignment submission not found")
 	ErrGradingScaleNotFound = apperr.New("grading scale not found")
 	ErrExamNotFound         = apperr.New("exam not found")
+	ErrExamAlreadyPublished = apperr.New("exam already published")
+	ErrExamPublished        = apperr.New("published exams cannot be modified")
+	ErrExamNoSchedules      = apperr.New("cannot publish an exam with no schedules")
 	ErrExamScheduleNotFound = apperr.New("exam schedule not found")
 	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
 	ErrExamScheduleHasMarks   = apperr.New("marks have been entered for this subject, so it cannot be removed")
@@ -359,6 +362,34 @@ func (e *Exam) Validate() error {
 // published exam, its results and its report cards may be shown on the portal.
 func (e *Exam) IsPublished() bool {
 	return e != nil && e.Status == ExamStatusPublished
+}
+
+// Publish-blocked reason codes shared by POST /exams/:id/publish, GET /exams/mine, and
+// GET /exams/:id/marksheet so UI availability and publish enforcement always agree.
+const (
+	PublishBlockedNone               = ""
+	PublishBlockedAlreadyPublished   = "already_published"
+	PublishBlockedNoSchedules        = "no_schedules"
+	PublishBlockedNotWholeClassOwner = "not_whole_class_owner"
+)
+
+// CanPublishExam reports whether caller scope may publish exam given all of its schedules, and
+// returns the blocked reason code when false.
+func CanPublishExam(exam *Exam, schedules []*ExamSchedule, scope Scope) (bool, string) {
+	if exam.IsPublished() {
+		return false, PublishBlockedAlreadyPublished
+	}
+	if len(schedules) == 0 {
+		return false, PublishBlockedNoSchedules
+	}
+	if !scope.IsAdmin() {
+		for _, sched := range schedules {
+			if sched == nil || !scope.CanTeachWholeClass(sched.ClassID, sched.SubjectID) {
+				return false, PublishBlockedNotWholeClassOwner
+			}
+		}
+	}
+	return true, PublishBlockedNone
 }
 
 // PortalExam is the allow-listed view of an exam returned on the Student & Parent Portal. It omits

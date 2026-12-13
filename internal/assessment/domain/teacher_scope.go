@@ -140,6 +140,27 @@ func (s Scope) CanTeachWholeClass(classID string, subjectID string) bool {
 	return ok
 }
 
+// SectionsFor returns the distinct section IDs the caller may mark for (classID, subjectID).
+// An empty slice means either whole-class/admin access (when CanTeachWholeClass is true) or no access.
+func (s Scope) SectionsFor(classID string, subjectID string) []string {
+	if s.admin || classID == "" || subjectID == "" {
+		return nil
+	}
+	seen := make(map[string]struct{})
+	var out []string
+	for _, g := range s.grants {
+		if !s.teaches(g, classID, subjectID) || g.SectionID == "" {
+			continue
+		}
+		if _, dup := seen[g.SectionID]; dup {
+			continue
+		}
+		seen[g.SectionID] = struct{}{}
+		out = append(out, g.SectionID)
+	}
+	return out
+}
+
 // CanTakeAttendance reports whether the caller may take attendance for the class section. DAILY:
 // the section's head teacher, or anyone who teaches a subject in that section. PERIOD: the subject
 // must be one the caller teaches in that section.

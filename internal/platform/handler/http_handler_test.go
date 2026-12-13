@@ -450,3 +450,78 @@ func TestInternalSMTPRoute_UsesTheTokensTenant(t *testing.T) {
 		})
 	}
 }
+
+func TestSuperAdminPlatformRoutes_DashboardActivitiesSettingsMaintenance(t *testing.T) {
+	svc, _, _ := overrideFixture(t)
+
+	mount := func(role string) *fiber.App {
+		app := fiber.New()
+		app.Use(func(c *fiber.Ctx) error {
+			c.Locals(middleware.LocalUserID, "u-1")
+			if role != "" {
+				c.Locals(middleware.LocalUserRole, role)
+			}
+			return c.Next()
+		})
+		handler.NewPlatformHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+		return app
+	}
+
+	adminApp := mount(string(rbac.RoleSuperAdmin))
+
+	t.Run("non-super-admin rejected with 403", func(t *testing.T) {
+		for _, role := range []string{string(rbac.RoleSchoolAdmin), string(rbac.RoleTeacher), ""} {
+			app := mount(role)
+			for _, tc := range []struct{ method, path, body string }{
+				{http.MethodGet, "/api/v1/platform/analytics", ""},
+				{http.MethodGet, "/api/v1/platform/activities", ""},
+				{http.MethodGet, "/api/v1/platform/settings", ""},
+				{http.MethodPut, "/api/v1/platform/settings", `{}`},
+				{http.MethodPatch, "/api/v1/platform/maintenance", `{"is_active":true}`},
+			} {
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := app.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusForbidden {
+					t.Errorf("role %q %s %s = %d, want 403", role, tc.method, tc.path, resp.StatusCode)
+				}
+			}
+		}
+	})
+
+	t.Run("super-admin happy and invalid paths", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			method string
+			path   string
+			body   string
+			want   int
+		}{
+			{"analytics", http.MethodGet, "/api/v1/platform/analytics", "", http.StatusOK},
+			{"activities", http.MethodGet, "/api/v1/platform/activities?limit=5&offset=0", "", http.StatusOK},
+			{"get settings", http.MethodGet, "/api/v1/platform/settings", "", http.StatusOK},
+			{"update settings valid", http.MethodPut, "/api/v1/platform/settings", `{"general":{"platform_name":"Skool Pro"}}`, http.StatusOK},
+			{"update settings invalid json", http.MethodPut, "/api/v1/platform/settings", `{`, http.StatusBadRequest},
+			{"update settings invalid validation", http.MethodPut, "/api/v1/platform/settings", `{"security":{"min_password_length":2}}`, http.StatusBadRequest},
+			{"toggle maintenance valid", http.MethodPatch, "/api/v1/platform/maintenance", `{"is_active":true,"notice_message":"Updating"}`, http.StatusOK},
+			{"toggle maintenance invalid json", http.MethodPatch, "/api/v1/platform/maintenance", `{`, http.StatusBadRequest},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := adminApp.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = resp.Body.Close()
+				if resp.StatusCode != tc.want {
+					t.Errorf("%s %s = %d, want %d", tc.method, tc.path, resp.StatusCode, tc.want)
+				}
+			})
+		}
+	})
+}

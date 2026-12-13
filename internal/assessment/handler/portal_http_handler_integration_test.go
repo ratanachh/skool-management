@@ -92,10 +92,16 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	}
 
 	seedExam := func(schoolID, examID, classID string, status domain.ExamStatus, studentID string, marks float64) {
+		// Marks are locked once an exam is published, so a published exam is seeded
+		// as ongoing, given its marks, then published.
+		createStatus := status
+		if status == domain.ExamStatusPublished {
+			createStatus = domain.ExamStatusOngoing
+		}
 		ex := &domain.Exam{
 			ID: examID, SchoolID: schoolID, AcademicYearID: "ay-2026", Name: "Exam-" + examID,
 			ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-01", EndDate: "2026-10-05",
-			Status: status, CreatedAt: now, UpdatedAt: now,
+			Status: createStatus, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := repo.CreateExam(ctx, ex); err != nil {
 			t.Fatalf("CreateExam(%s): %v", examID, err)
@@ -114,6 +120,11 @@ func TestAssessmentSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 				Entries:        []service.StudentMarkEntryDTO{{StudentID: studentID, MarksObtained: marks, Remarks: "SecretMark-" + examID}},
 			}); err != nil {
 				t.Fatalf("RecordBatchMarksheet(%s): %v", examID, err)
+			}
+		}
+		if status == domain.ExamStatusPublished {
+			if _, err := repo.PublishExam(ctx, schoolID, examID); err != nil {
+				t.Fatalf("PublishExam(%s): %v", examID, err)
 			}
 		}
 	}

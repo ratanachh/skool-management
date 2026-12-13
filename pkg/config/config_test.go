@@ -701,6 +701,27 @@ func productionConfig(service string) *config.Config {
 	return cfg
 }
 
+func TestLoad_StoragePresignedRoutesDefaultOff(t *testing.T) {
+	isolateGatewayEnv(t)
+	t.Setenv("STORAGE_ENABLE_PRESIGNED_ROUTES", "")
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Storage.EnablePresignedRoutes {
+		t.Error("Storage.EnablePresignedRoutes = true by default, want false")
+	}
+
+	t.Setenv("STORAGE_ENABLE_PRESIGNED_ROUTES", "true")
+	cfg, err = config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Storage.EnablePresignedRoutes {
+		t.Error("Storage.EnablePresignedRoutes = false with STORAGE_ENABLE_PRESIGNED_ROUTES=true, want true")
+	}
+}
+
 func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 	t.Parallel()
 

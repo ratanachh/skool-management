@@ -16,6 +16,7 @@ const (
 
 	EventExamCreated         = "assessment.exam.created.v1"
 	EventExamUpdated         = "assessment.exam.updated.v1"
+	EventExamPublished       = "assessment.exam.published.v1"
 	EventExamScheduleCreated = "assessment.exam_schedule.created.v1"
 
 	EventMarksheetRecorded = "assessment.marksheet.recorded.v1"
@@ -69,6 +70,20 @@ type ExamChangedPayload struct {
 	SchoolID       string `json:"school_id"`
 	AcademicYearID string `json:"academic_year_id,omitempty"`
 	Name           string `json:"name,omitempty"`
+}
+
+// ExamPublishedSchedule identifies one scheduled class/subject paper of a published exam.
+// Exam schedules are whole-class, so no section ID is included.
+type ExamPublishedSchedule struct {
+	ClassID   string `json:"class_id"`
+	SubjectID string `json:"subject_id"`
+}
+
+// ExamPublishedPayload backs EventExamPublished.
+type ExamPublishedPayload struct {
+	SchoolID  string                  `json:"school_id"`
+	ExamID    string                  `json:"exam_id"`
+	Schedules []ExamPublishedSchedule `json:"schedules"`
 }
 
 // ExamScheduleCreatedPayload backs EventExamScheduleCreated.

@@ -75,3 +75,24 @@ func TestScopeRules(t *testing.T) {
 		t.Error("StaffID: want the teacher's own, and empty for admin and staffless scopes")
 	}
 }
+
+func TestScope_SectionsFor(t *testing.T) {
+	t.Parallel()
+	scope := domain.NewTeacherScope("stf-1", []domain.ScopeGrant{
+		{ClassID: "c1", SectionID: "s1", SubjectID: "math", Source: domain.GrantSourceMapping},
+		{ClassID: "c1", SectionID: "s2", SubjectID: "math", Source: domain.GrantSourceTimetable},
+		{ClassID: "c1", SectionID: "s1", SubjectID: "math", Source: domain.GrantSourceTimetable},
+		{ClassID: "c1", SectionID: "s3", SubjectID: "", Source: domain.GrantSourceHeadTeacher},
+	}, nil)
+
+	got := scope.SectionsFor("c1", "math")
+	if len(got) != 2 || got[0] != "s1" || got[1] != "s2" {
+		t.Errorf("SectionsFor(c1, math) = %v, want [s1 s2]", got)
+	}
+	if other := scope.SectionsFor("c1", "eng"); len(other) != 0 {
+		t.Errorf("SectionsFor(c1, eng) = %v, want empty", other)
+	}
+	if adm := domain.AdminScope().SectionsFor("c1", "math"); len(adm) != 0 {
+		t.Errorf("AdminScope().SectionsFor = %v, want nil", adm)
+	}
+}

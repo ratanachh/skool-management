@@ -386,3 +386,53 @@ func TestFlattenSettingsMigration(t *testing.T) {
 		t.Fatalf("up again, so the shared cleanup sees the current schema: %v", err)
 	}
 }
+
+func TestPostgresRepository_AnalyticsKPIsAndActivities_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	t.Cleanup(cleanup)
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresPlatformRepository(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO tenants (id, name, subdomain, email, status, plan_id, trial_ends_at, created_at, updated_at)
+		VALUES
+			('t-active', 'Active School', 'active', 'a@edu', 'ACTIVE', 'standard', NOW(), NOW(), NOW()),
+			('t-trial', 'Trial School', 'trial', 't@edu', 'TRIAL', 'standard', NOW(), NOW(), NOW()),
+			('t-susp', 'Suspended School', 'susp', 's@edu', 'SUSPENDED', 'standard', NOW(), NOW(), NOW())
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.RecordActivity(ctx, &domain.SystemActivityEvent{
+		ID:          "act-1",
+		EventType:   "SETTINGS_UPDATED",
+		Description: "Updated settings",
+		ActorID:     "u-1",
+		ActorName:   "Root",
+	}); err != nil {
+		t.Fatalf("RecordActivity: %v", err)
+	}
+
+	kpis, err := repo.GetAnalyticsKPIs(ctx)
+	if err != nil {
+		t.Fatalf("GetAnalyticsKPIs: %v", err)
+	}
+	if kpis.TotalSchools != 3 || kpis.ActiveSchools != 1 || kpis.TrialSchools != 1 || kpis.SuspendedSchools != 1 {
+		t.Errorf("unexpected KPIs: %+v", kpis)
+	}
+
+	activities, total, err := repo.ListActivities(ctx, 0, 10)
+	if err != nil {
+		t.Fatalf("ListActivities: %v", err)
+	}
+	if total < 1 || len(activities) < 1 || activities[0].ID != "act-1" {
+		t.Errorf("ListActivities = (%+v, %d), want act-1", activities, total)
+	}
+}

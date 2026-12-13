@@ -30,7 +30,10 @@ func statusFor(err error, fallback int) int {
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrOutOfScope):
 		return fiber.StatusForbidden
-	case errors.Is(err, domain.ErrSubmissionChanged):
+	case errors.Is(err, domain.ErrSubmissionChanged),
+		errors.Is(err, domain.ErrExamAlreadyPublished),
+		errors.Is(err, domain.ErrExamPublished),
+		errors.Is(err, domain.ErrExamScheduleHasMarks):
 		return fiber.StatusConflict
 	case errors.Is(err, domain.ErrAssignmentNotFound),
 		errors.Is(err, domain.ErrSubmissionNotFound),
@@ -41,7 +44,8 @@ func statusFor(err error, fallback int) int {
 	case errors.Is(err, domain.ErrStudentNotInClass),
 		errors.Is(err, domain.ErrPeriodSubjectRequired),
 		errors.Is(err, domain.ErrDailyWithPeriod),
-		errors.Is(err, domain.ErrMarksOutOfRange):
+		errors.Is(err, domain.ErrMarksOutOfRange),
+		errors.Is(err, domain.ErrExamNoSchedules):
 		return fiber.StatusBadRequest
 	default:
 		return fallback
