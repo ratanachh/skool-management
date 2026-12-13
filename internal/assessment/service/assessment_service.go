@@ -111,6 +111,7 @@ type AssessmentService struct {
 	txs            AssessmentTxRunner
 	outbox         OutboxAppender
 	scope          *TeacherScopeResolver
+	subjects       SubjectLookup
 }
 
 func NewAssessmentService(
@@ -130,6 +131,12 @@ func NewAssessmentService(
 // UseTeacherScope sets the teacher-scope resolver. Without one, TEACHER requests fail closed.
 func (s *AssessmentService) UseTeacherScope(scope *TeacherScopeResolver) *AssessmentService {
 	s.scope = scope
+	return s
+}
+
+// UseSubjectLookup sets the subject-name lookup used to enrich teacher exam lists.
+func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *AssessmentService {
+	s.subjects = subjects
 	return s
 }
 
@@ -621,6 +628,9 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if err != nil {
 		return nil, err
 	}
+	if existing.IsPublished() {
+		return nil, domain.ErrExamPublished
+	}
 	if dto.Name != "" {
 		existing.Name = dto.Name
 	}
@@ -686,8 +696,12 @@ func (s *AssessmentService) requireSchoolGradingScale(ctx context.Context, schoo
 // the school first: another school's exam and an unknown id both answer domain.ErrExamNotFound and
 // nothing is written.
 func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID string, examID string, dto CreateExamScheduleDTO) (*domain.ExamSchedule, error) {
-	if _, err := s.repo.GetExam(ctx, schoolID, examID); err != nil {
+	exam, err := s.repo.GetExam(ctx, schoolID, examID)
+	if err != nil {
 		return nil, err
+	}
+	if exam.IsPublished() {
+		return nil, domain.ErrExamPublished
 	}
 	if dto.MaxMarks <= 0 {
 		dto.MaxMarks = 100.0
@@ -715,7 +729,7 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 		UpdatedAt:           time.Now(),
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateExamSchedule(ctx, sched); err != nil {
 			return err
 		}
@@ -733,8 +747,12 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 // unknown ids answer not found. A schedule that already has marks is kept (domain.ErrExamScheduleHasMarks),
 // because removing it would delete those marks with it.
 func (s *AssessmentService) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, scheduleID string) error {
-	if _, err := s.repo.GetExam(ctx, schoolID, examID); err != nil {
+	exam, err := s.repo.GetExam(ctx, schoolID, examID)
+	if err != nil {
 		return err
+	}
+	if exam.IsPublished() {
+		return domain.ErrExamPublished
 	}
 	sched, err := s.repo.GetExamSchedule(ctx, schoolID, scheduleID)
 	if err != nil {
@@ -760,6 +778,315 @@ func (s *AssessmentService) ListExamSchedules(ctx context.Context, schoolID stri
 	return s.repo.ListExamSchedules(ctx, schoolID, examID, classID)
 }
 
+// TeacherExamSchedule is one exam paper visible to a teacher on GET /exams/mine.
+type TeacherExamSchedule struct {
+	ID          string   `json:"id"`
+	ClassID     string   `json:"class_id"`
+	ClassName   string   `json:"class_name,omitempty"`
+	SubjectID   string   `json:"subject_id"`
+	SubjectName string   `json:"subject_name,omitempty"`
+	SubjectCode string   `json:"subject_code,omitempty"`
+	ExamDate    string   `json:"exam_date"`
+	MaxMarks    float64  `json:"max_marks"`
+	PassMarks   float64  `json:"pass_marks"`
+	SectionIDs  []string `json:"section_ids,omitempty"`
+}
+
+// TeacherExamSummary is one exam entry returned by GET /exams/mine.
+type TeacherExamSummary struct {
+	ID                   string                `json:"id"`
+	AcademicYearID       string                `json:"academic_year_id"`
+	TermID               string                `json:"term_id,omitempty"`
+	Name                 string                `json:"name"`
+	ExamType             domain.ExamType       `json:"exam_type"`
+	StartDate            string                `json:"start_date"`
+	EndDate              string                `json:"end_date"`
+	Status               domain.ExamStatus     `json:"status"`
+	CanPublish           bool                  `json:"can_publish"`
+	PublishBlockedReason string                `json:"publish_blocked_reason"`
+	Schedules            []TeacherExamSchedule `json:"schedules"`
+}
+
+// MarksheetPupilRow is one pupil's row on GET /exams/:id/marksheet. MarksObtained is nil when no
+// mark has been entered yet.
+type MarksheetPupilRow struct {
+	StudentID       string   `json:"student_id"`
+	AdmissionNumber string   `json:"admission_number,omitempty"`
+	StudentName     string   `json:"student_name"`
+	SectionID       string   `json:"section_id"`
+	SectionName     string   `json:"section_name,omitempty"`
+	MarksObtained   *float64 `json:"marks_obtained"`
+	IsAbsent        bool     `json:"is_absent"`
+	Grade           string   `json:"grade,omitempty"`
+	Remarks         string   `json:"remarks,omitempty"`
+}
+
+// ExamMarksheetView is returned by GET /exams/:id/marksheet for teachers and school admins.
+type ExamMarksheetView struct {
+	Exam                 *domain.Exam          `json:"exam"`
+	Schedules            []TeacherExamSchedule `json:"schedules"`
+	SelectedScheduleID   string                `json:"selected_schedule_id,omitempty"`
+	Pupils               []MarksheetPupilRow   `json:"pupils"`
+	EnteredCount         int                   `json:"entered_count"`
+	TotalCount           int                   `json:"total_count"`
+	CanPublish           bool                  `json:"can_publish"`
+	PublishBlockedReason string                `json:"publish_blocked_reason"`
+}
+
+// PublishExam transitions an exam to PUBLISHED and records assessment.exam.published.v1 in the
+// outbox in the same transaction. SCHOOL_ADMIN may publish any exam with schedules; a TEACHER may
+// publish only when they teach every schedule's subject across the whole class (ADR-004 §7).
+func (s *AssessmentService) PublishExam(ctx context.Context, caller Caller, examID string) (*domain.Exam, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	exam, err := s.repo.GetExam(ctx, caller.SchoolID, examID)
+	if err != nil {
+		return nil, err
+	}
+	schedules, err := s.repo.ListExamSchedules(ctx, caller.SchoolID, examID, "")
+	if err != nil {
+		return nil, fmt.Errorf("list exam schedules: %w", err)
+	}
+	if ok, reason := domain.CanPublishExam(exam, schedules, scope); !ok {
+		switch reason {
+		case domain.PublishBlockedAlreadyPublished:
+			return nil, domain.ErrExamAlreadyPublished
+		case domain.PublishBlockedNoSchedules:
+			return nil, domain.ErrExamNoSchedules
+		default:
+			return nil, domain.ErrOutOfScope
+		}
+	}
+
+	payloadSchedules := make([]domain.ExamPublishedSchedule, 0, len(schedules))
+	for _, sched := range schedules {
+		payloadSchedules = append(payloadSchedules, domain.ExamPublishedSchedule{
+			ClassID:   sched.ClassID,
+			SubjectID: sched.SubjectID,
+		})
+	}
+
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
+		updated, err := txRepo.PublishExam(ctx, caller.SchoolID, examID)
+		if err != nil {
+			return err
+		}
+		if !updated {
+			return domain.ErrExamAlreadyPublished
+		}
+		return publishAssessmentEvent(ctx, s.outbox, tx, domain.EventExamPublished, caller.SchoolID, domain.ExamPublishedPayload{
+			SchoolID:  caller.SchoolID,
+			ExamID:    examID,
+			Schedules: payloadSchedules,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.GetExam(ctx, caller.SchoolID, examID)
+}
+
+// ListMyExams returns exams with at least one schedule in the caller's G1 scope, filtered by
+// optional status and academic_year_id.
+func (s *AssessmentService) ListMyExams(ctx context.Context, caller Caller, status string, academicYearID string) ([]TeacherExamSummary, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	exams, err := s.repo.ListExamsFiltered(ctx, caller.SchoolID, academicYearID, status)
+	if err != nil {
+		return nil, err
+	}
+	if len(exams) == 0 {
+		return []TeacherExamSummary{}, nil
+	}
+
+	examIDs := make([]string, 0, len(exams))
+	for _, e := range exams {
+		examIDs = append(examIDs, e.ID)
+	}
+	allSchedules, err := s.repo.ListExamSchedulesByExamIDs(ctx, caller.SchoolID, examIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	byExam := make(map[string][]*domain.ExamSchedule, len(exams))
+	subjectIDs := make([]string, 0, len(allSchedules))
+	for _, sched := range allSchedules {
+		byExam[sched.ExamID] = append(byExam[sched.ExamID], sched)
+		subjectIDs = append(subjectIDs, sched.SubjectID)
+	}
+	subjectNames := s.lookupSubjectNames(ctx, caller.SchoolID, subjectIDs)
+
+	out := make([]TeacherExamSummary, 0, len(exams))
+	for _, e := range exams {
+		examScheds := byExam[e.ID]
+		visible := make([]TeacherExamSchedule, 0, len(examScheds))
+		for _, sched := range examScheds {
+			if !scope.IsAdmin() && !scope.CanTeachInAnySection(sched.ClassID, sched.SubjectID) {
+				continue
+			}
+			visible = append(visible, toTeacherExamSchedule(sched, scope, subjectNames))
+		}
+		if len(visible) == 0 {
+			continue
+		}
+		canPub, reason := domain.CanPublishExam(e, examScheds, scope)
+		out = append(out, TeacherExamSummary{
+			ID:                   e.ID,
+			AcademicYearID:       e.AcademicYearID,
+			TermID:               e.TermID,
+			Name:                 e.Name,
+			ExamType:             e.ExamType,
+			StartDate:            e.StartDate,
+			EndDate:              e.EndDate,
+			Status:               e.Status,
+			CanPublish:           canPub,
+			PublishBlockedReason: reason,
+			Schedules:            visible,
+		})
+	}
+	return out, nil
+}
+
+// GetExamMarksheet returns the exam's visible schedules, the selected schedule's pupils with saved
+// marks (nil when not entered), entered/total counts, and publish availability.
+func (s *AssessmentService) GetExamMarksheet(ctx context.Context, caller Caller, examID string, scheduleID string) (*ExamMarksheetView, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	exam, err := s.repo.GetExam(ctx, caller.SchoolID, examID)
+	if err != nil {
+		return nil, err
+	}
+	allSchedules, err := s.repo.ListExamSchedules(ctx, caller.SchoolID, examID, "")
+	if err != nil {
+		return nil, err
+	}
+
+	subjectIDs := make([]string, 0, len(allSchedules))
+	for _, sched := range allSchedules {
+		subjectIDs = append(subjectIDs, sched.SubjectID)
+	}
+	subjectNames := s.lookupSubjectNames(ctx, caller.SchoolID, subjectIDs)
+
+	visibleRaw := make([]*domain.ExamSchedule, 0, len(allSchedules))
+	visibleDTO := make([]TeacherExamSchedule, 0, len(allSchedules))
+	for _, sched := range allSchedules {
+		if !scope.IsAdmin() && !scope.CanTeachInAnySection(sched.ClassID, sched.SubjectID) {
+			continue
+		}
+		visibleRaw = append(visibleRaw, sched)
+		visibleDTO = append(visibleDTO, toTeacherExamSchedule(sched, scope, subjectNames))
+	}
+	if !scope.IsAdmin() && len(visibleRaw) == 0 {
+		return nil, domain.ErrExamNotFound
+	}
+
+	var selected *domain.ExamSchedule
+	if scheduleID != "" {
+		for _, sched := range visibleRaw {
+			if sched.ID == scheduleID {
+				selected = sched
+				break
+			}
+		}
+		if selected == nil {
+			return nil, domain.ErrExamNotFound
+		}
+	} else if len(visibleRaw) > 0 {
+		selected = visibleRaw[0]
+	}
+
+	canPub, reason := domain.CanPublishExam(exam, allSchedules, scope)
+	view := &ExamMarksheetView{
+		Exam:                 exam,
+		Schedules:            visibleDTO,
+		Pupils:               []MarksheetPupilRow{},
+		CanPublish:           canPub,
+		PublishBlockedReason: reason,
+	}
+	if selected == nil {
+		return view, nil
+	}
+	view.SelectedScheduleID = selected.ID
+
+	students, err := s.scope.listClassStudents(ctx, caller.SchoolID, selected.ClassID)
+	if err != nil {
+		return nil, err
+	}
+	saved, err := s.repo.ListExamResults(ctx, caller.SchoolID, examID, selected.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	byStudent := make(map[string]*domain.ExamResult, len(saved))
+	for _, res := range saved {
+		byStudent[res.StudentID] = res
+	}
+
+	for _, st := range students {
+		if !scope.IsAdmin() && !scope.CanTeach(selected.ClassID, st.SectionID, selected.SubjectID) {
+			continue
+		}
+		row := MarksheetPupilRow{
+			StudentID:       st.ID,
+			AdmissionNumber: st.AdmissionNumber,
+			StudentName:     st.FullName(),
+			SectionID:       st.SectionID,
+			SectionName:     st.SectionName,
+		}
+		if res, ok := byStudent[st.ID]; ok {
+			marks := res.MarksObtained
+			row.MarksObtained = &marks
+			row.IsAbsent = res.IsAbsent
+			row.Grade = res.Grade
+			row.Remarks = res.Remarks
+			view.EnteredCount++
+		}
+		view.Pupils = append(view.Pupils, row)
+	}
+	view.TotalCount = len(view.Pupils)
+	return view, nil
+}
+
+func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]struct{ Name, Code string } {
+	out := make(map[string]struct{ Name, Code string })
+	if s.subjects == nil || len(ids) == 0 {
+		return out
+	}
+	found, err := s.subjects.SubjectNames(ctx, schoolID, ids)
+	if err != nil {
+		return out
+	}
+	for id, sub := range found {
+		out[id] = struct{ Name, Code string }{Name: sub.Name, Code: sub.Code}
+	}
+	return out
+}
+
+func toTeacherExamSchedule(sched *domain.ExamSchedule, scope domain.Scope, names map[string]struct{ Name, Code string }) TeacherExamSchedule {
+	sub := names[sched.SubjectID]
+	subjectName := sched.SubjectName
+	if sub.Name != "" {
+		subjectName = sub.Name
+	}
+	return TeacherExamSchedule{
+		ID:          sched.ID,
+		ClassID:     sched.ClassID,
+		ClassName:   sched.ClassName,
+		SubjectID:   sched.SubjectID,
+		SubjectName: subjectName,
+		SubjectCode: sub.Code,
+		ExamDate:    sched.ExamDate,
+		MaxMarks:    sched.MaxMarks,
+		PassMarks:   sched.PassMarks,
+		SectionIDs:  scope.SectionsFor(sched.ClassID, sched.SubjectID),
+	}
+}
+
 // -------------------------------------------------------------
 // 5. Results & Marksheet Processing
 // -------------------------------------------------------------
@@ -780,6 +1107,9 @@ func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, caller Cal
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
 		return 0, fmt.Errorf("invalid exam: %w", err)
+	}
+	if exam.IsPublished() {
+		return 0, domain.ErrExamPublished
 	}
 
 	for _, entry := range dto.Entries {

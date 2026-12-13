@@ -55,10 +55,15 @@ type AssessmentRepository interface {
 	CreateExam(ctx context.Context, exam *Exam) error
 	GetExam(ctx context.Context, schoolID string, id string) (*Exam, error)
 	ListExams(ctx context.Context, schoolID string, academicYearID string, termID string) ([]*Exam, error)
+	ListExamsFiltered(ctx context.Context, schoolID string, academicYearID string, status string) ([]*Exam, error)
 	UpdateExam(ctx context.Context, exam *Exam) error
+	// PublishExam transitions the school's exam to PUBLISHED when not already published.
+	// Returns false when the exam is already PUBLISHED (or missing).
+	PublishExam(ctx context.Context, schoolID string, id string) (bool, error)
 	CreateExamSchedule(ctx context.Context, sched *ExamSchedule) error
 	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
 	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
+	ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*ExamSchedule, error)
 	// DeleteExamSchedule removes the school's schedule of examID; ErrExamScheduleNotFound when no row matched.
 	DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error
 	// ExamScheduleHasResults reports whether any marks are stored for the school's schedule.

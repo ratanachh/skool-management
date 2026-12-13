@@ -905,6 +905,52 @@ func (m *mockAssessmentRepository) ExamScheduleHasResults(ctx context.Context, s
 	return false, nil
 }
 
+func (m *mockAssessmentRepository) PublishExam(ctx context.Context, schoolID string, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.exams[id]
+	if !ok || (schoolID != "" && e.SchoolID != schoolID) || e.Status == domain.ExamStatusPublished {
+		return false, nil
+	}
+	e.Status = domain.ExamStatusPublished
+	return true, nil
+}
+
+func (m *mockAssessmentRepository) ListExamsFiltered(ctx context.Context, schoolID string, academicYearID string, status string) ([]*domain.Exam, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var list []*domain.Exam
+	for _, e := range m.exams {
+		if (schoolID == "" || e.SchoolID == schoolID) &&
+			(academicYearID == "" || e.AcademicYearID == academicYearID) &&
+			(status == "" || string(e.Status) == status) {
+			copyE := *e
+			list = append(list, &copyE)
+		}
+	}
+	return list, nil
+}
+
+func (m *mockAssessmentRepository) ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*domain.ExamSchedule, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	wanted := make(map[string]struct{}, len(examIDs))
+	for _, id := range examIDs {
+		wanted[id] = struct{}{}
+	}
+	var list []*domain.ExamSchedule
+	for _, es := range m.schedules {
+		if _, ok := wanted[es.ExamID]; !ok {
+			continue
+		}
+		if schoolID == "" || es.SchoolID == schoolID {
+			copyES := *es
+			list = append(list, &copyES)
+		}
+	}
+	return list, nil
+}
+
 func (m *mockAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

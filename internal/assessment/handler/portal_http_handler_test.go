@@ -84,10 +84,16 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 	}
 
 	seedExam := func(examID string, status domain.ExamStatus, marks float64) {
+		// Marks are locked once an exam is published, so a published exam is seeded
+		// as ongoing, given its marks, then published.
+		createStatus := status
+		if status == domain.ExamStatusPublished {
+			createStatus = domain.ExamStatusOngoing
+		}
 		ex := &domain.Exam{
 			ID: examID, SchoolID: schoolA, AcademicYearID: "ay-2026", Name: "QA30Exam-" + examID,
 			ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-01", EndDate: "2026-10-05",
-			Status: status, CreatedAt: now, UpdatedAt: now,
+			Status: createStatus, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := repo.CreateExam(ctx, ex); err != nil {
 			t.Fatalf("CreateExam(%s): %v", examID, err)
@@ -105,6 +111,11 @@ func TestPortalHTTPHandler_SubmissionMatrixAndUnpublishedStates(t *testing.T) {
 			Entries:        []service.StudentMarkEntryDTO{{StudentID: stdA1, MarksObtained: marks, Remarks: "QA30Mark-" + examID}},
 		}); err != nil {
 			t.Fatalf("RecordBatchMarksheet(%s): %v", examID, err)
+		}
+		if status == domain.ExamStatusPublished {
+			if _, err := repo.PublishExam(ctx, schoolA, examID); err != nil {
+				t.Fatalf("PublishExam(%s): %v", examID, err)
+			}
 		}
 	}
 	seedExam("qa30-ex-pub", domain.ExamStatusPublished, 81)
