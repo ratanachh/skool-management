@@ -56,6 +56,25 @@ func TestPostgresGuardianRepository_SchoolScoping(t *testing.T) {
 	linkGuardian(t, repo, "gl-a2", schoolA, "gs-a2", "g-a1")
 	linkGuardian(t, repo, "gl-b1", schoolB, "gs-b1", "g-b1")
 
+	t.Run("a login already linked to a guardian of the school is refused cleanly", func(t *testing.T) {
+		now := time.Now()
+		err := repo.CreateGuardian(ctx, &domain.Guardian{
+			ID: "g-a1-again", SchoolID: schoolA, UserID: "parent-a1", FirstName: "Guard", LastName: "Again",
+			Relationship: "MOTHER", CreatedAt: now, UpdatedAt: now,
+		})
+		if !errors.Is(err, domain.ErrGuardianLoginTaken) {
+			t.Errorf("CreateGuardian with a linked login = %v, want ErrGuardianLoginTaken", err)
+		}
+		g, err := repo.GetGuardian(ctx, schoolA, "g-a2")
+		if err != nil {
+			t.Fatalf("GetGuardian(g-a2): %v", err)
+		}
+		g.UserID = "parent-a1"
+		if err := repo.UpdateGuardian(ctx, g); !errors.Is(err, domain.ErrGuardianLoginTaken) {
+			t.Errorf("UpdateGuardian to a linked login = %v, want ErrGuardianLoginTaken", err)
+		}
+	})
+
 	t.Run("reads by id and login stay in the school", func(t *testing.T) {
 		if g, err := repo.GetGuardian(ctx, schoolA, "g-a1"); err != nil || g.Address != "Street g-a1" {
 			t.Errorf("GetGuardian own = %+v, %v", g, err)

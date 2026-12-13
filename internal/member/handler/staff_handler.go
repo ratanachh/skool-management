@@ -187,7 +187,7 @@ func (h *MemberHTTPHandler) UpdateStaff(c *fiber.Ctx) error {
 
 	staff, err := h.svc.UpdateStaff(ctx, schoolID, id, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, staff)
 }

@@ -23,6 +23,8 @@ var (
 	// ErrGuardianEmailNotOnFile refuses linking a parent account whose email the school has not
 	// recorded for the student's guardian.
 	ErrGuardianEmailNotOnFile = apperr.New("this email is not on file for the student's guardian")
+	// ErrGuardianLoginTaken refuses a login already linked to another guardian record of the school.
+	ErrGuardianLoginTaken = apperr.New("this account is already linked to a guardian of the school")
 )
 
 // ClassSection is one class, or one section of it (SectionID "" = every section of the class).

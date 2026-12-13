@@ -237,6 +237,9 @@ func (s *MemberService) StudentGuardiansFor(ctx context.Context, caller Caller, 
 		return nil, err
 	}
 	if access.full {
+		if _, err := s.repo.GetStudent(ctx, caller.SchoolID, studentID); err != nil {
+			return nil, err
+		}
 		list, err := s.repo.ListStudentGuardians(ctx, caller.SchoolID, studentID)
 		if err != nil {
 			return nil, err
@@ -262,10 +265,12 @@ func (s *MemberService) StudentSiblingsFor(ctx context.Context, caller Caller, s
 	if err != nil {
 		return nil, err
 	}
-	if !access.full {
-		if _, err := s.visibleStudent(ctx, caller, access, studentID); err != nil {
+	if access.full {
+		if _, err := s.repo.GetStudent(ctx, caller.SchoolID, studentID); err != nil {
 			return nil, err
 		}
+	} else if _, err := s.visibleStudent(ctx, caller, access, studentID); err != nil {
+		return nil, err
 	}
 	siblings, err := s.GetStudentSiblings(ctx, caller.SchoolID, studentID)
 	if err != nil {
@@ -333,16 +338,18 @@ func matchGuardians(list []*domain.Guardian, search string) []*domain.Guardian {
 }
 
 // GuardianFor returns guardianID: the full record for managers, a contact view for a caller who
-// may see one of the guardian's children, and domain.ErrGuardianNotFound for anyone else.
+// may see one of the guardian's children, and domain.ErrGuardianNotFound for anyone else. The
+// caller's scope is resolved before the guardian is looked up, so when it cannot be resolved the
+// answer is the same whether or not the guardian exists.
 func (s *MemberService) GuardianFor(ctx context.Context, caller Caller, guardianID string) (any, error) {
-	guardian, err := s.repo.GetGuardian(ctx, caller.SchoolID, guardianID)
+	if caller.CanManage {
+		return s.repo.GetGuardian(ctx, caller.SchoolID, guardianID)
+	}
+	access, err := s.resolveStudentAccess(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
-	if caller.CanManage {
-		return guardian, nil
-	}
-	access, err := s.resolveStudentAccess(ctx, caller)
+	guardian, err := s.repo.GetGuardian(ctx, caller.SchoolID, guardianID)
 	if err != nil {
 		return nil, err
 	}

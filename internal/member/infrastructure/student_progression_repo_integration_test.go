@@ -2,6 +2,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -32,6 +33,27 @@ func TestPostgresStudentProgressionRepository_SchoolScoping(t *testing.T) {
 	if err := record("pg-b1", schoolB, "ps-b1", base); err != nil {
 		t.Fatalf("RecordProgression: %v", err)
 	}
+
+	t.Run("a second promotion into the same academic year is refused by the database", func(t *testing.T) {
+		promote := func(id string, year string, action domain.ProgressionAction) error {
+			return repo.RecordProgression(ctx, &domain.StudentProgression{
+				ID: id, SchoolID: schoolA, StudentID: "ps-a2", ToAcademicYearID: year, FromClassID: "c7", ToClassID: "c8",
+				Action: action, ProcessedBy: "admin", CreatedAt: base,
+			})
+		}
+		if err := promote("pg-a2-y27", "ay-27", domain.ProgressionActionPromoted); err != nil {
+			t.Fatalf("first promotion: %v", err)
+		}
+		if err := promote("pg-a2-y27-again", "ay-27", domain.ProgressionActionPromoted); !errors.Is(err, domain.ErrAlreadyPromoted) {
+			t.Errorf("second promotion into ay-27 = %v, want ErrAlreadyPromoted", err)
+		}
+		if err := promote("pg-a2-y27-retain", "ay-27", domain.ProgressionActionRetained); err != nil {
+			t.Errorf("a retention into ay-27 = %v, want recorded", err)
+		}
+		if err := promote("pg-a2-y28", "ay-28", domain.ProgressionActionPromoted); err != nil {
+			t.Errorf("a promotion into the next year = %v, want recorded", err)
+		}
+	})
 
 	t.Run("a student's history is newest first and named", func(t *testing.T) {
 		list, err := repo.ListStudentProgressions(ctx, schoolA, "ps-a1")

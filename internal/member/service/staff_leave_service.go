@@ -57,7 +57,18 @@ func (s *MemberService) ApplyLeave(ctx context.Context, caller Caller, staffID s
 		return nil, err
 	}
 
+	// The check below answers an overlap clearly; the ex_staff_leave_active_dates exclusion
+	// constraint is the guarantee when two requests for one staff member race past it.
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		filed, err := txRepo.ListLeaves(ctx, schoolID, staff.ID, "")
+		if err != nil {
+			return err
+		}
+		for _, other := range filed {
+			if other.Blocking() && leave.Overlaps(other) {
+				return domain.ErrLeaveOverlap
+			}
+		}
 		if err := txRepo.CreateLeave(ctx, leave); err != nil {
 			return err
 		}

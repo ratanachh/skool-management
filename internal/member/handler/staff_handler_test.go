@@ -150,7 +150,7 @@ func TestStaffRoutes_UnknownAndForeignStaff(t *testing.T) {
 	}{
 		{name: "read another school's staff", call: memberRequest{method: "GET", path: "/api/v1/staff/" + foreign}, wantStatus: 404},
 		{name: "workload of another school's staff", call: memberRequest{method: "GET", path: "/api/v1/staff/" + foreign + "/workload"}, wantStatus: 404},
-		{name: "update another school's staff", call: memberRequest{method: "PUT", path: "/api/v1/staff/" + foreign, body: `{"first_name":"Hijack"}`}, wantStatus: 404, knownBug: "updating an unknown staff member answers 400 instead of 404"},
+		{name: "update another school's staff", call: memberRequest{method: "PUT", path: "/api/v1/staff/" + foreign, body: `{"first_name":"Hijack"}`}, wantStatus: 404},
 		{name: "delete another school's staff", call: memberRequest{method: "DELETE", path: "/api/v1/staff/" + foreign}, wantStatus: 404},
 	}
 	for _, tt := range tests {

@@ -42,7 +42,7 @@ func seedLeave(t *testing.T, repo *mockMemberRepository, id string, schoolID str
 	}
 }
 
-const leaveBody = `{"leave_type":"SICK","start_date":"2026-03-02T00:00:00Z","end_date":"2026-03-04T00:00:00Z","reason":"flu"}`
+const leaveBody = `{"leave_type":"SICK","start_date":"2026-04-06T00:00:00Z","end_date":"2026-04-08T00:00:00Z","reason":"flu"}`
 
 func TestStaffLeaveRoutes_StatusCodes(t *testing.T) {
 	repo := newMockMemberRepository()
@@ -109,7 +109,6 @@ func TestStaffLeaveRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a leave without dates is refused", func(t *testing.T) {
-		t.Skip("known bug: a staff leave without start and end dates is accepted")
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: `{"leave_type":"SICK"}`})
 		if status != 400 {
 			t.Errorf("status = %d (%s), want 400", status, body)
@@ -117,7 +116,6 @@ func TestStaffLeaveRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("an unknown leave type is refused", func(t *testing.T) {
-		t.Skip("known bug: a staff leave with an unknown leave type is accepted")
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves",
 			body: strings.Replace(leaveBody, "SICK", "HOLIDAY_ON_MARS", 1)})
 		if status != 400 {
@@ -236,7 +234,6 @@ func TestReviewLeave_DecisionRules(t *testing.T) {
 	})
 
 	t.Run("an overlapping leave is refused", func(t *testing.T) {
-		t.Skip("known bug: a staff leave overlapping one already filed is accepted")
 		_, app := newApp(t)
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/stf-colleague/leaves",
 			body: `{"leave_type":"CASUAL","start_date":"2026-03-03T00:00:00Z","end_date":"2026-03-05T00:00:00Z"}`})

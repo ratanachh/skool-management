@@ -121,9 +121,11 @@ func TestGuardianRoutes_StatusCodes(t *testing.T) {
 		}
 	})
 
-	t.Run("another school's student shows no guardians here", func(t *testing.T) {
-		if got := ids(t, "/api/v1/students/std-x/guardians"); len(got) != 0 {
-			t.Errorf("guardians = %v, want none", got)
+	t.Run("another school's student answers 404 on its guardian and sibling lists", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/students/std-x/guardians", "/api/v1/students/std-x/siblings"} {
+			if status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path}); status != 404 {
+				t.Errorf("GET %s = %d (%s), want 404", path, status, body)
+			}
 		}
 	})
 
@@ -140,7 +142,6 @@ func TestGuardianRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("an unknown student answers 404 on its guardian list", func(t *testing.T) {
-		t.Skip("known bug: a student's guardian and sibling lists answer 200 for an unknown student")
 		for _, path := range []string{"/api/v1/students/std-missing/guardians", "/api/v1/students/std-missing/siblings"} {
 			if status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path}); status != 404 {
 				t.Errorf("GET %s = %d (%s), want 404", path, status, body)

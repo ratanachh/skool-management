@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,9 +13,12 @@ import (
 )
 
 // addLeave stores a pending leave of staffID in school.
+// leaveWeeks gives every leave addLeave files its own week, so one staff member's leaves never overlap.
+var leaveWeeks atomic.Int32
+
 func addLeave(t *testing.T, repo *infrastructure.PostgresMemberRepository, id string, school string, staffID string) {
 	t.Helper()
-	start := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)
+	start := time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC).AddDate(0, 0, 7*int(leaveWeeks.Add(1)))
 	now := time.Now()
 	if err := repo.CreateLeave(context.Background(), &domain.StaffLeave{
 		ID: id, SchoolID: school, StaffID: staffID, LeaveType: domain.LeaveType("SICK"), StartDate: start, EndDate: start.AddDate(0, 0, 1),
@@ -76,6 +80,29 @@ func TestPostgresStaffLeaveRepository_SchoolScoping(t *testing.T) {
 		})
 		if err == nil {
 			t.Errorf("CreateLeave accepted an end date before the start date")
+		}
+	})
+
+	t.Run("an overlapping active leave of one staff member is refused by the database", func(t *testing.T) {
+		start := time.Date(2025, 2, 3, 0, 0, 0, 0, time.UTC)
+		file := func(id string, from time.Time, days int, status domain.LeaveStatus) error {
+			return repo.CreateLeave(ctx, &domain.StaffLeave{
+				ID: id, SchoolID: schoolA, StaffID: "lv-stf-a", LeaveType: domain.LeaveType("SICK"),
+				StartDate: from, EndDate: from.AddDate(0, 0, days-1), TotalDays: days, Status: status,
+				AppliedAt: start, CreatedAt: start, UpdatedAt: start,
+			})
+		}
+		if err := file("lv-ov-1", start, 3, domain.LeaveStatusPending); err != nil {
+			t.Fatalf("first leave: %v", err)
+		}
+		if err := file("lv-ov-2", start.AddDate(0, 0, 2), 2, domain.LeaveStatusPending); !errors.Is(err, domain.ErrLeaveOverlap) {
+			t.Errorf("leave sharing a day = %v, want ErrLeaveOverlap", err)
+		}
+		if err := file("lv-ov-3", start.AddDate(0, 0, 3), 2, domain.LeaveStatusPending); err != nil {
+			t.Errorf("leave starting the day after = %v, want accepted", err)
+		}
+		if err := file("lv-ov-4", start, 1, domain.LeaveStatusRejected); err != nil {
+			t.Errorf("a rejected leave on the same days = %v, want accepted", err)
 		}
 	})
 

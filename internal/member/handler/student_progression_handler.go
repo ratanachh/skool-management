@@ -25,7 +25,8 @@ import (
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
-// @Failure      409 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Unknown student"
+// @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
 // @Router       /students/{id}/promote [post]
 func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
@@ -42,7 +43,7 @@ func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
 	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.PromoteStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, student)
 }
@@ -91,7 +92,8 @@ func (h *MemberHTTPHandler) BatchPromoteStudents(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
-// @Failure      409 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Unknown student"
+// @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
 // @Router       /students/{id}/retain [post]
 func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
@@ -108,7 +110,7 @@ func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
 	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.RetainStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, student)
 }
@@ -124,7 +126,8 @@ func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
-// @Failure      409 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Unknown student"
+// @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
 // @Router       /students/{id}/withdraw [post]
 func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
@@ -141,7 +144,7 @@ func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
 	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.WithdrawStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, student)
 }

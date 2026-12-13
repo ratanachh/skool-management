@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -127,8 +128,18 @@ func (s *MemberService) VerifyGuardianClaim(ctx context.Context, schoolID string
 }
 
 // LinkGuardianUser connects a new parent account to their guardian record, creating and linking the
-// record if the student only had guardian details on the student record itself.
+// record if the student only had guardian details on the student record itself. Parallel sign-ups
+// of one account collide on the unique login index; the losers look again, find the record the
+// winner created for their own account, and succeed without creating another.
 func (s *MemberService) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
+	err := s.linkGuardianUser(ctx, schoolID, studentID, email, userID, firstName, lastName)
+	if errors.Is(err, domain.ErrGuardianLoginTaken) {
+		err = s.linkGuardianUser(ctx, schoolID, studentID, email, userID, firstName, lastName)
+	}
+	return err
+}
+
+func (s *MemberService) linkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
 	email = strings.TrimSpace(email)
 	if email == "" || strings.TrimSpace(userID) == "" {
 		return domain.ErrGuardianEmailNotOnFile

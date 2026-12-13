@@ -11,6 +11,9 @@ var (
 	ErrGuardianNotFound         = apperr.New("guardian profile not found")
 	ErrInvalidGuardianName      = apperr.New("guardian first name and last name are required")
 	ErrInvalidProgressionAction = apperr.New("invalid student progression action")
+	ErrTargetPlacementRequired  = apperr.New("target academic year and class are required")
+	ErrStudentNotActive         = apperr.New("this student has left the school and cannot be promoted, retained or withdrawn")
+	ErrAlreadyPromoted          = apperr.New("this student has already been promoted for that academic year")
 )
 
 type StudentStatus string
@@ -23,6 +26,12 @@ const (
 	StudentStatusSuspended StudentStatus = "SUSPENDED"
 	StudentStatusWithdrawn StudentStatus = "WITHDRAWN"
 )
+
+// HasLeft reports whether the student has left the school (withdrawn or graduated): such a
+// student is no longer promoted, retained or withdrawn.
+func (s StudentStatus) HasLeft() bool {
+	return s == StudentStatusWithdrawn || s == StudentStatusGraduated
+}
 
 type ProgressionAction string
 

@@ -15,10 +15,29 @@ import (
 // Student Progression & Promotions
 // -------------------------------------------------------------
 
+// PromoteStudent moves a student into the target academic year and class. Both are required. A
+// student who has left the school is domain.ErrStudentNotActive, and a second promotion into the
+// same academic year is domain.ErrAlreadyPromoted; the uq_student_progression_promoted_year index
+// keeps parallel promotions to one winner.
 func (s *MemberService) PromoteStudent(ctx context.Context, schoolID string, studentID string, dto PromoteStudentDTO) (*domain.Student, error) {
 	student, err := s.repo.GetStudent(ctx, schoolID, studentID)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(dto.TargetAcademicYearID) == "" || strings.TrimSpace(dto.TargetClassID) == "" {
+		return nil, domain.ErrTargetPlacementRequired
+	}
+	if student.Status.HasLeft() {
+		return nil, domain.ErrStudentNotActive
+	}
+	history, err := s.repo.ListStudentProgressions(ctx, schoolID, student.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range history {
+		if p.Action == domain.ProgressionActionPromoted && p.ToAcademicYearID == dto.TargetAcademicYearID {
+			return nil, domain.ErrAlreadyPromoted
+		}
 	}
 
 	fromClassID, fromAcademicYearID := student.ClassID, student.AcademicYearID
@@ -66,15 +85,18 @@ func (s *MemberService) BatchPromoteStudents(ctx context.Context, schoolID strin
 	if strings.TrimSpace(dto.SourceClassID) == "" {
 		return 0, domain.ErrSourceClassRequired
 	}
+	if strings.TrimSpace(dto.TargetAcademicYearID) == "" || strings.TrimSpace(dto.TargetClassID) == "" {
+		return 0, domain.ErrTargetPlacementRequired
+	}
 	students, err := s.repo.ListStudents(ctx, schoolID, dto.SourceClassID, dto.SourceSectionID, "")
 	if err != nil {
 		return 0, err
 	}
 	var studentIDs []string
 	if len(dto.StudentIDs) > 0 {
-		inSource := make(map[string]struct{}, len(students))
+		inSource := make(map[string]*domain.Student, len(students))
 		for _, std := range students {
-			inSource[std.ID] = struct{}{}
+			inSource[std.ID] = std
 		}
 		seen := make(map[string]struct{}, len(dto.StudentIDs))
 		for _, id := range dto.StudentIDs {
@@ -82,8 +104,12 @@ func (s *MemberService) BatchPromoteStudents(ctx context.Context, schoolID strin
 				continue
 			}
 			seen[id] = struct{}{}
-			if _, ok := inSource[id]; !ok {
+			std, ok := inSource[id]
+			if !ok {
 				return 0, domain.ErrStudentNotFound
+			}
+			if std.Status.HasLeft() {
+				return 0, domain.ErrStudentNotActive
 			}
 			studentIDs = append(studentIDs, id)
 		}
@@ -128,10 +154,18 @@ func (s *MemberService) BatchPromoteStudents(ctx context.Context, schoolID strin
 	return len(studentIDs), nil
 }
 
+// RetainStudent keeps a student in a class for the given academic year; both are required. A
+// student who has left the school is domain.ErrStudentNotActive.
 func (s *MemberService) RetainStudent(ctx context.Context, schoolID string, studentID string, dto RetainStudentDTO) (*domain.Student, error) {
 	student, err := s.repo.GetStudent(ctx, schoolID, studentID)
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(dto.AcademicYearID) == "" || strings.TrimSpace(dto.ClassID) == "" {
+		return nil, domain.ErrTargetPlacementRequired
+	}
+	if student.Status.HasLeft() {
+		return nil, domain.ErrStudentNotActive
 	}
 
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
@@ -168,10 +202,15 @@ func (s *MemberService) RetainStudent(ctx context.Context, schoolID string, stud
 	return student, nil
 }
 
+// WithdrawStudent records a student leaving the school. A student who has already left is
+// domain.ErrStudentNotActive.
 func (s *MemberService) WithdrawStudent(ctx context.Context, schoolID string, studentID string, dto WithdrawStudentDTO) (*domain.Student, error) {
 	student, err := s.repo.GetStudent(ctx, schoolID, studentID)
 	if err != nil {
 		return nil, err
+	}
+	if student.Status.HasLeft() {
+		return nil, domain.ErrStudentNotActive
 	}
 
 	now := time.Now()

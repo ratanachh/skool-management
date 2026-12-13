@@ -42,10 +42,10 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	}{
 		{name: "admin promotes a student", call: memberRequest{method: "POST", path: "/api/v1/students/std-g7-1/promote", body: promoteBody}, wantStatus: 200},
 		{name: "malformed promote body", call: memberRequest{method: "POST", path: "/api/v1/students/std-g7-1/promote", body: `{`}, wantStatus: 400, wantError: "Invalid request payload"},
-		{name: "another school's student cannot be promoted here", call: memberRequest{method: "POST", path: "/api/v1/students/std-foreign/promote", body: promoteBody}, wantStatus: 400, wantError: "student not found"},
+		{name: "another school's student cannot be promoted here", call: memberRequest{method: "POST", path: "/api/v1/students/std-foreign/promote", body: promoteBody}, wantStatus: 404, wantError: "student not found"},
 		{name: "admin retains a student", call: memberRequest{method: "POST", path: "/api/v1/students/std-g9-1/retain", body: `{"academic_year_id":"ay-2027","class_id":"cls-g9","reason":"attendance"}`}, wantStatus: 200},
 		{name: "malformed retain body", call: memberRequest{method: "POST", path: "/api/v1/students/std-g9-1/retain", body: `[`}, wantStatus: 400, wantError: "Invalid request payload"},
-		{name: "another school's student cannot be withdrawn here", call: memberRequest{method: "POST", path: "/api/v1/students/std-foreign/withdraw", body: `{"transfer_cert_number":"TC-1","reason":"moved"}`}, wantStatus: 400, wantError: "student not found"},
+		{name: "another school's student cannot be withdrawn here", call: memberRequest{method: "POST", path: "/api/v1/students/std-foreign/withdraw", body: `{"transfer_cert_number":"TC-1","reason":"moved"}`}, wantStatus: 404, wantError: "student not found"},
 		{name: "malformed withdraw body", call: memberRequest{method: "POST", path: "/api/v1/students/std-g7-2/withdraw", body: `{"reason":`}, wantStatus: 400, wantError: "Invalid request payload"},
 		{name: "malformed batch body", call: memberRequest{method: "POST", path: "/api/v1/students/batch-promote", body: `{`}, wantStatus: 400, wantError: "Invalid request payload"},
 		{name: "teacher cannot promote", call: memberRequest{method: "POST", path: "/api/v1/students/std-g7-1/promote", body: promoteBody, role: "TEACHER", userID: "kc-teacher"}, wantStatus: 403},
@@ -108,7 +108,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("an unknown student answers 404", func(t *testing.T) {
-		t.Skip("known bug: progression routes answer 400 instead of 404 for an unknown student")
 		for _, action := range []string{"promote", "retain", "withdraw"} {
 			path := "/api/v1/students/std-missing/" + action
 			if status, body := doMemberCall(t, app, memberRequest{method: "POST", path: path, body: promoteBody}); status != 404 {
@@ -118,7 +117,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a promotion without a target class is refused", func(t *testing.T) {
-		t.Skip("known bug: a promotion without a target class is accepted and clears the student's class")
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/students/std-g7-2/promote", body: `{}`})
 		if status != 400 {
 			t.Errorf("status = %d (%s), want 400", status, body)
@@ -126,7 +124,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a withdrawn student cannot be promoted or retained", func(t *testing.T) {
-		t.Skip("known bug: a withdrawn student can be promoted, retained or withdrawn again")
 		for _, call := range []memberRequest{
 			{method: "POST", path: "/api/v1/students/std-gone/promote", body: promoteBody},
 			{method: "POST", path: "/api/v1/students/std-gone/retain", body: `{"academic_year_id":"ay-2027","class_id":"cls-g7"}`},
@@ -139,7 +136,6 @@ func TestStudentProgressionRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("the same promotion twice is refused", func(t *testing.T) {
-		t.Skip("known bug: the same student can be promoted into the same class and year twice")
 		call := memberRequest{method: "POST", path: "/api/v1/students/std-g9-1/promote", body: promoteBody}
 		if status, body := doMemberCall(t, app, call); status != 200 {
 			t.Fatalf("first promotion = %d (%s)", status, body)
@@ -186,7 +182,7 @@ func TestStudentProgressionRoutes_FailuresHideInternalDetail(t *testing.T) {
 	for _, call := range []memberRequest{
 		{method: "GET", path: "/api/v1/students/std-g7-1/progressions"},
 		{method: "POST", path: "/api/v1/students/std-g7-1/promote", body: promoteBody},
-		{method: "POST", path: "/api/v1/students/batch-promote", body: `{"source_class_id":"cls-g7","target_class_id":"cls-g8"}`},
+		{method: "POST", path: "/api/v1/students/batch-promote", body: `{"source_class_id":"cls-g7","target_academic_year_id":"ay-2027","target_class_id":"cls-g8"}`},
 	} {
 		t.Run(call.method+" "+call.path, func(t *testing.T) {
 			status, body := doMemberCall(t, app, call)

@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -114,12 +115,42 @@ func TestPostgresStaffLeaveReview_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("an overlapping leave is refused", func(t *testing.T) {
-		t.Skip("known bug: a staff leave overlapping one already filed is accepted")
 		apply(t, schoolA, "lsv-a", start.AddDate(0, 2, 0))
 		if _, err := svc.ApplyLeave(ctx, adminCaller(schoolA), "lsv-a", service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveType("SICK"), StartDate: start.AddDate(0, 2, 1), EndDate: start.AddDate(0, 2, 5),
-		}); err == nil {
-			t.Errorf("an overlapping leave was filed")
+		}); !errors.Is(err, domain.ErrLeaveOverlap) {
+			t.Errorf("overlapping leave = %v, want ErrLeaveOverlap", err)
+		}
+	})
+
+	t.Run("parallel overlapping leaves of one staff member: only one is filed", func(t *testing.T) {
+		const callers = 6
+		from := start.AddDate(0, 4, 0)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		filed, overlaps := 0, 0
+		for i := range callers {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				_, err := svc.ApplyLeave(ctx, adminCaller(schoolA), "lsv-a", service.ApplyLeaveDTO{
+					LeaveType: domain.LeaveType("SICK"), StartDate: from.AddDate(0, 0, i%2), EndDate: from.AddDate(0, 0, 3),
+				})
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case err == nil:
+					filed++
+				case errors.Is(err, domain.ErrLeaveOverlap):
+					overlaps++
+				default:
+					t.Errorf("ApplyLeave: %v, want nil or ErrLeaveOverlap", err)
+				}
+			}(i)
+		}
+		wg.Wait()
+		if filed != 1 || overlaps != callers-1 {
+			t.Errorf("%d filed and %d refused as overlapping, want 1 and %d", filed, overlaps, callers-1)
 		}
 	})
 }

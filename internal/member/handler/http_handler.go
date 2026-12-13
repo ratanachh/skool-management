@@ -95,7 +95,9 @@ func failureStatus(err error, fallback int) int {
 		return fiber.StatusNotFound
 	case errors.Is(err, domain.ErrSelfDecision):
 		return fiber.StatusForbidden
-	case errors.Is(err, domain.ErrLeaveAlreadyDecided), errors.Is(err, domain.ErrLeaveRequestAlreadyDecided):
+	case errors.Is(err, domain.ErrLeaveAlreadyDecided), errors.Is(err, domain.ErrLeaveRequestAlreadyDecided),
+		errors.Is(err, domain.ErrLeaveOverlap), errors.Is(err, domain.ErrStudentNotActive),
+		errors.Is(err, domain.ErrAlreadyPromoted), errors.Is(err, domain.ErrGuardianLoginTaken):
 		return fiber.StatusConflict
 	default:
 		return fallback
@@ -261,6 +263,7 @@ type LinkGuardianUserRequest struct {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse "The account is already linked to another guardian"
 // @Failure      500 {object} response.APIResponse
 // @Router       /internal/guardians/link-user [post]
 func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
@@ -274,7 +277,7 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 	defer cancel()
 
 	if err := h.svc.LinkGuardianUser(ctx, schoolID, body.StudentID, body.Email, body.UserID, body.FirstName, body.LastName); err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, fiber.Map{"linked": true})
 }

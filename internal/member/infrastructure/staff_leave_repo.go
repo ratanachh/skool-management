@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 )
 
@@ -32,6 +33,10 @@ func (r *PostgresMemberRepository) CreateLeave(ctx context.Context, leave *domai
 		string(leave.Status), leave.AppliedAt, approvedBy, leave.RejectionReason,
 		leave.CreatedAt, leave.UpdatedAt,
 	)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23P01" {
+		return domain.ErrLeaveOverlap
+	}
 	if err != nil {
 		return fmt.Errorf("failed to insert staff leave request: %w", err)
 	}

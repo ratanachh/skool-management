@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS uq_student_progression_promoted_year;
