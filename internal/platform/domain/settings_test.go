@@ -59,3 +59,68 @@ func TestSecurityPolicy_Validate(t *testing.T) {
 		})
 	}
 }
+
+func TestSMTPConfig_Validate(t *testing.T) {
+	tests := []struct {
+		name string
+		smtp domain.SMTPConfig
+		want error
+	}{
+		{name: "disabled allows incomplete", smtp: domain.SMTPConfig{IsEnabled: false}, want: nil},
+		{name: "missing host", smtp: domain.SMTPConfig{IsEnabled: true, Port: 587, FromEmail: "a@b.c", Encryption: domain.SMTPEncryptionTLS}, want: domain.ErrInvalidSMTPConfig},
+		{name: "bad port", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 0, FromEmail: "a@b.c", Encryption: domain.SMTPEncryptionTLS}, want: domain.ErrInvalidSMTPConfig},
+		{name: "missing from", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 587, Encryption: domain.SMTPEncryptionTLS}, want: domain.ErrInvalidSMTPConfig},
+		{name: "unknown encryption", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 587, FromEmail: "a@b.c", Encryption: "STARTTLS"}, want: domain.ErrInvalidSMTPEncryption},
+		{name: "valid tls", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 587, FromEmail: "a@b.c", Encryption: domain.SMTPEncryptionTLS}, want: nil},
+		{name: "valid ssl", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 465, FromEmail: "a@b.c", Encryption: domain.SMTPEncryptionSSL}, want: nil},
+		{name: "valid none", smtp: domain.SMTPConfig{IsEnabled: true, Host: "smtp.local", Port: 25, FromEmail: "a@b.c", Encryption: domain.SMTPEncryptionNone}, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.smtp.Validate(); !errors.Is(err, tt.want) {
+				t.Errorf("Validate() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestPlatformSettings_Validate(t *testing.T) {
+	valid := func() domain.PlatformSettings {
+		return domain.PlatformSettings{
+			Localization: domain.LocalizationConfig{
+				DefaultTimezone:    "Asia/Phnom_Penh",
+				DefaultCurrency:    "USD",
+				DefaultLanguage:    "en",
+				SupportedLanguages: []string{"en", "km"},
+			},
+		}
+	}
+	tests := []struct {
+		name  string
+		build func(*domain.PlatformSettings)
+		want  error
+	}{
+		{name: "valid defaults", build: func(*domain.PlatformSettings) {}, want: nil},
+		{name: "bad security", build: func(s *domain.PlatformSettings) { s.Security.MinPasswordLength = 4 }, want: domain.ErrInvalidSecurityPolicy},
+		{name: "empty feature flag name", build: func(s *domain.PlatformSettings) { s.FeatureFlags = map[string]bool{"": true} }, want: domain.ErrInvalidFeatureFlagName},
+		{name: "negative storage limit", build: func(s *domain.PlatformSettings) { s.Storage.MaxUploadSizeMB = -1 }, want: domain.ErrInvalidStorageConfig},
+		{name: "negative trial days", build: func(s *domain.PlatformSettings) { s.Subscription.DefaultTrialDays = -1 }, want: domain.ErrInvalidSubscriptionConfig},
+		{name: "bad smtp", build: func(s *domain.PlatformSettings) { s.SMTP.IsEnabled = true }, want: domain.ErrInvalidSMTPConfig},
+		{name: "bad localization", build: func(s *domain.PlatformSettings) { s.Localization.DefaultCurrency = "us" }, want: domain.ErrInvalidCurrency},
+		{name: "bad backup frequency", build: func(s *domain.PlatformSettings) {
+			s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "HOURLY"}
+		}, want: domain.ErrInvalidBackupSchedule},
+		{name: "valid backup frequency", build: func(s *domain.PlatformSettings) {
+			s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "daily"}
+		}, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := valid()
+			tt.build(&s)
+			if err := s.Validate(); !errors.Is(err, tt.want) {
+				t.Errorf("Validate() = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}

@@ -106,3 +106,41 @@ func TestIsOverridableSection(t *testing.T) {
 		}
 	}
 }
+
+func TestTenantSettingsOverrides_ValidateAndWithoutSection(t *testing.T) {
+	valid := domain.TenantSettingsOverrides{
+		FeatureFlags: map[string]bool{"beta": true},
+		Security:     &domain.SecurityPolicyConfig{MinPasswordLength: 10},
+		SMTP:         &domain.SMTPConfig{IsEnabled: true, Host: "smtp.school", Port: 587, FromEmail: "no@school", Encryption: domain.SMTPEncryptionTLS},
+		SMS:          &domain.SMSConfig{Provider: "twilio"},
+	}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("valid.Validate() = %v, want nil", err)
+	}
+
+	badFlag := &domain.TenantSettingsOverrides{FeatureFlags: map[string]bool{"": true}}
+	if err := badFlag.Validate(); err == nil {
+		t.Error("expected error for empty feature flag name")
+	}
+	badSec := &domain.TenantSettingsOverrides{Security: &domain.SecurityPolicyConfig{MinPasswordLength: 3}}
+	if err := badSec.Validate(); err == nil {
+		t.Error("expected error for invalid security policy")
+	}
+	badSMTP := &domain.TenantSettingsOverrides{SMTP: &domain.SMTPConfig{IsEnabled: true}}
+	if err := badSMTP.Validate(); err == nil {
+		t.Error("expected error for invalid SMTP config")
+	}
+
+	if cleared := valid.WithoutSection(domain.SectionFeatureFlags); cleared.FeatureFlags != nil || valid.FeatureFlags == nil {
+		t.Error("WithoutSection(feature_flags) did not return a cleared copy")
+	}
+	if cleared := valid.WithoutSection(domain.SectionSecurity); cleared.Security != nil || valid.Security == nil {
+		t.Error("WithoutSection(security) did not return a cleared copy")
+	}
+	if cleared := valid.WithoutSection(domain.SectionSMTP); cleared.SMTP != nil || valid.SMTP == nil {
+		t.Error("WithoutSection(smtp) did not return a cleared copy")
+	}
+	if cleared := valid.WithoutSection(domain.SectionSMS); cleared.SMS != nil || valid.SMS == nil {
+		t.Error("WithoutSection(sms) did not return a cleared copy")
+	}
+}
