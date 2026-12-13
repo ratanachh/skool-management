@@ -30,7 +30,7 @@ type AttendanceRecordedPayload struct {
 	ClassID          string         `json:"class_id"`
 	SectionID        string         `json:"section_id"`
 	Date             string         `json:"date"`
-	AttendanceMode   AttendanceMode `json:"attendance_mode,omitempty"`
+	AttendanceMode   AttendanceMode `json:"attendance_mode"`
 	PeriodID         string         `json:"period_id,omitempty"`
 	TotalProcessed   int            `json:"total_processed"`
 	AbsentCount      int            `json:"absent_count"`

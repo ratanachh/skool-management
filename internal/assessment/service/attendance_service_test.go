@@ -277,6 +277,34 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 			wantAbsent: nil,
 			wantLate:   []string{"std-1"},
 		},
+		{
+			name: "empty attendance mode defaults to DAILY in event",
+			mode: "",
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusAbsent},
+			},
+			wantAbsent: []string{"std-1"},
+			wantLate:   nil,
+		},
+		{
+			name: "lowercase daily attendance mode normalizes to DAILY in event",
+			mode: domain.AttendanceMode("daily"),
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusAbsent},
+			},
+			wantAbsent: []string{"std-1"},
+			wantLate:   nil,
+		},
+		{
+			name:     "lowercase period attendance mode normalizes to PERIOD in event",
+			mode:     domain.AttendanceMode("period"),
+			periodID: "period-02",
+			records: []service.BatchStudentStatusDTO{
+				{StudentID: "std-1", Status: domain.StatusLate},
+			},
+			wantAbsent: nil,
+			wantLate:   []string{"std-1"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -309,8 +337,15 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 			if err := json.Unmarshal(evt.Payload, &got); err != nil {
 				t.Fatalf("unmarshal AttendanceRecordedPayload: %v", err)
 			}
-			if got.AttendanceMode != tt.mode || got.PeriodID != tt.periodID {
-				t.Errorf("mode/period = (%q, %q), want (%q, %q)", got.AttendanceMode, got.PeriodID, tt.mode, tt.periodID)
+			wantMode := tt.mode
+			switch wantMode {
+			case "", "daily":
+				wantMode = domain.ModeDaily
+			case "period":
+				wantMode = domain.ModePeriod
+			}
+			if got.AttendanceMode != wantMode || got.PeriodID != tt.periodID {
+				t.Errorf("mode/period = (%q, %q), want (%q, %q)", got.AttendanceMode, got.PeriodID, wantMode, tt.periodID)
 			}
 			if !slices.Equal(got.AbsentStudentIDs, tt.wantAbsent) {
 				t.Errorf("absent_student_ids = %v, want %v", got.AbsentStudentIDs, tt.wantAbsent)
@@ -345,51 +380,67 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 
 func TestRecordBatchAttendance_SplitsLargeBatches(t *testing.T) {
 	t.Parallel()
-	attRepo := newMockAttendanceRepository()
-	outbox := &mockOutboxAppender{}
-	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
 
-	records := make([]service.BatchStudentStatusDTO, 0, 2010)
-	for i := range 2005 {
-		records = append(records, service.BatchStudentStatusDTO{
-			StudentID: fmt.Sprintf("absent-%04d", i),
-			Status:    domain.StatusAbsent,
+	tests := []struct {
+		name       string
+		absent     int
+		late       int
+		wantEvents int
+	}{
+		{name: "exact 2000 boundary emits single event", absent: 1500, late: 500, wantEvents: 1},
+		{name: "2010 IDs splits across two events", absent: 2005, late: 5, wantEvents: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			attRepo := newMockAttendanceRepository()
+			outbox := &mockOutboxAppender{}
+			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+
+			records := make([]service.BatchStudentStatusDTO, 0, tt.absent+tt.late)
+			for i := range tt.absent {
+				records = append(records, service.BatchStudentStatusDTO{
+					StudentID: fmt.Sprintf("absent-%04d", i),
+					Status:    domain.StatusAbsent,
+				})
+			}
+			for i := range tt.late {
+				records = append(records, service.BatchStudentStatusDTO{
+					StudentID: fmt.Sprintf("late-%04d", i),
+					Status:    domain.StatusLate,
+				})
+			}
+
+			_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-large"), service.RecordBatchAttendanceDTO{
+				ClassID:        "cls-1",
+				SectionID:      "sec-1",
+				Date:           "2026-09-01",
+				AttendanceMode: domain.ModeDaily,
+				Records:        records,
+			})
+			if err != nil {
+				t.Fatalf("RecordBatchAttendance() error = %v", err)
+			}
+			if len(outbox.appended) != tt.wantEvents {
+				t.Fatalf("emitted %d events, want %d", len(outbox.appended), tt.wantEvents)
+			}
+
+			var totalAbsent, totalLate int
+			for i, evt := range outbox.appended {
+				var p domain.AttendanceRecordedPayload
+				if err := json.Unmarshal(evt.Payload, &p); err != nil {
+					t.Fatalf("event %d unmarshal: %v", i, err)
+				}
+				if len(p.AbsentStudentIDs)+len(p.LateStudentIDs) > 2000 {
+					t.Errorf("event %d carries %d IDs, want <= 2000", i, len(p.AbsentStudentIDs)+len(p.LateStudentIDs))
+				}
+				totalAbsent += len(p.AbsentStudentIDs)
+				totalLate += len(p.LateStudentIDs)
+			}
+			if totalAbsent != tt.absent || totalLate != tt.late {
+				t.Errorf("chunked totals = (%d absent, %d late), want (%d, %d)", totalAbsent, totalLate, tt.absent, tt.late)
+			}
 		})
-	}
-	for i := range 5 {
-		records = append(records, service.BatchStudentStatusDTO{
-			StudentID: fmt.Sprintf("late-%02d", i),
-			Status:    domain.StatusLate,
-		})
-	}
-
-	_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-large"), service.RecordBatchAttendanceDTO{
-		ClassID:        "cls-1",
-		SectionID:      "sec-1",
-		Date:           "2026-09-01",
-		AttendanceMode: domain.ModeDaily,
-		Records:        records,
-	})
-	if err != nil {
-		t.Fatalf("RecordBatchAttendance() error = %v", err)
-	}
-	if len(outbox.appended) != 2 {
-		t.Fatalf("emitted %d events, want 2", len(outbox.appended))
-	}
-
-	var totalAbsent, totalLate int
-	for i, evt := range outbox.appended {
-		var p domain.AttendanceRecordedPayload
-		if err := json.Unmarshal(evt.Payload, &p); err != nil {
-			t.Fatalf("event %d unmarshal: %v", i, err)
-		}
-		if len(p.AbsentStudentIDs)+len(p.LateStudentIDs) > 2000 {
-			t.Errorf("event %d carries %d IDs, want <= 2000", i, len(p.AbsentStudentIDs)+len(p.LateStudentIDs))
-		}
-		totalAbsent += len(p.AbsentStudentIDs)
-		totalLate += len(p.LateStudentIDs)
-	}
-	if totalAbsent != 2005 || totalLate != 5 {
-		t.Errorf("chunked totals = (%d absent, %d late), want (2005, 5)", totalAbsent, totalLate)
 	}
 }

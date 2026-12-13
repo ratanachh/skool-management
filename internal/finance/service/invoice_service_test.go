@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -1129,5 +1130,139 @@ func TestInvoiceService_RefreshOverdueInvoices_EventPayloadIncludesOverdueInvoic
 	}
 	if legacy.SchoolID != testSchoolID || legacy.RefreshedCount != 2 {
 		t.Errorf("legacy decoded = %+v, want school=%s refreshed=2", legacy, testSchoolID)
+	}
+}
+
+func TestInvoiceService_GenerateBatchInvoices_ChunkingAndEmptyEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		students   int
+		wantEvents int
+	}{
+		{name: "0 invoices emits single empty event", students: 0, wantEvents: 1},
+		{name: "exact 2000 boundary emits single event", students: 2000, wantEvents: 1},
+		{name: "2001 invoices splits across two events", students: 2001, wantEvents: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockFinanceRepository()
+			tuition := seedFeeStructure(t, repo, &domain.FeeStructure{Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 500, Cycle: domain.FeeCycleTermly, DueDayOffset: 14})
+			students := make([]memberclient.Student, 0, tt.students)
+			for i := range tt.students {
+				students = append(students, memberclient.Student{ID: fmt.Sprintf("std-%04d", i), ClassID: "cls-g10"})
+			}
+			ob := newOutboxAppender()
+			memberClient := memberclienttest.NewClient(newFakeMemberService(t, students).URL)
+			svc := service.NewInvoiceService(repo, memberClient, newTxRunner(repo), ob)
+
+			_, err := svc.GenerateBatchInvoices(context.Background(), testSchoolID, service.GenerateBatchInvoicesDTO{
+				AcademicYearID:  testAcademicYearID,
+				ClassID:         "cls-g10",
+				FeeStructureIDs: []string{tuition.ID},
+				PeriodLabel:     "Term 1 2026-27",
+			})
+			if err != nil {
+				t.Fatalf("GenerateBatchInvoices() failed: %v", err)
+			}
+			if len(ob.appended) != tt.wantEvents {
+				t.Fatalf("emitted %d events, want %d", len(ob.appended), tt.wantEvents)
+			}
+
+			seen := map[string]string{}
+			for i, evt := range ob.appended {
+				var p domain.InvoicesBatchGeneratedPayload
+				if err := json.Unmarshal(evt.Payload, &p); err != nil {
+					t.Fatalf("event %d unmarshal: %v", i, err)
+				}
+				if len(p.Invoices) > 2000 || len(p.InvoiceIDs) > 2000 {
+					t.Errorf("event %d carries %d invoices / %d invoice_ids, want <= 2000", i, len(p.Invoices), len(p.InvoiceIDs))
+				}
+				if len(p.Invoices) != len(p.InvoiceIDs) {
+					t.Errorf("event %d mismatch: %d invoices vs %d invoice_ids", i, len(p.Invoices), len(p.InvoiceIDs))
+				}
+				for _, ref := range p.Invoices {
+					seen[ref.StudentID] = ref.InvoiceID
+				}
+			}
+			if len(seen) != tt.students {
+				t.Errorf("total unique student refs across events = %d, want %d", len(seen), tt.students)
+			}
+		})
+	}
+}
+
+func TestInvoiceService_RefreshOverdueInvoices_ChunkingAndEmptyEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		invoices   int
+		wantEvents int
+	}{
+		{name: "0 overdue invoices emits single empty event", invoices: 0, wantEvents: 1},
+		{name: "exact 2000 boundary emits single event", invoices: 2000, wantEvents: 1},
+		{name: "2001 overdue invoices splits across two events", invoices: 2001, wantEvents: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			repo := newMockFinanceRepository()
+			svc, ob := newRefreshTestService(t, repo)
+			fs := seedFeeStructure(t, repo, &domain.FeeStructure{
+				Name: "Tuition", FeeHeadType: domain.FeeHeadTuition, Amount: 1000,
+				LateFineType: domain.LateFineTypeFlat, LateFineValue: 25, LateFineGraceDays: 3,
+			})
+			for i := range tt.invoices {
+				inv := &domain.Invoice{
+					ID:             fmt.Sprintf("inv-%04d", i),
+					SchoolID:       testSchoolID,
+					StudentID:      fmt.Sprintf("std-%04d", i),
+					AcademicYearID: testAcademicYearID,
+					PeriodLabel:    "Term 1",
+					IssueDate:      time.Now().AddDate(0, 0, -24),
+					DueDate:        time.Now().AddDate(0, 0, -10),
+					LineItems:      []domain.InvoiceLineItem{{FeeStructureID: fs.ID, FeeHeadType: domain.FeeHeadTuition, Amount: 1000}},
+					Status:         domain.InvoiceStatusPending,
+				}
+				inv.RecalculateTotals()
+				if err := repo.CreateInvoice(ctx, inv); err != nil {
+					t.Fatalf("CreateInvoice(%d) error: %v", i, err)
+				}
+			}
+
+			refreshed, err := svc.RefreshOverdueInvoices(ctx, testSchoolID)
+			if err != nil {
+				t.Fatalf("RefreshOverdueInvoices() error: %v", err)
+			}
+			if refreshed != tt.invoices {
+				t.Fatalf("refreshed = %d, want %d", refreshed, tt.invoices)
+			}
+			if len(ob.appended) != tt.wantEvents {
+				t.Fatalf("emitted %d events, want %d", len(ob.appended), tt.wantEvents)
+			}
+
+			seen := map[string]string{}
+			for i, evt := range ob.appended {
+				var p domain.InvoicesOverdueRefreshedPayload
+				if err := json.Unmarshal(evt.Payload, &p); err != nil {
+					t.Fatalf("event %d unmarshal: %v", i, err)
+				}
+				if len(p.Invoices) > 2000 {
+					t.Errorf("event %d carries %d invoices, want <= 2000", i, len(p.Invoices))
+				}
+				for _, ref := range p.Invoices {
+					seen[ref.InvoiceID] = ref.StudentID
+				}
+			}
+			if len(seen) != tt.invoices {
+				t.Errorf("total unique invoice refs across events = %d, want %d", len(seen), tt.invoices)
+			}
+		})
 	}
 }

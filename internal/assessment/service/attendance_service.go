@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -208,7 +209,7 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 			ClassID:          dto.ClassID,
 			SectionID:        dto.SectionID,
 			Date:             dto.Date,
-			AttendanceMode:   dto.AttendanceMode,
+			AttendanceMode:   domain.AttendanceMode(strings.ToUpper(string(dto.AttendanceMode))),
 			PeriodID:         dto.PeriodID,
 			TotalProcessed:   len(entities),
 			AbsentCount:      absent,
