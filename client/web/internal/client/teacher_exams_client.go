@@ -9,7 +9,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-// Teacher exam marksheet and publish gateway calls (INC2-08).
+// Teacher exam marksheet and publish gateway calls.
 
 // ListTeacherExams returns exams with at least one schedule in the caller's scope via GET /api/v1/exams/mine.
 func (c *GatewayClient) ListTeacherExams(ctx context.Context, token string, status string, academicYearID string) ([]domain.TeacherExamSummary, error) {

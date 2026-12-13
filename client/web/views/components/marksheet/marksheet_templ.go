@@ -18,7 +18,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 )
 
-// MarksheetData holds all view state for the shared teacher/admin marksheet component (INC2-08).
+// MarksheetData holds all view state for the shared teacher/admin marksheet component.
 type MarksheetData struct {
 	Lang                 string
 	ExamID               string

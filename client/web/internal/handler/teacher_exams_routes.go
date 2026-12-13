@@ -2,7 +2,7 @@ package handler
 
 import "github.com/gofiber/fiber/v2"
 
-// setupTeacherExamsRoutes registers the teacher exam list and marksheet routes (INC2-08)
+// setupTeacherExamsRoutes registers the teacher exam list and marksheet routes
 // on the teacher group, whose role guard answers every other role with the not-found page.
 func (h *PageHandler) setupTeacherExamsRoutes(router fiber.Router) {
 	router.Get("/exams", h.TeacherExams)
@@ -11,7 +11,7 @@ func (h *PageHandler) setupTeacherExamsRoutes(router fiber.Router) {
 	router.Post("/exams/:id/publish", h.TeacherPublishExam)
 }
 
-// setupAdminExamMarksRoutes registers the school admin marksheet routes (INC2-08) on the admin group,
+// setupAdminExamMarksRoutes registers the school admin marksheet routes on the admin group,
 // whose role guard answers every other role with the not-found page.
 func (h *PageHandler) setupAdminExamMarksRoutes(router fiber.Router) {
 	router.Get("/exams/:id/marks", h.AdminExamMarksheet)

@@ -1,6 +1,6 @@
 package domain
 
-// Exam marksheet and publish types (INC2-08), mirroring the assessment-service JSON of
+// Exam marksheet and publish types, mirroring the assessment-service JSON of
 // GET /api/v1/exams/mine, GET/POST /api/v1/exams/:id/marksheet, and POST /api/v1/exams/:id/publish.
 
 // Publish-blocked reason codes shared with the assessment service so UI availability and

@@ -12,7 +12,6 @@ var PublicRoutes = []string{
 	"/api/v1/auth/parent-registration",
 	"/api/v1/tenants/public",
 	"/api/v1/admissions/public",
-	"/api/v1/bulletins/public",
 	"/api/v1/platform/maintenance/status",
 	"/api/v1/platform/info",
 	"/api/v1/assets/public",

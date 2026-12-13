@@ -267,7 +267,7 @@ func TestRequireTenant(t *testing.T) {
 	}{
 		{name: "request with a tenant passes", path: "/api/v1/students", tenant: "tenant-a", want: http.StatusOK},
 		{name: "request without a tenant is rejected", path: "/api/v1/students", want: http.StatusForbidden},
-		{name: "public route without a tenant passes", path: "/api/v1/bulletins/public", want: http.StatusOK},
+		{name: "public route without a tenant passes", path: "/api/v1/tenants/public", want: http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// ExamList renders the teacher's scoped exam list from GET /api/v1/exams/mine (INC2-08).
+// ExamList renders the teacher's scoped exam list from GET /api/v1/exams/mine.
 func ExamList(lang string, userName string, schoolName string, exams []domain.TeacherExamSummary, loadError bool) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
@@ -175,7 +175,7 @@ func ExamList(lang string, userName string, schoolName string, exams []domain.Te
 	})
 }
 
-// ExamMarks renders the teacher exam marksheet page for GET /teacher/exams/{id} (INC2-08).
+// ExamMarks renders the teacher exam marksheet page for GET /teacher/exams/{id}.
 func ExamMarks(lang string, userName string, schoolName string, data marksheet.MarksheetData) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

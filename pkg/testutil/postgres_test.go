@@ -170,11 +170,6 @@ func TestNoStoryOrFindingIDsInSource(t *testing.T) {
 		".yaml":  true,
 	}
 
-	// Temporary allowlist until internal/member is cleaned up in its own branch.
-	skipPrefixes := []string{
-		"internal/member/",
-	}
-
 	banned := []*regexp.Regexp{
 		regexp.MustCompile(`\b(?:W[123]|INC[12]|FU|SEC|P0|QA)-[0-9]+\b`),
 		regexp.MustCompile(`(?i)\bCTO\s+F-[0-9]+\b`),
@@ -200,11 +195,6 @@ func TestNoStoryOrFindingIDsInSource(t *testing.T) {
 				base := entry.Name()
 				if base == "node_modules" || base == ".git" || base == "bin" || base == "vendor" {
 					return filepath.SkipDir
-				}
-				for _, prefix := range skipPrefixes {
-					if strings.HasPrefix(relSlash+"/", prefix) {
-						return filepath.SkipDir
-					}
 				}
 				return nil
 			}
