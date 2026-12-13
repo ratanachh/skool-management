@@ -1204,6 +1204,44 @@ paths:
       tags:
       - exams
   /exams/{id}/marksheet:
+    get:
+      description: Returns visible schedules, selected schedule pupils with saved
+        marks (null when not entered), entered/total counts, and can_publish with
+        publish_blocked_reason.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Schedule ID
+        in: query
+        name: schedule_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam or schedule not found or not in scope
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions or student directory unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get exam marksheet
+      tags:
+      - exams
     post:
       consumes:
       - application/json
@@ -1251,6 +1289,53 @@ paths:
       security:
       - BearerAuth: []
       summary: Batch mark entry for exam paper
+      tags:
+      - exams
+  /exams/{id}/publish:
+    post:
+      description: Sets an exam to PUBLISHED and emits assessment.exam.published.v1.
+        SCHOOL_ADMIN may publish any exam with schedules; TEACHER may publish only
+        when every schedule is in their whole-class G1 scope.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Exam has no schedules
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not allowed to publish
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Exam already published
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Publish exam results
       tags:
       - exams
   /exams/{id}/results:
@@ -1520,6 +1605,39 @@ paths:
       security:
       - BearerAuth: []
       summary: Get grading scale by ID
+      tags:
+      - exams
+  /exams/mine:
+    get:
+      description: Lists exams with at least one schedule in the caller's G1 scope,
+        each with their visible schedules, section IDs, and can_publish flag.
+      parameters:
+      - description: Exam status filter
+        in: query
+        name: status
+        type: string
+      - description: Academic Year ID filter
+        in: query
+        name: academic_year_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List exams in caller's teaching scope
       tags:
       - exams
   /parent/children/{studentId}/attendance:
