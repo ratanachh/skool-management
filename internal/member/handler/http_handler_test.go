@@ -886,6 +886,20 @@ func TestInternalRoutes_ThroughMemberClient(t *testing.T) {
 			t.Errorf("wrong secret: err = %v, want a 401", err)
 		}
 	})
+	t.Run("resolves a user's staff profile", func(t *testing.T) {
+		repo.staff["profile-own"] = &domain.StaffMember{ID: "profile-own", SchoolID: testSchoolID, UserID: "kc-profile", FirstName: "Dara", LastName: "Sok", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusActive}
+		repo.staff["profile-other"] = &domain.StaffMember{ID: "profile-other", SchoolID: "tenant-other", UserID: "kc-elsewhere", FirstName: "Other", Role: domain.StaffRoleAdmin, Status: domain.StaffStatusActive}
+		got, err := client.StaffProfileByUser(ctx, testSchoolID, "kc-profile")
+		want := memberclient.StaffProfile{StaffID: "profile-own", Role: "TEACHER", Name: "Dara Sok"}
+		if err != nil || got != want {
+			t.Errorf("StaffProfileByUser = %+v, %v, want %+v", got, err, want)
+		}
+		for _, userID := range []string{"kc-elsewhere", "kc-nobody"} {
+			if got, err := client.StaffProfileByUser(ctx, testSchoolID, userID); err != nil || got != (memberclient.StaffProfile{}) {
+				t.Errorf("StaffProfileByUser(%s) = %+v, %v, want empty", userID, got, err)
+			}
+		}
+	})
 	t.Run("client with the wrong secret is rejected", func(t *testing.T) {
 		bad := memberclient.NewClient(baseURL, servicetokentest.ImpostorSigner("finance-service"))
 		if _, err := bad.ListStudents(ctx, testSchoolID, "", "", ""); err == nil || !strings.Contains(err.Error(), "401") {

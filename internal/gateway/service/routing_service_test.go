@@ -294,3 +294,36 @@ func TestRoutingService_SchoolCurrencyGoesToTenantService(t *testing.T) {
 		}
 	}
 }
+
+func TestRouting_CommunicationRoutesReachNotificationService(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{}
+	cfg.Services.NotificationService.URL = "http://notification"
+	svc := service.NewRoutingService(cfg)
+
+	for _, path := range []string{
+		"/api/v1/announcements",
+		"/api/v1/announcements/ann-1",
+		"/api/v1/events",
+		"/api/v1/events/ev-1",
+		"/api/v1/events/calendar.ics",
+		"/api/v1/messages",
+		"/api/v1/messages/inbox",
+		"/api/v1/messages/conversations/usr-1",
+		"/api/v1/messages/msg-1/read",
+		"/api/v1/class-streams",
+		"/api/v1/class-streams/post-1",
+	} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			if got := resolveService(t, svc, path); got != service.ServiceNotification {
+				t.Errorf("%s routes to %q, want notification", path, got)
+			}
+		})
+	}
+	for _, r := range svc.Routes() {
+		if r.Service == service.ServiceNotification && (r.Prefix == "/notification" || r.Prefix == "/bulletins") {
+			t.Errorf("route %q forwards to a path notification-service does not serve", r.Prefix)
+		}
+	}
+}

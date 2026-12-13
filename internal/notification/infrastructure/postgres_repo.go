@@ -129,6 +129,7 @@ func (r *PostgresCommunicationRepository) ListAnnouncements(ctx context.Context,
 		  AND ($2 = '' OR target_audience = 'ALL' OR target_audience = $2)
 		  AND ($3 = '' OR target_audience = 'ALL' OR class_ids @> to_jsonb($3::text))
 		  AND ($4 = '' OR priority = $4)
+		  AND (expires_at IS NULL OR expires_at > NOW())
 		ORDER BY is_pinned DESC, published_at DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, audience, classID, priority)
@@ -154,6 +155,9 @@ func (r *PostgresCommunicationRepository) ListAnnouncements(ctx context.Context,
 		_ = json.Unmarshal(classIDsJSON, &a.ClassIDs)
 		_ = json.Unmarshal(attachmentsJSON, &a.AttachmentURLs)
 		list = append(list, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed reading rows: %w", err)
 	}
 	return list, nil
 }
@@ -279,6 +283,9 @@ func (r *PostgresCommunicationRepository) ListCalendarEvents(ctx context.Context
 		e.TargetAudience = domain.TargetAudience(audStr)
 		list = append(list, &e)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed reading rows: %w", err)
+	}
 	return list, nil
 }
 
@@ -396,6 +403,9 @@ func (r *PostgresCommunicationRepository) ListConversation(ctx context.Context, 
 		}
 		list = append(list, &m)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed reading rows: %w", err)
+	}
 	return list, nil
 }
 
@@ -430,13 +440,16 @@ func (r *PostgresCommunicationRepository) ListUserInbox(ctx context.Context, sch
 		}
 		list = append(list, &m)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed reading rows: %w", err)
+	}
 	return list, nil
 }
 
 func (r *PostgresCommunicationRepository) MarkMessageAsRead(ctx context.Context, schoolID string, id string, recipientID string) error {
 	query := `
 		UPDATE direct_messages
-		SET is_read = TRUE, read_at = NOW()
+		SET is_read = TRUE, read_at = COALESCE(read_at, NOW())
 		WHERE id = $1 AND school_id = $2 AND recipient_id = $3
 	`
 	tag, err := r.db.Exec(ctx, query, id, schoolID, recipientID)
@@ -502,6 +515,9 @@ func (r *PostgresCommunicationRepository) GetStreamPost(ctx context.Context, sch
 		return nil, fmt.Errorf("failed getting class stream post: %w", err)
 	}
 	_ = json.Unmarshal(attachJSON, &p.AttachmentURLs)
+	if p.AttachmentURLs == nil {
+		p.AttachmentURLs = []string{}
+	}
 	return &p, nil
 }
 
@@ -535,7 +551,16 @@ func (r *PostgresCommunicationRepository) ListStreamPosts(ctx context.Context, s
 			return nil, err
 		}
 		_ = json.Unmarshal(attachJSON, &p.AttachmentURLs)
+		if p.AttachmentURLs == nil {
+			p.AttachmentURLs = []string{}
+		}
+		if p.AttachmentURLs == nil {
+			p.AttachmentURLs = []string{}
+		}
 		list = append(list, &p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed reading rows: %w", err)
 	}
 	return list, nil
 }

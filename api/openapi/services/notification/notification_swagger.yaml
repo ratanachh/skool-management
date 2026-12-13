@@ -67,10 +67,6 @@ definitions:
         type: boolean
       priority:
         $ref: '#/definitions/domain.Priority'
-      published_by_user_id:
-        type: string
-      publisher_name:
-        type: string
       target_audience:
         $ref: '#/definitions/domain.TargetAudience'
       title:
@@ -78,8 +74,6 @@ definitions:
     type: object
   service.CreateCalendarEventDTO:
     properties:
-      created_by_user_id:
-        type: string
       description:
         type: string
       end_datetime:
@@ -111,10 +105,6 @@ definitions:
         type: boolean
       section_id:
         type: string
-      teacher_id:
-        type: string
-      teacher_name:
-        type: string
       title:
         type: string
     type: object
@@ -125,10 +115,6 @@ definitions:
       content:
         type: string
       recipient_id:
-        type: string
-      recipient_name:
-        type: string
-      recipient_role:
         type: string
       subject:
         type: string
@@ -148,6 +134,8 @@ definitions:
       expires_at:
         type: string
       is_pinned:
+        description: IsPinned is a pointer so an update that leaves it out keeps the
+          current value.
         type: boolean
       priority:
         $ref: '#/definitions/domain.Priority'
@@ -165,6 +153,8 @@ definitions:
       event_type:
         $ref: '#/definitions/domain.EventType'
       is_all_day:
+        description: IsAllDay is a pointer so an update that leaves it out keeps the
+          current value.
         type: boolean
       location:
         type: string
@@ -206,8 +196,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -237,12 +243,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -265,8 +287,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -288,8 +326,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -319,12 +373,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -352,8 +422,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -383,12 +469,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -411,8 +513,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -434,8 +552,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -466,8 +600,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -498,12 +648,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -526,8 +692,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -549,8 +731,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -580,12 +778,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -600,8 +814,24 @@ paths:
       produces:
       - text/calendar
       responses:
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Export syncable iCal calendar feed
@@ -611,7 +841,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: 1-to-1 in-app communication between Teacher and Parent
+      description: 1-to-1 in-app message. Admins and teachers message anyone in the
+        school; a parent the teachers of their children's classes and the admins;
+        a student their own teachers and the admins. The recipient's role and name
+        are looked up by the server.
       parameters:
       - description: Message payload
         in: body
@@ -634,12 +867,24 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -662,12 +907,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -691,8 +952,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -709,8 +986,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:

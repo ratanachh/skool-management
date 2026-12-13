@@ -178,10 +178,10 @@ func TestTrustedCallers(t *testing.T) {
 	if got := servicetoken.TrustedCallers("notification-service", keys); len(got) != 0 {
 		t.Errorf("notification-service serves no internal routes but trusts %d callers", len(got))
 	}
-	// academic-service answers assessment-service's subject and scope lookups and
-	// member-service's teacher-scope lookups (ADR-004), and nobody else's.
-	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 2 || got["assessment-service"] == nil || got["member-service"] == nil {
-		t.Errorf("academic-service trusts %v, want assessment-service and member-service", got)
+	// academic-service answers assessment-service's subject and scope lookups, and member-service's
+	// and notification-service's teacher-scope lookups (ADR-004), and nobody else's.
+	if got := servicetoken.TrustedCallers("academic-service", keys); len(got) != 3 || got["assessment-service"] == nil || got["member-service"] == nil || got["notification-service"] == nil {
+		t.Errorf("academic-service trusts %v, want assessment-service, member-service and notification-service", got)
 	}
 	if _, ok := servicetoken.TrustedCallers("academic-service", keys)["api-gateway"]; ok {
 		t.Error("academic-service trusts api-gateway")
@@ -189,6 +189,10 @@ func TestTrustedCallers(t *testing.T) {
 	// academic-service may call member-service (staff by user, ADR-004).
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["academic-service"]; !ok {
 		t.Error("member-service must trust academic-service for the teacher-scope staff lookup")
+	}
+	// notification-service may call member-service (message recipients, a parent's children).
+	if _, ok := servicetoken.TrustedCallers("member-service", keys)["notification-service"]; !ok {
+		t.Error("member-service must trust notification-service for its recipient and family lookups")
 	}
 	// Least privilege: the gateway can reach tenant-service, never member-service.
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["api-gateway"]; ok {

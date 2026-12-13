@@ -4,6 +4,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
@@ -108,8 +110,15 @@ func main() {
 	// Everything below is tenant data: a request without a school stops here.
 	api.Use(middleware.RequireTenant())
 
+	// Role, ownership and audience rules (service.CommunicationAccess). Class membership comes from
+	// academic-service (teacher scope, ADR-004) and member-service (students, parents, staff), both
+	// called with this service's token; when either cannot answer, the request fails closed (503).
+	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
+	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
+	commAccess := service.NewCommunicationAccess(commSvc, academicSvcClient, memberSvcClient)
+
 	// Register Communication Route Handlers
-	commHandler := handler.NewCommunicationHTTPHandler(commSvc)
+	commHandler := handler.NewCommunicationHTTPHandler(commAccess)
 	commHandler.RegisterRoutes(api)
 
 	if err := rt.Serve(app); err != nil {

@@ -216,6 +216,35 @@ func (c *Client) StaffByUser(ctx context.Context, schoolID string, userID string
 	return staff.StaffID, nil
 }
 
+// StaffProfile is a staff member's ID, staff role (TEACHER, SCHOOL_ADMIN, ...) and display name, all
+// empty when the user is not staff of the school.
+type StaffProfile struct {
+	StaffID string `json:"staff_id"`
+	Role    string `json:"role"`
+	Name    string `json:"name"`
+}
+
+// StaffProfileByUser is StaffByUser with the staff role and display name, for services that must know
+// who a user is (notification-service checks a message recipient with it). The same route and rules as
+// StaffByUser apply: every failure is an error, so callers fail closed.
+func (c *Client) StaffProfileByUser(ctx context.Context, schoolID string, userID string) (StaffProfile, error) {
+	if schoolID == "" || userID == "" {
+		return StaffProfile{}, fmt.Errorf("school_id and user_id are required")
+	}
+	resp, err := c.http.Get(ctx, schoolID, "/staff/by-user/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return StaffProfile{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return StaffProfile{}, fmt.Errorf("member-service staff-by-user endpoint returned status %d", resp.StatusCode)
+	}
+	var profile StaffProfile
+	if err := resp.DecodeData(&profile); err != nil {
+		return StaffProfile{}, fmt.Errorf("member-service staff-by-user lookup failed: %w", err)
+	}
+	return profile, nil
+}
+
 // ExistingStaff returns which of staffIDs (1 to 20) are staff members of the school, whatever their
 // employment status. Every failure is an error, so callers that check IDs with it fail closed.
 func (c *Client) ExistingStaff(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {

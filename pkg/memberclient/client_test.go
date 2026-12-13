@@ -374,3 +374,48 @@ func TestClient_TypesAndStudentGuardianMethods(t *testing.T) {
 		t.Error("VerifyStudentAccess empty school: expected error")
 	}
 }
+
+func TestStaffProfileByUser(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		want     memberclient.StaffProfile
+		wantErr  bool
+		wantUnav bool
+	}{
+		{name: "staff found", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"stf-1","role":"TEACHER","name":"Dara Sok"}}`, want: memberclient.StaffProfile{StaffID: "stf-1", Role: "TEACHER", Name: "Dara Sok"}},
+		{name: "no staff row", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"","role":"","name":""}}`},
+		{name: "500 is unavailable", status: http.StatusInternalServerError, body: `{}`, wantErr: true, wantUnav: true},
+		{name: "404 is an error", status: http.StatusNotFound, body: `{}`, wantErr: true},
+		{name: "invalid JSON is an error", status: http.StatusOK, body: `{"success":true,"data":`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotTenant string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotTenant = r.URL.Path, memberclienttest.TenantID(r)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			got, err := memberclienttest.NewClient(srv.URL).StaffProfileByUser(context.Background(), "school-1", "usr-1")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if tt.wantUnav && !errors.Is(err, memberclient.ErrUnavailable) {
+				t.Errorf("err = %v, want ErrUnavailable", err)
+			}
+			if got != tt.want {
+				t.Errorf("profile = %+v, want %+v", got, tt.want)
+			}
+			if gotPath != "/staff/by-user/usr-1" || gotTenant != "school-1" {
+				t.Errorf("request = %q for %q, want /staff/by-user/usr-1 for school-1", gotPath, gotTenant)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").StaffProfileByUser(context.Background(), "", "usr-1"); err == nil {
+		t.Error("expected an error without a school")
+	}
+}

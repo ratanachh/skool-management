@@ -64,11 +64,12 @@ var AllowedCallers = map[string][]string{
 	// Tenant policies (gateway, auth-service) and platform SMTP settings (auth-, notification-service).
 	"tenant-service": {"api-gateway", "auth-service", "notification-service"},
 	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
-	// teacher's staff ID for the teacher-scope check (ADR-004).
-	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service"},
+	// teacher's staff ID for the teacher-scope check (ADR-004); notification-service resolves who a
+	// message recipient is and which children a parent has.
+	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"},
 	// Subject codes and names for assessment's portal responses (ADR-001); teacher scope for
-	// assessment's and member-service's class checks (ADR-004).
-	"academic-service": {"assessment-service", "member-service"},
+	// assessment's, member-service's and notification-service's class checks (ADR-004).
+	"academic-service": {"assessment-service", "member-service", "notification-service"},
 }
 
 // Callers lists every service that calls another's /internal routes, so needs a private key.

@@ -467,6 +467,9 @@ services:
       WEB_BASE_URL: http://localhost:3000
       NATS_URL: nats://nats:4222
       TENANT_SERVICE_HOST: tenant-service
+      # Class membership and message recipients (pkg/academicclient, pkg/memberclient).
+      ACADEMIC_SERVICE_HOST: academic-service
+      MEMBER_SERVICE_HOST: member-service
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
       interval: 10s

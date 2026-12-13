@@ -267,7 +267,6 @@ func TestPostgresCommunicationRepository_ListAnnouncements(t *testing.T) {
 	}
 
 	t.Run("expired announcements are left out", func(t *testing.T) {
-		t.Skip("known bug: expired announcements are still listed")
 		past := time.Now().Add(-time.Hour)
 		add("expired", schoolB, 7*time.Hour, func(a *domain.Announcement) { a.ExpiresAt = &past })
 		list, err := repo.ListAnnouncements(ctx, schoolB, "", "", "")
@@ -402,7 +401,6 @@ func TestPostgresCommunicationRepository_ListCalendarEvents(t *testing.T) {
 	}
 
 	t.Run("a date that is not a timestamp is an error", func(t *testing.T) {
-		t.Skip("known bug: a list that fails while reading rows returns an empty list")
 		if _, err := repo.ListCalendarEvents(ctx, schoolA, "", "not-a-date", ""); err == nil {
 			t.Fatal("want an error for a bad date")
 		}
@@ -504,7 +502,6 @@ func TestPostgresCommunicationRepository_DirectMessages(t *testing.T) {
 	})
 
 	t.Run("marking a read message again keeps the first read time", func(t *testing.T) {
-		t.Skip("known bug: marking a read message again moves its read time")
 		must(t, repo.MarkMessageAsRead(ctx, schoolA, "m3", "parent"))
 		first, err := repo.GetMessage(ctx, schoolA, "m3")
 		must(t, err)
@@ -553,7 +550,6 @@ func TestPostgresCommunicationRepository_StreamPosts(t *testing.T) {
 	})
 
 	t.Run("a post without attachments reads back an empty list", func(t *testing.T) {
-		t.Skip("known bug: a post saved without attachments reads back a null list")
 		p := streamPost("no-attachments", schoolB, "c9", "", base)
 		p.AttachmentURLs = nil
 		must(t, repo.CreateStreamPost(ctx, p))

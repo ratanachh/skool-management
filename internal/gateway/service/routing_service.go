@@ -66,8 +66,12 @@ var routeTable = []Route{
 	// /api/v1/assignments (F-I2-1, INC2-02).
 	{"/exams", ServiceAssessment},
 	{"/assignments", ServiceAssessment},
-	{"/notification", ServiceNotification},
-	{"/bulletins", ServiceNotification},
+	// Communication: notification-service mounts these at /api/v1 and checks role, ownership and
+	// audience itself.
+	{"/announcements", ServiceNotification},
+	{"/events", ServiceNotification},
+	{"/messages", ServiceNotification},
+	{"/class-streams", ServiceNotification},
 
 	// Finance: fee structures, discounts/scholarships, invoicing, payment collection & reporting
 	{"/fee-structures", ServiceFinance},

@@ -263,6 +263,10 @@ definitions:
     type: object
   handler.StaffByUserResponse:
     properties:
+      name:
+        type: string
+      role:
+        type: string
       staff_id:
         type: string
     type: object
@@ -947,7 +951,7 @@ paths:
   /internal/staff/by-user/{userId}:
     get:
       description: |-
-        Returns the ID of the staff member of the token's school linked to the user, or an empty
+        Returns the ID, role and name of the staff member of the token's school linked to the user, or an empty
         staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
         service token. Not routed by the API gateway.
       parameters:
@@ -985,7 +989,7 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
-      summary: '[Internal] Resolve a platform user to their staff ID'
+      summary: '[Internal] Resolve a platform user to their staff ID, role and name'
       tags:
       - internal
   /internal/staff/exists:

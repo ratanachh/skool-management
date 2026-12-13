@@ -114,14 +114,17 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/staff/exists", h.StaffExists)
 }
 
-// StaffByUserResponse is the allow-listed answer of the staff-by-user lookup: only the staff ID.
+// StaffByUserResponse is the allow-listed answer of the staff-by-user lookup: the staff ID, the staff
+// role and the display name, all empty when the user is not (or no longer) staff of the school.
 type StaffByUserResponse struct {
 	StaffID string `json:"staff_id"`
+	Role    string `json:"role"`
+	Name    string `json:"name"`
 }
 
 // GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004).
-// @Summary      [Internal] Resolve a platform user to their staff ID
-// @Description  Returns the ID of the staff member of the token's school linked to the user, or an empty
+// @Summary      [Internal] Resolve a platform user to their staff ID, role and name
+// @Description  Returns the ID, role and name of the staff member of the token's school linked to the user, or an empty
 // @Description  staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
 // @Description  service token. Not routed by the API gateway.
 // @Tags         internal
@@ -140,11 +143,11 @@ func (h *MemberHTTPHandler) GetStaffByUser(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	staffID, err := h.svc.StaffIDByUser(ctx, schoolID, userID)
+	profile, err := h.svc.StaffProfileByUser(ctx, schoolID, userID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, StaffByUserResponse{StaffID: staffID})
+	return response.Success(c, StaffByUserResponse{StaffID: profile.StaffID, Role: profile.Role, Name: profile.Name})
 }
 
 // StaffExistsRequest names the staff IDs to look up.
