@@ -9,6 +9,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
@@ -23,6 +24,30 @@ type TokenRefresher interface {
 // come from the profile, since Zitadel access tokens don't carry them.
 type ProfileFetcher interface {
 	FetchProfile(ctx context.Context, token string) (*domain.UserAccount, error)
+}
+
+// TenantLooker resolves a school's subdomain to its public tenant record. When RequireAuth's
+// refresher also implements it (*client.GatewayClient does), the session's school name comes from
+// that lookup, as the manifest's does, since access tokens don't carry it.
+type TenantLooker interface {
+	LookupTenant(ctx context.Context, subdomain string) (*domain.TenantData, error)
+}
+
+// verifiedSchoolName returns the school name of the gateway-accepted profile's school, or "" when
+// it cannot be looked up.
+func verifiedSchoolName(ctx context.Context, tl TenantLooker, profile *domain.UserAccount, sess *session.UserSession) string {
+	subdomain := strings.TrimSpace(profile.Subdomain)
+	if subdomain == "" {
+		subdomain = strings.TrimSpace(sess.TenantSubdomain)
+	}
+	if subdomain == "" {
+		return ""
+	}
+	tenant, err := tl.LookupTenant(ctx, subdomain)
+	if err != nil || tenant == nil {
+		return ""
+	}
+	return strings.TrimSpace(tenant.SchoolName)
 }
 
 // refusedByGateway reports whether err is the gateway refusing the session (401), as opposed to the
@@ -128,6 +153,7 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		}
 
 		accepted := false
+		verifiedSchool := ""
 		if pf, ok := tr.(ProfileFetcher); ok {
 			profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken)
 			switch {
@@ -139,6 +165,12 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			default:
 				applyProfile(sess, profile)
 				accepted = true
+				if tl, ok := tr.(TenantLooker); ok {
+					verifiedSchool = verifiedSchoolName(c.UserContext(), tl, profile, sess)
+				}
+				if verifiedSchool != "" {
+					sess.SchoolName = verifiedSchool
+				}
 			}
 		}
 		// A large form is read only for a session the gateway accepted: the token alone proves nothing.
@@ -154,6 +186,12 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		c.Locals("tenantID", sess.TenantID)
 		c.Locals("tenantSubdomain", sess.TenantSubdomain)
 		c.Locals("schoolName", sess.SchoolName)
+		// The installed app's title comes only from the school the gateway verified, never the token.
+		if verifiedSchool != "" {
+			if _, shortName := domain.FormatAppName(verifiedSchool); shortName != "" {
+				c.SetUserContext(i18n.WithAppShortName(c.UserContext(), shortName))
+			}
+		}
 		return c.Next()
 	}
 }

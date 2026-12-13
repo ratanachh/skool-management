@@ -194,6 +194,7 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	app.Use(middleware.I18n())
 	app.Use(middleware.ClientIP())
 	app.Use(middleware.ValidateOrigin())
+	app.Use(middleware.NoStoreAuthenticatedHTML())
 
 	// Before static files, gateway, auth and every page: no session, tenant, rate limit or cache.
 	handler.SetupHealthRoute(app)
@@ -209,6 +210,7 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 
 	app.Use(handler.GatewayNoticeMiddleware())
 	handler.SetupGatewayNoticeRoutes(app, gatewayClient)
+	handler.NewManifestHandler(gatewayClient).SetupRoutes(app)
 
 	// Handlers setup
 	authHandler := handler.NewAuthHandler(cfg, gatewayClient)
