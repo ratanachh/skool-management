@@ -186,7 +186,8 @@ func newApp() *fiber.App {
 
 // setupApp adds the web server's middleware and routes, and returns the client its pages call.
 func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
-	// Middleware
+	// Middleware. SecurityHeaders comes first, so that every refusal below still carries the headers.
+	app.Use(middleware.SecurityHeaders(cfg))
 	app.Use(recover.New())
 	app.Use(middleware.RefuseContentEncoding)
 	app.Use(middleware.CheckForm(cfg.MockMode))
@@ -194,7 +195,6 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	app.Use(middleware.I18n())
 	app.Use(middleware.ClientIP())
 	app.Use(middleware.ValidateOrigin())
-	app.Use(middleware.SecurityHeaders(cfg))
 	app.Use(middleware.NoStoreAuthenticatedHTML())
 
 	// Before static files, gateway, auth and every page: no session, tenant, rate limit or cache.

@@ -59,12 +59,16 @@ func TestSettingsToast_SuccessRender(t *testing.T) {
 	html := buf.String()
 	for _, want := range []string{
 		`data-toast-success="true"`,
-		`window.showToast(true, "Platform settings successfully updated")`,
+		`data-toast-message="Platform settings successfully updated"`,
 		msg,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered success SettingsToast missing %q", want)
 		}
+	}
+	// A script in an htmx response would be blocked by the page's CSP; app.js shows the toast.
+	if strings.Contains(html, "<script") {
+		t.Errorf("rendered success SettingsToast has a script: %s", html)
 	}
 }
 
@@ -79,12 +83,16 @@ func TestSettingsToast_ErrorRender(t *testing.T) {
 	html := buf.String()
 	for _, want := range []string{
 		`data-toast-success="false"`,
-		`window.showToast(false, "Failed to update platform settings: database error")`,
+		`data-toast-message="Failed to update platform settings: database error"`,
 		msg,
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("rendered error SettingsToast missing %q", want)
 		}
+	}
+	// A script in an htmx response would be blocked by the page's CSP; app.js shows the toast.
+	if strings.Contains(html, "<script") {
+		t.Errorf("rendered error SettingsToast has a script: %s", html)
 	}
 }
 

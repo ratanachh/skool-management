@@ -128,8 +128,14 @@ window.clearToasts = function() {
     window.toastManager = null;
 };
 
-// Asks before saving a stricter 2FA requirement, since it changes how people sign in next time. Runs as
-// the form's onsubmit, ahead of htmx: stopping the event here means nothing is sent.
+// ==========================================================================
+// Page behaviour without inline event handlers. The CSP has no 'unsafe-hashes', so an on*=
+// attribute never runs: markup names its behaviour in data-* attributes and these listeners act on it.
+// They are delegated from the document, so content swapped in by htmx is covered too.
+// ==========================================================================
+
+// Asks before saving a stricter 2FA requirement, since it changes how people sign in next time. Listens
+// in the capture phase, ahead of htmx: stopping the event here means nothing is sent.
 function confirmMFAChange(event, form) {
     const select = form.elements.mfa_enforcement;
     if (!select || select.value === select.dataset.saved || select.value === 'OPTIONAL') return;
@@ -140,6 +146,92 @@ function confirmMFAChange(event, form) {
     event.preventDefault();
     event.stopImmediatePropagation();
 }
+
+document.addEventListener('submit', function(event) {
+    const form = event.target;
+    if (form instanceof HTMLFormElement && form.hasAttribute('data-confirm-mfa')) {
+        confirmMFAChange(event, form);
+    }
+}, true);
+
+// Collects an element's data-detail-* attributes into an event detail, keeping each name as written.
+function eventDetail(el) {
+    const detail = {};
+    for (const attr of el.attributes) {
+        if (attr.name.startsWith('data-detail-')) {
+            detail[attr.name.slice('data-detail-'.length)] = attr.value;
+        }
+    }
+    return detail;
+}
+
+document.addEventListener('click', function(event) {
+    if (!(event.target instanceof Element)) return;
+
+    // Language switch: return to the current page once the language is set.
+    const langLink = event.target.closest('a[data-lang-switch]');
+    if (langLink) {
+        langLink.href = '/set-lang?lang=' + encodeURIComponent(langLink.dataset.langSwitch) +
+            '&redirect=' + encodeURIComponent(window.location.pathname + window.location.search + window.location.hash);
+        return;
+    }
+
+    // Opens a page-level dialog: the page listens for the named window event.
+    const opener = event.target.closest('[data-window-event]');
+    if (opener) {
+        window.dispatchEvent(new CustomEvent(opener.dataset.windowEvent, { detail: eventDetail(opener) }));
+        return;
+    }
+
+    const action = event.target.closest('[data-click-action]');
+    if (!action) return;
+    switch (action.dataset.clickAction) {
+        case 'print':
+            window.print();
+            break;
+        case 'dismiss':
+            action.remove();
+            break;
+        case 'reset-logs-filters':
+            if (typeof window.resetLogsFilters === 'function') window.resetLogsFilters();
+            break;
+    }
+});
+
+document.addEventListener('change', function(event) {
+    const el = event.target;
+    if (!(el instanceof HTMLSelectElement)) return;
+
+    // Loads the page for the chosen value.
+    if (el.dataset.navigateTo !== undefined) {
+        window.location.href = el.dataset.navigateTo + encodeURIComponent(el.value);
+        return;
+    }
+
+    // Clears a field of the same form that depends on this choice.
+    if (el.dataset.clearsField && el.form) {
+        const dependent = el.form.elements.namedItem(el.dataset.clearsField);
+        if (dependent) dependent.value = '';
+    }
+});
+
+// Shows the toast a settings save returns. The partial carries the result in data-toast-* attributes;
+// a script inside it would be blocked, since an htmx response has a nonce of its own.
+function showPendingToasts(root) {
+    if (!root || !root.querySelectorAll) return;
+    const found = Array.from(root.querySelectorAll('[data-toast-message]:not([data-toast-shown])'));
+    if (root instanceof Element && root.matches('[data-toast-message]:not([data-toast-shown])')) found.unshift(root);
+    found.forEach(function(el) {
+        el.setAttribute('data-toast-shown', '');
+        window.showToast(el.dataset.toastSuccess === 'true', el.dataset.toastMessage);
+    });
+}
+
+new MutationObserver(function(mutations) {
+    mutations.forEach(function(m) { m.addedNodes.forEach(showPendingToasts); });
+}).observe(document.documentElement, { childList: true, subtree: true });
+
+document.addEventListener('DOMContentLoaded', function() { showPendingToasts(document); });
 
 // ==========================================================================
 // Exam setup: modals and the year -> term filter of the exam forms. Registered as an

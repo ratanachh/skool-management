@@ -2,8 +2,12 @@ package middleware_test
 
 import (
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -34,6 +38,10 @@ func TestSecurityHeaders_ReportOnlyAndLocalhostNoHSTS(t *testing.T) {
 	}
 	if got := res.Header.Get("Permissions-Policy"); got != "camera=(), microphone=(), geolocation=()" {
 		t.Errorf("Permissions-Policy = %q", got)
+	}
+	// frame-ancestors is not applied while the CSP is only reported, so framing is refused here.
+	if got := res.Header.Get(fiber.HeaderXFrameOptions); got != "DENY" {
+		t.Errorf("X-Frame-Options = %q in report-only mode, want DENY", got)
 	}
 	if got := res.Header.Get(fiber.HeaderStrictTransportSecurity); got != "" {
 		t.Errorf("Strict-Transport-Security = %q on localhost, want empty", got)
@@ -69,6 +77,9 @@ func TestSecurityHeaders_EnforceAndHTTPSOriginSendsHSTS(t *testing.T) {
 	}
 	if got := res.Header.Get("Content-Security-Policy-Report-Only"); got != "" {
 		t.Errorf("unexpected Report-Only header in enforce mode: %q", got)
+	}
+	if got := res.Header.Get(fiber.HeaderXFrameOptions); got != "DENY" {
+		t.Errorf("X-Frame-Options = %q in enforce mode, want DENY", got)
 	}
 }
 
@@ -154,5 +165,35 @@ func TestSecurityHeaders_HSTSOnlyForHostedHTTPSOrigin(t *testing.T) {
 				t.Errorf("report-only CSP missing for %s", tt.name)
 			}
 		})
+	}
+}
+
+// The CSP has no 'unsafe-hashes', so an inline event handler such as onclick= never runs. Views name
+// their behaviour in data-* attributes that static/js/app.js listens for, or use Alpine directives.
+func TestViews_HaveNoInlineEventHandlers(t *testing.T) {
+	handler := regexp.MustCompile(`(?i)(^|[\s"'])on[a-z]+\s*=`)
+	views := filepath.Join("..", "..", "views")
+	checked := 0
+	err := filepath.WalkDir(views, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".templ" {
+			return err
+		}
+		checked++
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if handler.MatchString(line) {
+				t.Errorf("%s:%d has an inline event handler: %s", path, i+1, strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked == 0 {
+		t.Fatal("no templ views found")
 	}
 }

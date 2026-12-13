@@ -16,11 +16,9 @@ templ FormError(message string) {
 	<div role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ message }</div>
 }
 
-// SettingsToast reports the result of saving settings.
+// SettingsToast reports the result of saving settings; app.js shows it as a toast once it is swapped in.
 templ SettingsToast(isSuccess bool, message string) {
-	{{ scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message) }}
 	<div data-toast-success={ fmt.Sprintf("%t", isSuccess) } data-toast-message={ message } style="display: none;">
-		@templ.Raw(fmt.Sprintf("<script nonce=%q>%s</script>", i18n.CSPNonceFromContext(ctx), scriptContent))
 	</div>
 }
 

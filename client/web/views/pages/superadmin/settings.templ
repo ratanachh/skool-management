@@ -13,13 +13,11 @@ import (
 )
 
 templ SettingsToast(isSuccess bool, message string) {
-	{{ scriptContent := fmt.Sprintf("if (typeof window.showToast === 'function') { window.showToast(%t, %q); }", isSuccess, message) }}
 	<div
 		data-toast-success={ fmt.Sprintf("%t", isSuccess) }
 		data-toast-message={ message }
 		style="display: none;"
 	>
-		@templ.Raw(fmt.Sprintf("<script nonce=%q>%s</script>", i18n.CSPNonceFromContext(ctx), scriptContent))
 	</div>
 }
 
@@ -280,7 +278,7 @@ templ Settings(lang string, settings domain.PlatformSettings, user navigation.Us
 			<!-- TAB 2: Security & IAM -->
 			<div x-show="activeTab === 'security'" class="space-y-6">
 				@ui.Card(i18n.T(lang, "superadmin.settings.security.title"), i18n.T(lang, "superadmin.settings.security.subtitle")) {
-					<form onsubmit="confirmMFAChange(event, this)" hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
+					<form data-confirm-mfa hx-put="/superadmin/settings" hx-target="#settings-toast-container" hx-indicator="#settings-spinner" class="space-y-6">
 						<input type="hidden" name="section" value="security"/>
 						<p class="text-xs text-zinc-500">{ i18n.T(lang, "superadmin.settings.security.enforcementHelp") }</p>
 						<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">

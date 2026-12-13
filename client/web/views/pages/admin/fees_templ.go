@@ -495,7 +495,7 @@ func structuresContent(lang string, page layouts.AdminContext, data FeesData) te
 					templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
 					templ_7745c5c3_Buffer := templ.GetBuffer()
 					var templ_7745c5c3_ElementScripts []templ.ComponentScript
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<select id=\"filter-academic-year\" onchange=\"window.location.href='/admin/fees?tab=structures&year_id=' + this.value\" class=\"")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 29, "<select id=\"filter-academic-year\" data-navigate-to=\"/admin/fees?tab=structures&year_id=\" class=\"")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

@@ -362,7 +362,7 @@ templ structuresContent(lang string, page layouts.AdminContext, data FeesData) {
 					<label for="filter-academic-year" class="sr-only">{ i18n.T(lang, "finance.structures.academicYear") }</label>
 					<select
 						id="filter-academic-year"
-						onchange="window.location.href='/admin/fees?tab=structures&year_id=' + this.value"
+						data-navigate-to="/admin/fees?tab=structures&year_id="
 						class={ inputClass }
 					>
 						<option value="">{ i18n.T(lang, "finance.filter.allYears") }</option>

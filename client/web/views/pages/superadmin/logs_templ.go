@@ -234,7 +234,7 @@ func Logs(
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</select></div><!-- Reset / Clear Filters Action Button --><button type=\"button\" onclick=\"resetLogsFilters()\" title=\"Reset all filters\" class=\"p-2 text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-white/10 hover:border-white/20 rounded-xl text-xs transition-colors cursor-pointer shrink-0\"><svg class=\"w-3.5 h-3.5\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15\"></path></svg></button><!-- HTMX Activity Spinner --><div id=\"table-spinner\" class=\"htmx-indicator flex items-center gap-1.5 text-xs text-blue-400 font-medium px-2 py-1 bg-blue-500/10 rounded-lg border border-blue-500/20\"><svg class=\"animate-spin h-3 w-3 text-blue-400 shrink-0\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 24 24\"><circle class=\"opacity-25\" cx=\"12\" cy=\"12\" r=\"10\" stroke=\"currentColor\" stroke-width=\"4\"></circle> <path class=\"opacity-75\" fill=\"currentColor\" d=\"M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z\"></path></svg> <span>Syncing...</span></div><!-- Level Filter Tabs --><div class=\"flex items-center p-1 bg-zinc-900 border border-white/10 rounded-xl text-xs font-medium\"><button type=\"button\" @click=\"setLevel('all')\" :class=\"activeLevel === 'all' ? 'bg-white/15 text-white font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=all\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">All</button> <button type=\"button\" @click=\"setLevel('info')\" :class=\"activeLevel === 'info' ? 'bg-emerald-500/20 text-emerald-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=info\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">INFO</button> <button type=\"button\" @click=\"setLevel('audit')\" :class=\"activeLevel === 'audit' ? 'bg-blue-500/20 text-blue-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=audit\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">AUDIT</button> <button type=\"button\" @click=\"setLevel('warn')\" :class=\"activeLevel === 'warn' ? 'bg-amber-500/20 text-amber-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=warn\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">WARN</button></div><span id=\"logs-event-count\" class=\"text-xs text-zinc-400 font-mono px-2.5 py-1 bg-zinc-900/60 rounded-lg border border-white/5 hidden lg:inline-block\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "</select></div><!-- Reset / Clear Filters Action Button --><button type=\"button\" data-click-action=\"reset-logs-filters\" title=\"Reset all filters\" class=\"p-2 text-zinc-400 hover:text-white bg-zinc-900 hover:bg-zinc-800 border border-white/10 hover:border-white/20 rounded-xl text-xs transition-colors cursor-pointer shrink-0\"><svg class=\"w-3.5 h-3.5\" fill=\"none\" stroke=\"currentColor\" viewBox=\"0 0 24 24\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15\"></path></svg></button><!-- HTMX Activity Spinner --><div id=\"table-spinner\" class=\"htmx-indicator flex items-center gap-1.5 text-xs text-blue-400 font-medium px-2 py-1 bg-blue-500/10 rounded-lg border border-blue-500/20\"><svg class=\"animate-spin h-3 w-3 text-blue-400 shrink-0\" xmlns=\"http://www.w3.org/2000/svg\" fill=\"none\" viewBox=\"0 0 24 24\"><circle class=\"opacity-25\" cx=\"12\" cy=\"12\" r=\"10\" stroke=\"currentColor\" stroke-width=\"4\"></circle> <path class=\"opacity-75\" fill=\"currentColor\" d=\"M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z\"></path></svg> <span>Syncing...</span></div><!-- Level Filter Tabs --><div class=\"flex items-center p-1 bg-zinc-900 border border-white/10 rounded-xl text-xs font-medium\"><button type=\"button\" @click=\"setLevel('all')\" :class=\"activeLevel === 'all' ? 'bg-white/15 text-white font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=all\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">All</button> <button type=\"button\" @click=\"setLevel('info')\" :class=\"activeLevel === 'info' ? 'bg-emerald-500/20 text-emerald-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=info\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">INFO</button> <button type=\"button\" @click=\"setLevel('audit')\" :class=\"activeLevel === 'audit' ? 'bg-blue-500/20 text-blue-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=audit\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">AUDIT</button> <button type=\"button\" @click=\"setLevel('warn')\" :class=\"activeLevel === 'warn' ? 'bg-amber-500/20 text-amber-400 font-semibold' : 'text-zinc-400 hover:text-white'\" hx-get=\"/superadmin/logs/table?level=warn\" hx-target=\"#logs-table-container\" hx-include=\"#logs-search-input, #logs-tenant-filter\" hx-indicator=\"#table-spinner\" class=\"px-2.5 py-1 rounded-lg transition-colors cursor-pointer\">WARN</button></div><span id=\"logs-event-count\" class=\"text-xs text-zinc-400 font-mono px-2.5 py-1 bg-zinc-900/60 rounded-lg border border-white/5 hidden lg:inline-block\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -334,7 +334,7 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</p><p class=\"text-xs text-zinc-500 mt-1\">Try adjusting your search keywords, tenant filter, or severity levels.</p></div><button type=\"button\" onclick=\"resetLogsFilters()\" class=\"mt-1 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 rounded-lg text-xs font-medium transition-colors cursor-pointer\">Clear All Filters</button></div></td></tr>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 26, "</p><p class=\"text-xs text-zinc-500 mt-1\">Try adjusting your search keywords, tenant filter, or severity levels.</p></div><button type=\"button\" data-click-action=\"reset-logs-filters\" class=\"mt-1 px-3 py-1.5 bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 rounded-lg text-xs font-medium transition-colors cursor-pointer\">Clear All Filters</button></div></td></tr>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -446,85 +446,85 @@ func LogsTablePartial(lang string, data domain.AuditLogPage, loadFailed bool) te
 					return templ_7745c5c3_Err
 				}
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</td><!-- Inspect Details --><td class=\"px-3 py-3 text-right\"><button type=\"button\" data-action=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 36, "</td><!-- Inspect Details --><td class=\"px-3 py-3 text-right\"><button type=\"button\" data-window-event=\"open-inspect\" data-detail-action=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var20 string
-			templ_7745c5c3_Var20, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.Action).ResolveURL(ctx)
+			templ_7745c5c3_Var20, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.Action).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 475, Col: 32}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 476, Col: 39}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var20)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "\" data-username=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "\" data-detail-username=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var21 string
 			templ_7745c5c3_Var21, templ_7745c5c3_Err = templruntime.NewAttributeExpression(actorDisplay).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 476, Col: 36}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 477, Col: 43}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var21)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "\" data-tenant=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 38, "\" data-detail-tenant_id=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var22 string
 			templ_7745c5c3_Var22, templ_7745c5c3_Err = templruntime.NewAttributeExpression(tenantDisplay).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 477, Col: 35}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 478, Col: 45}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var22)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "\" data-ip=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 39, "\" data-detail-ip_address=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var23 string
 			templ_7745c5c3_Var23, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.IPAddress).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 478, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 479, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var23)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "\" data-ua=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 40, "\" data-detail-user_agent=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var24 string
 			templ_7745c5c3_Var24, templ_7745c5c3_Err = templruntime.NewAttributeExpression(log.UserAgent).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 479, Col: 31}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 480, Col: 46}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var24)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "\" data-details=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 41, "\" data-detail-details=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var25 string
 			templ_7745c5c3_Var25, templ_7745c5c3_Err = templruntime.NewAttributeExpression(detailsJSON).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 480, Col: 34}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/superadmin/logs.templ`, Line: 481, Col: 41}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var25)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "\" onclick=\"window.dispatchEvent(new CustomEvent('open-inspect', { detail: { action: this.dataset.action, username: this.dataset.username, tenant_id: this.dataset.tenant, ip_address: this.dataset.ip, user_agent: this.dataset.ua, details: this.dataset.details } }))\" class=\"px-2 py-1 rounded bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white hover:bg-white/10 transition-colors text-[11px] cursor-pointer\">Inspect</button></td></tr>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 42, "\" class=\"px-2 py-1 rounded bg-zinc-900 border border-white/10 text-zinc-400 hover:text-white hover:bg-white/10 transition-colors text-[11px] cursor-pointer\">Inspect</button></td></tr>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
