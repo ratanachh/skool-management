@@ -1523,7 +1523,7 @@ func generateInvoicesModal(lang string, data InvoicesData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 107, "<form x-ref=\"genForm\" method=\"POST\" action=\"/admin/invoices/generate\" hx-post=\"/admin/invoices/generate\" hx-target=\"#invoice-generate-result\" hx-swap=\"innerHTML\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button[type='submit']\" @htmx:before-request=\"pending = true\" @htmx:after-request=\"pending = false\" class=\"space-y-4\" data-testid=\"generate-invoices-form\"><input type=\"hidden\" id=\"invoice-generate-token\" name=\"form_token\" value=\"")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 107, "<form x-ref=\"genForm\" method=\"POST\" action=\"/admin/invoices/generate\" hx-post=\"/admin/invoices/generate\" hx-target=\"#invoice-generate-result\" hx-swap=\"innerHTML\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button[type='submit']\" @htmx:before:request=\"pending = true\" @htmx:finally:request=\"pending = false\" class=\"space-y-4\" data-testid=\"generate-invoices-form\"><input type=\"hidden\" id=\"invoice-generate-token\" name=\"form_token\" value=\"")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

@@ -762,6 +762,108 @@ func TestSuperAdmin_CreateTenant_ErrorPropagation(t *testing.T) {
 		}
 	})
 
+	t.Run("missing required fields with htmx shows the reason in the form's error slot", func(t *testing.T) {
+		var tenantCreated atomic.Bool
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost && r.URL.Path == "/api/v1/tenants" {
+				tenantCreated.Store(true)
+			}
+		}, false)
+
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader("school_name=Test&subdomain="))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+
+		// htmx 4 swaps only a 2xx answer; the 400 is turned into a swap into #provision-error.
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("status = %d, want 200 (body %s)", resp.StatusCode, body)
+		}
+		if resp.Header.Get("HX-Retarget") != "#provision-error" || resp.Header.Get("HX-Reswap") != "innerHTML" {
+			t.Errorf("HX-Retarget %q, HX-Reswap %q: want the answer in the form's error slot",
+				resp.Header.Get("HX-Retarget"), resp.Header.Get("HX-Reswap"))
+		}
+		if resp.Header.Get("HX-Trigger") != "" {
+			t.Errorf("HX-Trigger = %q: a refused form must not close the modal", resp.Header.Get("HX-Trigger"))
+		}
+		if !strings.Contains(string(body), `role="alert"`) || !strings.Contains(string(body), "School name, subdomain, and admin email are required") {
+			t.Errorf("body = %s, want the form error fragment with the reason", body)
+		}
+		if tenantCreated.Load() {
+			t.Error("an incomplete form was sent to the gateway")
+		}
+	})
+
+	t.Run("taken subdomain is answered in Khmer when the admin uses Khmer", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"success":false,"error":"subdomain is already registered"}`)
+		}, false)
+
+		form := "school_name=Taken+School&subdomain=taken&admin_email=admin@taken.edu"
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+		req.AddCookie(&http.Cookie{Name: "skool_lang", Value: "km"})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Retarget") != "#provision-error" {
+			t.Errorf("status %d, HX-Retarget %q: want 200 into #provision-error", resp.StatusCode, resp.Header.Get("HX-Retarget"))
+		}
+		if !strings.Contains(string(body), "ឈ្មោះដែនរងនេះត្រូវបានប្រើរួចហើយ។") {
+			t.Errorf("body = %s, want the Khmer taken-subdomain message", body)
+		}
+		if strings.Contains(string(body), "already taken") || strings.Contains(string(body), "already registered") {
+			t.Errorf("body = %s, want no English text", body)
+		}
+	})
+
+	t.Run("gateway answering success without a school is a bad gateway", func(t *testing.T) {
+		app := superAdminApp(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"success":true,"data":null}`)
+		}, false)
+
+		form := "school_name=Empty+School&subdomain=empty&admin_email=admin@empty.edu"
+		req := httptest.NewRequest(http.MethodPost, "/superadmin/tenants", strings.NewReader(form))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: jwtToken})
+
+		resp, err := app.Test(req, 5_000)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+
+		if resp.StatusCode != http.StatusBadGateway {
+			t.Errorf("status = %d, want 502 (body %s)", resp.StatusCode, body)
+		}
+		if !strings.Contains(string(body), "Something went wrong. Please try again.") {
+			t.Errorf("body = %s, want the generic message", body)
+		}
+		if resp.Header.Get("HX-Trigger") != "" {
+			t.Errorf("HX-Trigger = %q: no school was created, the modal must stay open", resp.Header.Get("HX-Trigger"))
+		}
+	})
+
 	// A refused value is answered with its reason, which htmx swaps into the modal's error slot above
 	// the still-filled form (a 200: htmx 4 would put any other answer where a new school's row goes);
 	// without htmx the status is kept. An outage keeps its details out of the answer.

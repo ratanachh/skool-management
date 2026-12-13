@@ -87,9 +87,9 @@ if (typeof window.Alpine !== 'undefined') {
     document.addEventListener('alpine:init', registerAlpineStores);
 }
 
-document.addEventListener('htmx:configRequest', (event) => {
+document.addEventListener('htmx:config:request', (event) => {
     // Add custom headers to HTMX requests if needed (e.g., CSRF token)
-    // event.detail.headers['X-CSRF-Token'] = ...
+    // event.detail.ctx.request.headers['X-CSRF-Token'] = ...
 });
 
 // ==========================================================================

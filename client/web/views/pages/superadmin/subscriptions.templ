@@ -23,9 +23,10 @@ templ Subscriptions(
 ) {
 	@layouts.SuperAdminLayout(i18n.T(lang, "nav.subscriptions"), "subscriptions", lang, user, schoolName...) {
 		<script>
-			document.addEventListener('htmx:afterSwap', function(evt) {
-				if (evt.detail && evt.detail.target && evt.detail.target.id === 'subscriptions-table-container' && window.Alpine) {
-					window.Alpine.initTree(evt.detail.target);
+			document.addEventListener('htmx:after:swap', function(evt) {
+				var target = evt.detail && evt.detail.ctx && evt.detail.ctx.target;
+				if (target && target.id === 'subscriptions-table-container' && window.Alpine) {
+					window.Alpine.initTree(target);
 				}
 			});
 
@@ -384,7 +385,7 @@ templ Subscriptions(
 						:hx-post="'/superadmin/subscriptions/' + selectedSubID + '/change-plan'"
 						hx-target="#subscriptions-table-container"
 						hx-include="#sub-search-input, #sub-status-filter, #sub-plan-filter"
-						@htmx:after-request="showChangePlanModal = false"
+						@htmx:after:request="showChangePlanModal = false"
 						class="space-y-4 text-xs font-sans"
 					>
 						<div>
