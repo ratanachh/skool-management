@@ -116,9 +116,10 @@ type StorageConfig struct {
 	UseSSL             bool          `mapstructure:"use_ssl"`
 	PublicBucket       string        `mapstructure:"public_bucket"`
 	PrivateBucket      string        `mapstructure:"private_bucket"`
-	PresignedTTL       time.Duration `mapstructure:"presigned_ttl"`
-	MaxSmallUploadSize int64         `mapstructure:"max_small_upload_size"`
-	MaxLargeUploadSize int64         `mapstructure:"max_large_upload_size"`
+	PresignedTTL          time.Duration `mapstructure:"presigned_ttl"`
+	EnablePresignedRoutes bool          `mapstructure:"enable_presigned_routes"`
+	MaxSmallUploadSize    int64         `mapstructure:"max_small_upload_size"`
+	MaxLargeUploadSize    int64         `mapstructure:"max_large_upload_size"`
 }
 
 type DatabaseConfig struct {
@@ -343,6 +344,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("storage.public_bucket", "MINIO_PUBLIC_BUCKET")
 	_ = v.BindEnv("storage.private_bucket", "MINIO_PRIVATE_BUCKET")
 	_ = v.BindEnv("storage.presigned_ttl", "STORAGE_PRESIGNED_TTL", "MINIO_PRESIGNED_TTL")
+	_ = v.BindEnv("storage.enable_presigned_routes", "STORAGE_ENABLE_PRESIGNED_ROUTES")
 	_ = v.BindEnv("storage.max_small_upload_size", "STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE")
 	_ = v.BindEnv("storage.max_large_upload_size", "STORAGE_MAX_LARGE_UPLOAD_SIZE", "MAX_LARGE_UPLOAD_SIZE")
 	_ = v.BindEnv("services.auth_service.host", "AUTH_SERVICE_HOST", "SERVICES_AUTH_SERVICE_HOST")
