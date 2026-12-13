@@ -184,6 +184,13 @@ func newApp() *fiber.App {
 	return fiber.New(fiberConfig)
 }
 
+// revalidateStaticAsset makes the browser revalidate a static file on every use, so a cached copy
+// from before a deploy is never served as current.
+func revalidateStaticAsset(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderCacheControl, "no-cache")
+	return nil
+}
+
 // setupApp adds the web server's middleware and routes, and returns the client its pages call.
 func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	// Middleware. SecurityHeaders comes first, so that every refusal below still carries the headers.
@@ -200,8 +207,9 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	// Before static files, gateway, auth and every page: no session, tenant, rate limit or cache.
 	handler.SetupHealthRoute(app)
 
-	// Static assets
-	app.Static("/static", "./static")
+	// Static assets. Their URLs carry no content hash, so a browser must check each one with the
+	// server (Last-Modified) before using its copy; a deploy then reaches every returning user.
+	app.Static("/static", "./static", fiber.Static{ModifyResponse: revalidateStaticAsset})
 
 	// Initialize unified Gateway API client with GatewayTransport middleware
 	mockHandler := mock.NewHandler(cfg)

@@ -326,6 +326,31 @@ func TestServiceWorker_BuildVersionOverridesTheFileHash(t *testing.T) {
 	}
 }
 
+func TestServiceWorker_PrecachesPastTheBrowserHTTPCache(t *testing.T) {
+	// The handler reads ./static/js/sw.js relative to the web client root.
+	t.Chdir("../..")
+
+	app := fiber.New()
+	handler.NewManifestHandler(nil).SetupRoutes(app)
+
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if err != nil {
+		t.Fatalf("GET /sw.js: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("/sw.js status = %d, want 200", res.StatusCode)
+	}
+	b, _ := io.ReadAll(res.Body)
+	body := string(b)
+	// A plain cache.addAll(urls) may store an asset the browser kept from the previous release.
+	if strings.Contains(body, "cache.addAll(PRECACHE_URLS)") {
+		t.Fatal("the worker must not precache through the browser HTTP cache")
+	}
+	if !strings.Contains(body, "cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { cache: 'reload' })))") {
+		t.Fatalf("the worker must precache every URL with cache 'reload', got: %s", body)
+	}
+}
+
 func TestServiceWorker_PrecachesTheOfflinePageInEveryLanguage(t *testing.T) {
 	sw, err := os.ReadFile("../../static/js/sw.js")
 	if err != nil {
