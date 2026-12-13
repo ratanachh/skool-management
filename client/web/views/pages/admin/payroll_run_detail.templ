@@ -155,6 +155,9 @@ templ PayrollRunDetailContent(lang string, data PayrollRunDetailData) {
 				<div class="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between gap-4">
 					<h2 class="text-base sm:text-lg font-bold text-white">{ i18n.T(lang, "payroll.runDetail.payslipsTitle") }</h2>
 				</div>
+				if data.Run.Status == domain.PayrollRunStatusDraft {
+					<p class="px-4 sm:px-6 pt-4 text-xs text-zinc-400" data-testid="late-leave-hint">{ i18n.T(lang, "payroll.runDetail.lateLeaveHint") }</p>
+				}
 				if data.PayslipsError {
 					<div class="p-4 sm:p-6">
 						@ui.ListError(lang, data.RetryHref)
@@ -289,7 +292,14 @@ templ runDisbursementSection(lang string, data PayrollRunDetailData) {
 										<span>{ disbursementBankText(lang, entry) }</span>
 									}
 								</td>
-								<td class="px-6 py-4 text-right font-semibold text-white">@ui.Money(entry.NetAmount, data.Currency)</td>
+								<td class="px-6 py-4 text-right">
+									<div class="font-semibold text-white">@ui.Money(entry.NetAmount, data.Currency)</div>
+									if entry.DeductionShortfall > 0 {
+										<div class="text-xs text-amber-300 mt-0.5" data-testid="disbursement-shortfall">
+											{ i18n.T(lang, "payroll.runDetail.deductionShortfall") }: @ui.Money(entry.DeductionShortfall, data.Currency)
+										</div>
+									}
+								</td>
 							</tr>
 						}
 					</tbody>
