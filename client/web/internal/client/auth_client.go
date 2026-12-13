@@ -57,3 +57,41 @@ func (c *GatewayClient) RefreshToken(ctx context.Context, refreshToken string) (
 
 	return &authResp, nil
 }
+
+// RevokeToken revokes a refresh token via POST /api/v1/auth/logout.
+// Errors returned never include the token string.
+func (c *GatewayClient) RevokeToken(ctx context.Context, refreshToken string) error {
+	cleanToken := strings.TrimSpace(refreshToken)
+	if cleanToken == "" {
+		return nil
+	}
+
+	payload := map[string]string{
+		"refresh_token": cleanToken,
+	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("failed to encode revoke payload: %w", err)
+	}
+
+	url := fmt.Sprintf("%s/api/v1/auth/logout", c.gatewayBaseURL())
+	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return fmt.Errorf("failed to create revoke request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("token revoke request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("token revoke failed with status %d", resp.StatusCode)
+	}
+	return nil
+}

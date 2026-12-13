@@ -183,6 +183,21 @@ func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) erro
 	return nil
 }
 
+func (m *mockIdentityClient) RevokeToken(context.Context, string) error {
+	return nil
+}
+
+func (m *mockIdentityClient) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	if refreshToken == "" {
+		return "", false, nil
+	}
+	username := "sarah.teacher"
+	if strings.Contains(refreshToken, "student") {
+		username = "alex.student"
+	}
+	return "kc-" + username, true, nil
+}
+
 func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
 	if refreshToken == "" {
 		return nil, errors.New("invalid refresh token")
@@ -664,6 +679,18 @@ func (z *zitadelLikeIdP) LoginDirectGrant(ctx context.Context, username string, 
 		}
 	}
 	return nil, iamclaims.ErrInvalidCredentials
+}
+
+func (z *zitadelLikeIdP) RevokeToken(context.Context, string) error {
+	return nil
+}
+
+func (z *zitadelLikeIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	var id string
+	if _, err := fmt.Sscanf(refreshToken, "refresh-%s", &id); err != nil {
+		return "", false, nil
+	}
+	return id, true, nil
 }
 
 // RefreshToken expects tokens of the form "refresh-<userId>".
@@ -1398,6 +1425,112 @@ func TestLoginHandler_StatusCodes(t *testing.T) {
 			}
 			if strings.Contains(strings.ToLower(fmt.Sprint(body)), "zitadel") {
 				t.Errorf("response leaks IdP details: %v", body)
+			}
+		})
+	}
+}
+
+type logoutHandlerMockIdP struct {
+	*mockIdentityClient
+	mu         sync.Mutex
+	subByToken map[string]string
+	revoked    []string
+	revokeErr  error
+}
+
+func (l *logoutHandlerMockIdP) RevokeToken(_ context.Context, refreshToken string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.revokeErr != nil {
+		return l.revokeErr
+	}
+	l.revoked = append(l.revoked, refreshToken)
+	return nil
+}
+
+func (l *logoutHandlerMockIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	sub, ok := l.subByToken[refreshToken]
+	return sub, ok, nil
+}
+
+func signLogoutBearer(t *testing.T, userID string) string {
+	t.Helper()
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, iamclaims.TokenClaims{UserID: userID})
+	signed, err := tok.SignedString([]byte("test-mock-secret-key-123456789012"))
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	return "Bearer " + signed
+}
+
+func TestAuthHandler_Logout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		body        string
+		bearer      string
+		revokeErr   error
+		wantStatus  int
+		wantRevoked int
+	}{
+		{
+			name:       "missing refresh_token returns 400",
+			body:       `{}`,
+			wantStatus: fiber.StatusBadRequest,
+		},
+		{
+			name:        "valid refresh_token without bearer returns 204",
+			body:        `{"refresh_token":"rt-alice"}`,
+			wantStatus:  fiber.StatusNoContent,
+			wantRevoked: 1,
+		},
+		{
+			name:        "matching bearer returns 204",
+			body:        `{"refresh_token":"rt-alice"}`,
+			bearer:      signLogoutBearer(t, "user-alice"),
+			wantStatus:  fiber.StatusNoContent,
+			wantRevoked: 1,
+		},
+		{
+			name:        "mismatched bearer returns 403 and does not revoke",
+			body:        `{"refresh_token":"rt-alice"}`,
+			bearer:      signLogoutBearer(t, "user-bob"),
+			wantStatus:  fiber.StatusForbidden,
+			wantRevoked: 0,
+		},
+		{
+			name:       "IdP unreachable returns 503",
+			body:       `{"refresh_token":"rt-alice"}`,
+			revokeErr:  errors.New("connection refused"),
+			wantStatus: fiber.StatusServiceUnavailable,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			idp := &logoutHandlerMockIdP{
+				mockIdentityClient: newMockIdentityClient(),
+				subByToken:         map[string]string{"rt-alice": "user-alice"},
+				revokeErr:          tt.revokeErr,
+			}
+			svc := newAuthServiceForTest(&config.Config{}, idp, newMockUserRepository(), newMockAuditLogRepository())
+			app := fiber.New()
+			handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+			var headers map[string]string
+			if tt.bearer != "" {
+				headers = map[string]string{"Authorization": tt.bearer}
+			}
+			status, _ := doJSON(t, app, "/api/v1/auth/logout", tt.body, headers)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", status, tt.wantStatus)
+			}
+			if len(idp.revoked) != tt.wantRevoked {
+				t.Fatalf("revoked = %d, want %d", len(idp.revoked), tt.wantRevoked)
 			}
 		})
 	}

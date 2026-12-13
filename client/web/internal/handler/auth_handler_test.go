@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -1575,5 +1576,104 @@ func TestPostRefresh_LimitedKeepsTheSession(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusUnauthorized || len(resp.Cookies()) != 0 {
 		t.Errorf("%d, cookies %v, want 401 and no cookie changed", resp.StatusCode, resp.Cookies())
+	}
+}
+
+func TestPostLogout_RevokesCookieOnlyAndSetsClearSiteData(t *testing.T) {
+	var gotPath, gotToken string
+	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		var payload map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		gotToken = payload["refresh_token"]
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer gatewayServer.Close()
+
+	app := fiber.New()
+	cfg := newTestConfig(gatewayServer.URL)
+	handler.NewAuthHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+
+	req := httptest.NewRequest(http.MethodPost, "/logout?refresh_token=query-token-ignored", strings.NewReader(`{"refresh_token":"body-token-ignored"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: "at-123"})
+	req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "rt-from-cookie"})
+
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/login" {
+		t.Fatalf("status=%d, HX-Redirect=%q, want 200 and /login", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+	if got := resp.Header.Get("Clear-Site-Data"); got != `"cache", "storage"` {
+		t.Fatalf("Clear-Site-Data = %q, want %q", got, `"cache", "storage"`)
+	}
+	if gotPath != "/api/v1/auth/logout" || gotToken != "rt-from-cookie" {
+		t.Fatalf("gateway call = (%q, %q), want (/api/v1/auth/logout, rt-from-cookie)", gotPath, gotToken)
+	}
+	cleared := map[string]*http.Cookie{}
+	for _, c := range resp.Cookies() {
+		cleared[c.Name] = c
+	}
+	for _, name := range []string{"access_token", "refresh_token"} {
+		c, ok := cleared[name]
+		if !ok || c.Value != "" || !c.Expires.Before(time.Now()) {
+			t.Errorf("cookie %q not cleared: %+v", name, c)
+		}
+	}
+}
+
+func TestPostLogout_RevokeFailureStillSignsOutAndLogsWithoutToken(t *testing.T) {
+	const secretRefresh = "rt-secret-must-not-appear-in-logs"
+	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer gatewayServer.Close()
+
+	var logBuf bytes.Buffer
+	origWriter := log.Writer()
+	log.SetOutput(&logBuf)
+	t.Cleanup(func() { log.SetOutput(origWriter) })
+
+	app := fiber.New()
+	cfg := newTestConfig(gatewayServer.URL)
+	handler.NewAuthHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+
+	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: "at-123"})
+	req.AddCookie(&http.Cookie{Name: "refresh_token", Value: secretRefresh})
+
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/login" {
+		t.Fatalf("status=%d, HX-Redirect=%q, want 200 and /login", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+	if got := resp.Header.Get("Clear-Site-Data"); got != `"cache", "storage"` {
+		t.Fatalf("Clear-Site-Data = %q, want %q", got, `"cache", "storage"`)
+	}
+	cleared := map[string]*http.Cookie{}
+	for _, c := range resp.Cookies() {
+		cleared[c.Name] = c
+	}
+	for _, name := range []string{"access_token", "refresh_token"} {
+		c, ok := cleared[name]
+		if !ok || c.Value != "" || !c.Expires.Before(time.Now()) {
+			t.Errorf("cookie %q not cleared: %+v", name, c)
+		}
+	}
+
+	logged := logBuf.String()
+	if !strings.Contains(logged, "logout revoke failed") {
+		t.Errorf("expected revoke failure in log, got %q", logged)
+	}
+	if strings.Contains(logged, secretRefresh) {
+		t.Errorf("log leaked refresh token: %q", logged)
 	}
 }

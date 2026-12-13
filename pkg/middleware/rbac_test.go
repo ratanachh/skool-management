@@ -230,6 +230,7 @@ func TestPublicRoutesBypass_UnhappyAndHappyFlows(t *testing.T) {
 		isPublic bool
 	}{
 		{"/api/v1/auth/login", true},
+		{"/api/v1/auth/logout", true},
 		{"/api/v1/auth/refresh", true},
 		{"/api/v1/auth/forgot-password", true},
 		{"/api/v1/auth/reset-password", true},

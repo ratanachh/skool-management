@@ -6,6 +6,7 @@ import (
 	"errors"
 	"mime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -34,6 +35,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 	authGroup.Post("/parent-registration", h.RequestParentRegistration)
 	authGroup.Post("/parent-registration/confirm", h.ConfirmParentRegistration)
 	authGroup.Post("/refresh", h.RefreshToken)
+	authGroup.Post("/logout", h.Logout)
 	authGroup.Post("/forgot-password", h.ForgotPassword)
 	authGroup.Post("/reset-password", h.ResetPassword)
 	authGroup.Get("/login-hint", h.ResolveLoginHint)
@@ -129,6 +131,43 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusUnauthorized, err)
 	}
 	return response.Success(c, resp)
+}
+
+// Logout godoc
+// @Summary      Logout and Revoke Refresh Token
+// @Description  Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, its subject must match the refresh token's subject.
+// @Tags         Authentication (Public)
+// @Security     BearerAuth
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.LogoutRequestDTO true "Refresh Token Payload"
+// @Success      204 "No Content"
+// @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
+// @Router       /auth/logout [post]
+func (h *AuthHandler) Logout(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	var dto service.LogoutRequestDTO
+	if err := c.BodyParser(&dto); err != nil || strings.TrimSpace(dto.RefreshToken) == "" {
+		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
+	}
+
+	err := h.svc.Logout(ctx, dto.RefreshToken, c.Get("Authorization"), middleware.UserID(c))
+	switch {
+	case err == nil:
+		return c.SendStatus(fiber.StatusNoContent)
+	case errors.Is(err, domain.ErrInvalidInput):
+		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
+	case errors.Is(err, domain.ErrPermissionDenied):
+		return response.FromError(c, fiber.StatusForbidden, err)
+	case errors.Is(err, domain.ErrIdentityProvider):
+		return response.FromError(c, fiber.StatusServiceUnavailable, err)
+	default:
+		return response.FromError(c, fiber.StatusServiceUnavailable, err)
+	}
 }
 
 // ProvisionUser godoc
