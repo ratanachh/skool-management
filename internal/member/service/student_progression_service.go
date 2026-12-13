@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,17 +57,41 @@ func (s *MemberService) PromoteStudent(ctx context.Context, schoolID string, stu
 	return student, nil
 }
 
+// BatchPromoteStudents promotes the enrolled students of the source class (and section), or the
+// named students of it. A batch with no source class is refused (domain.ErrSourceClassRequired),
+// never widened to the whole school. Every named student must be a student of the school in the
+// source class, else the batch is domain.ErrStudentNotFound and nothing changes; the database
+// checks the school again for each row inside the one transaction (RecordProgression).
 func (s *MemberService) BatchPromoteStudents(ctx context.Context, schoolID string, dto BatchPromoteDTO) (int, error) {
+	if strings.TrimSpace(dto.SourceClassID) == "" {
+		return 0, domain.ErrSourceClassRequired
+	}
+	students, err := s.repo.ListStudents(ctx, schoolID, dto.SourceClassID, dto.SourceSectionID, "")
+	if err != nil {
+		return 0, err
+	}
 	var studentIDs []string
 	if len(dto.StudentIDs) > 0 {
-		studentIDs = dto.StudentIDs
-	} else {
-		students, err := s.repo.ListStudents(ctx, schoolID, dto.SourceClassID, dto.SourceSectionID, "ENROLLED")
-		if err != nil {
-			return 0, err
-		}
+		inSource := make(map[string]struct{}, len(students))
 		for _, std := range students {
-			studentIDs = append(studentIDs, std.ID)
+			inSource[std.ID] = struct{}{}
+		}
+		seen := make(map[string]struct{}, len(dto.StudentIDs))
+		for _, id := range dto.StudentIDs {
+			if _, dup := seen[id]; dup {
+				continue
+			}
+			seen[id] = struct{}{}
+			if _, ok := inSource[id]; !ok {
+				return 0, domain.ErrStudentNotFound
+			}
+			studentIDs = append(studentIDs, id)
+		}
+	} else {
+		for _, std := range students {
+			if std.Status == domain.StudentStatusEnrolled {
+				studentIDs = append(studentIDs, std.ID)
+			}
 		}
 	}
 
@@ -74,7 +99,7 @@ func (s *MemberService) BatchPromoteStudents(ctx context.Context, schoolID strin
 		return 0, nil
 	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
 		for _, id := range studentIDs {
 			if err := txRepo.RecordProgression(ctx, &domain.StudentProgression{
 				ID: uuid.New().String(), SchoolID: schoolID, StudentID: id,

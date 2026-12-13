@@ -66,8 +66,9 @@ var AllowedCallers = map[string][]string{
 	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
 	// teacher's staff ID for the teacher-scope check (ADR-004).
 	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service"},
-	// Subject codes and names for assessment's portal responses (ADR-001).
-	"academic-service": {"assessment-service"},
+	// Subject codes and names for assessment's portal responses (ADR-001); teacher scope for
+	// assessment's and member-service's class checks (ADR-004).
+	"academic-service": {"assessment-service", "member-service"},
 }
 
 // Callers lists every service that calls another's /internal routes, so needs a private key.

@@ -2,20 +2,39 @@ package service
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 // -------------------------------------------------------------
 // Performance Reviews
 // -------------------------------------------------------------
 
+// CreateReview records a performance review of staffID. The reviewer is dto.ReviewerID, which
+// the handler sets to the caller; nobody may review their own staff record (domain.ErrSelfDecision).
 func (s *MemberService) CreateReview(ctx context.Context, schoolID string, staffID string, dto CreateReviewDTO) (*domain.PerformanceReview, error) {
-	_, err := s.repo.GetStaff(ctx, schoolID, staffID)
+	if dto.ReviewerID == "" {
+		return nil, apperr.New("the reviewer is required")
+	}
+	subject, err := s.repo.GetStaff(ctx, schoolID, staffID)
 	if err != nil {
+		return nil, err
+	}
+	if subject.UserID != "" && subject.UserID == dto.ReviewerID {
+		return nil, domain.ErrSelfDecision
+	}
+	dto.ReviewerName = ""
+	reviewer, err := s.repo.GetStaffByUserID(ctx, schoolID, dto.ReviewerID)
+	switch {
+	case err == nil:
+		dto.ReviewerName = strings.TrimSpace(reviewer.FirstName + " " + reviewer.LastName)
+	case !errors.Is(err, domain.ErrStaffNotFound):
 		return nil, err
 	}
 

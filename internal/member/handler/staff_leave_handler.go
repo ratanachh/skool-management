@@ -16,7 +16,8 @@ import (
 
 // ApplyLeave godoc
 // @Summary      Submit a staff leave request
-// @Description  Employee applies for annual, sick, or casual time off
+// @Description  Employee applies for annual, sick, or casual time off. A teacher may file only their own leave
+// @Description  (the id must be their staff record; any other is 404). School admins may file for anyone.
 // @Tags         staff
 // @Accept       json
 // @Produce      json
@@ -25,6 +26,7 @@ import (
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id}/leaves [post]
@@ -39,22 +41,26 @@ func (h *MemberHTTPHandler) ApplyLeave(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	leave, err := h.svc.ApplyLeave(ctx, schoolID, staffID, dto)
+	caller := callerOf(c)
+	caller.SchoolID = schoolID
+	leave, err := h.svc.ApplyLeave(ctx, caller, staffID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, leave)
 }
 
 // ListLeaves godoc
 // @Summary      List staff leave requests
-// @Description  Get leave request history for a staff member
+// @Description  Get leave request history for a staff member. A teacher may read only their own (any other id
+// @Description  is 404); school admins may read anyone's.
 // @Tags         staff
 // @Produce      json
 // @Param        id path string true "Staff ID"
 // @Param        status query string false "Filter by status (PENDING, APPROVED, REJECTED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id}/leaves [get]
 func (h *MemberHTTPHandler) ListLeaves(c *fiber.Ctx) error {
@@ -65,16 +71,19 @@ func (h *MemberHTTPHandler) ListLeaves(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	leaves, err := h.svc.ListLeaves(ctx, schoolID, staffID, status)
+	caller := callerOf(c)
+	caller.SchoolID = schoolID
+	leaves, err := h.svc.ListLeaves(ctx, caller, staffID, status)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, leaves)
 }
 
 // ReviewLeave godoc
 // @Summary      Approve or reject a staff leave request
-// @Description  Administrative officer reviews and approves/rejects a pending leave request
+// @Description  Approves or rejects a PENDING leave. The approver is the caller (never the body); nobody may
+// @Description  decide their own leave (403). A leave already decided is 409.
 // @Tags         staff
 // @Accept       json
 // @Produce      json
@@ -83,6 +92,7 @@ func (h *MemberHTTPHandler) ListLeaves(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -98,9 +108,11 @@ func (h *MemberHTTPHandler) ReviewLeave(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	// The approver is the caller, never a name in the body.
+	dto.ApprovedBy = middleware.UserID(c)
 	leave, err := h.svc.ReviewLeave(ctx, schoolID, leaveID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, leave)
 }

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -181,7 +183,6 @@ func TestStudentRecord_TeacherScopeAndPrivateFields(t *testing.T) {
 	})
 
 	t.Run("a teacher never sees medical notes, identity documents or address", func(t *testing.T) {
-		t.Skip("known bug: teachers can read personal data of students and guardians outside their classes")
 		for _, path := range []string{"/api/v1/students/std-private", "/api/v1/students", "/api/v1/students?page=1"} {
 			status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path, role: "TEACHER", userID: "kc-teacher"})
 			for _, value := range private {
@@ -193,7 +194,6 @@ func TestStudentRecord_TeacherScopeAndPrivateFields(t *testing.T) {
 	})
 
 	t.Run("a teacher cannot read a student outside their classes", func(t *testing.T) {
-		t.Skip("known bug: teachers can read personal data of students and guardians outside their classes")
 		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/students/std-private", role: "TEACHER", userID: "kc-teacher"})
 		if status != fiber.StatusForbidden && status != fiber.StatusNotFound {
 			t.Errorf("status = %d (%s), want 403 or 404", status, body)
@@ -202,4 +202,202 @@ func TestStudentRecord_TeacherScopeAndPrivateFields(t *testing.T) {
 			t.Errorf("guardian contact shown to a teacher outside the class: %s", body)
 		}
 	})
+}
+
+// seedClassStudents adds Greenwood students in the classes the test teachers do and do not teach
+// (see defaultTeacherScopes), each with every private field filled, and one student of another
+// school in the taught class ID.
+func seedClassStudents(t *testing.T, repo *mockMemberRepository) {
+	t.Helper()
+	for _, st := range []*domain.Student{
+		{ID: "std-taught-a", ClassID: taughtClassID, SectionID: "sec-a"},
+		{ID: "std-taught-b", ClassID: taughtClassID, SectionID: "sec-z"},
+		{ID: "std-sec-b", ClassID: sectionClassID, SectionID: taughtSectionID},
+		{ID: "std-sec-a", ClassID: sectionClassID, SectionID: "sec-a"},
+		{ID: "std-other", ClassID: "cls-other", SectionID: "sec-a"},
+		{ID: "std-far", SchoolID: otherSchoolID, ClassID: taughtClassID, SectionID: "sec-a"},
+	} {
+		if st.SchoolID == "" {
+			st.SchoolID = testSchoolID
+		}
+		st.FirstName, st.LastName, st.AdmissionNumber = "Kid", st.ID, "ADM-"+st.ID
+		st.ClassName, st.PhotoURL, st.Status = "Class "+st.ClassID, "https://cdn.example/"+st.ID+".jpg", domain.StudentStatusEnrolled
+		st.Address, st.MedicalNotes, st.GuardianPhone = "1 Secret Road", "peanut allergy", "+855-12-345"
+		st.GuardianEmail, st.PreviousSchool = "parent@example.com", "Old School"
+		st.KYCDocuments = []domain.KYCDocument{{ID: "kyc-" + st.ID, Type: "BIRTH_CERTIFICATE", FileName: "birth-" + st.ID + ".pdf"}}
+		if err := repo.CreateStudent(context.Background(), st); err != nil {
+			t.Fatalf("seed student %s: %v", st.ID, err)
+		}
+	}
+}
+
+// studentViewFields are the only fields a teacher may see of a student (owner rule: name, class
+// and photo). Adding a field to domain.Student must not add it here by accident.
+var studentViewFields = map[string]bool{
+	"id": true, "first_name": true, "last_name": true, "class_id": true, "class_name": true,
+	"section_id": true, "section_name": true, "photo_url": true,
+}
+
+// decodeObjects returns the envelope data as a list of JSON objects (a single object becomes one).
+func decodeObjects(t *testing.T, body []byte) []map[string]any {
+	t.Helper()
+	data := envelopeData(t, body)
+	var list []map[string]any
+	if err := json.Unmarshal(data, &list); err == nil {
+		return list
+	}
+	var one map[string]any
+	if err := json.Unmarshal(data, &one); err != nil {
+		t.Fatalf("decode %s: %v", data, err)
+	}
+	return []map[string]any{one}
+}
+
+func objectIDs(list []map[string]any) string {
+	ids := make([]string, 0, len(list))
+	for _, item := range list {
+		ids = append(ids, item["id"].(string))
+	}
+	slices.Sort(ids)
+	return strings.Join(ids, ",")
+}
+
+func TestStudentRoutes_TeacherSeesOnlyTheirClassesAsNameClassAndPhoto(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedClassStudents(t, repo)
+	app := setupTestMemberApp(repo)
+	teacher := func(userID string, path string) memberRequest {
+		return memberRequest{method: "GET", path: path, role: "TEACHER", userID: userID}
+	}
+
+	tests := []struct {
+		name    string
+		call    memberRequest
+		wantIDs string
+	}{
+		{name: "a whole-class teacher lists every section of their class", call: teacher(wholeClassTeacher, "/api/v1/students"), wantIDs: "std-taught-a,std-taught-b"},
+		{name: "a whole-class teacher's page holds only their class", call: teacher(wholeClassTeacher, "/api/v1/students?page=1&page_size=50"), wantIDs: "std-taught-a,std-taught-b"},
+		{name: "a section teacher lists only their section", call: teacher(oneSectionTeacher, "/api/v1/students"), wantIDs: "std-sec-b"},
+		{name: "a class filter outside the teacher's classes lists nobody", call: teacher(wholeClassTeacher, "/api/v1/students?class_id=cls-other"), wantIDs: ""},
+		{name: "a teacher with no classes lists nobody", call: teacher(noClassesTeacherID, "/api/v1/students"), wantIDs: ""},
+		{name: "an admin lists the whole school", call: memberRequest{method: "GET", path: "/api/v1/students"}, wantIDs: "std-other,std-sec-a,std-sec-b,std-taught-a,std-taught-b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := doMemberCall(t, app, tt.call)
+			if status != 200 {
+				t.Fatalf("status = %d (%s)", status, body)
+			}
+			list := decodeObjects(t, body)
+			if got := objectIDs(list); got != tt.wantIDs {
+				t.Errorf("students = %q, want %q", got, tt.wantIDs)
+			}
+			if tt.call.role != "TEACHER" {
+				return
+			}
+			for _, item := range list {
+				for field := range item {
+					if !studentViewFields[field] {
+						t.Errorf("a teacher sees student field %q", field)
+					}
+				}
+			}
+		})
+	}
+
+	t.Run("a teacher's page total counts only their students", func(t *testing.T) {
+		status, body := doMemberCall(t, app, teacher(wholeClassTeacher, "/api/v1/students?page=1&page_size=1"))
+		if status != 200 {
+			t.Fatalf("status = %d (%s)", status, body)
+		}
+		var page struct {
+			Data []map[string]any `json:"data"`
+			Meta struct {
+				Total int64 `json:"total"`
+			} `json:"meta"`
+		}
+		if err := json.Unmarshal(body, &page); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if len(page.Data) != 1 || page.Meta.Total != 2 {
+			t.Errorf("page = %d rows of total %d, want 1 of 2 (%s)", len(page.Data), page.Meta.Total, body)
+		}
+	})
+
+	t.Run("a teacher reads a student of their class as name, class and photo", func(t *testing.T) {
+		status, body := doMemberCall(t, app, teacher(wholeClassTeacher, "/api/v1/students/std-taught-a"))
+		if status != 200 {
+			t.Fatalf("status = %d (%s)", status, body)
+		}
+		got := decodeObjects(t, body)[0]
+		if got["first_name"] != "Kid" || got["class_id"] != taughtClassID || got["photo_url"] != "https://cdn.example/std-taught-a.jpg" {
+			t.Errorf("view = %v, want name, class and photo", got)
+		}
+		for field := range got {
+			if !studentViewFields[field] {
+				t.Errorf("a teacher sees student field %q", field)
+			}
+		}
+	})
+
+	t.Run("a student outside the teacher's classes is not found", func(t *testing.T) {
+		for _, call := range []memberRequest{
+			teacher(wholeClassTeacher, "/api/v1/students/std-other"),
+			teacher(wholeClassTeacher, "/api/v1/students/std-far"),
+			teacher(oneSectionTeacher, "/api/v1/students/std-sec-a"),
+			teacher(noClassesTeacherID, "/api/v1/students/std-taught-a"),
+			teacher(wholeClassTeacher, "/api/v1/students/std-other/progressions"),
+			teacher(wholeClassTeacher, "/api/v1/students/std-other/siblings"),
+		} {
+			if status, body := doMemberCall(t, app, call); status != fiber.StatusNotFound {
+				t.Errorf("%s as %s = %d (%s), want 404", call.path, call.userID, status, body)
+			}
+		}
+	})
+
+	t.Run("an admin still reads the full record", func(t *testing.T) {
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/students/std-other"})
+		if status != 200 || !strings.Contains(string(body), "peanut allergy") || !strings.Contains(string(body), "birth-std-other.pdf") {
+			t.Errorf("admin read = %d (%s), want the full record", status, body)
+		}
+	})
+
+	t.Run("teacher reads fail closed when class assignments cannot be read", func(t *testing.T) {
+		down := setupScopedMemberApp(repo, &fakeTeacherScope{err: errors.New("academic-service unreachable")})
+		for _, path := range []string{"/api/v1/students", "/api/v1/students?page=1", "/api/v1/students/std-taught-a", "/api/v1/students/std-taught-a/guardians", "/api/v1/guardians"} {
+			status, body := doMemberCall(t, down, teacher(wholeClassTeacher, path))
+			if status != fiber.StatusServiceUnavailable || strings.Contains(string(body), "Kid") {
+				t.Errorf("GET %s = %d (%s), want 503 with no data", path, status, body)
+			}
+		}
+		if status, body := doMemberCall(t, down, memberRequest{method: "GET", path: "/api/v1/students/std-taught-a"}); status != 200 {
+			t.Errorf("admin read with academic down = %d (%s), want 200 (admins need no lookup)", status, body)
+		}
+	})
+}
+
+func TestUpdateStudent_AnotherSchoolsStudentIsNotChanged(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedClassStudents(t, repo)
+	app := setupTestMemberApp(repo)
+
+	status, body := doMemberCall(t, app, memberRequest{method: "PUT", path: "/api/v1/students/std-far", body: `{"first_name":"Hijack","address":"Taken Over"}`})
+	if status != 404 {
+		t.Errorf("PUT another school's student = %d (%s), want 404", status, body)
+	}
+	after, err := repo.GetStudent(context.Background(), otherSchoolID, "std-far")
+	if err != nil || after.FirstName != "Kid" || after.Address != "1 Secret Road" {
+		t.Errorf("another school's student after the PUT = %+v (%v)", after, err)
+	}
+	if strings.Contains(string(body), "peanut allergy") || strings.Contains(string(body), "std-far.jpg") {
+		t.Errorf("the refusal shows the other school's student: %s", body)
+	}
+
+	// Positive control: the school's own student is updated through the same route.
+	if status, body := doMemberCall(t, app, memberRequest{method: "PUT", path: "/api/v1/students/std-other", body: `{"first_name":"Renamed"}`}); status != 200 {
+		t.Fatalf("PUT own student = %d (%s), want 200", status, body)
+	}
+	if own, _ := repo.GetStudent(context.Background(), testSchoolID, "std-other"); own.FirstName != "Renamed" {
+		t.Errorf("own student first name = %q, want Renamed", own.FirstName)
+	}
 }

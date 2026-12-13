@@ -31,7 +31,7 @@ func TestPerformanceReviewRoutes_StatusCodes(t *testing.T) {
 		{name: "rating above five", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/reviews", body: `{"rating":6}`}, wantStatus: 400, wantError: "performance rating must be between 1 and 5"},
 		{name: "missing rating", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/reviews", body: `{"comments":"no score"}`}, wantStatus: 400, wantError: "performance rating must be between 1 and 5"},
 		{name: "malformed body", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/reviews", body: `[`}, wantStatus: 400, wantError: "Invalid request payload"},
-		{name: "another school's staff cannot be reviewed here", call: memberRequest{method: "POST", path: "/api/v1/staff/" + foreign + "/reviews", body: reviewBody}, wantStatus: 400, wantError: "staff member not found"},
+		{name: "another school's staff cannot be reviewed here", call: memberRequest{method: "POST", path: "/api/v1/staff/" + foreign + "/reviews", body: reviewBody}, wantStatus: 404, wantError: "staff member not found"},
 		{name: "admin lists reviews", call: memberRequest{method: "GET", path: "/api/v1/staff/" + own + "/reviews"}, wantStatus: 200},
 		{name: "teacher cannot write a review", call: memberRequest{method: "POST", path: "/api/v1/staff/" + colleague + "/reviews", body: reviewBody, role: "TEACHER", userID: "kc-teacher-own"}, wantStatus: 403},
 		{name: "teacher cannot read a colleague's reviews", call: memberRequest{method: "GET", path: "/api/v1/staff/" + colleague + "/reviews", role: "TEACHER", userID: "kc-teacher-own"}, wantStatus: 403},
@@ -72,7 +72,6 @@ func TestPerformanceReviewRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("an unknown staff member answers 404", func(t *testing.T) {
-		t.Skip("known bug: review routes answer 400 instead of 404 for an unknown staff member")
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/stf-missing/reviews", body: reviewBody})
 		if status != 404 {
 			t.Errorf("status = %d (%s), want 404", status, body)
@@ -80,7 +79,6 @@ func TestPerformanceReviewRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("the reviewer is the caller, not a name in the body", func(t *testing.T) {
-		t.Skip("known bug: the performance reviewer is taken from the request body")
 		status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/" + colleague + "/reviews",
 			body: `{"rating":1,"reviewer_id":"kc-principal","reviewer_name":"The Principal"}`})
 		if status != 201 {
@@ -96,7 +94,6 @@ func TestPerformanceReviewRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("a staff member cannot review themself", func(t *testing.T) {
-		t.Skip("known bug: a school admin can write a performance review of their own staff record")
 		if err := repo.CreateStaff(context.Background(), &domain.StaffMember{
 			ID: "stf-admin-self", SchoolID: testSchoolID, UserID: "kc-school-admin", FirstName: "School", LastName: "Admin",
 			Email: "self@example.com", Role: domain.StaffRoleAdmin, Status: domain.StaffStatusActive,

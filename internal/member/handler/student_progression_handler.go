@@ -39,6 +39,7 @@ func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.PromoteStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
@@ -48,14 +49,16 @@ func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
 
 // BatchPromoteStudents godoc
 // @Summary      Batch promote entire class or section
-// @Description  End-of-year batch promotion tool to advance students from source class/section to target class/section
+// @Description  End-of-year batch promotion tool to advance students from source class/section to target class/section.
+// @Description  source_class_id is required; named student_ids must all be in it, or nothing changes. The processor is the caller.
 // @Tags         students
 // @Accept       json
 // @Produce      json
 // @Param        request body service.BatchPromoteDTO true "Batch promotion payload"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
-// @Failure      400 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse "No source class"
+// @Failure      404 {object} response.APIResponse "A named student is not in the source class of this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /students/batch-promote [post]
@@ -69,9 +72,10 @@ func (h *MemberHTTPHandler) BatchPromoteStudents(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	count, err := h.svc.BatchPromoteStudents(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, fiber.Map{"promoted_count": count})
 }
@@ -101,6 +105,7 @@ func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.RetainStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
@@ -133,6 +138,7 @@ func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
+	dto.ProcessedBy = middleware.UserID(c) // the caller, never a name in the body
 	student, err := h.svc.WithdrawStudent(ctx, schoolID, studentID, dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
@@ -142,24 +148,26 @@ func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
 
 // ListStudentProgressions godoc
 // @Summary      Get student academic progression trail
-// @Description  Retrieve history of promotions, retentions, and transfers
+// @Description  Retrieve history of promotions, retentions, and transfers. A teacher may read it only for a
+// @Description  student of their own classes (others are 404).
 // @Tags         students
 // @Produce      json
 // @Param        id path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /students/{id}/progressions [get]
 func (h *MemberHTTPHandler) ListStudentProgressions(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	studentID := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	progressions, err := h.svc.ListStudentProgressions(ctx, schoolID, studentID)
+	progressions, err := h.svc.StudentProgressionsFor(ctx, callerOf(c), studentID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, progressions)
 }

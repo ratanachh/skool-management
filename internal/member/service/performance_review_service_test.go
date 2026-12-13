@@ -41,7 +41,7 @@ func TestMemberService_CreateReview(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			review, err := svc.CreateReview(ctx, tt.school, tt.staffID, tt.dto)
+			review, err := svc.CreateReview(ctx, tt.school, tt.staffID, withReviewer(tt.dto))
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -81,7 +81,7 @@ func TestMemberService_CreateReviewPublishesOneEvent(t *testing.T) {
 		t.Fatalf("CreateStaff: %v", err)
 	}
 	before := len(appender.events())
-	if _, err := svc.CreateReview(ctx, "sch", staff.ID, service.CreateReviewDTO{Rating: 5}); err != nil {
+	if _, err := svc.CreateReview(ctx, "sch", staff.ID, service.CreateReviewDTO{ReviewerID: "test-admin", Rating: 5}); err != nil {
 		t.Fatalf("CreateReview: %v", err)
 	}
 	events := appender.events()[before:]

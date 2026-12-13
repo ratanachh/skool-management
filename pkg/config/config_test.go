@@ -1,6 +1,8 @@
 package config_test
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -102,8 +104,10 @@ func TestConfigValidation(t *testing.T) {
 				Database: config.DatabaseConfig{
 					URL: "postgres://user:pass@localhost:5432/db",
 				},
-				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
-				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service")},
+				Zitadel: config.ZitadelConfig{URL: "http://zitadel:8080"},
+				Internal: config.InternalConfig{GatewayIdentityPublicKey: servicetokentest.PublicKey, ServiceTokenPublicKeys: servicetokentest.ServicePublicKeys("auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service"),
+					// member-service signs its teacher-scope lookups to academic-service (ADR-004).
+					ServiceTokenKey: servicetokentest.ServiceKey("member-service")},
 			},
 			expectError: false,
 		},
@@ -196,7 +200,7 @@ func TestConfigValidation(t *testing.T) {
 			expectError: true,
 		},
 		{
-			name:        "academic-service serves assessment-service and calls member-service, so needs that public key and its own key",
+			name:        "academic-service serves assessment-service and member-service and calls member-service, so needs their public keys and its own key",
 			serviceName: "academic-service",
 			cfg: config.Config{
 				AppEnv: "development", Port: 8000,
@@ -204,7 +208,7 @@ func TestConfigValidation(t *testing.T) {
 				Zitadel:  config.ZitadelConfig{URL: "http://zitadel:8080"},
 				Internal: config.InternalConfig{
 					GatewayIdentityPublicKey: servicetokentest.PublicKey,
-					ServiceTokenPublicKeys:   servicetokentest.ServicePublicKeys("assessment-service"),
+					ServiceTokenPublicKeys:   servicetokentest.ServicePublicKeys("assessment-service", "member-service"),
 					ServiceTokenKey:          servicetokentest.ServiceKey("academic-service"),
 				},
 			},
@@ -770,6 +774,48 @@ func TestValidate_ProductionRefusesDevelopmentValues(t *testing.T) {
 				t.Errorf("development must allow this: %v", err)
 			}
 		})
+	}
+}
+
+// TestValidate_ProductionRefusesTheExampleServiceTokenKeys proves every service-token private key in
+// .env.example is a development key: its public half is in DevServiceTokenPublicKeys, and a
+// production service configured with it is refused.
+func TestValidate_ProductionRefusesTheExampleServiceTokenKeys(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		name, value, ok := strings.Cut(line, "=")
+		suffix, isKey := strings.CutPrefix(name, "SERVICE_TOKEN_KEY_")
+		if !ok || !isKey {
+			continue
+		}
+		service := strings.ToLower(strings.ReplaceAll(suffix, "_", "-"))
+		found[service] = true
+		t.Run(service, func(t *testing.T) {
+			t.Parallel()
+			private, err := servicetoken.ParsePrivateKey(value)
+			if err != nil {
+				t.Fatalf("%s in .env.example: %v", name, err)
+			}
+			public := base64.StdEncoding.EncodeToString(private.Public().(ed25519.PublicKey))
+			if config.DevServiceTokenPublicKeys[service] != public {
+				t.Errorf("%s's public key is not listed in DevServiceTokenPublicKeys, so production would accept it", name)
+			}
+			cfg := productionConfig(service)
+			cfg.Internal.ServiceTokenKey = value
+			if err := cfg.Validate(service); err == nil || !strings.Contains(err.Error(), "SERVICE_TOKEN") {
+				t.Errorf("production %s with the example key: err = %v, want it refused", service, err)
+			}
+		})
+	}
+	for _, caller := range servicetoken.Callers() {
+		if !found[caller] {
+			t.Errorf(".env.example has no SERVICE_TOKEN_KEY for %s", caller)
+		}
 	}
 }
 

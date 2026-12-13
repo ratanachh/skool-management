@@ -76,6 +76,10 @@ func writeFailureStatus(err error) int {
 		errors.Is(err, domain.ErrLeaveRequestNotFound),
 		errors.Is(err, domain.ErrPTMAppointmentNotFound):
 		return fiber.StatusNotFound
+	case errors.Is(err, domain.ErrLeaveRequestAlreadyDecided):
+		return fiber.StatusConflict
+	case errors.Is(err, domain.ErrTeacherScopeUnavailable):
+		return fiber.StatusServiceUnavailable
 	default:
 		return fiber.StatusBadRequest
 	}
@@ -255,7 +259,9 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 
 // ListLeaveRequestsForReview godoc
 // @Summary      List student leave requests for review
-// @Description  Teacher/School Admin queue of submitted student leave requests, optionally filtered by status
+// @Description  Queue of submitted student leave requests, optionally filtered by student and status. A school
+// @Description  admin sees every request of the school; a teacher only those of students of their own classes
+// @Description  (ADR-004 grants). 503 when a teacher's class assignments cannot be read.
 // @Tags         academic-operations
 // @Produce      json
 // @Param        student_id query string false "Filter by student ID"
@@ -263,22 +269,23 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /leave-requests [get]
 func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
-	schoolID, _ := callerContext(c)
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	requests, err := h.svc.ListStudentLeaveRequests(ctx, schoolID, c.Query("student_id"), c.Query("status"))
+	requests, err := h.svc.LeaveRequestsForReview(ctx, callerOf(c), c.Query("student_id"), c.Query("status"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, requests)
 }
 
 // ReviewStudentLeaveRequest godoc
 // @Summary      Approve or reject a student leave request
-// @Description  Teacher/School Admin reviews a submitted student leave/absence excuse request
+// @Description  Decides a PENDING student leave request; the reviewer is the caller. A teacher may decide only
+// @Description  requests of students of their own classes (others are 404). A request already decided is 409.
 // @Tags         academic-operations
 // @Accept       json
 // @Produce      json
@@ -290,9 +297,9 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 // @Failure      404 {object} response.APIResponse "Leave request not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /leave-requests/{id}/status [patch]
 func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
-	schoolID, userID := callerContext(c)
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
@@ -301,7 +308,7 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	leave, err := h.svc.ReviewStudentLeaveRequest(ctx, schoolID, c.Params("id"), userID, dto)
+	leave, err := h.svc.ReviewStudentLeaveRequest(ctx, callerOf(c), c.Params("id"), dto)
 	if err != nil {
 		return response.FromError(c, writeFailureStatus(err), err)
 	}
@@ -395,7 +402,8 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 
 // RespondPTMAppointment godoc
 // @Summary      Respond to a PTM appointment request
-// @Description  Teacher/School Admin confirms, declines, or completes a requested PTM appointment
+// @Description  The teacher the appointment is addressed to, or a school admin, confirms, declines, or completes
+// @Description  it. For any other teacher the appointment is 404.
 // @Tags         academic-operations
 // @Accept       json
 // @Produce      json
@@ -409,7 +417,6 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /ptm-appointments/{id}/status [patch]
 func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
-	schoolID, _ := callerContext(c)
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
@@ -418,7 +425,7 @@ func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 
-	appointment, err := h.svc.RespondPTMAppointment(ctx, schoolID, c.Params("id"), dto)
+	appointment, err := h.svc.RespondPTMAppointment(ctx, callerOf(c), c.Params("id"), dto)
 	if err != nil {
 		return response.FromError(c, writeFailureStatus(err), err)
 	}

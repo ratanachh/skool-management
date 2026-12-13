@@ -18,7 +18,9 @@ func (r *PostgresMemberRepository) RecordProgression(ctx context.Context, progre
 			from_class_id, to_class_id, from_section_id, to_section_id, action, notes,
 			processed_by, created_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		SELECT $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8::text, $9::text,
+		       $10::text, $11::text, $12::text, $13::timestamptz
+		WHERE EXISTS (SELECT 1 FROM students WHERE id = $3 AND school_id = $2)
 	`
 	var fromYear, toYear, fromClass, toClass, fromSec, toSec, processedBy *string
 	if progression.FromAcademicYearID != "" {
@@ -43,13 +45,18 @@ func (r *PostgresMemberRepository) RecordProgression(ctx context.Context, progre
 		processedBy = &progression.ProcessedBy
 	}
 
-	_, err := r.db.Exec(ctx, query,
+	// The row is written only for a student of the progression's school: inside a batch's
+	// transaction, one foreign or unknown ID fails the whole batch.
+	tag, err := r.db.Exec(ctx, query,
 		progression.ID, progression.SchoolID, progression.StudentID, fromYear, toYear,
 		fromClass, toClass, fromSec, toSec, string(progression.Action), progression.Notes,
 		processedBy, progression.CreatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to record student progression: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrStudentNotFound
 	}
 	return nil
 }
@@ -63,7 +70,7 @@ func (r *PostgresMemberRepository) ListStudentProgressions(ctx context.Context, 
 			COALESCE(sp.from_section_id, ''), COALESCE(sp.to_section_id, ''),
 			sp.action, COALESCE(sp.notes, ''), COALESCE(sp.processed_by, ''), sp.created_at
 		FROM student_progressions sp
-		INNER JOIN students s ON sp.student_id = s.id
+		INNER JOIN students s ON sp.student_id = s.id AND s.school_id = sp.school_id
 		WHERE sp.student_id = $1 AND sp.school_id = $2
 		ORDER BY sp.created_at DESC
 	`

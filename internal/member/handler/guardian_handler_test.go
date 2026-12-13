@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 )
 
@@ -127,7 +128,6 @@ func TestGuardianRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("linking another school's guardian or student is refused", func(t *testing.T) {
-		t.Skip("known bug: guardian links are not checked against the caller's school")
 		for _, call := range []memberRequest{
 			{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-far"}`},
 			{method: "POST", path: "/api/v1/students/std-x/guardians", body: `{"guardian_id":"grd-lim"}`},
@@ -150,7 +150,6 @@ func TestGuardianRoutes_StatusCodes(t *testing.T) {
 }
 
 func TestGuardianRoutes_TeacherSeesNoContactOutsideTheirClasses(t *testing.T) {
-	t.Skip("known bug: teachers can read personal data of students and guardians outside their classes")
 	repo := newMockMemberRepository()
 	seedGuardianFixtures(t, repo)
 	app := setupTestMemberApp(repo)
@@ -174,5 +173,104 @@ func TestGuardianRoutes_FailuresHideInternalDetail(t *testing.T) {
 			status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path})
 			assertGenericFailure(t, status, body)
 		})
+	}
+}
+
+// guardianContactFields are the only guardian fields a teacher may see (contact, no address,
+// occupation or login).
+var guardianContactFields = map[string]bool{
+	"id": true, "first_name": true, "last_name": true, "relationship": true, "email": true, "phone": true,
+}
+
+func TestGuardianRoutes_TeacherSeesContactOfTheirClassesOnly(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedClassStudents(t, repo)
+	ctx := context.Background()
+	for _, g := range []*domain.Guardian{
+		{ID: "grd-taught", SchoolID: testSchoolID, UserID: "kc-parent-taught", FirstName: "Tau", LastName: "Ght", Email: "taught@example.com", Phone: "+855-11", Address: "5 Private Road", Occupation: "Pilot"},
+		{ID: "grd-other", SchoolID: testSchoolID, FirstName: "Oth", LastName: "Er", Email: "other@example.com", Phone: "+855-22", Address: "6 Private Road"},
+	} {
+		if err := repo.CreateGuardian(ctx, g); err != nil {
+			t.Fatalf("seed guardian: %v", err)
+		}
+	}
+	for _, l := range []*domain.StudentGuardian{
+		{ID: "lnk-taught", SchoolID: testSchoolID, StudentID: "std-taught-a", GuardianID: "grd-taught"},
+		{ID: "lnk-sibling", SchoolID: testSchoolID, StudentID: "std-other", GuardianID: "grd-taught"},
+		{ID: "lnk-other", SchoolID: testSchoolID, StudentID: "std-other", GuardianID: "grd-other"},
+	} {
+		if err := repo.LinkStudentGuardian(ctx, l); err != nil {
+			t.Fatalf("seed link: %v", err)
+		}
+	}
+	app := setupTestMemberApp(repo)
+	teacher := func(path string) memberRequest {
+		return memberRequest{method: "GET", path: path, role: "TEACHER", userID: wholeClassTeacher}
+	}
+
+	tests := []struct {
+		name    string
+		call    memberRequest
+		wantIDs string
+	}{
+		{name: "guardians of a student of the teacher's class", call: teacher("/api/v1/students/std-taught-a/guardians"), wantIDs: "grd-taught"},
+		{name: "the guardian list holds only guardians of the teacher's classes", call: teacher("/api/v1/guardians"), wantIDs: "grd-taught"},
+		{name: "the guardian list search stays within the teacher's classes", call: teacher("/api/v1/guardians?search=oth"), wantIDs: ""},
+		{name: "a guardian of the teacher's class", call: teacher("/api/v1/guardians/grd-taught"), wantIDs: "grd-taught"},
+		{name: "siblings outside the teacher's classes are not listed", call: teacher("/api/v1/students/std-taught-a/siblings"), wantIDs: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := doMemberCall(t, app, tt.call)
+			if status != 200 {
+				t.Fatalf("status = %d (%s)", status, body)
+			}
+			list := decodeObjects(t, body)
+			if got := objectIDs(list); got != tt.wantIDs {
+				t.Errorf("ids = %q, want %q", got, tt.wantIDs)
+			}
+			for _, item := range list {
+				for field := range item {
+					if !guardianContactFields[field] && !studentViewFields[field] {
+						t.Errorf("a teacher sees field %q", field)
+					}
+				}
+			}
+			if strings.Contains(string(body), "Private Road") || strings.Contains(string(body), "Pilot") {
+				t.Errorf("a teacher sees a guardian's address or occupation: %s", body)
+			}
+		})
+	}
+
+	t.Run("contact of a guardian or student outside the teacher's classes is not found", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/guardians/grd-other", "/api/v1/students/std-other/guardians"} {
+			status, body := doMemberCall(t, app, teacher(path))
+			if status != fiber.StatusNotFound || strings.Contains(string(body), "+855-22") {
+				t.Errorf("GET %s = %d (%s), want 404 with no contact", path, status, body)
+			}
+		}
+	})
+
+	t.Run("an admin reads every guardian in full", func(t *testing.T) {
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/guardians"})
+		if status != 200 || !strings.Contains(string(body), "6 Private Road") || !strings.Contains(string(body), "5 Private Road") {
+			t.Errorf("admin list = %d (%s), want both guardians in full", status, body)
+		}
+	})
+}
+
+func TestLinkGuardian_AnotherSchoolsLinkIsNeverChanged(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	app := setupTestMemberApp(repo)
+
+	// Riverside's admin tries to rewrite Greenwood's link through their own school.
+	status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", tenantID: otherSchoolID,
+		body: `{"guardian_id":"grd-lim","relationship":"STRANGER","is_primary":true}`})
+	if status != fiber.StatusNotFound {
+		t.Errorf("status = %d (%s), want 404", status, body)
+	}
+	if l := repo.links["std-a:grd-lim"]; l == nil || l.SchoolID != testSchoolID || l.Relationship == "STRANGER" || l.IsPrimary {
+		t.Errorf("Greenwood's link after the attempt = %+v", l)
 	}
 }

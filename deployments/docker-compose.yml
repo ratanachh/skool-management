@@ -314,7 +314,7 @@ services:
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
       SERVICE_TOKEN_KEY_TENANT_SERVICE: ${SERVICE_TOKEN_KEY_TENANT_SERVICE:-QkOlEyf/cKtJI2aUzLMLJl4YxHOftqB8otQvK7urPmE=}
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       NATS_URL: nats://nats:4222
@@ -349,7 +349,7 @@ services:
       # (32+ characters) elsewhere.
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       # Verifies assessment-service's subject lookups on /api/v1/internal (pkg/servicetoken).
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       # Signs academic-service's staff lookups on member-service (teacher scope, ADR-004).
       SERVICE_TOKEN_KEY_ACADEMIC_SERVICE: ${SERVICE_TOKEN_KEY_ACADEMIC_SERVICE:-1YBE5rz1kwMz08dGM6ixJCozgaSHQ0k7HKnwfy/wYfc=}
       # Internal calls: staff by user (pkg/memberclient). Without it the host defaults to 127.0.0.1.
@@ -388,8 +388,11 @@ services:
       # Shared by the gateway and every service: signs the gateway's identity assertions and
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      # Signs member-service's calls to academic-service for teachers' class assignments (ADR-004).
+      SERVICE_TOKEN_KEY_MEMBER_SERVICE: ${SERVICE_TOKEN_KEY_MEMBER_SERVICE:-TQ4Pvir4wExUwp9JWjZYISC8rJ9MFseepCbOJVX6Z1I=}
+      ACADEMIC_SERVICE_HOST: academic-service
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
       NATS_URL: nats://nats:4222
     healthcheck:

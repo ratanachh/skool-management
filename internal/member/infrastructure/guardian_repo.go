@@ -97,20 +97,75 @@ func (r *PostgresMemberRepository) ListGuardians(ctx context.Context, schoolID s
 }
 
 func (r *PostgresMemberRepository) LinkStudentGuardian(ctx context.Context, mapping *domain.StudentGuardian) error {
+	// The row is written only when both the student and the guardian belong to the mapping's
+	// school, and an existing link is updated only when it is that school's own: a link can never
+	// join or change records of another school.
 	query := `
 		INSERT INTO student_guardians (id, school_id, student_id, guardian_id, relationship, is_primary, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		SELECT $1::text, $2::text, $3::text, $4::text, $5::text, $6::boolean, $7::timestamptz, $8::timestamptz
+		WHERE EXISTS (SELECT 1 FROM students WHERE id = $3 AND school_id = $2)
+		  AND EXISTS (SELECT 1 FROM guardians WHERE id = $4 AND school_id = $2)
 		ON CONFLICT (student_id, guardian_id) DO UPDATE
 		SET relationship = EXCLUDED.relationship, is_primary = EXCLUDED.is_primary, updated_at = NOW()
+		WHERE student_guardians.school_id = EXCLUDED.school_id
 	`
-	_, err := r.db.Exec(ctx, query,
+	tag, err := r.db.Exec(ctx, query,
 		mapping.ID, mapping.SchoolID, mapping.StudentID, mapping.GuardianID,
 		mapping.Relationship, mapping.IsPrimary, mapping.CreatedAt, mapping.UpdatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to link student to guardian: %w", err)
 	}
-	return nil
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var studentOK bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM students WHERE id = $1 AND school_id = $2)`, mapping.StudentID, mapping.SchoolID).Scan(&studentOK); err != nil {
+		return fmt.Errorf("failed to check student: %w", err)
+	}
+	if !studentOK {
+		return domain.ErrStudentNotFound
+	}
+	return domain.ErrGuardianNotFound
+}
+
+// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
+func (r *PostgresMemberRepository) ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*domain.Guardian, error) {
+	if len(studentIDs) == 0 {
+		return nil, nil
+	}
+	query := `
+		SELECT 
+			g.id, g.school_id, COALESCE(g.user_id, ''), g.first_name, g.last_name, g.relationship,
+			COALESCE(g.email, ''), COALESCE(g.phone, ''), COALESCE(g.occupation, ''), COALESCE(g.address, ''),
+			g.is_primary, g.emergency_contact, g.created_at, g.updated_at
+		FROM guardians g
+		WHERE g.school_id = $1
+		  AND EXISTS (
+			SELECT 1 FROM student_guardians sg
+			WHERE sg.guardian_id = g.id AND sg.school_id = $1 AND sg.student_id = ANY($2)
+		  )
+		ORDER BY g.first_name ASC, g.last_name ASC, g.id ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, studentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list guardians of students: %w", err)
+	}
+	defer rows.Close()
+
+	var list []*domain.Guardian
+	for rows.Next() {
+		var g domain.Guardian
+		if err := rows.Scan(
+			&g.ID, &g.SchoolID, &g.UserID, &g.FirstName, &g.LastName, &g.Relationship,
+			&g.Email, &g.Phone, &g.Occupation, &g.Address,
+			&g.IsPrimary, &g.EmergencyContact, &g.CreatedAt, &g.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, &g)
+	}
+	return list, rows.Err()
 }
 
 func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
@@ -121,7 +176,7 @@ func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, sch
 			sg.is_primary, g.emergency_contact, g.created_at, g.updated_at
 		FROM guardians g
 		INNER JOIN student_guardians sg ON g.id = sg.guardian_id
-		WHERE sg.student_id = $1 AND g.school_id = $2
+		WHERE sg.student_id = $1 AND g.school_id = $2 AND sg.school_id = $2
 		ORDER BY sg.is_primary DESC, g.first_name ASC
 	`
 	rows, err := r.db.Query(ctx, query, studentID, schoolID)
@@ -157,7 +212,7 @@ func (r *PostgresMemberRepository) ListGuardianStudents(ctx context.Context, sch
 			COALESCE(s.withdrawal_reason, ''), s.withdrawn_at, s.status, s.created_at, s.updated_at
 		FROM students s
 		INNER JOIN student_guardians sg ON s.id = sg.student_id
-		WHERE sg.guardian_id = $1 AND s.school_id = $2
+		WHERE sg.guardian_id = $1 AND s.school_id = $2 AND sg.school_id = $2
 		ORDER BY s.date_of_birth ASC
 	`
 	rows, err := r.db.Query(ctx, query, guardianID, schoolID)

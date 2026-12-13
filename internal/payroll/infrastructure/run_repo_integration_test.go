@@ -331,11 +331,12 @@ func TestPayrollMigration_PeriodOverlapUpAndDown(t *testing.T) {
 	}
 
 	assertUp(true)
-	if err := m.Steps(-1); err != nil {
+	// Migrate to version 6 (below 000007) and back up, whatever later migrations exist.
+	if err := m.Migrate(6); err != nil {
 		t.Fatalf("down: %v", err)
 	}
 	assertUp(false)
-	if err := m.Steps(1); err != nil {
+	if err := m.Up(); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 	assertUp(true)

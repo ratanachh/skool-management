@@ -60,11 +60,11 @@ func TestStaffLeaveRoutes_StatusCodes(t *testing.T) {
 		{name: "admin files leave for a staff member", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: leaveBody}, wantStatus: 201},
 		{name: "malformed body", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: `{"start_date":`}, wantStatus: 400, wantError: "Invalid request payload"},
 		{name: "end before start", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: `{"leave_type":"SICK","start_date":"2026-03-04T00:00:00Z","end_date":"2026-03-02T00:00:00Z"}`}, wantStatus: 400, wantError: "leave end date must be on or after start date"},
-		{name: "another school's staff cannot get leave filed here", call: memberRequest{method: "POST", path: "/api/v1/staff/" + foreign + "/leaves", body: leaveBody}, wantStatus: 400, wantError: "staff member not found"},
+		{name: "another school's staff cannot get leave filed here", call: memberRequest{method: "POST", path: "/api/v1/staff/" + foreign + "/leaves", body: leaveBody}, wantStatus: 404, wantError: "staff member not found"},
 		{name: "admin lists a staff member's leave", call: memberRequest{method: "GET", path: "/api/v1/staff/" + own + "/leaves?status=PENDING"}, wantStatus: 200},
 		{name: "review with a status other than approved or rejected", call: memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-pending", body: `{"status":"PENDING"}`}, wantStatus: 400, wantError: "invalid review status: must be APPROVED or REJECTED"},
 		{name: "review with a malformed body", call: memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-pending", body: `{`}, wantStatus: 400, wantError: "Invalid request payload"},
-		{name: "another school's leave cannot be reviewed here", call: memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-foreign", body: `{"status":"APPROVED"}`}, wantStatus: 400, wantError: "leave request not found"},
+		{name: "another school's leave cannot be reviewed here", call: memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-foreign", body: `{"status":"APPROVED"}`}, wantStatus: 404, wantError: "leave request not found"},
 		{name: "student cannot list staff leave", call: memberRequest{method: "GET", path: "/api/v1/staff/" + own + "/leaves", role: "STUDENT", userID: "kc-student"}, wantStatus: 403},
 		{name: "parent cannot file staff leave", call: memberRequest{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: leaveBody, role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
 		{name: "teacher cannot review leave", call: memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-pending", body: `{"status":"APPROVED"}`, role: "TEACHER", userID: "kc-teacher-own"}, wantStatus: 403},
@@ -98,7 +98,6 @@ func TestStaffLeaveRoutes_StatusCodes(t *testing.T) {
 	})
 
 	t.Run("unknown records answer 404", func(t *testing.T) {
-		t.Skip("known bug: leave routes answer 400 instead of 404 for an unknown staff member or leave")
 		for _, call := range []memberRequest{
 			{method: "POST", path: "/api/v1/staff/stf-missing/leaves", body: leaveBody},
 			{method: "PATCH", path: "/api/v1/staff/leaves/lv-missing", body: `{"status":"APPROVED"}`},
@@ -150,19 +149,41 @@ func TestStaffLeaveRoutes_OnlyTheStaffMemberAndAdmins(t *testing.T) {
 		}
 	})
 
+	// A colleague's record answers like a missing one (404), so the refusal confirms nothing.
 	t.Run("a teacher cannot read a colleague's leave", func(t *testing.T) {
-		t.Skip("known bug: staff leave access is not limited to the staff member and admins")
 		status, body := doMemberCall(t, app, teacher("GET", "/api/v1/staff/"+colleague+"/leaves", ""))
-		if status != fiber.StatusForbidden {
-			t.Errorf("status = %d (%s), want 403", status, body)
+		if status != fiber.StatusNotFound || strings.Contains(string(body), "medical appointment") {
+			t.Errorf("status = %d (%s), want 404 with no leave", status, body)
 		}
 	})
 
 	t.Run("a teacher cannot file leave in a colleague's name", func(t *testing.T) {
-		t.Skip("known bug: staff leave access is not limited to the staff member and admins")
 		status, body := doMemberCall(t, app, teacher("POST", "/api/v1/staff/"+colleague+"/leaves", leaveBody))
-		if status != fiber.StatusForbidden {
-			t.Errorf("status = %d (%s), want 403", status, body)
+		if status != fiber.StatusNotFound {
+			t.Errorf("status = %d (%s), want 404", status, body)
+		}
+		if leaves, _ := repo.ListLeaves(context.Background(), testSchoolID, colleague, ""); len(leaves) != 1 {
+			t.Errorf("colleague has %d leaves, want only the seeded one", len(leaves))
+		}
+	})
+
+	t.Run("a teacher with no staff record files and reads no leave", func(t *testing.T) {
+		for _, call := range []memberRequest{
+			{method: "GET", path: "/api/v1/staff/" + own + "/leaves", role: "TEACHER", userID: "kc-no-staff-row"},
+			{method: "POST", path: "/api/v1/staff/" + own + "/leaves", body: leaveBody, role: "TEACHER", userID: "kc-no-staff-row"},
+		} {
+			if status, body := doMemberCall(t, app, call); status != fiber.StatusNotFound {
+				t.Errorf("%s = %d (%s), want 404", call.method, status, body)
+			}
+		}
+	})
+
+	t.Run("an admin reads and files anyone's leave", func(t *testing.T) {
+		if status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/staff/" + colleague + "/leaves"}); status != 200 {
+			t.Errorf("admin list = %d (%s), want 200", status, body)
+		}
+		if status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/staff/" + colleague + "/leaves", body: leaveBody}); status != 201 {
+			t.Errorf("admin apply = %d (%s), want 201", status, body)
 		}
 	})
 }
@@ -184,7 +205,6 @@ func TestReviewLeave_DecisionRules(t *testing.T) {
 	}
 
 	t.Run("the approver is the caller, not a name in the body", func(t *testing.T) {
-		t.Skip("known bug: the leave approver is taken from the request body")
 		repo, app := newApp(t)
 		status, body := doMemberCall(t, app, memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-colleague", body: `{"status":"APPROVED","approved_by":"kc-somebody-else"}`})
 		if status != 200 {
@@ -196,7 +216,6 @@ func TestReviewLeave_DecisionRules(t *testing.T) {
 	})
 
 	t.Run("an admin cannot approve their own leave", func(t *testing.T) {
-		t.Skip("known bug: a school admin can approve their own leave")
 		_, app := newApp(t)
 		status, body := doMemberCall(t, app, memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-admin", body: `{"status":"APPROVED"}`})
 		if status != fiber.StatusForbidden && status != fiber.StatusConflict {
@@ -205,7 +224,6 @@ func TestReviewLeave_DecisionRules(t *testing.T) {
 	})
 
 	t.Run("a decided leave cannot be decided again", func(t *testing.T) {
-		t.Skip("known bug: an approved or rejected staff leave can be reviewed again")
 		_, app := newApp(t)
 		first := memberRequest{method: "PATCH", path: "/api/v1/staff/leaves/lv-colleague", body: `{"status":"APPROVED"}`}
 		if status, body := doMemberCall(t, app, first); status != 200 {

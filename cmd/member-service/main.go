@@ -14,6 +14,7 @@ import (
 	payrollInfra "github.com/ratanachh/skool-management/internal/payroll/infrastructure"
 	payrollSvcPkg "github.com/ratanachh/skool-management/internal/payroll/service"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 )
 
@@ -48,7 +49,12 @@ func main() {
 		log.Fatalf("Failed to initialize PostgreSQL member repository: %v", err)
 	}
 
-	memberSvc := service.NewMemberService(repo, repo, rt.Outbox)
+	// Teachers' class assignments live in academic-service (ADR-004). member-service asks it on every
+	// teacher read of student data, signed with its own service token (SERVICE_TOKEN_KEY_MEMBER_SERVICE),
+	// and fails closed (503) when it cannot.
+	cfg := rt.Config
+	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
+	memberSvc := service.NewMemberService(repo, repo, rt.Outbox, service.WithTeacherScope(academicSvcClient))
 
 	// Payroll is hosted in this same binary and database, like internal/billing in tenant-service,
 	// since it exists purely to pay the staff this service already owns. It shares this database's

@@ -31,7 +31,7 @@ func TestMemberService_StaffLeaveWorkflow(t *testing.T) {
 		Reason:    "Medical procedure",
 	}
 
-	leave, err := svc.ApplyLeave(ctx, schoolID, staff.ID, leaveDTO)
+	leave, err := svc.ApplyLeave(ctx, adminCaller(schoolID), staff.ID, leaveDTO)
 	if err != nil {
 		t.Fatalf("ApplyLeave() failed: %v", err)
 	}
@@ -39,7 +39,7 @@ func TestMemberService_StaffLeaveWorkflow(t *testing.T) {
 		t.Errorf("Expected PENDING status, got %s", leave.Status)
 	}
 
-	_, err = svc.ApplyLeave(ctx, schoolID, staff.ID, service.ApplyLeaveDTO{
+	_, err = svc.ApplyLeave(ctx, adminCaller(schoolID), staff.ID, service.ApplyLeaveDTO{
 		StartDate: end,
 		EndDate:   start,
 	})

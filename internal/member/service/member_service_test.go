@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,7 +11,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // mockTxRunner runs fn directly against the wrapped mockMemberRepository with a nil pgx.Tx —
@@ -48,8 +51,46 @@ func (o *mockOutboxAppender) events() []eventbus.Event {
 
 // newMemberServiceForTest wires a MemberService against an in-memory repo with no-frills
 // tx/outbox mocks, for tests that only care about repository-visible side effects.
-func newMemberServiceForTest(repo domain.MemberRepository) *service.MemberService {
-	return service.NewMemberService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{})
+func newMemberServiceForTest(repo domain.MemberRepository, opts ...service.Option) *service.MemberService {
+	return service.NewMemberService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, opts...)
+}
+
+// adminCaller is a school admin of schoolID (member:write).
+func adminCaller(schoolID string) service.Caller {
+	return service.Caller{SchoolID: schoolID, UserID: "test-admin", Role: rbac.RoleSchoolAdmin, CanManage: true}
+}
+
+// reviewerCaller is a school admin of schoolID with the given login.
+func reviewerCaller(schoolID string, userID string) service.Caller {
+	return service.Caller{SchoolID: schoolID, UserID: userID, Role: rbac.RoleSchoolAdmin, CanManage: true}
+}
+
+// teacherCaller is a teacher of schoolID with the given login.
+func teacherCaller(schoolID string, userID string) service.Caller {
+	return service.Caller{SchoolID: schoolID, UserID: userID, Role: rbac.RoleTeacher}
+}
+
+// withReviewer sets the reviewer the handler would take from the token.
+func withReviewer(dto service.CreateReviewDTO) service.CreateReviewDTO {
+	dto.ReviewerID = "test-admin"
+	return dto
+}
+
+// fakeTeacherScope answers academic-service's teacher-scope lookup from a map of user ID to
+// scope; a user not in the map has no staff row. err, when set, fails every lookup.
+type fakeTeacherScope struct {
+	scopes map[string]*academicclient.TeacherScope
+	err    error
+}
+
+func (f *fakeTeacherScope) TeacherScope(_ context.Context, _ string, userID string) (*academicclient.TeacherScope, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if scope, ok := f.scopes[userID]; ok {
+		return scope, nil
+	}
+	return &academicclient.TeacherScope{}, nil
 }
 
 // In-Memory Mock Repository for Unit Testing
@@ -194,6 +235,9 @@ func (m *mockMemberRepository) UpdateLeaveStatus(ctx context.Context, schoolID s
 	if !ok || (schoolID != "" && l.SchoolID != schoolID) {
 		return domain.ErrLeaveNotFound
 	}
+	if l.Status != domain.LeaveStatusPending {
+		return domain.ErrLeaveAlreadyDecided
+	}
 	l.Status = status
 	l.ApprovedBy = approvedBy
 	l.RejectionReason = rejectionReason
@@ -333,9 +377,46 @@ func (m *mockMemberRepository) ListGuardians(ctx context.Context, schoolID strin
 func (m *mockMemberRepository) LinkStudentGuardian(ctx context.Context, mapping *domain.StudentGuardian) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// Like the Postgres repository: both records must be of the mapping's school, and an existing
+	// link of another school is never changed.
+	if st, ok := m.students[mapping.StudentID]; !ok || st.SchoolID != mapping.SchoolID {
+		return domain.ErrStudentNotFound
+	}
+	if g, ok := m.guardians[mapping.GuardianID]; !ok || g.SchoolID != mapping.SchoolID {
+		return domain.ErrGuardianNotFound
+	}
 	key := mapping.StudentID + ":" + mapping.GuardianID
-	m.links[key] = mapping
+	if existing, ok := m.links[key]; ok && existing.SchoolID != mapping.SchoolID {
+		return domain.ErrGuardianNotFound
+	}
+	// Store a copy with cloned strings: a handler's c.Params value points into a request buffer
+	// that Fiber reuses, which a database write copies but a map would keep.
+	stored := *mapping
+	stored.ID, stored.SchoolID = strings.Clone(mapping.ID), strings.Clone(mapping.SchoolID)
+	stored.StudentID, stored.GuardianID = strings.Clone(mapping.StudentID), strings.Clone(mapping.GuardianID)
+	m.links[key] = &stored
 	return nil
+}
+
+func (m *mockMemberRepository) ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*domain.Guardian, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	want := make(map[string]bool, len(studentIDs))
+	for _, id := range studentIDs {
+		want[id] = true
+	}
+	seen := map[string]bool{}
+	var list []*domain.Guardian
+	for _, link := range m.links {
+		if link.SchoolID != schoolID || !want[link.StudentID] || seen[link.GuardianID] {
+			continue
+		}
+		if g, ok := m.guardians[link.GuardianID]; ok && g.SchoolID == schoolID {
+			seen[g.ID] = true
+			list = append(list, g)
+		}
+	}
+	return list, nil
 }
 
 func (m *mockMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
@@ -369,6 +450,9 @@ func (m *mockMemberRepository) ListGuardianStudents(ctx context.Context, schoolI
 func (m *mockMemberRepository) RecordProgression(ctx context.Context, progression *domain.StudentProgression) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if st, ok := m.students[progression.StudentID]; !ok || st.SchoolID != progression.SchoolID {
+		return domain.ErrStudentNotFound
+	}
 	m.progressions = append(m.progressions, progression)
 	return nil
 }
@@ -470,6 +554,9 @@ func (m *mockMemberRepository) UpdateStudentLeaveRequestStatus(ctx context.Conte
 	l, ok := m.leaveRequests[id]
 	if !ok || (schoolID != "" && l.SchoolID != schoolID) {
 		return domain.ErrLeaveRequestNotFound
+	}
+	if l.Status != domain.LeaveRequestStatusPending {
+		return domain.ErrLeaveRequestAlreadyDecided
 	}
 	l.Status = status
 	l.ReviewedByUserID = reviewedByUserID
@@ -581,7 +668,7 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 			t.Fatal(err)
 		}
 		outboxMock.appended = nil
-		leave, err := svc.ApplyLeave(context.Background(), schoolID, staff.ID, service.ApplyLeaveDTO{
+		leave, err := svc.ApplyLeave(context.Background(), adminCaller(schoolID), staff.ID, service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveTypeAnnual, StartDate: time.Now(), EndDate: time.Now().AddDate(0, 0, 2),
 		})
 		if err != nil {
@@ -597,7 +684,7 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	t.Run("ReviewLeave approved emits member.staff.leave.approved.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
 		staff, _ := svc.CreateStaff(context.Background(), schoolID, service.CreateStaffDTO{FirstName: "E", LastName: "F", Email: "e@f.edu"})
-		leave, _ := svc.ApplyLeave(context.Background(), schoolID, staff.ID, service.ApplyLeaveDTO{
+		leave, _ := svc.ApplyLeave(context.Background(), adminCaller(schoolID), staff.ID, service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveTypeCasual, StartDate: time.Now(), EndDate: time.Now(),
 		})
 		outboxMock.appended = nil
@@ -614,11 +701,11 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 	t.Run("ReviewLeave rejected emits member.staff.leave.rejected.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
 		staff, _ := svc.CreateStaff(context.Background(), schoolID, service.CreateStaffDTO{FirstName: "G", LastName: "H", Email: "g@h.edu"})
-		leave, _ := svc.ApplyLeave(context.Background(), schoolID, staff.ID, service.ApplyLeaveDTO{
+		leave, _ := svc.ApplyLeave(context.Background(), adminCaller(schoolID), staff.ID, service.ApplyLeaveDTO{
 			LeaveType: domain.LeaveTypeSick, StartDate: time.Now(), EndDate: time.Now(),
 		})
 		outboxMock.appended = nil
-		if _, err := svc.ReviewLeave(context.Background(), schoolID, leave.ID, service.ReviewLeaveDTO{Status: domain.LeaveStatusRejected, RejectionReason: "no coverage"}); err != nil {
+		if _, err := svc.ReviewLeave(context.Background(), schoolID, leave.ID, service.ReviewLeaveDTO{ApprovedBy: "test-admin", Status: domain.LeaveStatusRejected, RejectionReason: "no coverage"}); err != nil {
 			t.Fatalf("ReviewLeave() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventStaffLeaveRejected, func(payload domain.StaffLeaveReviewedPayload) {
@@ -632,7 +719,7 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		svc, outboxMock := newSvc()
 		staff, _ := svc.CreateStaff(context.Background(), schoolID, service.CreateStaffDTO{FirstName: "I", LastName: "J", Email: "i@j.edu"})
 		outboxMock.appended = nil
-		review, err := svc.CreateReview(context.Background(), schoolID, staff.ID, service.CreateReviewDTO{Rating: 4})
+		review, err := svc.CreateReview(context.Background(), schoolID, staff.ID, service.CreateReviewDTO{ReviewerID: "test-admin", Rating: 4})
 		if err != nil {
 			t.Fatalf("CreateReview() failed: %v", err)
 		}
@@ -737,7 +824,7 @@ func TestMemberService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		s2, _ := svc.AdmitStudent(context.Background(), schoolID, service.AdmitStudentDTO{FirstName: "V", LastName: "W", Gender: "FEMALE", ClassID: "cls-9", SectionID: "sec-a"})
 		outboxMock.appended = nil
 		count, err := svc.BatchPromoteStudents(context.Background(), schoolID, service.BatchPromoteDTO{
-			StudentIDs: []string{s1.ID, s2.ID}, TargetClassID: "cls-10", TargetAcademicYearID: "year-2027",
+			SourceClassID: "cls-9", StudentIDs: []string{s1.ID, s2.ID}, TargetClassID: "cls-10", TargetAcademicYearID: "year-2027",
 		})
 		if err != nil {
 			t.Fatalf("BatchPromoteStudents() failed: %v", err)

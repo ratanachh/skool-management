@@ -8,7 +8,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
-	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
 )
 
@@ -18,7 +17,9 @@ import (
 
 // ListStaff godoc
 // @Summary      List faculty and staff members
-// @Description  Get directory of school teachers and administrative staff with optional filtering
+// @Description  Get directory of school teachers and administrative staff with optional filtering. School admins
+// @Description  get full records; everyone else gets work details only (no identity documents, date of birth,
+// @Description  emergency contact, login or bank details).
 // @Tags         staff
 // @Produce      json
 // @Param        department query string false "Department filter (e.g. Science, Mathematics)"
@@ -34,7 +35,7 @@ import (
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff [get]
 func (h *MemberHTTPHandler) ListStaff(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
+	caller := callerOf(c)
 	dept := c.Query("department")
 	desig := c.Query("designation")
 	role := c.Query("role")
@@ -45,28 +46,18 @@ func (h *MemberHTTPHandler) ListStaff(c *fiber.Ctx) error {
 
 	if wantsPage(c) {
 		page, pageSize, offset := pageParams(c)
-		list, total, err := h.svc.SearchStaff(ctx, schoolID, domain.StaffFilter{
+		list, total, err := h.svc.SearchStaffFor(ctx, caller, domain.StaffFilter{
 			Department: dept, Designation: desig, Role: role, Status: status, Query: c.Query("q"), Offset: offset, Limit: pageSize,
 		})
 		if err != nil {
 			return response.FromError(c, fiber.StatusInternalServerError, err)
 		}
-		for _, member := range list {
-			member.RedactBankDetails()
-		}
-		if list == nil {
-			list = []*domain.StaffMember{}
-		}
 		return response.Paginated(c, list, total, page, pageSize)
 	}
 
-	list, err := h.svc.ListStaff(ctx, schoolID, dept, desig, role, status)
+	list, err := h.svc.StaffListFor(ctx, caller, dept, desig, role, status)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
-	}
-	// The directory is open to teachers (member:read) and has no use for bank details.
-	for _, member := range list {
-		member.RedactBankDetails()
 	}
 	return response.Success(c, list)
 }
@@ -97,7 +88,8 @@ func (h *MemberHTTPHandler) GetStaffStats(c *fiber.Ctx) error {
 
 // GetStaff godoc
 // @Summary      Get staff member profile
-// @Description  Retrieve detailed employee profile and qualifications
+// @Description  Retrieve an employee profile. School admins get the full record; everyone else gets work details
+// @Description  only (no identity documents, date of birth, emergency contact, login or bank details).
 // @Tags         staff
 // @Produce      json
 // @Param        id path string true "Staff ID"
@@ -107,19 +99,14 @@ func (h *MemberHTTPHandler) GetStaffStats(c *fiber.Ctx) error {
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id} [get]
 func (h *MemberHTTPHandler) GetStaff(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	id := c.Params("id")
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	staff, err := h.svc.GetStaff(ctx, schoolID, id)
+	staff, err := h.svc.StaffFor(ctx, callerOf(c), id)
 	if err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
-	}
-	// Bank details are for payroll administrators, not everyone who can read the directory.
-	if !middleware.HasPermission(c, rbac.PermMemberWrite) {
-		staff.RedactBankDetails()
 	}
 	return response.Success(c, staff)
 }

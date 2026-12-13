@@ -20,6 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/member/service"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -33,7 +34,11 @@ func newMemberSecurityApp(t *testing.T, pool *pgxpool.Pool) (*fiber.App, *infras
 	if err != nil {
 		t.Fatalf("NewPostgresMemberRepository: %v", err)
 	}
-	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+	// usr-teacher-a teaches every section of cls-5 in school A (the fixture students' class).
+	scope := &fakeTeacherScope{scopes: map[string]*academicclient.TeacherScope{
+		"usr-teacher-a": {StaffID: "stf-teacher-a", ClassWide: []academicclient.ClassSubject{{ClassID: "cls-5", SubjectID: "sub-math"}}},
+	}}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore(), service.WithTeacherScope(scope))
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		if v := c.Get("X-Test-Tenant"); v != "" {
@@ -186,6 +191,13 @@ func seedMemberFixture(t *testing.T, ctx context.Context, repo *infrastructure.P
 	})
 	if err != nil {
 		t.Fatalf("CreateStaff(B): %v", err)
+	}
+	// Each teacher's login, so a PTM appointment can be answered only by its own teacher.
+	for staff, login := range map[*domain.StaffMember]string{f.staffA: "usr-teacher-a", f.staffB: "usr-teacher-b"} {
+		staff.UserID = login
+		if err := repo.UpdateStaff(ctx, staff); err != nil {
+			t.Fatalf("link staff login %s: %v", login, err)
+		}
 	}
 	return f
 }

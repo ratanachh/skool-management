@@ -126,7 +126,6 @@ func TestPostgresGuardianAccountLinks_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("a parent account is linked only with the guardian email on file", func(t *testing.T) {
-		t.Skip("known bug: linking a parent account does not check the guardian email on file")
 		if err := svc.LinkGuardianUser(ctx, schoolA, "lk-a2", "stranger@example.com", "idp-stranger", "Str", "Anger"); err == nil {
 			t.Errorf("an account with an email not on file was linked as the student's guardian")
 		}
@@ -136,7 +135,6 @@ func TestPostgresGuardianAccountLinks_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("parallel links of one parent create one guardian record", func(t *testing.T) {
-		t.Skip("known bug: parallel parent sign-ups for one guardian create duplicate guardian records")
 		const callers = 6
 		var wg sync.WaitGroup
 		for range callers {
