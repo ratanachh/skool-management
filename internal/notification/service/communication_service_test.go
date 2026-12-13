@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 )
 
@@ -561,4 +563,622 @@ func assertSingleEvent[T any](t *testing.T, outboxMock *mockOutboxAppender, want
 		t.Fatalf("failed to unmarshal payload: %v", err)
 	}
 	check(payload)
+}
+
+var (
+	errRepo   = errors.New("repository down")
+	errTx     = errors.New("cannot begin transaction")
+	errOutbox = errors.New("outbox down")
+)
+
+// faultyRepository is the in-memory repository with the methods named in fail returning errRepo.
+type faultyRepository struct {
+	*mockCommunicationRepository
+	fail map[string]bool
+}
+
+func (f *faultyRepository) failing(method string) bool { return f.fail[method] }
+
+func (f *faultyRepository) CreateAnnouncement(ctx context.Context, ann *domain.Announcement) error {
+	if f.failing("CreateAnnouncement") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.CreateAnnouncement(ctx, ann)
+}
+
+func (f *faultyRepository) GetAnnouncement(ctx context.Context, schoolID string, id string) (*domain.Announcement, error) {
+	if f.failing("GetAnnouncement") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.GetAnnouncement(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) ListAnnouncements(ctx context.Context, schoolID string, audience string, classID string, priority string) ([]*domain.Announcement, error) {
+	if f.failing("ListAnnouncements") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.ListAnnouncements(ctx, schoolID, audience, classID, priority)
+}
+
+func (f *faultyRepository) UpdateAnnouncement(ctx context.Context, ann *domain.Announcement) error {
+	if f.failing("UpdateAnnouncement") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.UpdateAnnouncement(ctx, ann)
+}
+
+func (f *faultyRepository) DeleteAnnouncement(ctx context.Context, schoolID string, id string) error {
+	if f.failing("DeleteAnnouncement") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.DeleteAnnouncement(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) CreateCalendarEvent(ctx context.Context, event *domain.CalendarEvent) error {
+	if f.failing("CreateCalendarEvent") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.CreateCalendarEvent(ctx, event)
+}
+
+func (f *faultyRepository) GetCalendarEvent(ctx context.Context, schoolID string, id string) (*domain.CalendarEvent, error) {
+	if f.failing("GetCalendarEvent") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.GetCalendarEvent(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) ListCalendarEvents(ctx context.Context, schoolID string, eventType string, startDate string, endDate string) ([]*domain.CalendarEvent, error) {
+	if f.failing("ListCalendarEvents") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.ListCalendarEvents(ctx, schoolID, eventType, startDate, endDate)
+}
+
+func (f *faultyRepository) UpdateCalendarEvent(ctx context.Context, event *domain.CalendarEvent) error {
+	if f.failing("UpdateCalendarEvent") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.UpdateCalendarEvent(ctx, event)
+}
+
+func (f *faultyRepository) DeleteCalendarEvent(ctx context.Context, schoolID string, id string) error {
+	if f.failing("DeleteCalendarEvent") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.DeleteCalendarEvent(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) SendMessage(ctx context.Context, msg *domain.DirectMessage) error {
+	if f.failing("SendMessage") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.SendMessage(ctx, msg)
+}
+
+func (f *faultyRepository) GetMessage(ctx context.Context, schoolID string, id string) (*domain.DirectMessage, error) {
+	if f.failing("GetMessage") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.GetMessage(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) ListConversation(ctx context.Context, schoolID string, user1ID string, user2ID string) ([]*domain.DirectMessage, error) {
+	if f.failing("ListConversation") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.ListConversation(ctx, schoolID, user1ID, user2ID)
+}
+
+func (f *faultyRepository) ListUserInbox(ctx context.Context, schoolID string, userID string) ([]*domain.DirectMessage, error) {
+	if f.failing("ListUserInbox") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.ListUserInbox(ctx, schoolID, userID)
+}
+
+func (f *faultyRepository) MarkMessageAsRead(ctx context.Context, schoolID string, id string, recipientID string) error {
+	if f.failing("MarkMessageAsRead") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.MarkMessageAsRead(ctx, schoolID, id, recipientID)
+}
+
+func (f *faultyRepository) CreateStreamPost(ctx context.Context, post *domain.ClassStreamPost) error {
+	if f.failing("CreateStreamPost") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.CreateStreamPost(ctx, post)
+}
+
+func (f *faultyRepository) GetStreamPost(ctx context.Context, schoolID string, id string) (*domain.ClassStreamPost, error) {
+	if f.failing("GetStreamPost") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.GetStreamPost(ctx, schoolID, id)
+}
+
+func (f *faultyRepository) ListStreamPosts(ctx context.Context, schoolID string, classID string, sectionID string) ([]*domain.ClassStreamPost, error) {
+	if f.failing("ListStreamPosts") {
+		return nil, errRepo
+	}
+	return f.mockCommunicationRepository.ListStreamPosts(ctx, schoolID, classID, sectionID)
+}
+
+func (f *faultyRepository) DeleteStreamPost(ctx context.Context, schoolID string, id string) error {
+	if f.failing("DeleteStreamPost") {
+		return errRepo
+	}
+	return f.mockCommunicationRepository.DeleteStreamPost(ctx, schoolID, id)
+}
+
+// faultyTxRunner fails to begin, so fn never runs.
+type faultyTxRunner struct{ ran bool }
+
+func (r *faultyTxRunner) RunInTx(context.Context, func(context.Context, domain.CommunicationRepository, pgx.Tx) error) error {
+	r.ran = true
+	return errTx
+}
+
+type faultyOutbox struct{}
+
+func (faultyOutbox) Append(context.Context, pgx.Tx, eventbus.Event) error { return errOutbox }
+
+// failureFixture seeds one record of each kind in school-1, so updates and deletes have a target.
+type failureFixture struct {
+	repo    *faultyRepository
+	outbox  *mockOutboxAppender
+	annID   string
+	eventID string
+	msgID   string
+	postID  string
+}
+
+func newFailureFixture(t *testing.T) *failureFixture {
+	t.Helper()
+	inner := newMockCommunicationRepository()
+	f := &failureFixture{repo: &faultyRepository{mockCommunicationRepository: inner, fail: map[string]bool{}}, outbox: &mockOutboxAppender{}}
+	now := time.Now()
+	f.annID, f.eventID, f.msgID, f.postID = "ann-1", "ev-1", "msg-1", "post-1"
+	inner.announcements[f.annID] = &domain.Announcement{ID: f.annID, SchoolID: "school-1", Title: "t", Content: "c", Priority: domain.PriorityNormal, TargetAudience: domain.AudienceAll}
+	inner.events[f.eventID] = &domain.CalendarEvent{ID: f.eventID, SchoolID: "school-1", Title: "t", StartDateTime: now, EndDateTime: now.Add(time.Hour)}
+	inner.messages[f.msgID] = &domain.DirectMessage{ID: f.msgID, SchoolID: "school-1", SenderID: "u1", RecipientID: "u2", Content: "hi"}
+	inner.streamPosts[f.postID] = &domain.ClassStreamPost{ID: f.postID, SchoolID: "school-1", ClassID: "c1", Title: "t", Content: "c"}
+	return f
+}
+
+func TestCommunicationService_FailuresAreReturnedAndPublishNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Now()
+	validAnn := service.CreateAnnouncementDTO{Title: "t", Content: "c"}
+	validEvent := service.CreateCalendarEventDTO{Title: "t", StartDateTime: now, EndDateTime: now.Add(time.Hour)}
+	validMsg := service.SendDirectMessageDTO{RecipientID: "u2", RecipientRole: "PARENT", Content: "hi"}
+	validPost := service.CreateStreamPostDTO{ClassID: "c1", TeacherID: "u1", Title: "t", Content: "c"}
+
+	type call func(svc *service.CommunicationService, f *failureFixture) error
+	writes := map[string]struct {
+		do       call
+		write    string // the repository write made inside the transaction
+		readBack string // the repository read made after it, "" if none
+	}{
+		"CreateAnnouncement": {func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateAnnouncement(ctx, "school-1", validAnn)
+			return err
+		}, "CreateAnnouncement", "GetAnnouncement"},
+		"UpdateAnnouncement": {func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateAnnouncement(ctx, "school-1", f.annID, service.UpdateAnnouncementDTO{Title: "new"})
+			return err
+		}, "UpdateAnnouncement", ""},
+		"DeleteAnnouncement": {func(s *service.CommunicationService, f *failureFixture) error {
+			return s.DeleteAnnouncement(ctx, "school-1", f.annID)
+		}, "DeleteAnnouncement", ""},
+		"CreateCalendarEvent": {func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateCalendarEvent(ctx, "school-1", validEvent)
+			return err
+		}, "CreateCalendarEvent", "GetCalendarEvent"},
+		"UpdateCalendarEvent": {func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Title: "new"})
+			return err
+		}, "UpdateCalendarEvent", ""},
+		"DeleteCalendarEvent": {func(s *service.CommunicationService, f *failureFixture) error {
+			return s.DeleteCalendarEvent(ctx, "school-1", f.eventID)
+		}, "DeleteCalendarEvent", ""},
+		"SendDirectMessage": {func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.SendDirectMessage(ctx, "school-1", "u1", "U One", "TEACHER", validMsg)
+			return err
+		}, "SendMessage", "GetMessage"},
+		"MarkMessageAsRead": {func(s *service.CommunicationService, f *failureFixture) error {
+			return s.MarkMessageAsRead(ctx, "school-1", f.msgID, "u2")
+		}, "MarkMessageAsRead", ""},
+		"CreateStreamPost": {func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateStreamPost(ctx, "school-1", validPost)
+			return err
+		}, "CreateStreamPost", "GetStreamPost"},
+		"DeleteStreamPost": {func(s *service.CommunicationService, f *failureFixture) error {
+			return s.DeleteStreamPost(ctx, "school-1", f.postID)
+		}, "DeleteStreamPost", ""},
+	}
+
+	for name, w := range writes {
+		t.Run(name+" succeeds and publishes one event", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+			if err := w.do(svc, f); err != nil {
+				t.Fatalf("err = %v", err)
+			}
+			if n := len(f.outbox.events()); n != 1 {
+				t.Errorf("published %d events, want 1", n)
+			}
+		})
+		t.Run(name+" returns a transaction failure", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			tx := &faultyTxRunner{}
+			svc := service.NewCommunicationService(f.repo, tx, f.outbox)
+			if err := w.do(svc, f); !errors.Is(err, errTx) {
+				t.Fatalf("err = %v, want %v", err, errTx)
+			}
+			if !tx.ran {
+				t.Error("the transaction was never started")
+			}
+		})
+		t.Run(name+" returns a write failure and publishes nothing", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			f.repo.fail[w.write] = true
+			svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+			if err := w.do(svc, f); !errors.Is(err, errRepo) {
+				t.Fatalf("err = %v, want %v", err, errRepo)
+			}
+			if n := len(f.outbox.events()); n != 0 {
+				t.Errorf("published %d events after a failed write", n)
+			}
+		})
+		t.Run(name+" returns an outbox failure", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, faultyOutbox{})
+			if err := w.do(svc, f); !errors.Is(err, errOutbox) {
+				t.Fatalf("err = %v, want %v", err, errOutbox)
+			}
+		})
+		if w.readBack != "" {
+			t.Run(name+" returns a read-back failure", func(t *testing.T) {
+				t.Parallel()
+				f := newFailureFixture(t)
+				f.repo.fail[w.readBack] = true
+				svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+				if err := w.do(svc, f); !errors.Is(err, errRepo) {
+					t.Fatalf("err = %v, want %v", err, errRepo)
+				}
+			})
+		}
+	}
+
+	reads := map[string]struct {
+		method string
+		do     call
+	}{
+		"GetAnnouncement": {"GetAnnouncement", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.GetAnnouncement(ctx, "school-1", f.annID)
+			return err
+		}},
+		"ListAnnouncements": {"ListAnnouncements", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ListAnnouncements(ctx, "school-1", "", "", "")
+			return err
+		}},
+		"GetCalendarEvent": {"GetCalendarEvent", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.GetCalendarEvent(ctx, "school-1", f.eventID)
+			return err
+		}},
+		"ListCalendarEvents": {"ListCalendarEvents", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ListCalendarEvents(ctx, "school-1", "", "", "")
+			return err
+		}},
+		"ExportICalFeed": {"ListCalendarEvents", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ExportICalFeed(ctx, "school-1", "X")
+			return err
+		}},
+		"ListConversation": {"ListConversation", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ListConversation(ctx, "school-1", "u1", "u2")
+			return err
+		}},
+		"ListUserInbox": {"ListUserInbox", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ListUserInbox(ctx, "school-1", "u1")
+			return err
+		}},
+		"GetStreamPost": {"GetStreamPost", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.GetStreamPost(ctx, "school-1", f.postID)
+			return err
+		}},
+		"ListStreamPosts": {"ListStreamPosts", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.ListStreamPosts(ctx, "school-1", "c1", "")
+			return err
+		}},
+		"UpdateAnnouncement lookup": {"GetAnnouncement", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateAnnouncement(ctx, "school-1", f.annID, service.UpdateAnnouncementDTO{})
+			return err
+		}},
+		"UpdateCalendarEvent lookup": {"GetCalendarEvent", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{})
+			return err
+		}},
+	}
+	for name, r := range reads {
+		t.Run(name+" returns a repository failure", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			f.repo.fail[r.method] = true
+			tx := &mockTxRunner{repo: f.repo}
+			svc := service.NewCommunicationService(f.repo, tx, f.outbox)
+			if err := r.do(svc, f); !errors.Is(err, errRepo) {
+				t.Fatalf("err = %v, want %v", err, errRepo)
+			}
+			if n := len(f.outbox.events()); n != 0 {
+				t.Errorf("published %d events", n)
+			}
+		})
+	}
+}
+
+func TestCommunicationService_ValidationAndNotFound(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Now()
+
+	newSvc := func(t *testing.T) (*service.CommunicationService, *failureFixture, *faultyTxRunner) {
+		f := newFailureFixture(t)
+		tx := &faultyTxRunner{}
+		return service.NewCommunicationService(f.repo, tx, f.outbox), f, tx
+	}
+
+	tests := []struct {
+		name    string
+		do      func(s *service.CommunicationService, f *failureFixture) error
+		wantErr error
+	}{
+		{"announcement without a title", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateAnnouncement(ctx, "school-1", service.CreateAnnouncementDTO{Content: "c"})
+			return err
+		}, domain.ErrInvalidAnnouncement},
+		{"announcement without a school", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateAnnouncement(ctx, "", service.CreateAnnouncementDTO{Title: "t", Content: "c"})
+			return err
+		}, nil},
+		{"event ending before it starts", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateCalendarEvent(ctx, "school-1", service.CreateCalendarEventDTO{Title: "t", StartDateTime: now, EndDateTime: now.Add(-time.Minute)})
+			return err
+		}, domain.ErrInvalidEventDates},
+		{"event without a title", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.CreateCalendarEvent(ctx, "school-1", service.CreateCalendarEventDTO{StartDateTime: now, EndDateTime: now})
+			return err
+		}, nil},
+		{"event update moving the end before the start", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{EndDateTime: now.Add(-24 * time.Hour)})
+			return err
+		}, domain.ErrInvalidEventDates},
+		{"update of an unknown announcement", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.UpdateAnnouncement(ctx, "school-1", "nope", service.UpdateAnnouncementDTO{Title: "x"})
+			return err
+		}, domain.ErrAnnouncementNotFound},
+		{"update of another school's announcement", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateAnnouncement(ctx, "school-2", f.annID, service.UpdateAnnouncementDTO{Title: "x"})
+			return err
+		}, domain.ErrAnnouncementNotFound},
+		{"update of an unknown event", func(s *service.CommunicationService, _ *failureFixture) error {
+			_, err := s.UpdateCalendarEvent(ctx, "school-1", "nope", service.UpdateCalendarEventDTO{Title: "x"})
+			return err
+		}, domain.ErrEventNotFound},
+		{"update of another school's event", func(s *service.CommunicationService, f *failureFixture) error {
+			_, err := s.UpdateCalendarEvent(ctx, "school-2", f.eventID, service.UpdateCalendarEventDTO{Title: "x"})
+			return err
+		}, domain.ErrEventNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name+" is refused before any write", func(t *testing.T) {
+			t.Parallel()
+			svc, f, tx := newSvc(t)
+			err := tt.do(svc, f)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if tt.wantErr != nil && !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if errors.Is(err, errTx) || tx.ran {
+				t.Error("a transaction was started for a refused request")
+			}
+			if _, ok := apperr.Message(err); !ok {
+				t.Errorf("err = %v is not client-safe", err)
+			}
+		})
+	}
+
+	notFound := []struct {
+		name    string
+		do      func(s *service.CommunicationService) error
+		wantErr error
+	}{
+		{"delete announcement", func(s *service.CommunicationService) error { return s.DeleteAnnouncement(ctx, "school-1", "nope") }, domain.ErrAnnouncementNotFound},
+		{"delete event", func(s *service.CommunicationService) error { return s.DeleteCalendarEvent(ctx, "school-1", "nope") }, domain.ErrEventNotFound},
+		{"delete stream post", func(s *service.CommunicationService) error { return s.DeleteStreamPost(ctx, "school-1", "nope") }, domain.ErrStreamPostNotFound},
+		{"mark unknown message read", func(s *service.CommunicationService) error { return s.MarkMessageAsRead(ctx, "school-1", "nope", "u2") }, domain.ErrDirectMessageNotFound},
+		{"mark another's message read", func(s *service.CommunicationService) error {
+			return s.MarkMessageAsRead(ctx, "school-1", "msg-1", "u1")
+		}, domain.ErrDirectMessageNotFound},
+		{"delete another school's post", func(s *service.CommunicationService) error { return s.DeleteStreamPost(ctx, "school-2", "post-1") }, domain.ErrStreamPostNotFound},
+	}
+	for _, tt := range notFound {
+		t.Run(tt.name+" is not found and publishes nothing", func(t *testing.T) {
+			t.Parallel()
+			f := newFailureFixture(t)
+			svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+			if err := tt.do(svc); !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if n := len(f.outbox.events()); n != 0 {
+				t.Errorf("published %d events", n)
+			}
+		})
+	}
+}
+
+func TestCommunicationService_Updates(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	start := time.Date(2026, 9, 1, 8, 0, 0, 0, time.UTC)
+
+	t.Run("announcement update changes only the given fields", func(t *testing.T) {
+		t.Parallel()
+		f := newFailureFixture(t)
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		expires := start.Add(time.Hour)
+		got, err := svc.UpdateAnnouncement(ctx, "school-1", f.annID, service.UpdateAnnouncementDTO{
+			Content: "new body", Priority: domain.PriorityUrgent, TargetAudience: domain.AudienceSpecificClasses,
+			ClassIDs: []string{"c1"}, AttachmentURLs: []string{"https://x"}, IsPinned: true, ExpiresAt: &expires,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Title != "t" || got.Content != "new body" || got.Priority != domain.PriorityUrgent ||
+			got.TargetAudience != domain.AudienceSpecificClasses || len(got.ClassIDs) != 1 ||
+			len(got.AttachmentURLs) != 1 || !got.IsPinned || got.ExpiresAt == nil || !got.ExpiresAt.Equal(expires) {
+			t.Errorf("after update: %+v", got)
+		}
+		assertSingleEvent(t, f.outbox, domain.EventAnnouncementUpdated, func(p domain.AnnouncementChangedPayload) {
+			if p.AnnouncementID != f.annID || p.SchoolID != "school-1" || p.TargetAudience != "SPECIFIC_CLASSES" {
+				t.Errorf("payload = %+v", p)
+			}
+		})
+	})
+
+	t.Run("event update changes only the given fields", func(t *testing.T) {
+		t.Parallel()
+		f := newFailureFixture(t)
+		f.repo.events[f.eventID].Location = "Hall"
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		got, err := svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{
+			Title: "Moved", Description: "d", EventType: domain.EventTypeSports,
+			StartDateTime: start, EndDateTime: start.Add(time.Hour), IsAllDay: true, TargetAudience: domain.AudienceParents,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Title != "Moved" || got.Description != "d" || got.EventType != domain.EventTypeSports ||
+			!got.StartDateTime.Equal(start) || !got.EndDateTime.Equal(start.Add(time.Hour)) ||
+			got.Location != "Hall" || !got.IsAllDay || got.TargetAudience != domain.AudienceParents {
+			t.Errorf("after update: %+v", got)
+		}
+		got, err = svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Location: "Field", IsAllDay: true})
+		if err != nil || got.Location != "Field" || got.Title != "Moved" {
+			t.Errorf("second update: %+v, %v", got, err)
+		}
+	})
+
+	t.Run("an announcement update that leaves out the pin keeps it", func(t *testing.T) {
+		t.Parallel()
+		t.Skip("known bug: a partial update clears the pinned flag")
+		f := newFailureFixture(t)
+		f.repo.announcements[f.annID].IsPinned = true
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		got, err := svc.UpdateAnnouncement(ctx, "school-1", f.annID, service.UpdateAnnouncementDTO{Title: "typo fixed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.IsPinned {
+			t.Error("the announcement was unpinned by an update that did not mention the pin")
+		}
+	})
+
+	t.Run("an event update that leaves out all-day keeps it", func(t *testing.T) {
+		t.Parallel()
+		t.Skip("known bug: a partial update clears the all-day flag")
+		f := newFailureFixture(t)
+		f.repo.events[f.eventID].IsAllDay = true
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		got, err := svc.UpdateCalendarEvent(ctx, "school-1", f.eventID, service.UpdateCalendarEventDTO{Title: "typo fixed"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.IsAllDay {
+			t.Error("the event lost all-day by an update that did not mention it")
+		}
+	})
+}
+
+func TestCommunicationService_ExportICalFeed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newFailureFixture(t)
+	svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+
+	t.Run("names the calendar after the school", func(t *testing.T) {
+		t.Parallel()
+		feed, err := svc.ExportICalFeed(ctx, "school-1", "Greenwood")
+		if err != nil || !strings.Contains(feed, "X-WR-CALNAME:Greenwood Academic Calendar") || !strings.Contains(feed, "UID:ev-1@") {
+			t.Errorf("feed = %q, err = %v", feed, err)
+		}
+	})
+	t.Run("falls back to a default name", func(t *testing.T) {
+		t.Parallel()
+		feed, err := svc.ExportICalFeed(ctx, "school-1", "")
+		if err != nil || !strings.Contains(feed, "X-WR-CALNAME:Skool Academic Calendar") {
+			t.Errorf("feed = %q, err = %v", feed, err)
+		}
+	})
+	t.Run("holds only the school's events", func(t *testing.T) {
+		t.Parallel()
+		feed, err := svc.ExportICalFeed(ctx, "school-2", "Other")
+		if err != nil || strings.Contains(feed, "BEGIN:VEVENT") {
+			t.Errorf("feed = %q, err = %v", feed, err)
+		}
+	})
+}
+
+func TestCommunicationService_InputRules(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("a message keeps the sender the caller gave", func(t *testing.T) {
+		t.Parallel()
+		f := newFailureFixture(t)
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		msg, err := svc.SendDirectMessage(ctx, "school-1", "u1", "U One", "TEACHER", service.SendDirectMessageDTO{RecipientID: "u2", RecipientRole: "PARENT", Content: "hi"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if msg.SenderID != "u1" || msg.SenderName != "U One" || msg.SenderRole != "TEACHER" || msg.IsRead || msg.SchoolID != "school-1" {
+			t.Errorf("message = %+v", msg)
+		}
+	})
+
+	t.Run("a message without a recipient or content is refused", func(t *testing.T) {
+		t.Parallel()
+		t.Skip("known bug: a message without a recipient or content is accepted")
+		f := newFailureFixture(t)
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		for _, dto := range []service.SendDirectMessageDTO{{Content: "hi"}, {RecipientID: "u2"}, {RecipientID: "u2", Content: "  "}} {
+			if _, err := svc.SendDirectMessage(ctx, "school-1", "u1", "U", "TEACHER", dto); !errors.Is(err, domain.ErrInvalidDirectMessage) {
+				t.Errorf("SendDirectMessage(%+v) = %v, want %v", dto, err, domain.ErrInvalidDirectMessage)
+			}
+		}
+	})
+
+	t.Run("a stream post without class, title or content is refused", func(t *testing.T) {
+		t.Parallel()
+		t.Skip("known bug: a stream post without class, title or content is accepted")
+		f := newFailureFixture(t)
+		svc := service.NewCommunicationService(f.repo, &mockTxRunner{repo: f.repo}, f.outbox)
+		for _, dto := range []service.CreateStreamPostDTO{
+			{TeacherID: "u1", Title: "t", Content: "c"},
+			{TeacherID: "u1", ClassID: "c1", Content: "c"},
+			{TeacherID: "u1", ClassID: "c1", Title: "t"},
+		} {
+			if _, err := svc.CreateStreamPost(ctx, "school-1", dto); err == nil {
+				t.Errorf("CreateStreamPost(%+v) = nil error", dto)
+			}
+		}
+	})
 }

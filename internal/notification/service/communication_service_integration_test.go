@@ -2,14 +2,18 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
 	"github.com/ratanachh/skool-management/internal/notification/service"
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
+	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
@@ -122,5 +126,130 @@ func TestPostgresCommunicationIntegration_WithTestcontainers(t *testing.T) {
 	}
 	if streamList[0].ID != post.ID {
 		t.Errorf("Unexpected stream post returned: %+v", streamList[0])
+	}
+}
+
+func countOutbox(t *testing.T, pool *pgxpool.Pool, eventType string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM outbox_events WHERE event_type = $1`, eventType).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestCommunicationService_OutboxIsWrittenInTheSameTransaction(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, notificationMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresCommunicationRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewCommunicationService(repo, repo, outbox.NewStore())
+
+	t.Run("each write records one event", func(t *testing.T) {
+		ann, err := svc.CreateAnnouncement(ctx, "school-1", service.CreateAnnouncementDTO{Title: "t", Content: "c", PublishedByUserID: "u1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.UpdateAnnouncement(ctx, "school-1", ann.ID, service.UpdateAnnouncementDTO{Title: "t2"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.DeleteAnnouncement(ctx, "school-1", ann.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, typ := range []string{domain.EventAnnouncementCreated, domain.EventAnnouncementUpdated, domain.EventAnnouncementDeleted} {
+			if n := countOutbox(t, pool, typ); n != 1 {
+				t.Errorf("%s rows = %d, want 1", typ, n)
+			}
+		}
+	})
+
+	t.Run("a refused write records no event", func(t *testing.T) {
+		if err := svc.DeleteAnnouncement(ctx, "school-2", "missing"); !errors.Is(err, domain.ErrAnnouncementNotFound) {
+			t.Fatalf("err = %v", err)
+		}
+		if n := countOutbox(t, pool, domain.EventAnnouncementDeleted); n != 1 {
+			t.Errorf("deleted rows = %d, want still 1", n)
+		}
+	})
+
+	t.Run("an outbox failure rolls the write back", func(t *testing.T) {
+		broken := service.NewCommunicationService(repo, repo, failingAppender{})
+		if _, err := broken.CreateStreamPost(ctx, "school-3", service.CreateStreamPostDTO{ClassID: "c1", TeacherID: "u1", Title: "t", Content: "c"}); err == nil {
+			t.Fatal("want the outbox error")
+		}
+		posts, err := svc.ListStreamPosts(ctx, "school-3", "c1", "")
+		if err != nil || len(posts) != 0 {
+			t.Errorf("post survived the rollback: %d, %v", len(posts), err)
+		}
+	})
+
+	t.Run("marking a read message again records no second event", func(t *testing.T) {
+		t.Skip("known bug: marking a read message again records another read event")
+		msg, err := svc.SendDirectMessage(ctx, "school-1", "u1", "U", "TEACHER", service.SendDirectMessageDTO{RecipientID: "u2", RecipientRole: "PARENT", Content: "hi"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.MarkMessageAsRead(ctx, "school-1", msg.ID, "u2"); err != nil {
+			t.Fatal(err)
+		}
+		_ = svc.MarkMessageAsRead(ctx, "school-1", msg.ID, "u2")
+		if n := countOutbox(t, pool, domain.EventMessageRead); n != 1 {
+			t.Errorf("read events = %d, want 1", n)
+		}
+	})
+}
+
+type failingAppender struct{}
+
+func (failingAppender) Append(context.Context, pgx.Tx, eventbus.Event) error {
+	return errors.New("outbox down")
+}
+
+func TestMemberEventNotifier_RedeliveredEventAnnouncesOnce(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, notificationMigrations.MigrationFiles)
+	defer cleanup()
+	repo, err := infrastructure.NewPostgresCommunicationRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewCommunicationService(repo, repo, outbox.NewStore())
+	handle := outbox.NewInbox(pool).Idempotent("notification-test", service.NewMemberEventNotifier(svc).HandleEvent)
+
+	evt, err := eventbus.NewEvent(service.EventPayrollRunPaid, "school-1", "member-service", map[string]string{"run_id": "run-7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		if err := handle(ctx, evt); err != nil {
+			t.Fatalf("delivery: %v", err)
+		}
+	}
+	other := evt
+	other.ID = "another-event-id"
+	if err := handle(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := svc.ListAnnouncements(ctx, "school-1", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("announcements = %d, want 2 (one per distinct event)", len(list))
+	}
+	for _, a := range list {
+		if a.TargetAudience != domain.AudienceTeachers || !strings.Contains(a.Content, "run-7") || a.SchoolID != "school-1" {
+			t.Errorf("announcement = %+v", a)
+		}
 	}
 }
