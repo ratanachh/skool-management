@@ -50,14 +50,17 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 
 	exams.Post("", adminOnly, h.CreateExam)
 	exams.Get("", h.ListExams)
+	exams.Get("/mine", h.ListMyExams)
 	exams.Get("/:id", h.GetExam)
 	exams.Put("/:id", adminOnly, h.UpdateExam)
+	exams.Post("/:id/publish", h.PublishExam)
 
 	exams.Post("/:id/schedules", adminOnly, h.CreateExamSchedule)
 	exams.Delete("/:id/schedules/:scheduleId", adminOnly, h.DeleteExamSchedule)
 	exams.Get("/:id/schedules", h.ListExamSchedules)
 
 	// 3. Marksheet & Report Cards
+	exams.Get("/:id/marksheet", h.GetExamMarksheet)
 	exams.Post("/:id/marksheet", h.RecordBatchMarksheet)
 	exams.Get("/:id/results", h.ListExamResults)
 	exams.Get("/:id/students/:studentId/report-card", h.GenerateStudentReportCard)
@@ -522,12 +525,93 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 
 	updated, err := h.svc.UpdateExam(ctx, schoolID, id, dto)
 	if err != nil {
-		if errors.Is(err, domain.ErrExamNotFound) {
-			return response.FromError(c, fiber.StatusNotFound, domain.ErrExamNotFound)
-		}
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, statusFor(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, updated)
+}
+
+// PublishExam godoc
+// @Summary      Publish exam results
+// @Description  Sets an exam to PUBLISHED and emits assessment.exam.published.v1. SCHOOL_ADMIN may publish any exam with schedules; TEACHER may publish only when every schedule is in their whole-class G1 scope.
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      400 {object} response.APIResponse "Exam has no schedules"
+// @Failure      403 {object} response.APIResponse "Not allowed to publish"
+// @Failure      404 {object} response.APIResponse "Exam not found"
+// @Failure      409 {object} response.APIResponse "Exam already published"
+// @Failure      503 {object} response.APIResponse "Teacher permissions unavailable"
+// @Failure      500 {object} response.APIResponse
+// @Router       /exams/{id}/publish [post]
+func (h *AssessmentHTTPHandler) PublishExam(c *fiber.Ctx) error {
+	caller := callerOf(c)
+	id := c.Params("id")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	exam, err := h.svc.PublishExam(ctx, caller, id)
+	if err != nil {
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
+	}
+	return response.Success(c, exam)
+}
+
+// ListMyExams godoc
+// @Summary      List exams in caller's teaching scope
+// @Description  Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.
+// @Tags         exams
+// @Produce      json
+// @Param        status query string false "Exam status filter"
+// @Param        academic_year_id query string false "Academic Year ID filter"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse "Teacher permissions unavailable"
+// @Failure      500 {object} response.APIResponse
+// @Router       /exams/mine [get]
+func (h *AssessmentHTTPHandler) ListMyExams(c *fiber.Ctx) error {
+	caller := callerOf(c)
+	status := c.Query("status")
+	academicYearID := c.Query("academic_year_id")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	list, err := h.svc.ListMyExams(ctx, caller, status, academicYearID)
+	if err != nil {
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
+	}
+	return response.Success(c, list)
+}
+
+// GetExamMarksheet godoc
+// @Summary      Get exam marksheet
+// @Description  Returns visible schedules, selected schedule pupils with saved marks (null when not entered), entered/total counts, and can_publish with publish_blocked_reason.
+// @Tags         exams
+// @Produce      json
+// @Param        id path string true "Exam ID"
+// @Param        schedule_id query string false "Schedule ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse "Exam or schedule not found or not in scope"
+// @Failure      503 {object} response.APIResponse "Teacher permissions or student directory unavailable"
+// @Failure      500 {object} response.APIResponse
+// @Router       /exams/{id}/marksheet [get]
+func (h *AssessmentHTTPHandler) GetExamMarksheet(c *fiber.Ctx) error {
+	caller := callerOf(c)
+	id := c.Params("id")
+	scheduleID := c.Query("schedule_id")
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	view, err := h.svc.GetExamMarksheet(ctx, caller, id, scheduleID)
+	if err != nil {
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
+	}
+	return response.Success(c, view)
 }
 
 // CreateExamSchedule godoc
@@ -559,10 +643,7 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 
 	sched, err := h.svc.CreateExamSchedule(ctx, schoolID, examID, dto)
 	if err != nil {
-		if errors.Is(err, domain.ErrExamNotFound) {
-			return response.FromError(c, fiber.StatusNotFound, domain.ErrExamNotFound)
-		}
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, statusFor(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, sched)
 }
@@ -598,6 +679,8 @@ func (h *AssessmentHTTPHandler) DeleteExamSchedule(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusNotFound, domain.ErrExamScheduleNotFound)
 	case errors.Is(err, domain.ErrExamScheduleHasMarks):
 		return response.FromError(c, fiber.StatusConflict, domain.ErrExamScheduleHasMarks)
+	case errors.Is(err, domain.ErrExamPublished):
+		return response.FromError(c, fiber.StatusConflict, domain.ErrExamPublished)
 	default:
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}

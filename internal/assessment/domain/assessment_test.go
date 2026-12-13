@@ -285,3 +285,90 @@ var portalSubmissionKeys = []string{
 	"assignment_id", "feedback", "graded_at", "marks_obtained", "max_marks", "status",
 	"submission_file_url", "submission_text", "submitted_at",
 }
+
+func TestCanPublishExam(t *testing.T) {
+	t.Parallel()
+	admin := domain.AdminScope()
+	wholeTeacher := domain.NewTeacherScope("stf-1",
+		[]domain.ScopeGrant{{ClassID: "c1", SubjectID: "math", Source: domain.GrantSourceMapping}},
+		[]domain.ScopeClassSubject{{ClassID: "c1", SubjectID: "math"}},
+	)
+	partialTeacher := domain.NewTeacherScope("stf-2",
+		[]domain.ScopeGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "math", Source: domain.GrantSourceMapping}},
+		nil,
+	)
+
+	sched1 := []*domain.ExamSchedule{{ID: "sc1", ClassID: "c1", SubjectID: "math"}}
+	sched2 := []*domain.ExamSchedule{
+		{ID: "sc1", ClassID: "c1", SubjectID: "math"},
+		{ID: "sc2", ClassID: "c1", SubjectID: "eng"},
+	}
+
+	tests := []struct {
+		name       string
+		exam       *domain.Exam
+		schedules  []*domain.ExamSchedule
+		scope      domain.Scope
+		wantOK     bool
+		wantReason string
+	}{
+		{
+			name:       "already published",
+			exam:       &domain.Exam{Status: domain.ExamStatusPublished},
+			schedules:  sched1,
+			scope:      admin,
+			wantOK:     false,
+			wantReason: domain.PublishBlockedAlreadyPublished,
+		},
+		{
+			name:       "no schedules",
+			exam:       &domain.Exam{Status: domain.ExamStatusScheduled},
+			schedules:  nil,
+			scope:      admin,
+			wantOK:     false,
+			wantReason: domain.PublishBlockedNoSchedules,
+		},
+		{
+			name:       "admin with schedules",
+			exam:       &domain.Exam{Status: domain.ExamStatusScheduled},
+			schedules:  sched2,
+			scope:      admin,
+			wantOK:     true,
+			wantReason: domain.PublishBlockedNone,
+		},
+		{
+			name:       "whole-class teacher owns all schedules",
+			exam:       &domain.Exam{Status: domain.ExamStatusCompleted},
+			schedules:  sched1,
+			scope:      wholeTeacher,
+			wantOK:     true,
+			wantReason: domain.PublishBlockedNone,
+		},
+		{
+			name:       "whole-class teacher missing one schedule",
+			exam:       &domain.Exam{Status: domain.ExamStatusScheduled},
+			schedules:  sched2,
+			scope:      wholeTeacher,
+			wantOK:     false,
+			wantReason: domain.PublishBlockedNotWholeClassOwner,
+		},
+		{
+			name:       "partial-section teacher cannot publish whole-class paper",
+			exam:       &domain.Exam{Status: domain.ExamStatusScheduled},
+			schedules:  sched1,
+			scope:      partialTeacher,
+			wantOK:     false,
+			wantReason: domain.PublishBlockedNotWholeClassOwner,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ok, reason := domain.CanPublishExam(tt.exam, tt.schedules, tt.scope)
+			if ok != tt.wantOK || reason != tt.wantReason {
+				t.Errorf("CanPublishExam() = (%v, %q), want (%v, %q)", ok, reason, tt.wantOK, tt.wantReason)
+			}
+		})
+	}
+}

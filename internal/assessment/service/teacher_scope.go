@@ -104,6 +104,20 @@ func (r *TeacherScopeResolver) resolve(ctx context.Context, caller Caller) (doma
 // StudentSections returns the section of every pupil of classID in schoolID, keyed by student ID,
 // from member-service. A failure is domain.ErrScopeUnavailable: the section decides the scope.
 func (r *TeacherScopeResolver) StudentSections(ctx context.Context, schoolID string, classID string) (map[string]string, error) {
+	students, err := r.listClassStudents(ctx, schoolID, classID)
+	if err != nil {
+		return nil, err
+	}
+	sections := make(map[string]string, len(students))
+	for _, st := range students {
+		sections[st.ID] = st.SectionID
+	}
+	return sections, nil
+}
+
+// listClassStudents fetches the pupils of classID in schoolID from member-service under the
+// scope-lookup timeout, failing closed with domain.ErrScopeUnavailable on any error.
+func (r *TeacherScopeResolver) listClassStudents(ctx context.Context, schoolID string, classID string) ([]memberclient.Student, error) {
 	if r == nil || r.students == nil {
 		return nil, fmt.Errorf("%w: student directory is not configured", domain.ErrScopeUnavailable)
 	}
@@ -113,14 +127,14 @@ func (r *TeacherScopeResolver) StudentSections(ctx context.Context, schoolID str
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", domain.ErrScopeUnavailable, err)
 	}
-	sections := make(map[string]string, len(students))
+	filtered := make([]memberclient.Student, 0, len(students))
 	for _, st := range students {
 		if st.ClassID != classID || (st.SchoolID != "" && st.SchoolID != schoolID) {
 			continue
 		}
-		sections[st.ID] = st.SectionID
+		filtered = append(filtered, st)
 	}
-	return sections, nil
+	return filtered, nil
 }
 
 // PeriodTeachers returns the staff IDs holding the period's slots in the class section on date, none

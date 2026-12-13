@@ -1201,6 +1201,52 @@ func (m *mockAssessmentRepository) ExamScheduleHasResults(ctx context.Context, s
 	return false, nil
 }
 
+func (m *mockAssessmentRepository) PublishExam(ctx context.Context, schoolID string, id string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.exams[id]
+	if !ok || (schoolID != "" && e.SchoolID != schoolID) || e.Status == domain.ExamStatusPublished {
+		return false, nil
+	}
+	e.Status = domain.ExamStatusPublished
+	return true, nil
+}
+
+func (m *mockAssessmentRepository) ListExamsFiltered(ctx context.Context, schoolID string, academicYearID string, status string) ([]*domain.Exam, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var list []*domain.Exam
+	for _, e := range m.exams {
+		if (schoolID == "" || e.SchoolID == schoolID) &&
+			(academicYearID == "" || e.AcademicYearID == academicYearID) &&
+			(status == "" || string(e.Status) == status) {
+			copyE := *e
+			list = append(list, &copyE)
+		}
+	}
+	return list, nil
+}
+
+func (m *mockAssessmentRepository) ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*domain.ExamSchedule, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	wanted := make(map[string]struct{}, len(examIDs))
+	for _, id := range examIDs {
+		wanted[id] = struct{}{}
+	}
+	var list []*domain.ExamSchedule
+	for _, es := range m.schedules {
+		if _, ok := wanted[es.ExamID]; !ok {
+			continue
+		}
+		if schoolID == "" || es.SchoolID == schoolID {
+			copyES := *es
+			list = append(list, &copyES)
+		}
+	}
+	return list, nil
+}
+
 func (m *mockAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -1294,4 +1340,301 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	outbox.appended = nil
 	outbox.mu.Unlock()
 	return repo, outbox, svc, asgn.ID, sub.ID
+}
+
+type stubExamScopeSource struct {
+	scopes map[string]*academicclient.TeacherScope
+	err    error
+}
+
+func (s *stubExamScopeSource) TeacherScope(_ context.Context, _ string, userID string) (*academicclient.TeacherScope, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	if sc, ok := s.scopes[userID]; ok {
+		return sc, nil
+	}
+	return &academicclient.TeacherScope{}, nil
+}
+
+func (s *stubExamScopeSource) PeriodSlots(_ context.Context, _ string, _ string, _ string, _ string, _ string) (*academicclient.PeriodSlots, error) {
+	return &academicclient.PeriodSlots{}, nil
+}
+
+type stubStudentDir struct {
+	byClass map[string][]memberclient.Student
+	err     error
+}
+
+func (d *stubStudentDir) ListStudents(_ context.Context, _ string, classID string, _ string, _ string) ([]memberclient.Student, error) {
+	if d.err != nil {
+		return nil, d.err
+	}
+	return d.byClass[classID], nil
+}
+
+func setupExamPublishApp(repo *mockAssessmentRepository, outbox *mockOutboxAppender, scopeSrc service.TeacherScopeSource, students service.StudentDirectory, subjects service.SubjectLookup) *fiber.App {
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).
+		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, students)).
+		UseSubjectLookup(subjects)
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, c.Get("X-Tenant-ID"))
+		c.Locals(middleware.LocalUserID, c.Get("X-User-ID"))
+		c.Locals(middleware.LocalUserRole, c.Get("X-User-Role"))
+		return c.Next()
+	})
+	handler.NewAssessmentHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	return app
+}
+
+func callExamApp(t *testing.T, app *fiber.App, tenant string, user string, role string, method string, path string, body string) (int, map[string]any) {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", tenant)
+	req.Header.Set("X-User-ID", user)
+	req.Header.Set("X-User-Role", role)
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	return resp.StatusCode, out
+}
+
+func TestPublishExam_RulesAndGuards(t *testing.T) {
+	const schoolA = "school-a"
+	const schoolB = "school-b"
+
+	scopeSrc := &stubExamScopeSource{
+		scopes: map[string]*academicclient.TeacherScope{
+			"u-whole": {
+				StaffID:   "stf-whole",
+				Grants:    []academicclient.TeacherGrant{{ClassID: "c1", SubjectID: "math", Source: "mapping"}},
+				ClassWide: []academicclient.ClassSubject{{ClassID: "c1", SubjectID: "math"}},
+			},
+			"u-partial": {
+				StaffID: "stf-partial",
+				Grants:  []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "math", Source: "mapping"}},
+			},
+		},
+	}
+
+	seed := func() (*mockAssessmentRepository, *mockOutboxAppender, *fiber.App, string, string, string) {
+		repo := newMockAssessmentRepository()
+		outbox := &mockOutboxAppender{}
+		app := setupExamPublishApp(repo, outbox, scopeSrc, &stubStudentDir{}, nil)
+
+		exWhole := &domain.Exam{ID: "ex-whole", SchoolID: schoolA, AcademicYearID: "ay1", Name: "Midterm", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-05", Status: domain.ExamStatusScheduled}
+		exMulti := &domain.Exam{ID: "ex-multi", SchoolID: schoolA, AcademicYearID: "ay1", Name: "Final", ExamType: domain.ExamTypeFinal, StartDate: "2026-11-01", EndDate: "2026-11-05", Status: domain.ExamStatusScheduled}
+		exEmpty := &domain.Exam{ID: "ex-empty", SchoolID: schoolA, AcademicYearID: "ay1", Name: "Empty", ExamType: domain.ExamTypeUnitTest, StartDate: "2026-07-01", EndDate: "2026-07-02", Status: domain.ExamStatusScheduled}
+		repo.exams[exWhole.ID] = exWhole
+		repo.exams[exMulti.ID] = exMulti
+		repo.exams[exEmpty.ID] = exEmpty
+
+		repo.schedules["sc-1"] = &domain.ExamSchedule{ID: "sc-1", SchoolID: schoolA, ExamID: "ex-whole", ClassID: "c1", SubjectID: "math", MaxMarks: 100}
+		repo.schedules["sc-2"] = &domain.ExamSchedule{ID: "sc-2", SchoolID: schoolA, ExamID: "ex-multi", ClassID: "c1", SubjectID: "math", MaxMarks: 100}
+		repo.schedules["sc-3"] = &domain.ExamSchedule{ID: "sc-3", SchoolID: schoolA, ExamID: "ex-multi", ClassID: "c1", SubjectID: "eng", MaxMarks: 100}
+		return repo, outbox, app, exWhole.ID, exMulti.ID, exEmpty.ID
+	}
+
+	t.Run("setup routes reject TEACHER with 403", func(t *testing.T) {
+		_, _, app, exWhole, _, _ := seed()
+		for _, r := range []struct{ method, path, body string }{
+			{http.MethodPost, "/api/v1/exams", `{"academic_year_id":"ay1","name":"T","exam_type":"MIDTERM","start_date":"2026-06-01","end_date":"2026-06-02"}`},
+			{http.MethodPut, "/api/v1/exams/" + exWhole, `{"name":"Rename"}`},
+			{http.MethodPost, "/api/v1/exams/" + exWhole + "/schedules", `{"class_id":"c1","subject_id":"eng","exam_date":"2026-06-02"}`},
+			{http.MethodPost, "/api/v1/exams/grading-scales", `{"name":"S","scale_type":"PERCENTAGE"}`},
+		} {
+			st, _ := callExamApp(t, app, schoolA, "u-whole", string(rbac.RoleTeacher), r.method, r.path, r.body)
+			if st != http.StatusForbidden {
+				t.Errorf("%s %s as TEACHER = %d, want 403", r.method, r.path, st)
+			}
+		}
+	})
+
+	t.Run("PUT /exams/:id ignores status PUBLISHED", func(t *testing.T) {
+		repo, _, app, exWhole, _, _ := seed()
+		st, _ := callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), http.MethodPut, "/api/v1/exams/"+exWhole, `{"name":"Renamed","status":"PUBLISHED"}`)
+		if st != http.StatusOK {
+			t.Fatalf("PUT /exams/:id = %d, want 200", st)
+		}
+		if repo.exams[exWhole].Status != domain.ExamStatusScheduled {
+			t.Errorf("status = %s, want SCHEDULED (PUT must not publish)", repo.exams[exWhole].Status)
+		}
+	})
+
+	t.Run("role, scope, cross-tenant, 400, 409, and locked-once-published", func(t *testing.T) {
+		repo, outbox, app, exWhole, exMulti, exEmpty := seed()
+
+		// PARENT / STUDENT -> 403
+		for _, role := range []rbac.Role{rbac.RoleParent, rbac.RoleStudent} {
+			st, _ := callExamApp(t, app, schoolA, "u-1", string(role), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+			if st != http.StatusForbidden {
+				t.Errorf("publish as %s = %d, want 403", role, st)
+			}
+		}
+		// Cross-tenant -> 404
+		st, _ := callExamApp(t, app, schoolB, "u-admin-b", string(rbac.RoleSchoolAdmin), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+		if st != http.StatusNotFound {
+			t.Errorf("cross-tenant publish = %d, want 404", st)
+		}
+		// No schedules -> 400
+		st, _ = callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), http.MethodPost, "/api/v1/exams/"+exEmpty+"/publish", "")
+		if st != http.StatusBadRequest {
+			t.Errorf("no-schedules publish = %d, want 400", st)
+		}
+		// Partial section teacher -> 403
+		st, _ = callExamApp(t, app, schoolA, "u-partial", string(rbac.RoleTeacher), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+		if st != http.StatusForbidden {
+			t.Errorf("partial-section teacher publish = %d, want 403", st)
+		}
+		// Missing one schedule -> 403
+		st, _ = callExamApp(t, app, schoolA, "u-whole", string(rbac.RoleTeacher), http.MethodPost, "/api/v1/exams/"+exMulti+"/publish", "")
+		if st != http.StatusForbidden {
+			t.Errorf("teacher missing one schedule = %d, want 403", st)
+		}
+
+		// Whole-class teacher publishes exWhole -> 200 + 1 outbox event
+		st, _ = callExamApp(t, app, schoolA, "u-whole", string(rbac.RoleTeacher), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+		if st != http.StatusOK {
+			t.Fatalf("whole-class teacher publish = %d, want 200", st)
+		}
+		if len(outbox.appended) != 1 || outbox.appended[0].Type != domain.EventExamPublished {
+			t.Fatalf("outbox events = %+v, want 1 EventExamPublished", outbox.appended)
+		}
+		var payload domain.ExamPublishedPayload
+		if err := json.Unmarshal(outbox.appended[0].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if payload.SchoolID != schoolA || payload.ExamID != exWhole || len(payload.Schedules) != 1 || payload.Schedules[0].ClassID != "c1" || payload.Schedules[0].SubjectID != "math" {
+			t.Errorf("unexpected publish payload: %+v", payload)
+		}
+
+		// Already published -> 409 and no second event
+		st, _ = callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+		if st != http.StatusConflict {
+			t.Errorf("second publish = %d, want 409", st)
+		}
+		if len(outbox.appended) != 1 {
+			t.Errorf("outbox count = %d, want 1", len(outbox.appended))
+		}
+
+		// Locked once published -> 409 on marksheet, PUT exam, POST schedule, DELETE schedule
+		for _, r := range []struct{ method, path, body string }{
+			{http.MethodPost, "/api/v1/exams/" + exWhole + "/marksheet", `{"exam_schedule_id":"sc-1","entries":[{"student_id":"st1","marks_obtained":80}]}`},
+			{http.MethodPut, "/api/v1/exams/" + exWhole, `{"name":"AfterPublish"}`},
+			{http.MethodPost, "/api/v1/exams/" + exWhole + "/schedules", `{"class_id":"c1","subject_id":"eng","exam_date":"2026-06-03"}`},
+			{http.MethodDelete, "/api/v1/exams/" + exWhole + "/schedules/sc-1", ""},
+		} {
+			st, _ := callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), r.method, r.path, r.body)
+			if st != http.StatusConflict {
+				t.Errorf("%s %s on published exam = %d, want 409", r.method, r.path, st)
+			}
+		}
+
+		// Admin publishes multi-schedule exam -> 200
+		st, _ = callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), http.MethodPost, "/api/v1/exams/"+exMulti+"/publish", "")
+		if st != http.StatusOK || repo.exams[exMulti].Status != domain.ExamStatusPublished {
+			t.Errorf("admin publish multi = %d (status %s), want 200 PUBLISHED", st, repo.exams[exMulti].Status)
+		}
+	})
+
+	t.Run("scope lookup failure returns 503", func(t *testing.T) {
+		repo, outbox, _, exWhole, _, _ := seed()
+		app := setupExamPublishApp(repo, outbox, &stubExamScopeSource{err: context.DeadlineExceeded}, &stubStudentDir{}, nil)
+		st, _ := callExamApp(t, app, schoolA, "u-whole", string(rbac.RoleTeacher), http.MethodPost, "/api/v1/exams/"+exWhole+"/publish", "")
+		if st != http.StatusServiceUnavailable {
+			t.Errorf("publish with scope down = %d, want 503", st)
+		}
+	})
+}
+
+func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
+	const schoolA = "school-a"
+	const schoolB = "school-b"
+
+	repo := newMockAssessmentRepository()
+	repo.exams["ex-mine"] = &domain.Exam{ID: "ex-mine", SchoolID: schoolA, AcademicYearID: "ay1", Name: "Term 1", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-05", Status: domain.ExamStatusScheduled}
+	repo.exams["ex-other-ay"] = &domain.Exam{ID: "ex-other-ay", SchoolID: schoolA, AcademicYearID: "ay2", Name: "Term 2", ExamType: domain.ExamTypeFinal, StartDate: "2026-10-01", EndDate: "2026-10-05", Status: domain.ExamStatusPublished}
+	repo.exams["ex-foreign"] = &domain.Exam{ID: "ex-foreign", SchoolID: schoolA, AcademicYearID: "ay1", Name: "Science", ExamType: domain.ExamTypeUnitTest, StartDate: "2026-05-01", EndDate: "2026-05-02", Status: domain.ExamStatusScheduled}
+	repo.exams["ex-school-b"] = &domain.Exam{ID: "ex-school-b", SchoolID: schoolB, AcademicYearID: "ay1", Name: "Other School", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-05", Status: domain.ExamStatusScheduled}
+
+	repo.schedules["sc-math"] = &domain.ExamSchedule{ID: "sc-math", SchoolID: schoolA, ExamID: "ex-mine", ClassID: "c1", SubjectID: "sub-math", ExamDate: "2026-06-01", MaxMarks: 100, PassMarks: 40}
+	repo.schedules["sc-eng"] = &domain.ExamSchedule{ID: "sc-eng", SchoolID: schoolA, ExamID: "ex-mine", ClassID: "c1", SubjectID: "eng", ExamDate: "2026-06-02", MaxMarks: 100, PassMarks: 40}
+	repo.schedules["sc-ay2"] = &domain.ExamSchedule{ID: "sc-ay2", SchoolID: schoolA, ExamID: "ex-other-ay", ClassID: "c1", SubjectID: "sub-math", ExamDate: "2026-10-01", MaxMarks: 100, PassMarks: 40}
+	repo.schedules["sc-sci"] = &domain.ExamSchedule{ID: "sc-sci", SchoolID: schoolA, ExamID: "ex-foreign", ClassID: "c1", SubjectID: "sci", ExamDate: "2026-05-01", MaxMarks: 100, PassMarks: 40}
+	repo.schedules["sc-b"] = &domain.ExamSchedule{ID: "sc-b", SchoolID: schoolB, ExamID: "ex-school-b", ClassID: "c1", SubjectID: "sub-math", ExamDate: "2026-06-01", MaxMarks: 100, PassMarks: 40}
+
+	repo.results["res-1"] = &domain.ExamResult{ID: "res-1", SchoolID: schoolA, ExamID: "ex-mine", ExamScheduleID: "sc-math", StudentID: "st-1", MarksObtained: 88, Grade: "A"}
+
+	scopeSrc := &stubExamScopeSource{
+		scopes: map[string]*academicclient.TeacherScope{
+			"u-t1": {
+				StaffID: "stf-1",
+				Grants:  []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "sub-math", Source: "mapping"}},
+			},
+		},
+	}
+	students := &stubStudentDir{
+		byClass: map[string][]memberclient.Student{
+			"c1": {
+				{ID: "st-1", SchoolID: schoolA, ClassID: "c1", SectionID: "s1", FirstName: "Alice", LastName: "A"},
+				{ID: "st-2", SchoolID: schoolA, ClassID: "c1", SectionID: "s1", FirstName: "Bob", LastName: "B"},
+				{ID: "st-3", SchoolID: schoolA, ClassID: "c1", SectionID: "s2", FirstName: "Carl", LastName: "C"},
+			},
+		},
+	}
+	subjects := &fakeSubjectLookup{}
+	app := setupExamPublishApp(repo, &mockOutboxAppender{}, scopeSrc, students, subjects)
+
+	// GET /exams/mine with status & academic_year_id filters
+	st, body := callExamApp(t, app, schoolA, "u-t1", string(rbac.RoleTeacher), http.MethodGet, "/api/v1/exams/mine?status=SCHEDULED&academic_year_id=ay1", "")
+	if st != http.StatusOK {
+		t.Fatalf("GET /exams/mine = %d, want 200", st)
+	}
+	data, _ := body["data"].([]any)
+	if len(data) != 1 {
+		t.Fatalf("GET /exams/mine returned %d exams, want 1 (%v)", len(data), body)
+	}
+	exMap := data[0].(map[string]any)
+	if exMap["id"] != "ex-mine" || exMap["can_publish"] != false || exMap["publish_blocked_reason"] != domain.PublishBlockedNotWholeClassOwner {
+		t.Errorf("unexpected exam summary: %v", exMap)
+	}
+	scheds := exMap["schedules"].([]any)
+	if len(scheds) != 1 || scheds[0].(map[string]any)["id"] != "sc-math" || scheds[0].(map[string]any)["subject_name"] != "Mathematics" {
+		t.Errorf("unexpected teacher schedules: %v", scheds)
+	}
+
+	// GET /exams/:id/marksheet -> teacher sees only sc-math and only s1 pupils (st-1 with 88, st-2 with nil)
+	st, body = callExamApp(t, app, schoolA, "u-t1", string(rbac.RoleTeacher), http.MethodGet, "/api/v1/exams/ex-mine/marksheet", "")
+	if st != http.StatusOK {
+		t.Fatalf("GET /exams/ex-mine/marksheet = %d, want 200", st)
+	}
+	ms := body["data"].(map[string]any)
+	if ms["entered_count"] != float64(1) || ms["total_count"] != float64(2) || ms["can_publish"] != false || ms["publish_blocked_reason"] != domain.PublishBlockedNotWholeClassOwner {
+		t.Errorf("unexpected marksheet summary: %v", ms)
+	}
+	pupils := ms["pupils"].([]any)
+	if len(pupils) != 2 {
+		t.Fatalf("pupils len = %d, want 2", len(pupils))
+	}
+	if pupils[0].(map[string]any)["marks_obtained"] != float64(88) || pupils[1].(map[string]any)["marks_obtained"] != nil {
+		t.Errorf("unexpected marks_obtained values: %v", pupils)
+	}
+
+	// Teacher with no schedule in scope -> 404; foreign schedule_id -> 404; cross-tenant -> 404
+	for _, path := range []string{
+		"/api/v1/exams/ex-foreign/marksheet",
+		"/api/v1/exams/ex-mine/marksheet?schedule_id=sc-eng",
+		"/api/v1/exams/ex-school-b/marksheet",
+	} {
+		st, _ := callExamApp(t, app, schoolA, "u-t1", string(rbac.RoleTeacher), http.MethodGet, path, "")
+		if st != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, st)
+		}
+	}
 }

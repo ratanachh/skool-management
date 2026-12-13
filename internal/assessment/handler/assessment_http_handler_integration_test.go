@@ -26,6 +26,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -915,5 +916,199 @@ func TestExamWritesRejectInvalidNameAndForeignScale(t *testing.T) {
 				t.Errorf("error %q, want %q", envelope.Error, tc.wantError)
 			}
 		})
+	}
+}
+
+type integrationScopeSource struct {
+	scopes map[string]*academicclient.TeacherScope
+}
+
+func (s *integrationScopeSource) TeacherScope(_ context.Context, _ string, userID string) (*academicclient.TeacherScope, error) {
+	if sc, ok := s.scopes[userID]; ok {
+		return sc, nil
+	}
+	return &academicclient.TeacherScope{}, nil
+}
+
+func (s *integrationScopeSource) PeriodSlots(_ context.Context, _ string, _ string, _ string, _ string, _ string) (*academicclient.PeriodSlots, error) {
+	return &academicclient.PeriodSlots{}, nil
+}
+
+// TestExamPublish_ADR004Case7AndPortal_Integration verifies ADR-004 security case 7, outbox event
+// emission, locked-once-published 409s, and portal exam visibility against real PostgreSQL.
+func TestExamPublish_ADR004Case7AndPortal_Integration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration test")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	t.Cleanup(cleanup)
+
+	repo, err := infrastructure.NewPostgresAssessmentRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	attRepo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outboxStore := outbox.NewStore()
+
+	scopeSrc := &integrationScopeSource{
+		scopes: map[string]*academicclient.TeacherScope{
+			"usr-whole": {
+				StaffID:   "stf-whole",
+				Grants:    []academicclient.TeacherGrant{{ClassID: "cls-1", SubjectID: "sub-math", Source: "mapping"}},
+				ClassWide: []academicclient.ClassSubject{{ClassID: "cls-1", SubjectID: "sub-math"}},
+			},
+			"usr-one-sec": {
+				StaffID: "stf-one-sec",
+				Grants:  []academicclient.TeacherGrant{{ClassID: "cls-1", SectionID: "sec-a", SubjectID: "sub-math", Source: "mapping"}},
+			},
+		},
+	}
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).
+		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, nil))
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, c.Get("X-Tenant-ID"))
+		c.Locals(middleware.LocalUserID, c.Get("X-User-ID"))
+		c.Locals(middleware.LocalUserRole, c.Get("X-User-Role"))
+		return c.Next()
+	})
+	handler.NewAssessmentHTTPHandler(assessSvc).RegisterRoutes(app.Group("/api/v1"))
+
+	call := func(tenant, user string, role rbac.Role, method, path, body string) int {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", tenant)
+		req.Header.Set("X-User-ID", user)
+		req.Header.Set("X-User-Role", string(role))
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	const schoolA = "tenant-pub-a"
+	const schoolB = "tenant-pub-b"
+	ctx := context.Background()
+
+	// Seed exams: exWhole (1 schedule), exMulti (2 schedules), exEmpty (0 schedules).
+	exWhole, err := assessSvc.CreateExam(ctx, schoolA, service.CreateExamDTO{
+		AcademicYearID: "ay-1", Name: "Math Midterm", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-02",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scWhole, err := assessSvc.CreateExamSchedule(ctx, schoolA, exWhole.ID, service.CreateExamScheduleDTO{
+		ClassID: "cls-1", SubjectID: "sub-math", ExamDate: "2026-06-01", StartTime: "09:00", EndTime: "11:00", MaxMarks: 100, PassMarks: 40,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exMulti, err := assessSvc.CreateExam(ctx, schoolA, service.CreateExamDTO{
+		AcademicYearID: "ay-1", Name: "Combined Final", ExamType: domain.ExamTypeFinal, StartDate: "2026-11-01", EndDate: "2026-11-02",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"sub-math", "sub-eng"} {
+		if _, err := assessSvc.CreateExamSchedule(ctx, schoolA, exMulti.ID, service.CreateExamScheduleDTO{
+			ClassID: "cls-1", SubjectID: sub, ExamDate: "2026-11-01", StartTime: "09:00", EndTime: "11:00", MaxMarks: 100, PassMarks: 40,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	exEmpty, err := assessSvc.CreateExam(ctx, schoolA, service.CreateExamDTO{
+		AcademicYearID: "ay-1", Name: "Unscheduled", ExamType: domain.ExamTypeUnitTest, StartDate: "2026-07-01", EndDate: "2026-07-02",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Portal does not see exWhole before publish.
+	beforePortal, err := portalSvc.ListPublishedExamsForStudent(ctx, schoolA, "cls-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(beforePortal) != 0 {
+		t.Fatalf("portal saw %d exams before publish, want 0", len(beforePortal))
+	}
+
+	// ADR-004 case 7:
+	// 1. One schedule of another teacher's subject -> 403
+	if st := call(schoolA, "usr-whole", rbac.RoleTeacher, http.MethodPost, "/api/v1/exams/"+exMulti.ID+"/publish", ""); st != http.StatusForbidden {
+		t.Errorf("teacher missing one schedule: status = %d, want 403", st)
+	}
+	// 2. Teacher holds subject in only one section of a two-section class -> 403
+	if st := call(schoolA, "usr-one-sec", rbac.RoleTeacher, http.MethodPost, "/api/v1/exams/"+exWhole.ID+"/publish", ""); st != http.StatusForbidden {
+		t.Errorf("single-section teacher: status = %d, want 403", st)
+	}
+	// 3. No schedules -> 400
+	if st := call(schoolA, "usr-admin", rbac.RoleSchoolAdmin, http.MethodPost, "/api/v1/exams/"+exEmpty.ID+"/publish", ""); st != http.StatusBadRequest {
+		t.Errorf("no-schedules publish: status = %d, want 400", st)
+	}
+	// 4. Cross-tenant -> 404
+	if st := call(schoolB, "usr-admin-b", rbac.RoleSchoolAdmin, http.MethodPost, "/api/v1/exams/"+exWhole.ID+"/publish", ""); st != http.StatusNotFound {
+		t.Errorf("cross-tenant publish: status = %d, want 404", st)
+	}
+
+	// Verify 0 published events so far.
+	var pubCount int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events WHERE event_type = $1`, domain.EventExamPublished).Scan(&pubCount); err != nil {
+		t.Fatal(err)
+	}
+	if pubCount != 0 {
+		t.Fatalf("outbox published count before success = %d, want 0", pubCount)
+	}
+
+	// 5. Whole-class teacher publishes exWhole -> 200 and exactly 1 outbox event.
+	if st := call(schoolA, "usr-whole", rbac.RoleTeacher, http.MethodPost, "/api/v1/exams/"+exWhole.ID+"/publish", ""); st != http.StatusOK {
+		t.Fatalf("whole-class teacher publish: status = %d, want 200", st)
+	}
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events WHERE event_type = $1`, domain.EventExamPublished).Scan(&pubCount); err != nil {
+		t.Fatal(err)
+	}
+	if pubCount != 1 {
+		t.Fatalf("outbox published count = %d, want 1", pubCount)
+	}
+
+	// 6. Already published -> 409, no second event.
+	if st := call(schoolA, "usr-admin", rbac.RoleSchoolAdmin, http.MethodPost, "/api/v1/exams/"+exWhole.ID+"/publish", ""); st != http.StatusConflict {
+		t.Errorf("re-publish: status = %d, want 409", st)
+	}
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM outbox_events WHERE event_type = $1`, domain.EventExamPublished).Scan(&pubCount); err != nil {
+		t.Fatal(err)
+	}
+	if pubCount != 1 {
+		t.Errorf("outbox published count after re-publish = %d, want 1", pubCount)
+	}
+
+	// 7. Locked once published -> 409 on PUT, POST schedule, DELETE schedule, POST marksheet.
+	for _, r := range []struct{ method, path, body string }{
+		{http.MethodPut, "/api/v1/exams/" + exWhole.ID, `{"name":"Edited"}`},
+		{http.MethodPost, "/api/v1/exams/" + exWhole.ID + "/schedules", `{"class_id":"cls-1","subject_id":"sub-eng","exam_date":"2026-06-02"}`},
+		{http.MethodDelete, "/api/v1/exams/" + exWhole.ID + "/schedules/" + scWhole.ID, ""},
+		{http.MethodPost, "/api/v1/exams/" + exWhole.ID + "/marksheet", `{"exam_schedule_id":"` + scWhole.ID + `","entries":[{"student_id":"st-1","marks_obtained":90}]}`},
+	} {
+		if st := call(schoolA, "usr-admin", rbac.RoleSchoolAdmin, r.method, r.path, r.body); st != http.StatusConflict {
+			t.Errorf("%s %s on published exam = %d, want 409", r.method, r.path, st)
+		}
+	}
+
+	// 8. Portal now sees exWhole (AC8).
+	afterPortal, err := portalSvc.ListPublishedExamsForStudent(ctx, schoolA, "cls-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterPortal) != 1 || afterPortal[0].ID != exWhole.ID {
+		t.Errorf("portal after publish = %+v, want [%s]", afterPortal, exWhole.ID)
 	}
 }

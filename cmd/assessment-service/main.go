@@ -62,7 +62,9 @@ func main() {
 	teacherScope := service.NewTeacherScopeResolver(academicSvcClient, memberSvcClient)
 
 	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox).UseTeacherScope(teacherScope)
-	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).UseTeacherScope(teacherScope)
+	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).
+		UseTeacherScope(teacherScope).
+		UseSubjectLookup(academicSvcClient)
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{

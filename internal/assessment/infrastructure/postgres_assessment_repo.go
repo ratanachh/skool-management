@@ -571,7 +571,30 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 		return nil, fmt.Errorf("failed to list exams: %w", err)
 	}
 	defer rows.Close()
+	return scanExams(rows)
+}
 
+func (r *PostgresAssessmentRepository) ListExamsFiltered(ctx context.Context, schoolID string, academicYearID string, status string) ([]*domain.Exam, error) {
+	query := `
+		SELECT
+			id, school_id, academic_year_id, COALESCE(term_id, ''), name,
+			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
+			COALESCE(grading_scale_id, ''), status, created_at, updated_at
+		FROM exams
+		WHERE school_id = $1
+		  AND (academic_year_id = $2 OR $2 = '')
+		  AND (status = $3 OR $3 = '')
+		ORDER BY start_date DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, academicYearID, status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list filtered exams: %w", err)
+	}
+	defer rows.Close()
+	return scanExams(rows)
+}
+
+func scanExams(rows pgx.Rows) ([]*domain.Exam, error) {
 	var list []*domain.Exam
 	for rows.Next() {
 		var e domain.Exam
@@ -586,6 +609,9 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 		e.ExamType = domain.ExamType(typeStr)
 		e.Status = domain.ExamStatus(statusStr)
 		list = append(list, &e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
@@ -678,6 +704,20 @@ func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *dom
 	return nil
 }
 
+// PublishExam transitions the school's exam to PUBLISHED when not already published.
+// Returns false when the exam is already PUBLISHED or missing.
+func (r *PostgresAssessmentRepository) PublishExam(ctx context.Context, schoolID string, id string) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE exams
+		SET status = $3, updated_at = NOW()
+		WHERE id = $1 AND school_id = $2 AND status <> $3
+	`, id, schoolID, string(domain.ExamStatusPublished))
+	if err != nil {
+		return false, fmt.Errorf("publish exam: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 func (r *PostgresAssessmentRepository) CreateExamSchedule(ctx context.Context, sched *domain.ExamSchedule) error {
 	query := `
 		INSERT INTO exam_schedules (
@@ -768,7 +808,34 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 		return nil, fmt.Errorf("failed to list exam schedules: %w", err)
 	}
 	defer rows.Close()
+	return scanExamSchedules(rows)
+}
 
+func (r *PostgresAssessmentRepository) ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*domain.ExamSchedule, error) {
+	if len(examIDs) == 0 {
+		return nil, nil
+	}
+	query := `
+		SELECT
+			es.id, es.school_id, es.exam_id, e.name, es.class_id, es.subject_id,
+			TO_CHAR(es.exam_date, 'YYYY-MM-DD'), es.start_time, es.end_time,
+			es.max_marks, es.pass_marks, es.weightage_percentage,
+			es.created_at, es.updated_at
+		FROM exam_schedules es
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
+		WHERE es.school_id = $1
+		  AND es.exam_id = ANY($2)
+		ORDER BY es.exam_date ASC, es.start_time ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, examIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list exam schedules by exam ids: %w", err)
+	}
+	defer rows.Close()
+	return scanExamSchedules(rows)
+}
+
+func scanExamSchedules(rows pgx.Rows) ([]*domain.ExamSchedule, error) {
 	var list []*domain.ExamSchedule
 	for rows.Next() {
 		var es domain.ExamSchedule
@@ -781,6 +848,9 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 			return nil, err
 		}
 		list = append(list, &es)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
