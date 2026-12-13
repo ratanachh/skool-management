@@ -479,6 +479,55 @@ func TestSetupApp_KeepsTheOrderOfMiddlewareAndRoutes(t *testing.T) {
 	}
 }
 
+func TestSetupApp_StaticAssetsAreRevalidatedOnEveryUse(t *testing.T) {
+	// The static files are served from ./static relative to the web client root.
+	t.Chdir("../..")
+	app := newApp()
+	setupApp(app, &config.Config{GatewayURL: "http://127.0.0.1:1"})
+
+	tests := []struct {
+		name string
+		path string
+	}{
+		{name: "script", path: "/static/js/app.js"},
+		{name: "service worker registration", path: "/static/js/pwa.js"},
+		{name: "stylesheet", path: "/static/css/fonts.css"},
+		{name: "icon", path: "/static/icons/icon-192.png"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := app.Test(httptest.NewRequest(http.MethodGet, tt.path, nil))
+			if err != nil {
+				t.Fatalf("GET %s: %v", tt.path, err)
+			}
+			if res.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s status = %d, want 200", tt.path, res.StatusCode)
+			}
+			if got := res.Header.Get(fiber.HeaderCacheControl); got != "no-cache" {
+				t.Fatalf("Cache-Control = %q, want no-cache", got)
+			}
+			modified := res.Header.Get(fiber.HeaderLastModified)
+			if modified == "" {
+				t.Fatal("no Last-Modified: the browser has nothing to revalidate with")
+			}
+
+			// The revalidation of an unchanged file answers 304 and keeps the rule.
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			req.Header.Set(fiber.HeaderIfModifiedSince, modified)
+			res, err = app.Test(req)
+			if err != nil {
+				t.Fatalf("revalidate %s: %v", tt.path, err)
+			}
+			if res.StatusCode != http.StatusNotModified {
+				t.Fatalf("revalidate %s status = %d, want 304", tt.path, res.StatusCode)
+			}
+			if got := res.Header.Get(fiber.HeaderCacheControl); got != "no-cache" {
+				t.Fatalf("304 Cache-Control = %q, want no-cache", got)
+			}
+		})
+	}
+}
+
 // A request refused before it reaches a page still gets the browser security headers.
 func TestWebServer_EarlyRefusalsCarryTheSecurityHeaders(t *testing.T) {
 	w := startWeb(t, true)
