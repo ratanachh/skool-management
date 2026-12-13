@@ -226,28 +226,7 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	}
 
 	// Set session token cookies
-	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
-
-	c.Cookie(&fiber.Cookie{
-		Name:     "access_token",
-		Value:    authResp.Data.AccessToken,
-		Expires:  time.Now().Add(accessExpiry),
-		HTTPOnly: true,
-		Secure:   true,
-		SameSite: "Lax",
-		Path:     "/",
-	})
-	if authResp.Data.RefreshToken != "" {
-		c.Cookie(&fiber.Cookie{
-			Name:     "refresh_token",
-			Value:    authResp.Data.RefreshToken,
-			Expires:  time.Now().Add(refreshExpiry),
-			HTTPOnly: true,
-			Secure:   true,
-			SameSite: "Lax",
-			Path:     "/",
-		})
-	}
+	setSessionCookies(c, authResp.Data)
 
 	c.Set("HX-Redirect", "/")
 	return c.SendStatus(fiber.StatusOK)
@@ -348,31 +327,37 @@ func (h *AuthHandler) PostRefresh(c *fiber.Ctx) error {
 		})
 	}
 
-	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
+	setSessionCookies(c, authResp.Data)
 
+	return c.JSON(fiber.Map{
+		"success":    true,
+		"expires_in": authResp.Data.ExpiresIn,
+	})
+}
+
+func setSessionCookies(c *fiber.Ctx, data *domain.AuthData) {
+	accessExpiry, refreshExpiry := data.CookieLifetimes()
+	now := time.Now()
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
-		Value:    authResp.Data.AccessToken,
-		Expires:  time.Now().Add(accessExpiry),
+		Value:    data.AccessToken,
+		Expires:  now.Add(accessExpiry),
+		MaxAge:   int(accessExpiry.Seconds()),
 		HTTPOnly: true,
 		Secure:   true,
 		SameSite: "Lax",
 		Path:     "/",
 	})
-	if authResp.Data.RefreshToken != "" {
+	if data.RefreshToken != "" {
 		c.Cookie(&fiber.Cookie{
 			Name:     "refresh_token",
-			Value:    authResp.Data.RefreshToken,
-			Expires:  time.Now().Add(refreshExpiry),
+			Value:    data.RefreshToken,
+			Expires:  now.Add(refreshExpiry),
+			MaxAge:   int(refreshExpiry.Seconds()),
 			HTTPOnly: true,
 			Secure:   true,
 			SameSite: "Lax",
 			Path:     "/",
 		})
 	}
-
-	return c.JSON(fiber.Map{
-		"success":    true,
-		"expires_in": authResp.Data.ExpiresIn,
-	})
 }

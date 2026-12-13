@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // LoginRequest defines credentials and tenant context for the authentication API.
 type LoginRequest struct {
@@ -38,25 +41,43 @@ type AuthData struct {
 	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
 	MFAChallenge       string `json:"mfa_challenge,omitempty"`
 	// SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-	// security policy sets a limit.
+	// security policy or role window sets an absolute cap.
 	SessionExpiresIn int64 `json:"session_expires_in,omitempty"`
+	// SessionExpiresAt is the Unix timestamp of the absolute cap, when one applies.
+	SessionExpiresAt int64 `json:"session_expires_at,omitempty"`
 }
 
 const (
-	defaultAccessCookieLifetime = 24 * time.Hour
-	// The backend doesn't report a real refresh-token expiry, so this is a fixed, generous default.
-	defaultRefreshCookieLifetime = 7 * 24 * time.Hour
+	defaultAccessCookieLifetime        = 24 * time.Hour
+	defaultRefreshCookieLifetime       = 7 * 24 * time.Hour
+	parentStudentRefreshCookieLifetime = 30 * 24 * time.Hour
 )
+
+// roleRefreshCookieLifetime returns the rolling refresh cookie lifetime for role (S11).
+// Parents and students stay signed in for 30 days of idle time; teachers, school admins, and
+// super admins keep the 7-day window.
+func roleRefreshCookieLifetime(role string) time.Duration {
+	switch strings.ToUpper(strings.TrimSpace(role)) {
+	case "PARENT", "STUDENT":
+		return parentStudentRefreshCookieLifetime
+	default:
+		return defaultRefreshCookieLifetime
+	}
+}
 
 // CookieLifetimes returns how long to keep the access and refresh token cookies. Neither outlasts the
 // session limit, so a browser doesn't keep using an access token after the session should have ended.
 func (d *AuthData) CookieLifetimes() (access time.Duration, refresh time.Duration) {
-	access, refresh = defaultAccessCookieLifetime, defaultRefreshCookieLifetime
+	access = defaultAccessCookieLifetime
+	refresh = roleRefreshCookieLifetime(d.User.Role)
 	if d.ExpiresIn > 0 {
 		access = time.Duration(d.ExpiresIn) * time.Second
 	}
 	if d.SessionExpiresIn > 0 {
 		limit := time.Duration(d.SessionExpiresIn) * time.Second
+		access, refresh = min(access, limit), min(refresh, limit)
+	} else if d.SessionExpiresAt > 0 {
+		limit := max(time.Until(time.Unix(d.SessionExpiresAt, 0)), 0)
 		access, refresh = min(access, limit), min(refresh, limit)
 	}
 	return access, refresh

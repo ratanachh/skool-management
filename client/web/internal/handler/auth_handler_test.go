@@ -1677,3 +1677,70 @@ func TestPostLogout_RevokeFailureStillSignsOutAndLogsWithoutToken(t *testing.T) 
 		t.Errorf("log leaked refresh token: %q", logged)
 	}
 }
+
+func TestPostRefresh_PerRoleCookieMaxAge(t *testing.T) {
+	t.Parallel()
+	const daySeconds = 24 * 60 * 60
+	tests := []struct {
+		name             string
+		role             string
+		sessionExpiresIn int64
+		wantMaxAge       int
+	}{
+		{name: "parent gets 30d rolling Max-Age", role: "PARENT", sessionExpiresIn: 90 * daySeconds, wantMaxAge: 30 * daySeconds},
+		{name: "student gets 30d rolling Max-Age", role: "STUDENT", sessionExpiresIn: 90 * daySeconds, wantMaxAge: 30 * daySeconds},
+		{name: "parent day 89 capped to 1d", role: "PARENT", sessionExpiresIn: daySeconds, wantMaxAge: daySeconds},
+		{name: "teacher gets 7d rolling Max-Age", role: "TEACHER", sessionExpiresIn: 30 * daySeconds, wantMaxAge: 7 * daySeconds},
+		{name: "teacher day 29 capped to 1d", role: "TEACHER", sessionExpiresIn: daySeconds, wantMaxAge: daySeconds},
+		{name: "school admin unchanged 7d", role: "SCHOOL_ADMIN", sessionExpiresIn: 0, wantMaxAge: 7 * daySeconds},
+		{name: "super admin unchanged 7d", role: "SUPER_ADMIN", sessionExpiresIn: 0, wantMaxAge: 7 * daySeconds},
+		{name: "shorter tenant timeout wins", role: "PARENT", sessionExpiresIn: 1800, wantMaxAge: 1800},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(domain.AuthResponse{
+					Success: true,
+					Data: &domain.AuthData{
+						AccessToken:      "refreshed-access",
+						RefreshToken:     "refreshed-refresh",
+						ExpiresIn:        900,
+						User:             domain.UserAccount{Role: tt.role},
+						SessionExpiresIn: tt.sessionExpiresIn,
+					},
+				})
+			}))
+			defer gatewayServer.Close()
+
+			app := fiber.New()
+			cfg := newTestConfig(gatewayServer.URL)
+			gc := client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())
+			handler.NewAuthHandler(cfg, gc).SetupRoutes(app)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/auth/refresh", nil)
+			req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "valid-refresh"})
+
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			for _, c := range resp.Cookies() {
+				if c.Name == "refresh_token" {
+					if c.MaxAge != tt.wantMaxAge {
+						t.Errorf("refresh_token MaxAge = %d, want %d", c.MaxAge, tt.wantMaxAge)
+					}
+					return
+				}
+			}
+			t.Fatal("missing refresh_token cookie")
+		})
+	}
+}

@@ -93,6 +93,10 @@ type mockIdentityClient struct {
 	requestResetErr   error
 	setPasswordErr    error
 	changePasswordErr error
+
+	// Session/revocation tracking (see security_policy_test.go).
+	revokedTokens []string
+	authTime      int64
 }
 
 func newMockIdentityClient() *mockIdentityClient {
@@ -178,7 +182,10 @@ func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) erro
 	return nil
 }
 
-func (m *mockIdentityClient) RevokeToken(context.Context, string) error {
+func (m *mockIdentityClient) RevokeToken(_ context.Context, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revokedTokens = append(m.revokedTokens, token)
 	return nil
 }
 
@@ -208,6 +215,7 @@ func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken stri
 		Username:        username,
 		Email:           username + "@greenwood.edu",
 		Name:            username,
+		AuthTime:        m.authTime,
 		TenantID:        "tenant-greenwood-uuid-001",
 		TenantSubdomain: "greenwood",
 		Roles:           []string{"TEACHER"},

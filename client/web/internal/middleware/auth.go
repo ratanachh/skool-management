@@ -120,11 +120,13 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			authResp, err := tr.RefreshToken(c.UserContext(), refreshToken)
 			if err == nil && authResp != nil && authResp.Success && authResp.Data != nil && authResp.Data.AccessToken != "" {
 				accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
+				now := time.Now()
 
 				c.Cookie(&fiber.Cookie{
 					Name:     "access_token",
 					Value:    authResp.Data.AccessToken,
-					Expires:  time.Now().Add(accessExpiry),
+					Expires:  now.Add(accessExpiry),
+					MaxAge:   int(accessExpiry.Seconds()),
 					HTTPOnly: true,
 					Secure:   true,
 					SameSite: "Lax",
@@ -134,7 +136,8 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 					c.Cookie(&fiber.Cookie{
 						Name:     "refresh_token",
 						Value:    authResp.Data.RefreshToken,
-						Expires:  time.Now().Add(refreshExpiry),
+						Expires:  now.Add(refreshExpiry),
+						MaxAge:   int(refreshExpiry.Seconds()),
 						HTTPOnly: true,
 						Secure:   true,
 						SameSite: "Lax",

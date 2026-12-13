@@ -81,8 +81,10 @@ type AuthResponseDTO struct {
 	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
 	MFAChallenge       string `json:"mfa_challenge,omitempty"`
 	// SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-	// security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+	// security policy or role window sets an absolute cap.
 	SessionExpiresIn int64 `json:"session_expires_in,omitempty"`
+	// SessionExpiresAt is the Unix timestamp of the absolute cap, when one applies.
+	SessionExpiresAt int64 `json:"session_expires_at,omitempty"`
 }
 
 // IdentityClient abstracts the external IAM provider's operations for loose coupling &
@@ -366,6 +368,12 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
 
+	sessionLeft := s.sessionSecondsLeft(ctx, user, user.LastLoginAt)
+	var sessionExpiresAt int64
+	if sessionLeft > 0 {
+		sessionExpiresAt = time.Now().Add(time.Duration(sessionLeft) * time.Second).Unix()
+	}
+
 	return &AuthResponseDTO{
 		AccessToken:  tokenResp.AccessToken,
 		RefreshToken: tokenResp.RefreshToken,
@@ -374,7 +382,8 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 		User:         *user,
 		Permissions:  effectivePerms,
 
-		SessionExpiresIn: s.sessionSecondsLeft(ctx, user),
+		SessionExpiresIn: sessionLeft,
+		SessionExpiresAt: sessionExpiresAt,
 	}
 }
 
@@ -789,15 +798,32 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		return nil, err
 	}
 
-	// 3. The session limit counts from the last sign-in, however often the tokens are refreshed.
-	sessionLeft := s.sessionSecondsLeft(ctx, user)
+	// 3. The session limit counts from the original sign-in (auth_time or LastLoginAt), however
+	// often the tokens are refreshed. When the absolute cap has passed, revoke the token and refuse.
+	var authTime time.Time
+	if claims.AuthTime > 0 {
+		authTime = time.Unix(claims.AuthTime, 0)
+	}
+	sessionLeft := s.sessionSecondsLeft(ctx, user, authTime)
 	if sessionLeft < 0 {
+		tokenToRevoke := tokenResp.RefreshToken
+		if tokenToRevoke == "" {
+			tokenToRevoke = refreshToken
+		}
+		if err := s.identityClient.RevokeToken(ctx, tokenToRevoke); err != nil {
+			logger.Warn("Could not revoke expired refresh token", zap.String("user_id", user.ID), zap.Error(err))
+		}
 		return nil, domain.ErrInvalidRefreshToken
 	}
 
 	// 4. Resolve Effective Permissions
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
+
+	var sessionExpiresAt int64
+	if sessionLeft > 0 {
+		sessionExpiresAt = time.Now().Add(time.Duration(sessionLeft) * time.Second).Unix()
+	}
 
 	return &AuthResponseDTO{
 		AccessToken:  tokenResp.AccessToken,
@@ -808,6 +834,7 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		Permissions:  effectivePerms,
 
 		SessionExpiresIn: sessionLeft,
+		SessionExpiresAt: sessionExpiresAt,
 	}, nil
 }
 
