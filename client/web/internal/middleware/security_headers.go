@@ -19,7 +19,7 @@ const (
 )
 
 // SecurityHeaders sets strict browser security headers, a per-request CSP nonce in context,
-// and HSTS when the configured PublicOrigin is HTTPS (INC2-11).
+// and HSTS when the configured PublicOrigin is HTTPS.
 func SecurityHeaders(cfg *config.Config) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		nonce := newCSPNonce()
