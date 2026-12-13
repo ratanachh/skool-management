@@ -372,3 +372,95 @@ func TestCanPublishExam(t *testing.T) {
 		})
 	}
 }
+
+func TestGradingScale_CalculateGrade(t *testing.T) {
+	t.Parallel()
+	scale := &domain.GradingScale{
+		Rules: []domain.GradeRule{
+			{MinScore: 90, MaxScore: 100, Grade: "A", GPAPoint: 4.0},
+			{MinScore: 80, MaxScore: 89.99, Grade: "B", GPAPoint: 3.0},
+		},
+	}
+	if g, gpa := scale.CalculateGrade(95); g != "A" || gpa != 4.0 {
+		t.Errorf("CalculateGrade(95) = (%q, %v), want (A, 4.0)", g, gpa)
+	}
+	if g, gpa := scale.CalculateGrade(50); g != "F" || gpa != 0.0 {
+		t.Errorf("CalculateGrade(50) = (%q, %v), want (F, 0.0)", g, gpa)
+	}
+	if g, gpa := scale.CalculateGrade(-5); g != "F" || gpa != 0.0 {
+		t.Errorf("CalculateGrade(-5) = (%q, %v), want (F, 0.0)", g, gpa)
+	}
+}
+
+func TestAssignment_Validate(t *testing.T) {
+	t.Parallel()
+	base := func() domain.Assignment {
+		return domain.Assignment{
+			SchoolID:  "s1",
+			ClassID:   "c1",
+			SubjectID: "sub1",
+			TeacherID: "t1",
+			Title:     "Essay",
+		}
+	}
+	a := base()
+	if err := a.Validate(); err != nil {
+		t.Fatalf("valid assignment failed: %v", err)
+	}
+	if a.MaxMarks != 100.0 || a.Status != domain.AssignmentStatusPublished {
+		t.Errorf("defaults not applied: max=%v status=%s", a.MaxMarks, a.Status)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		build func(*domain.Assignment)
+	}{
+		{"missing school", func(x *domain.Assignment) { x.SchoolID = "" }},
+		{"missing title", func(x *domain.Assignment) { x.Title = "  " }},
+		{"missing class", func(x *domain.Assignment) { x.ClassID = "" }},
+		{"missing subject", func(x *domain.Assignment) { x.SubjectID = "" }},
+		{"missing teacher", func(x *domain.Assignment) { x.TeacherID = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := base()
+			tc.build(&x)
+			if err := x.Validate(); err == nil {
+				t.Errorf("%s: expected validation error", tc.name)
+			}
+		})
+	}
+}
+
+func TestExam_Validate(t *testing.T) {
+	t.Parallel()
+	base := func() domain.Exam {
+		return domain.Exam{SchoolID: "s1", AcademicYearID: "ay1", Name: "Midterm"}
+	}
+	e := base()
+	if err := e.Validate(); err != nil {
+		t.Fatalf("valid exam failed: %v", err)
+	}
+	if e.ExamType != domain.ExamTypeMidTerm || e.Status != domain.ExamStatusScheduled {
+		t.Errorf("defaults not applied: type=%s status=%s", e.ExamType, e.Status)
+	}
+
+	for _, tc := range []struct {
+		name  string
+		build func(*domain.Exam)
+	}{
+		{"missing school", func(x *domain.Exam) { x.SchoolID = "" }},
+		{"missing name", func(x *domain.Exam) { x.Name = "" }},
+		{"name too long", func(x *domain.Exam) { x.Name = string(make([]byte, domain.ExamNameMaxLength+1)) }},
+		{"missing academic year", func(x *domain.Exam) { x.AcademicYearID = "" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := base()
+			tc.build(&x)
+			if err := x.Validate(); err == nil {
+				t.Errorf("%s: expected validation error", tc.name)
+			}
+		})
+	}
+}
