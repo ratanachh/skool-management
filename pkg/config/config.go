@@ -28,6 +28,7 @@ type Config struct {
 	Proxy    ProxyConfig    `mapstructure:"proxy"`
 	Auth     AuthConfig     `mapstructure:"auth"`
 	Web      WebConfig      `mapstructure:"web"`
+	WebPush  WebPushConfig  `mapstructure:"webpush"`
 	Internal InternalConfig `mapstructure:"internal"`
 }
 
@@ -77,6 +78,19 @@ type WebConfig struct {
 	// AllowedOrigins lists the browser origins allowed to call the API gateway, comma-separated (env
 	// CORS_ALLOWED_ORIGINS). Empty allows only BaseURL.
 	AllowedOrigins string `mapstructure:"allowed_origins"`
+}
+
+// WebPushConfig holds VAPID keys and contact subject for Web Push delivery (env WEBPUSH_*).
+type WebPushConfig struct {
+	PublicKey  string `mapstructure:"vapid_public_key"`
+	PrivateKey string `mapstructure:"-"`
+	KeyID      string `mapstructure:"vapid_key_id"`
+	Subject    string `mapstructure:"subject"`
+}
+
+// String redacts the VAPID private key and subject so they are never logged.
+func (w WebPushConfig) String() string {
+	return fmt.Sprintf("WebPushConfig{PublicKey:%q KeyID:%q PrivateKey:[REDACTED] Subject:[REDACTED]}", w.PublicKey, w.KeyID)
 }
 
 // ProxyConfig tunes how api-gateway forwards to downstream services: a per-request timeout and a
@@ -311,6 +325,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("app_env", "APP_ENV")
 	_ = v.BindEnv("port", "PORT")
 	_ = v.BindEnv("web.allowed_origins", "CORS_ALLOWED_ORIGINS")
+	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
+	_ = v.BindEnv("webpush.vapid_key_id", "WEBPUSH_VAPID_KEY_ID")
+	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
 	_ = v.BindEnv("proxy.trusted_proxies", "TRUSTED_PROXIES")
 	_ = v.BindEnv("database.url", "DATABASE_URL")
 	_ = v.BindEnv("database.max_connections", "DATABASE_MAX_CONNECTIONS")
@@ -428,6 +445,7 @@ func LoadConfig(serviceName string) (*Config, error) {
 
 	// Each service reads only its own service-token key, so one shared .env can hold them all locally.
 	cfg.Internal.ServiceTokenKey = os.Getenv(servicetoken.PrivateKeyEnv(serviceName))
+	cfg.WebPush.PrivateKey = os.Getenv("WEBPUSH_VAPID_PRIVATE_KEY")
 
 	// Service-specific port and database URL overrides helper
 	switch serviceName {

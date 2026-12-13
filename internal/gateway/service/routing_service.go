@@ -73,6 +73,7 @@ var routeTable = []Route{
 	{"/events", ServiceNotification},
 	{"/messages", ServiceNotification},
 	{"/class-streams", ServiceNotification},
+	{"/notification", ServiceNotification},
 
 	// Finance: fee structures, discounts/scholarships, invoicing, payment collection & reporting
 	{"/fee-structures", ServiceFinance},
