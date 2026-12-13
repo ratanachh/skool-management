@@ -158,6 +158,15 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 		serveChild(w, parts[2], parts[3:])
 	case path == "/student/me":
 		writeMockData(w, http.StatusOK, mockPortalChildren[0], nil)
+	case path == "/exams/mine":
+		writeMockData(w, http.StatusOK, mockTeacherExams(), nil)
+	case len(parts) == 3 && parts[0] == "exams" && parts[2] == "marksheet":
+		view, ok := mockExamMarksheet(parts[1], r.URL.Query().Get("schedule_id"))
+		if !ok {
+			writeMockNotFound(w)
+			return true
+		}
+		writeMockData(w, http.StatusOK, view, nil)
 	case len(parts) >= 2 && parts[0] == "student":
 		serveChild(w, mockChildID, parts[1:])
 	default:
@@ -221,4 +230,70 @@ func isMockExam(examID string) bool {
 		}
 	}
 	return false
+}
+
+func mockTeacherExams() []domain.TeacherExamSummary {
+	return []domain.TeacherExamSummary{
+		{
+			ID:                   "exm-mid-1",
+			AcademicYearID:       "yr-2026",
+			TermID:               "term-1",
+			Name:                 "Mid-Term Assessment",
+			ExamType:             "MIDTERM",
+			StartDate:            "2026-10-12",
+			EndDate:              "2026-10-16",
+			Status:               "DRAFT",
+			CanPublish:           false,
+			PublishBlockedReason: "not_whole_class_owner",
+			Schedules: []domain.TeacherExamSchedule{
+				{
+					ID:          "sched-math-5",
+					ClassID:     "cls-5",
+					ClassName:   "Grade 5",
+					SubjectID:   "sub-math",
+					SubjectName: "Mathematics",
+					SubjectCode: "MATH",
+					ExamDate:    "2026-10-12",
+					MaxMarks:    100,
+					PassMarks:   50,
+				},
+			},
+		},
+	}
+}
+
+func mockExamMarksheet(examID string, scheduleID string) (domain.ExamMarksheetView, bool) {
+	if examID != "exm-mid-1" {
+		return domain.ExamMarksheetView{}, false
+	}
+	exams := mockTeacherExams()
+	ex := exams[0]
+	selected := ex.Schedules[0].ID
+	if scheduleID != "" {
+		selected = scheduleID
+	}
+	m1 := 88.0
+	m2 := 91.5
+	return domain.ExamMarksheetView{
+		Exam: domain.Exam{
+			ID:             ex.ID,
+			AcademicYearID: ex.AcademicYearID,
+			TermID:         ex.TermID,
+			Name:           ex.Name,
+			ExamType:       ex.ExamType,
+			StartDate:      ex.StartDate,
+			EndDate:        ex.EndDate,
+			Status:         ex.Status,
+		},
+		Schedules:          ex.Schedules,
+		SelectedScheduleID: selected,
+		Pupils: []domain.MarksheetPupilRow{
+			{StudentID: "stu-1", AdmissionNumber: "ADM-101", StudentName: "Alex Morgan", SectionID: "sec-5a", SectionName: "5A", MarksObtained: &m1, Grade: "A"},
+			{StudentID: "stu-2", AdmissionNumber: "ADM-102", StudentName: "Sophia Chen", SectionID: "sec-5a", SectionName: "5A", MarksObtained: &m2, Grade: "A+"},
+		},
+		EnteredCount:         2,
+		TotalCount:           2,
+		CanPublish:           false,
+		PublishBlockedReason: "not_whole_class_owner",
+	}, true
 }

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"unicode"
 
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/views/components/marksheet"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
@@ -172,5 +174,52 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestTeacherExamPages_RenderInEnglishAndKhmer(t *testing.T) {
+	m := 90.0
+	exams := []domain.TeacherExamSummary{
+		{
+			ID:        "exm-1",
+			Name:      "Midterm",
+			StartDate: "2026-10-12",
+			EndDate:   "2026-10-16",
+			Status:    "DRAFT",
+			Schedules: []domain.TeacherExamSchedule{{ID: "s-1", SubjectName: "Math"}},
+		},
+	}
+	props := marksheet.MarksheetProps{
+		Lang:          "km",
+		BasePath:      "/teacher/exams/exm-1",
+		BackURL:       "/teacher/exams",
+		BackLabel:     "ត្រឡប់",
+		SaveAction:    "/teacher/exams/exm-1/save",
+		PublishAction: "/teacher/exams/exm-1/publish",
+		SaveToken:     "tok-save",
+		PublishToken:  "tok-pub",
+		View: domain.ExamMarksheetView{
+			Exam:               domain.Exam{ID: "exm-1", Name: "Midterm", Status: "DRAFT"},
+			Schedules:          []domain.TeacherExamSchedule{{ID: "s-1", SubjectName: "Math", MaxMarks: 100, PassMarks: 50}},
+			SelectedScheduleID: "s-1",
+			Pupils:             []domain.MarksheetPupilRow{{StudentID: "stu-1", StudentName: "Alex", MarksObtained: &m}},
+			CanPublish:         true,
+		},
+	}
+
+	var listBuf bytes.Buffer
+	if err := teacher.Exams("en", exams, "", "Sarah", "Skool").Render(context.Background(), &listBuf); err != nil {
+		t.Fatalf("render Exams: %v", err)
+	}
+	if !strings.Contains(listBuf.String(), "Midterm") {
+		t.Fatalf("expected Midterm in Exams output")
+	}
+
+	var markBuf bytes.Buffer
+	if err := teacher.ExamMarks("km", props, "Sarah", "Skool").Render(context.Background(), &markBuf); err != nil {
+		t.Fatalf("render ExamMarks: %v", err)
+	}
+	if !strings.Contains(markBuf.String(), "ប្រកាសលទ្ធផល") {
+		t.Fatalf("expected Khmer publish label in ExamMarks output")
 	}
 }

@@ -1,0 +1,92 @@
+package teacher
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/marksheet"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Exams lists the exams with at least one schedule in the teacher's G1 scope.
+templ Exams(lang string, exams []domain.TeacherExamSummary, errMsg string, userName ...string) {
+	@layouts.TeacherLayout(i18n.T(lang, "teacher.exams.title"), "grading", lang, userName...) {
+		<div class="space-y-6">
+			@ui.PageHeader(i18n.T(lang, "teacher.exams.title"), i18n.T(lang, "teacher.exams.subtitle"))
+			@gradingTabs(lang, "exams")
+
+			if errMsg != "" {
+				<p role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ errMsg }</p>
+			}
+
+			if len(exams) == 0 && errMsg == "" {
+				<section class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6">
+					<p class="text-sm text-zinc-400">{ i18n.T(lang, "teacher.exams.empty") }</p>
+				</section>
+			} else if len(exams) > 0 {
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+					for _, ex := range exams {
+						<article class="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 flex flex-col justify-between gap-4">
+							<div class="space-y-2">
+								<div class="flex flex-wrap items-center justify-between gap-2">
+									<h3 class="text-base font-semibold text-white">{ ex.Name }</h3>
+									@ui.Badge(marksheet.StatusLabel(lang, ex.Status), marksheet.StatusVariant(ex.Status))
+								</div>
+								<p class="text-xs text-zinc-400">
+									{ ex.StartDate } – { ex.EndDate } · { fmt.Sprintf("%d", len(ex.Schedules)) } { i18n.T(lang, "teacher.exams.scheduleCount") }
+								</p>
+							</div>
+							<div class="flex items-center justify-between gap-3 pt-2 border-t border-zinc-800/70">
+								if strings.EqualFold(ex.Status, "PUBLISHED") {
+									<a
+										href={ templ.SafeURL("/teacher/exams/" + ex.ID) }
+										class="inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-3.5 py-2 text-sm font-medium text-zinc-200 transition-colors"
+									>
+										{ i18n.T(lang, "teacher.exams.viewMarksheet") }
+									</a>
+								} else {
+									<a
+										href={ templ.SafeURL("/teacher/exams/" + ex.ID) }
+										class="inline-flex items-center justify-center min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-sm font-semibold text-white transition-colors"
+									>
+										{ i18n.T(lang, "teacher.exams.openMarksheet") }
+									</a>
+								}
+							</div>
+						</article>
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+// ExamMarks renders the teacher marksheet page using the shared marksheet component.
+templ ExamMarks(lang string, props marksheet.MarksheetProps, userName ...string) {
+	@layouts.TeacherLayout(props.View.Exam.Name, "grading", lang, userName...) {
+		@marksheet.Marksheet(props)
+	}
+}
+
+templ gradingTabs(lang string, active string) {
+	<nav aria-label={ i18n.T(lang, "nav.grading") } class="flex flex-wrap gap-2">
+		if active == "homework" {
+			<a href="/teacher/grading" aria-current="page" class="inline-flex items-center min-h-[44px] rounded-xl bg-emerald-600/20 border border-emerald-500/40 px-3.5 py-2 text-sm font-semibold text-emerald-300">
+				{ i18n.T(lang, "teacher.exams.tab.homework") }
+			</a>
+			<a href="/teacher/exams" class="inline-flex items-center min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/70 px-3.5 py-2 text-sm font-medium text-zinc-300 transition-colors">
+				{ i18n.T(lang, "teacher.exams.tab.exams") }
+			</a>
+		} else {
+			<a href="/teacher/grading" class="inline-flex items-center min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/70 px-3.5 py-2 text-sm font-medium text-zinc-300 transition-colors">
+				{ i18n.T(lang, "teacher.exams.tab.homework") }
+			</a>
+			<a href="/teacher/exams" aria-current="page" class="inline-flex items-center min-h-[44px] rounded-xl bg-emerald-600/20 border border-emerald-500/40 px-3.5 py-2 text-sm font-semibold text-emerald-300">
+				{ i18n.T(lang, "teacher.exams.tab.exams") }
+			</a>
+		}
+	</nav>
+}

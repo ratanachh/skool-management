@@ -9,7 +9,10 @@ import (
 // Grading shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
 templ Grading(lang string, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.grading"), "grading", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.grading.title"), i18n.T(lang, "teacher.grading.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.grading")
+		<div class="space-y-6">
+			@ui.PageHeader(i18n.T(lang, "teacher.grading.title"), i18n.T(lang, "teacher.grading.subtitle"))
+			@gradingTabs(lang, "homework")
+			@ui.NotAvailable(lang, "teacher.notAvailable.grading")
+		</div>
 	}
 }

@@ -258,8 +258,15 @@ templ ExamDetail(page layouts.AdminContext, data ExamDetailData) {
 			</div>
 			@ExamSubjectsCard(page.Lang, data)
 			<section class={ examCardClass } aria-labelledby="exam-results-title">
-				<h3 id="exam-results-title" class="text-base font-semibold text-white">{ i18n.T(page.Lang, "admin.exams.results") }</h3>
-				<p class="text-sm text-zinc-300">{ i18n.T(page.Lang, "admin.exams.publishOnMarksheet") }</p>
+				<div class="flex flex-wrap items-center justify-between gap-3">
+					<div class="space-y-1">
+						<h3 id="exam-results-title" class="text-base font-semibold text-white">{ i18n.T(page.Lang, "admin.exams.results") }</h3>
+						<p class="text-sm text-zinc-300">{ i18n.T(page.Lang, "admin.exams.publishOnMarksheet") }</p>
+					</div>
+					<a href={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/marks") } data-testid="open-admin-marksheet" class="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-semibold transition-colors">
+						{ i18n.T(page.Lang, "admin.exams.openMarksheet") }
+					</a>
+				</div>
 			</section>
 			if data.CanEdit() {
 				@examModal(page.Lang, "edit", i18n.T(page.Lang, "admin.exams.editTitle")) {

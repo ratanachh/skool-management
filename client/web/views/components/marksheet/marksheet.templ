@@ -1,0 +1,314 @@
+package marksheet
+
+import (
+	"fmt"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+)
+
+const (
+	cardClass      = "rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-4 sm:p-5 space-y-4"
+	inputClass     = "w-full min-h-[44px] rounded-xl border border-zinc-700/80 bg-zinc-950/70 px-3 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/60"
+	primaryBtn     = "inline-flex items-center justify-center min-h-[44px] rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors"
+	publishBtn     = "inline-flex items-center justify-center min-h-[44px] rounded-xl bg-amber-600 hover:bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white transition-colors"
+	secondaryBtn   = "inline-flex items-center justify-center min-h-[44px] rounded-xl border border-zinc-700 bg-zinc-800/70 hover:bg-zinc-800 px-4 py-2.5 text-sm font-medium text-zinc-200 transition-colors"
+)
+
+templ Marksheet(props MarksheetProps) {
+	<div class="space-y-6">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<a href={ templ.SafeURL(props.BackURL) } class="inline-flex items-center gap-2 min-h-[44px] py-2 text-sm font-medium text-zinc-400 hover:text-white transition-colors">
+				<span>←</span>
+				<span>{ props.BackLabel }</span>
+			</a>
+		</div>
+
+		<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+			<div class="space-y-1">
+				<div class="flex flex-wrap items-center gap-3">
+					<h2 class="text-xl sm:text-2xl font-bold tracking-tight text-white break-words">{ props.View.Exam.Name }</h2>
+					@ui.Badge(StatusLabel(props.Lang, props.View.Exam.Status), StatusVariant(props.View.Exam.Status))
+				</div>
+				<p class="text-sm text-zinc-400">
+					{ props.View.Exam.StartDate } – { props.View.Exam.EndDate }
+					if props.View.TotalCount > 0 {
+						<span> · { i18n.T(props.Lang, "teacher.exams.enteredProgress") }: { fmt.Sprintf("%d / %d", props.View.EnteredCount, props.View.TotalCount) }</span>
+					}
+				</p>
+			</div>
+
+			if props.View.CanPublish && !props.IsPublished() {
+				<button
+					type="button"
+					command="show-modal"
+					commandfor="publish-exam-dialog"
+					data-testid="publish-exam-btn"
+					class={ publishBtn }
+				>
+					{ i18n.T(props.Lang, "teacher.exams.publish") }
+				</button>
+			}
+		</div>
+
+		if props.Toast != "" {
+			<p role="status" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ props.Toast }</p>
+		}
+		if props.ErrorMsg != "" {
+			<p role="alert" class="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/20 text-sm text-rose-300">{ props.ErrorMsg }</p>
+		}
+
+		if props.IsPublished() {
+			<p role="status" data-testid="marksheet-read-only" class="px-3.5 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-sm text-blue-200">
+				{ i18n.T(props.Lang, "teacher.exams.publishedReadOnly") }
+			</p>
+		} else if !props.View.CanPublish && PublishBlockedMessage(props.Lang, props.View.PublishBlockedReason) != "" {
+			<p role="status" data-testid="publish-blocked-reason" class="px-3.5 py-2.5 rounded-xl bg-zinc-800/70 border border-zinc-700/70 text-sm text-zinc-300">
+				{ PublishBlockedMessage(props.Lang, props.View.PublishBlockedReason) }
+			</p>
+		}
+
+		if len(props.View.Schedules) == 0 {
+			<section class={ cardClass }>
+				<p class="text-sm text-zinc-400">{ i18n.T(props.Lang, "teacher.exams.noSchedules") }</p>
+			</section>
+		} else {
+			@scheduleTabs(props)
+			@marksheetBody(props)
+		}
+
+		if props.View.CanPublish && !props.IsPublished() {
+			@publishDialog(props)
+		}
+	</div>
+}
+
+templ scheduleTabs(props MarksheetProps) {
+	<nav aria-label={ i18n.T(props.Lang, "teacher.exams.schedulesLabel") } class="flex flex-wrap gap-2">
+		for _, s := range props.View.Schedules {
+			if s.ID == props.View.SelectedScheduleID {
+				<a
+					href={ templ.SafeURL(props.BasePath + "?schedule_id=" + s.ID) }
+					aria-current="page"
+					class="inline-flex items-center min-h-[44px] rounded-xl bg-emerald-600/20 border border-emerald-500/40 px-3.5 py-2 text-sm font-semibold text-emerald-300"
+				>
+					{ ScheduleLabel(s) }
+				</a>
+			} else {
+				<a
+					href={ templ.SafeURL(props.BasePath + "?schedule_id=" + s.ID) }
+					class="inline-flex items-center min-h-[44px] rounded-xl border border-zinc-800 bg-zinc-900/60 hover:bg-zinc-800/70 px-3.5 py-2 text-sm font-medium text-zinc-300 transition-colors"
+				>
+					{ ScheduleLabel(s) }
+				</a>
+			}
+		}
+	</nav>
+}
+
+templ marksheetBody(props MarksheetProps) {
+	{{ sched, ok := props.SelectedSchedule() }}
+	<section class={ cardClass }>
+		if ok {
+			<div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+				<div>
+					<h3 class="text-base font-semibold text-white">{ ScheduleLabel(sched) }</h3>
+					<p class="text-xs text-zinc-400">
+						{ i18n.T(props.Lang, "teacher.exams.maxMarks") }: { FormatMarks(sched.MaxMarks) }
+						<span> · </span>
+						{ i18n.T(props.Lang, "teacher.exams.passMarks") }: { FormatMarks(sched.PassMarks) }
+					</p>
+				</div>
+			</div>
+		}
+
+		if len(props.View.Pupils) == 0 {
+			<p class="text-sm text-zinc-400">{ i18n.T(props.Lang, "teacher.exams.emptyPupils") }</p>
+		} else if props.IsPublished() {
+			@readOnlyRows(props)
+		} else {
+			@editableMarksheetForm(props, sched)
+		}
+	</section>
+}
+
+templ editableMarksheetForm(props MarksheetProps, sched domain.TeacherExamSchedule) {
+	<form method="POST" action={ templ.SafeURL(props.SaveAction) } class="space-y-4">
+		<input type="hidden" name="form_token" value={ props.SaveToken }/>
+		<input type="hidden" name="schedule_id" value={ sched.ID }/>
+
+		<div class="hidden md:grid md:grid-cols-12 md:gap-3 md:px-3 md:pb-2 md:border-b md:border-zinc-800 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+			<div class="md:col-span-4">{ i18n.T(props.Lang, "teacher.exams.col.student") }</div>
+			<div class="md:col-span-2">{ i18n.T(props.Lang, "teacher.exams.col.marks") }</div>
+			<div class="md:col-span-1">{ i18n.T(props.Lang, "teacher.exams.col.absent") }</div>
+			<div class="md:col-span-1">{ i18n.T(props.Lang, "teacher.exams.col.grade") }</div>
+			<div class="md:col-span-4">{ i18n.T(props.Lang, "teacher.exams.col.remarks") }</div>
+		</div>
+
+		<div class="space-y-3">
+			for _, p := range props.View.Pupils {
+				<div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-3">
+					<div class="md:col-span-4 min-w-0">
+						<p class="text-sm font-medium text-white truncate">{ p.StudentName }</p>
+						<p class="text-xs text-zinc-400">
+							if p.AdmissionNumber != "" {
+								<span>{ p.AdmissionNumber }</span>
+							}
+							if p.SectionName != "" {
+								if p.AdmissionNumber != "" {
+									<span> · </span>
+								}
+								<span>{ p.SectionName }</span>
+							}
+						</p>
+					</div>
+
+					<div class="md:col-span-2">
+						<label for={ "marks-" + p.StudentID } class="block md:hidden text-xs font-medium text-zinc-400 mb-1">
+							{ i18n.T(props.Lang, "teacher.exams.col.marks") } (0–{ FormatMarks(sched.MaxMarks) })
+						</label>
+						<input
+							id={ "marks-" + p.StudentID }
+							type="number"
+							step="0.5"
+							min="0"
+							max={ FormatMarks(sched.MaxMarks) }
+							name={ "marks_" + p.StudentID }
+							value={ PupilMarksValue(p) }
+							placeholder="0"
+							class={ inputClass }
+						/>
+					</div>
+
+					<div class="md:col-span-1 flex items-center gap-2">
+						<input
+							id={ "absent-" + p.StudentID }
+							type="checkbox"
+							name={ "absent_" + p.StudentID }
+							value="1"
+							checked?={ p.IsAbsent }
+							class="h-11 w-11 md:h-5 md:w-5 rounded border-zinc-600 bg-zinc-900 text-emerald-500 focus:ring-emerald-500"
+						/>
+						<label for={ "absent-" + p.StudentID } class="md:hidden text-xs text-zinc-300">
+							{ i18n.T(props.Lang, "teacher.exams.absentLabel") }
+						</label>
+					</div>
+
+					<div class="md:col-span-1 text-sm font-semibold text-zinc-200">
+						<span class="md:hidden text-xs text-zinc-400 mr-1">{ i18n.T(props.Lang, "teacher.exams.col.grade") }:</span>
+						if p.Grade != "" {
+							{ p.Grade }
+						} else {
+							<span class="text-zinc-500">—</span>
+						}
+					</div>
+
+					<div class="md:col-span-4">
+						<label for={ "remarks-" + p.StudentID } class="block md:hidden text-xs font-medium text-zinc-400 mb-1">
+							{ i18n.T(props.Lang, "teacher.exams.col.remarks") }
+						</label>
+						<input
+							id={ "remarks-" + p.StudentID }
+							type="text"
+							name={ "remarks_" + p.StudentID }
+							value={ p.Remarks }
+							placeholder={ i18n.T(props.Lang, "teacher.exams.remarksPlaceholder") }
+							class={ inputClass }
+						/>
+					</div>
+				</div>
+			}
+		</div>
+
+		<div class="flex justify-end pt-2">
+			<button type="submit" data-testid="save-marksheet-btn" class={ primaryBtn }>
+				{ i18n.T(props.Lang, "teacher.exams.save") }
+			</button>
+		</div>
+	</form>
+}
+
+templ readOnlyRows(props MarksheetProps) {
+	<div class="space-y-3">
+		<div class="hidden md:grid md:grid-cols-12 md:gap-3 md:px-3 md:pb-2 md:border-b md:border-zinc-800 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+			<div class="md:col-span-4">{ i18n.T(props.Lang, "teacher.exams.col.student") }</div>
+			<div class="md:col-span-2">{ i18n.T(props.Lang, "teacher.exams.col.marks") }</div>
+			<div class="md:col-span-1">{ i18n.T(props.Lang, "teacher.exams.col.absent") }</div>
+			<div class="md:col-span-1">{ i18n.T(props.Lang, "teacher.exams.col.grade") }</div>
+			<div class="md:col-span-4">{ i18n.T(props.Lang, "teacher.exams.col.remarks") }</div>
+		</div>
+
+		for _, p := range props.View.Pupils {
+			<div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-center rounded-xl border border-zinc-800/70 bg-zinc-950/40 p-3">
+				<div class="md:col-span-4 min-w-0">
+					<p class="text-sm font-medium text-white truncate">{ p.StudentName }</p>
+					if p.SectionName != "" {
+						<p class="text-xs text-zinc-400">{ p.SectionName }</p>
+					}
+				</div>
+				<div class="md:col-span-2 text-sm font-semibold text-white">
+					<span class="md:hidden text-xs text-zinc-400 mr-1">{ i18n.T(props.Lang, "teacher.exams.col.marks") }:</span>
+					if p.IsAbsent {
+						<span class="text-amber-300">{ i18n.T(props.Lang, "teacher.exams.absentLabel") }</span>
+					} else if PupilMarksValue(p) != "" {
+						{ PupilMarksValue(p) }
+					} else {
+						<span class="text-zinc-500">—</span>
+					}
+				</div>
+				<div class="md:col-span-1 text-sm text-zinc-300">
+					if p.IsAbsent {
+						{ i18n.T(props.Lang, "teacher.exams.absentLabel") }
+					} else {
+						<span class="text-zinc-500">—</span>
+					}
+				</div>
+				<div class="md:col-span-1 text-sm font-semibold text-emerald-300">
+					if p.Grade != "" {
+						{ p.Grade }
+					} else {
+						<span class="text-zinc-500">—</span>
+					}
+				</div>
+				<div class="md:col-span-4 text-sm text-zinc-300">
+					if p.Remarks != "" {
+						{ p.Remarks }
+					} else {
+						<span class="text-zinc-500">—</span>
+					}
+				</div>
+			</div>
+		}
+	</div>
+}
+
+templ publishDialog(props MarksheetProps) {
+	<dialog
+		id="publish-exam-dialog"
+		aria-labelledby="publish-dialog-title"
+		class="m-auto w-full max-w-md rounded-2xl border border-zinc-700 bg-zinc-900 p-6 text-white shadow-2xl backdrop:bg-black/70"
+	>
+		<div class="space-y-4">
+			<h3 id="publish-dialog-title" class="text-lg font-semibold text-white">
+				{ i18n.T(props.Lang, "teacher.exams.publishDialog.title") }
+			</h3>
+			<p class="text-sm text-zinc-300">
+				{ i18n.T(props.Lang, "teacher.exams.publishDialog.warning") }
+			</p>
+			<div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+				<form method="dialog">
+					<button type="submit" autofocus data-testid="cancel-publish-btn" class={ secondaryBtn }>
+						{ i18n.T(props.Lang, "teacher.exams.publishDialog.cancel") }
+					</button>
+				</form>
+				<form method="POST" action={ templ.SafeURL(props.PublishAction) }>
+					<input type="hidden" name="form_token" value={ props.PublishToken }/>
+					<button type="submit" data-testid="confirm-publish-btn" class={ publishBtn }>
+						{ i18n.T(props.Lang, "teacher.exams.publishDialog.confirm") }
+					</button>
+				</form>
+			</div>
+		</div>
+	</dialog>
+}

@@ -13,4 +13,7 @@ func (h *PageHandler) setupAdminExamsRoutes(router fiber.Router) {
 	router.Post("/exams/:id/schedules/:scheduleId/remove", h.AdminRemoveExamSchedule)
 	router.Post("/exams/:id/grading-scale", h.AdminSetExamScale)
 	router.Post("/exams/:id/grading-scale/standard", h.AdminCreateStandardScale)
+	router.Get("/exams/:id/marks", h.AdminExamMarks)
+	router.Post("/exams/:id/marks/save", h.AdminSaveExamMarks)
+	router.Post("/exams/:id/marks/publish", h.AdminPublishExam)
 }

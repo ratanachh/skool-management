@@ -50,6 +50,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	teacherGroup.Get("/grading", h.TeacherGrading)
 	teacherGroup.Get("/attendance", h.TeacherAttendance)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
+	h.setupTeacherExamsRoutes(teacherGroup)
 	h.setupTeacherPayslipsRoutes(teacherGroup)
 
 	// Student Subpages

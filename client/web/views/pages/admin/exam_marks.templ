@@ -1,0 +1,13 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/views/components/marksheet"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// ExamMarks renders the school admin marksheet & publish page using the shared marksheet component.
+templ ExamMarks(page layouts.AdminContext, props marksheet.MarksheetProps) {
+	@layouts.SchoolAdminLayout(props.View.Exam.Name, "exams", page) {
+		@marksheet.Marksheet(props)
+	}
+}
