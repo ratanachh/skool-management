@@ -3814,7 +3814,8 @@ paths:
   /academic/materials:
     get:
       description: Retrieve downloadable educational digital resources filtered by
-        subject, class, or teacher
+        subject, class, or teacher. Students and parents get only published materials
+        of their own or their children's classes (503 when enrolment cannot be checked)
       parameters:
       - description: Teacher ID filter
         in: query
@@ -3938,7 +3939,9 @@ paths:
       tags:
       - study-materials
     get:
-      description: Retrieve study material details and increment download counter
+      description: Retrieve study material details and increment download counter.
+        Students and parents get only published materials of their own or their children's
+        classes
       parameters:
       - description: Study Material ID
         in: path

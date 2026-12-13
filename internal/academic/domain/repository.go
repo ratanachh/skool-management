@@ -80,9 +80,10 @@ type AcademicRepository interface {
 	GetStudyMaterial(ctx context.Context, schoolID string, id string) (*StudyMaterial, error)
 	ListStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, status string) ([]*StudyMaterial, error)
 	// GetVisibleStudyMaterial and ListVisibleStudyMaterials return only what students and parents may
-	// see (StudyMaterial.VisibleToLearners at the database's current time), filtered in SQL.
-	GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string) (*StudyMaterial, error)
-	ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string) ([]*StudyMaterial, error)
+	// see (StudyMaterial.VisibleToLearners at the database's current time) in the given classes (see
+	// LearnerClass), filtered in SQL.
+	GetVisibleStudyMaterial(ctx context.Context, schoolID string, id string, classes []LearnerClass) (*StudyMaterial, error)
+	ListVisibleStudyMaterials(ctx context.Context, schoolID string, teacherID string, classID string, subjectID string, classes []LearnerClass) ([]*StudyMaterial, error)
 	UpdateStudyMaterial(ctx context.Context, material *StudyMaterial) error
 	DeleteStudyMaterial(ctx context.Context, schoolID string, id string) error
 	IncrementMaterialDownloadCount(ctx context.Context, schoolID string, id string) error

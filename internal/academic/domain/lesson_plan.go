@@ -19,7 +19,18 @@ var (
 	// ErrNotLessonAuthor means a teacher tried to add a lesson plan or study material in another
 	// teacher's name, or for a class, section or subject they do not teach.
 	ErrNotLessonAuthor = apperr.New("teachers can only add lesson plans and study materials in their own name, for a class and subject they teach")
+	// ErrLearnerScopeUnavailable means member-service could not say which classes a student or
+	// parent may see, so their study material request is denied with 503, never widened.
+	ErrLearnerScopeUnavailable = apperr.New("class enrolment is temporarily unavailable, please try again")
 )
+
+// LearnerClass is a class (and section, "" when the student has none) a student is enrolled in.
+// Students and parents see the study materials of these classes only: a material for the class
+// with no section, or for that exact section, plus the school's materials with no class.
+type LearnerClass struct {
+	ClassID   string
+	SectionID string
+}
 
 type LessonPlanStatus string
 
@@ -182,6 +193,22 @@ func (m *StudyMaterial) VisibleToLearners(now time.Time) bool {
 	default:
 		return false
 	}
+}
+
+// InLearnerClasses reports whether the material belongs to one of a learner's classes: a material
+// with neither class nor section is the whole school's; otherwise its class (if set) and its section
+// (if set) must both be those of one enrolment. The repository applies the same rule in SQL
+// (study_material_repo.go).
+func (m *StudyMaterial) InLearnerClasses(classes []LearnerClass) bool {
+	if m.ClassID == "" && m.SectionID == "" {
+		return true
+	}
+	for _, c := range classes {
+		if (m.ClassID == "" || m.ClassID == c.ClassID) && (m.SectionID == "" || m.SectionID == c.SectionID) {
+			return true
+		}
+	}
+	return false
 }
 
 // SyllabusSubjectProgress summarizes curriculum completion for a subject

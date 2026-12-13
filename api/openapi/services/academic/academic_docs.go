@@ -702,7 +702,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve downloadable educational digital resources filtered by subject, class, or teacher",
+                "description": "Retrieve downloadable educational digital resources filtered by subject, class, or teacher. Students and parents get only published materials of their own or their children's classes (503 when enrolment cannot be checked)",
                 "produces": [
                     "application/json"
                 ],
@@ -838,7 +838,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve study material details and increment download counter",
+                "description": "Retrieve study material details and increment download counter. Students and parents get only published materials of their own or their children's classes",
                 "produces": [
                     "application/json"
                 ],

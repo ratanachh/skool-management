@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"go.uber.org/zap"
 )
 
@@ -153,12 +154,20 @@ type StaffDirectory interface {
 	ExistingStaff(ctx context.Context, schoolID string, staffIDs []string) ([]string, error)
 }
 
+// LearnerDirectory tells which students a student or parent user may see and where those students
+// are enrolled; *memberclient.Client satisfies it.
+type LearnerDirectory interface {
+	GetAuthorizedStudents(ctx context.Context, schoolID string, userID string) (*memberclient.AuthorizedStudents, error)
+	GetStudent(ctx context.Context, schoolID string, studentID string) (*memberclient.Student, error)
+}
+
 type AcademicService struct {
-	repo   domain.AcademicRepository
-	txs    TxRunner
-	outbox OutboxAppender
-	staff  StaffDirectory
-	scope  *TeacherScopeService
+	repo     domain.AcademicRepository
+	txs      TxRunner
+	outbox   OutboxAppender
+	staff    StaffDirectory
+	scope    *TeacherScopeService
+	learners LearnerDirectory
 }
 
 // Option customizes an AcademicService.
@@ -175,6 +184,13 @@ func WithStaffDirectory(staff StaffDirectory) Option {
 // fails closed with domain.ErrTeacherScopeUnavailable.
 func WithTeacherScope(scope *TeacherScopeService) Option {
 	return func(s *AcademicService) { s.scope = scope }
+}
+
+// WithLearnerDirectory gives the service the member-service lookup that finds a student's or
+// parent's classes for study materials. Without it every STUDENT and PARENT material request fails
+// closed with domain.ErrLearnerScopeUnavailable.
+func WithLearnerDirectory(learners LearnerDirectory) Option {
+	return func(s *AcademicService) { s.learners = learners }
 }
 
 func NewAcademicService(repo domain.AcademicRepository, txs TxRunner, outboxStore OutboxAppender, opts ...Option) *AcademicService {

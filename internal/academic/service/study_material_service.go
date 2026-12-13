@@ -3,11 +3,14 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 )
 
 // -------------------------------------------------------------
@@ -92,8 +95,9 @@ func (s *AcademicService) CreateStudyMaterial(ctx context.Context, schoolID stri
 }
 
 // GetStudyMaterial returns the material and counts the read. A school admin reads any material of
-// the school, a teacher only their own, and students and parents only visible ones (filtered in SQL);
-// anything else is domain.ErrMaterialNotFound.
+// the school, a teacher only their own, and students and parents only visible ones of their own or
+// their children's classes (filtered in SQL, see learnerClasses); anything else is
+// domain.ErrMaterialNotFound.
 func (s *AcademicService) GetStudyMaterial(ctx context.Context, schoolID string, caller Caller, id string) (*domain.StudyMaterial, error) {
 	acc, err := s.accessOf(ctx, schoolID, caller)
 	if err != nil {
@@ -101,7 +105,14 @@ func (s *AcademicService) GetStudyMaterial(ctx context.Context, schoolID string,
 	}
 	var mat *domain.StudyMaterial
 	if acc.kind == accessLearner {
-		mat, err = s.repo.GetVisibleStudyMaterial(ctx, schoolID, id)
+		classes, enrolled, cerr := s.learnerClasses(ctx, schoolID, caller.UserID)
+		switch {
+		case cerr != nil:
+			return nil, cerr
+		case !enrolled:
+			return nil, domain.ErrMaterialNotFound
+		}
+		mat, err = s.repo.GetVisibleStudyMaterial(ctx, schoolID, id, classes)
 	} else {
 		mat, err = s.ownedStudyMaterial(ctx, schoolID, acc, id)
 	}
@@ -125,8 +136,8 @@ func (s *AcademicService) ownedStudyMaterial(ctx context.Context, schoolID strin
 }
 
 // ListStudyMaterials lists every material of the school for a school admin, only their own for a
-// teacher (their teacherID filter is replaced), and only visible ones for students and parents (the
-// status filter is ignored for them).
+// teacher (their teacherID filter is replaced), and for students and parents only visible ones of
+// their own or their children's classes (the status filter is ignored for them).
 func (s *AcademicService) ListStudyMaterials(ctx context.Context, schoolID string, caller Caller, teacherID string, classID string, subjectID string, status string) ([]*domain.StudyMaterial, error) {
 	acc, err := s.accessOf(ctx, schoolID, caller)
 	if err != nil {
@@ -141,8 +152,52 @@ func (s *AcademicService) ListStudyMaterials(ctx context.Context, schoolID strin
 		}
 		return s.repo.ListStudyMaterials(ctx, schoolID, acc.staffID, classID, subjectID, status)
 	default:
-		return s.repo.ListVisibleStudyMaterials(ctx, schoolID, teacherID, classID, subjectID)
+		classes, enrolled, err := s.learnerClasses(ctx, schoolID, caller.UserID)
+		switch {
+		case err != nil:
+			return nil, err
+		case !enrolled:
+			return []*domain.StudyMaterial{}, nil
+		}
+		return s.repo.ListVisibleStudyMaterials(ctx, schoolID, teacherID, classID, subjectID, classes)
 	}
+}
+
+// learnerClasses resolves the classes whose study materials a student or parent may see: the
+// student's own class, or each linked child's, read from member-service on every call. enrolled is
+// false when member-service links the user to no student of the school; such a caller sees nothing,
+// not even the school's materials with no class. When member-service cannot answer the request
+// fails closed with domain.ErrLearnerScopeUnavailable. A linked student member-service no longer
+// finds in the school adds no class.
+func (s *AcademicService) learnerClasses(ctx context.Context, schoolID string, userID string) ([]domain.LearnerClass, bool, error) {
+	if s.learners == nil {
+		return nil, false, fmt.Errorf("%w: learner directory is not configured", domain.ErrLearnerScopeUnavailable)
+	}
+	authorized, err := s.learners.GetAuthorizedStudents(ctx, schoolID, userID)
+	switch {
+	case errors.Is(err, memberclient.ErrAccessDenied):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("%w: authorized students: %w", domain.ErrLearnerScopeUnavailable, err)
+	case authorized == nil || len(authorized.StudentIDs) == 0:
+		return nil, false, nil
+	}
+
+	classes := make([]domain.LearnerClass, 0, len(authorized.StudentIDs))
+	for _, studentID := range authorized.StudentIDs {
+		student, err := s.learners.GetStudent(ctx, schoolID, studentID)
+		switch {
+		case errors.Is(err, memberclient.ErrUnavailable):
+			return nil, false, fmt.Errorf("%w: student %s: %w", domain.ErrLearnerScopeUnavailable, studentID, err)
+		case err != nil, student == nil, student.ClassID == "":
+			continue
+		}
+		class := domain.LearnerClass{ClassID: student.ClassID, SectionID: student.SectionID}
+		if !slices.Contains(classes, class) {
+			classes = append(classes, class)
+		}
+	}
+	return classes, true, nil
 }
 
 func (s *AcademicService) UpdateStudyMaterial(ctx context.Context, schoolID string, caller Caller, id string, dto UpdateStudyMaterialDTO) (*domain.StudyMaterial, error) {
