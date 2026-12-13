@@ -29,6 +29,9 @@ type teacherGradingGateway struct {
 	// submissions list answer with that error status.
 	listStatus        int
 	submissionsStatus int
+	// gradeOmitsName makes the grade response carry only the student ID, as the
+	// assessment-service grade endpoint does.
+	gradeOmitsName bool
 }
 
 func (g *teacherGradingGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -78,12 +81,17 @@ func (g *teacherGradingGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 		var req domain.GradeSubmissionRequest
 		_ = json.Unmarshal(raw, &req)
 		marks := req.MarksObtained
+		name := "Alex Student"
+		if g.gradeOmitsName {
+			name = ""
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"success": true,
 			"data": domain.TeacherSubmission{
 				ID:            "sub-1",
 				AssignmentID:  "asgn-1",
-				StudentName:   "Alex Student",
+				StudentID:     "std-alex",
+				StudentName:   name,
 				SubmittedAt:   time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC),
 				Status:        "GRADED",
 				MarksObtained: &marks,
@@ -336,6 +344,19 @@ func newGradePost(token string, marks string, expected string, htmx bool) *http.
 		req.Header.Set("HX-Request", "true")
 	}
 	return req
+}
+
+func TestTeacherGradeSubmission_SavedCardKeepsTheListedStudentName(t *testing.T) {
+	gw, doReq := newGradingFixture(t)
+	gw.gradeOmitsName = true
+	token := gradingFormToken(t, doReq)
+	body := readGradingBody(t, doReq(newGradePost(token, "18", gradingSubmittedAt.Format(time.RFC3339Nano), true)))
+	if !strings.Contains(body, "Grade saved.") {
+		t.Fatalf("grade was not saved: %s", body)
+	}
+	if !strings.Contains(body, "Alex Student") || strings.Contains(body, "std-alex") {
+		t.Errorf("saved card should show the listed name, not the student ID: %s", body)
+	}
 }
 
 func TestTeacherGradeSubmission_RejectsMarksThatAreNotAValidNumber(t *testing.T) {

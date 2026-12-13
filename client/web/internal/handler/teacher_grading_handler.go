@@ -212,7 +212,12 @@ func (h *PageHandler) TeacherGradeSubmission(c *fiber.Ctx) error {
 			if !isHTMX {
 				return redirectGradeResult(c, assignmentID, submissionID, gradeResultSaved)
 			}
+			// The grade response carries no student name; keep the one the list gave.
+			listedName := view.StudentName
 			view = buildTeacherSubmissionView(updated)
+			if strings.TrimSpace(updated.StudentName) == "" && listedName != "" {
+				view.StudentName = listedName
+			}
 			view.SavedNotice = true
 		case client.IsForbidden(err):
 			result = "notYourClass"
