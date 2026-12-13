@@ -5,14 +5,22 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/handler"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 )
+
+// The gateway client is what RequireAuth gets, and it must look up the school for the app title.
+var _ middleware.TenantLooker = (*client.GatewayClient)(nil)
 
 type manifestResp struct {
 	ID              string `json:"id"`
@@ -235,3 +243,129 @@ func TestServiceWorker_ServedNoCacheWithBuildVersionInCacheName(t *testing.T) {
 		t.Fatal("build version placeholder left in served worker")
 	}
 }
+
+var cacheNamePattern = regexp.MustCompile(`const CACHE_NAME = 'skool-pwa-([^']+)';`)
+
+// writeStaticDir lays out a static directory holding the real service worker and the given files.
+func writeStaticDir(t *testing.T, files map[string]string) string {
+	t.Helper()
+	sw, err := os.ReadFile("../../static/js/sw.js")
+	if err != nil {
+		t.Fatalf("read sw.js: %v", err)
+	}
+	dir := t.TempDir()
+	all := map[string]string{"js/sw.js": string(sw)}
+	for name, content := range files {
+		all[name] = content
+	}
+	for name, content := range all {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func serviceWorkerCacheName(t *testing.T, dir string) string {
+	t.Helper()
+	app := fiber.New()
+	handler.NewManifestHandlerForStaticDir(nil, dir).SetupRoutes(app)
+	res, err := app.Test(httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	if err != nil {
+		t.Fatalf("GET /sw.js: %v", err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("/sw.js status = %d, want 200", res.StatusCode)
+	}
+	b, _ := io.ReadAll(res.Body)
+	m := cacheNamePattern.FindStringSubmatch(string(b))
+	if m == nil {
+		t.Fatalf("no cache name in served worker: %.200s", b)
+	}
+	return m[1]
+}
+
+func TestServiceWorker_CacheNameFollowsTheStaticFiles(t *testing.T) {
+	t.Setenv("BUILD_VERSION", "")
+	base := map[string]string{"css/output.css": "body{color:red}", "js/app.js": "console.log(1)"}
+
+	tests := []struct {
+		name     string
+		files    map[string]string
+		wantSame bool
+	}{
+		{name: "same files give the same name", files: base, wantSame: true},
+		{name: "changed file content changes the name", files: map[string]string{"css/output.css": "body{color:blue}", "js/app.js": "console.log(1)"}},
+		{name: "added file changes the name", files: map[string]string{"css/output.css": "body{color:red}", "js/app.js": "console.log(1)", "js/new.js": "x"}},
+		{name: "removed file changes the name", files: map[string]string{"css/output.css": "body{color:red}"}},
+		{name: "renamed file changes the name", files: map[string]string{"css/output.css": "body{color:red}", "js/main.js": "console.log(1)"}},
+	}
+	want := serviceWorkerCacheName(t, writeStaticDir(t, base))
+	if want == "dev" || want == "" {
+		t.Fatalf("cache name must come from the static files, got %q", want)
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := serviceWorkerCacheName(t, writeStaticDir(t, tt.files))
+			if (got == want) != tt.wantSame {
+				t.Errorf("cache name %q vs base %q, want same = %v", got, want, tt.wantSame)
+			}
+		})
+	}
+}
+
+func TestServiceWorker_BuildVersionOverridesTheFileHash(t *testing.T) {
+	dir := writeStaticDir(t, map[string]string{"css/output.css": "body{}"})
+	t.Setenv("BUILD_VERSION", "release-7")
+	if got := serviceWorkerCacheName(t, dir); got != "release-7" {
+		t.Fatalf("cache name = %q, want the BUILD_VERSION release-7", got)
+	}
+}
+
+func TestServiceWorker_PrecachesTheOfflinePageInEveryLanguage(t *testing.T) {
+	sw, err := os.ReadFile("../../static/js/sw.js")
+	if err != nil {
+		t.Fatalf("read sw.js: %v", err)
+	}
+	if !strings.Contains(string(sw), "const OFFLINE_LANGS = ['en', 'km'];") {
+		t.Fatal("the worker must precache the offline page in English and Khmer")
+	}
+}
+
+func TestOffline_LanguageFromQueryThenCookie(t *testing.T) {
+	app := fiber.New()
+	handler.NewManifestHandler(nil).SetupRoutes(app)
+	tests := []struct {
+		name      string
+		target    string
+		cookie    string
+		wantTitle string
+	}{
+		{name: "query picks Khmer", target: "/offline?lang=km", cookie: "en", wantTitle: i18nTitle("km")},
+		{name: "query picks English over a Khmer cookie", target: "/offline?lang=en", cookie: "km", wantTitle: i18nTitle("en")},
+		{name: "cookie picks when no query", target: "/offline", cookie: "km", wantTitle: i18nTitle("km")},
+		{name: "unknown query language falls back to English", target: "/offline?lang=fr", cookie: "", wantTitle: i18nTitle("en")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
+			if tt.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: "skool_lang", Value: tt.cookie})
+			}
+			res, err := app.Test(req)
+			if err != nil {
+				t.Fatalf("GET %s: %v", tt.target, err)
+			}
+			b, _ := io.ReadAll(res.Body)
+			if res.StatusCode != http.StatusOK || !strings.Contains(string(b), tt.wantTitle) {
+				t.Fatalf("status %d, want title %q in the page", res.StatusCode, tt.wantTitle)
+			}
+		})
+	}
+}
+
+func i18nTitle(lang string) string { return i18n.T(lang, "pwa.offline.title") }

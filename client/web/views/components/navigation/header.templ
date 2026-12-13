@@ -61,6 +61,18 @@ templ Header(title string, lang string, user UserInfo) {
 					role="menu"
 					class="absolute right-0 mt-2 w-64 rounded-2xl border border-white/10 bg-[#18181b] p-2 shadow-2xl z-50 space-y-1"
 				>
+					<div class="px-3 py-2 border-b border-white/5">
+						<div class="text-sm font-semibold text-white leading-tight truncate">
+							if user.Name != "" {
+								{ user.Name }
+							} else {
+								User
+							}
+						</div>
+						<div class="text-[11px] text-zinc-400 font-medium tracking-wide truncate">
+							{ user.RoleName }
+						</div>
+					</div>
 					<button
 						type="button"
 						data-pwa-install
@@ -81,7 +93,7 @@ templ Header(title string, lang string, user UserInfo) {
 						</button>
 					</div>
 
-					<form method="POST" action="/logout" data-pwa-standalone-signout class="hidden">
+					<form hx-post="/logout">
 						<button
 							type="submit"
 							role="menuitem"

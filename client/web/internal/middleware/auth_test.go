@@ -14,6 +14,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
@@ -46,6 +47,96 @@ type refresherWithProfile struct {
 
 func (r refresherWithProfile) FetchProfile(context.Context, string) (*domain.UserAccount, error) {
 	return r.profile, r.err
+}
+
+// tokenWithSchoolName is a Zitadel-shaped token that also claims a school name, which no real
+// token carries and which must never name the installed app.
+func tokenWithSchoolName(name string) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	payload, _ := json.Marshal(map[string]any{
+		"sub":         "397233649008771080",
+		"exp":         4102444800,
+		"iat":         1700000000,
+		"school_name": name,
+		"urn:zitadel:iam:org:project:roles": map[string]any{
+			"SCHOOL_ADMIN": map[string]string{"397233381177360392": "zitadel.localhost"},
+		},
+	})
+	return fmt.Sprintf("%s.%s.sig", header, base64.RawURLEncoding.EncodeToString(payload))
+}
+
+type refresherWithTenant struct {
+	refresherWithProfile
+	tenants   map[string]*domain.TenantData
+	lookupErr error
+}
+
+func (r refresherWithTenant) LookupTenant(_ context.Context, subdomain string) (*domain.TenantData, error) {
+	if r.lookupErr != nil {
+		return nil, r.lookupErr
+	}
+	return r.tenants[subdomain], nil
+}
+
+func TestRequireAuth_AppTitleComesFromTheVerifiedSchool(t *testing.T) {
+	greenwoodProfile := &domain.UserAccount{Username: "greenwood.admin", Subdomain: "greenwood"}
+	tenants := map[string]*domain.TenantData{
+		"greenwood": {Subdomain: "greenwood", SchoolName: "Greenwood International School"},
+	}
+	tests := []struct {
+		name           string
+		refresher      middleware.TokenRefresher
+		token          string
+		wantShortName  string
+		wantSchoolName string
+	}{
+		{name: "the school looked up for the accepted profile names the app",
+			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: greenwoodProfile}, tenants: tenants},
+			token:     zitadelToken(), wantShortName: "Greenwood", wantSchoolName: "Greenwood International School"},
+		{name: "the looked-up school wins over a school name in the token",
+			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: greenwoodProfile}, tenants: tenants},
+			token:     tokenWithSchoolName("Oakridge STEM Academy"), wantShortName: "Greenwood", wantSchoolName: "Greenwood International School"},
+		{name: "a school name only in the token never names the app",
+			refresher: refresherWithProfile{profile: greenwoodProfile},
+			token:     tokenWithSchoolName("Oakridge STEM Academy"), wantShortName: "", wantSchoolName: "Oakridge STEM Academy"},
+		{name: "a failed lookup leaves the app unnamed",
+			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: greenwoodProfile}, lookupErr: errors.New("gateway down")},
+			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
+		{name: "a session the gateway did not accept is never looked up",
+			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{err: errors.New("gateway down")}, tenants: tenants},
+			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
+		{name: "a profile without a school leaves the app unnamed",
+			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: &domain.UserAccount{Username: "platform.admin"}}, tenants: tenants},
+			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			app.Get("/", middleware.RequireAuth(tt.refresher), func(c *fiber.Ctx) error {
+				return c.JSON(fiber.Map{
+					"shortName":  i18n.AppShortNameFromContext(c.UserContext()),
+					"schoolName": c.Locals("schoolName"),
+				})
+			})
+			req := httptest.NewRequest("GET", "/", nil)
+			req.Header.Set("Cookie", "access_token="+tt.token)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			var got map[string]any
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatalf("status %d, body %s", resp.StatusCode, body)
+			}
+			if got["shortName"] != tt.wantShortName {
+				t.Errorf("app short name = %v, want %q", got["shortName"], tt.wantShortName)
+			}
+			if got["schoolName"] != tt.wantSchoolName {
+				t.Errorf("school name = %v, want %q", got["schoolName"], tt.wantSchoolName)
+			}
+		})
+	}
 }
 
 func TestRequireAuth_DisplayIdentity(t *testing.T) {

@@ -48,9 +48,6 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     if (isStandalone()) {
-      document.querySelectorAll('[data-pwa-standalone-signout]').forEach((el) => {
-        el.classList.remove('hidden');
-      });
       document.addEventListener('click', (e) => {
         const link = e.target.closest('a[href]');
         if (!link) return;

@@ -1,8 +1,9 @@
 const CACHE_NAME = 'skool-pwa-__BUILD_VERSION__';
-const OFFLINE_URL = '/offline';
+const OFFLINE_LANGS = ['en', 'km'];
+const offlineURL = (lang) => '/offline?lang=' + lang;
 
 const PRECACHE_URLS = [
-  OFFLINE_URL,
+  ...OFFLINE_LANGS.map(offlineURL),
   '/static/css/output.css',
   '/static/js/app.js',
   '/static/js/pwa.js',
@@ -28,6 +29,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// The offline page in the user's language: the skool_lang cookie where the browser lets a worker
+// read it, else the browser's language.
+async function offlinePage() {
+  let lang = '';
+  try {
+    if (self.cookieStore) {
+      const cookie = await self.cookieStore.get('skool_lang');
+      lang = cookie ? cookie.value : '';
+    }
+  } catch {}
+  if (!OFFLINE_LANGS.includes(lang)) {
+    lang = (self.navigator.language || '').toLowerCase().startsWith('km') ? 'km' : 'en';
+  }
+  return caches.match(offlineURL(lang));
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -45,10 +62,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // P5 rule: never cache navigation HTML; serve /offline only when offline.
+  // Never cache navigation HTML; serve the offline page only when offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => caches.match(OFFLINE_URL))
+      fetch(req).catch(() => offlinePage())
     );
     return;
   }
