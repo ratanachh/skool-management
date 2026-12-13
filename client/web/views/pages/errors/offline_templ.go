@@ -14,7 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Offline renders the generic offline fallback page (INC2-09 AC5): no user data, no school name.
+// Offline renders the generic offline fallback page: no user data, no school name.
 func Offline(lang string) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

@@ -41,7 +41,7 @@ type manifestIcon struct {
 	Purpose string `json:"purpose,omitempty"`
 }
 
-// ManifestHandler serves the per-school PWA manifest, root service worker, and offline fallback page (INC2-09).
+// ManifestHandler serves the per-school PWA manifest, root service worker, and offline fallback page.
 type ManifestHandler struct {
 	client *client.GatewayClient
 	swPath string

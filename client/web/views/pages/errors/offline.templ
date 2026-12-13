@@ -5,7 +5,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Offline renders the generic offline fallback page (INC2-09 AC5): no user data, no school name.
+// Offline renders the generic offline fallback page: no user data, no school name.
 templ Offline(lang string) {
 	@layouts.Base(i18n.T(lang, "pwa.offline.title"), i18n.T(lang, "app.name")) {
 		<main class="min-h-screen w-full bg-[#0a0a0a] text-zinc-100 flex flex-col items-center justify-center p-6 text-center font-sans antialiased">
