@@ -46,7 +46,7 @@ type GatewayServer struct {
 	tenantStatus handler.TenantStatusChecker
 	tenantCache  service.TenantCache
 	// tokens is the token validator, whose cached user metadata permission changes drop.
-	tokens   *zitadel.JWTValidator
+	tokens                *zitadel.JWTValidator
 	assets                *assetService.AssetService
 	enablePresignedRoutes bool
 	policies              *service.PlatformPolicyService
@@ -156,17 +156,17 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	auth := service.NewAuthService(tokens)
 	app.Server().HeaderReceived = handler.NewBodyLimit(auth, cfg.Storage.MaxSmallUploadSize)
 	return &GatewayServer{
-		web:          cfg.Web,
-		app:          app,
-		routing:      routing,
-		resilience:   resilience,
-		docs:         service.NewDocsService(),
-		auth:         auth,
-		tokens:       tokens,
-		tenantLookup: tenantLookup,
-		tenantIDs:    resolver,
-		tenantStatus: resolver,
-		tenantCache:  resolver,
+		web:                   cfg.Web,
+		app:                   app,
+		routing:               routing,
+		resilience:            resilience,
+		docs:                  service.NewDocsService(),
+		auth:                  auth,
+		tokens:                tokens,
+		tenantLookup:          tenantLookup,
+		tenantIDs:             resolver,
+		tenantStatus:          resolver,
+		tenantCache:           resolver,
 		assets:                assetSvc,
 		enablePresignedRoutes: cfg.Storage.EnablePresignedRoutes,
 

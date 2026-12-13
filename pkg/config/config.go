@@ -108,14 +108,14 @@ func DirectUploadLimit(configured int64) int64 {
 }
 
 type StorageConfig struct {
-	Provider           string        `mapstructure:"provider"`
-	Endpoint           string        `mapstructure:"endpoint"`
-	PublicEndpoint     string        `mapstructure:"public_endpoint"`
-	AccessKey          string        `mapstructure:"access_key"`
-	SecretKey          string        `mapstructure:"secret_key"`
-	UseSSL             bool          `mapstructure:"use_ssl"`
-	PublicBucket       string        `mapstructure:"public_bucket"`
-	PrivateBucket      string        `mapstructure:"private_bucket"`
+	Provider              string        `mapstructure:"provider"`
+	Endpoint              string        `mapstructure:"endpoint"`
+	PublicEndpoint        string        `mapstructure:"public_endpoint"`
+	AccessKey             string        `mapstructure:"access_key"`
+	SecretKey             string        `mapstructure:"secret_key"`
+	UseSSL                bool          `mapstructure:"use_ssl"`
+	PublicBucket          string        `mapstructure:"public_bucket"`
+	PrivateBucket         string        `mapstructure:"private_bucket"`
 	PresignedTTL          time.Duration `mapstructure:"presigned_ttl"`
 	EnablePresignedRoutes bool          `mapstructure:"enable_presigned_routes"`
 	MaxSmallUploadSize    int64         `mapstructure:"max_small_upload_size"`
