@@ -166,6 +166,16 @@ func TestRoutingService_StaticRoutes(t *testing.T) {
 	}
 }
 
+func TestRouting_GuardianPathsGoToMemberService(t *testing.T) {
+	t.Parallel()
+	svc := service.NewRoutingService(&config.Config{})
+	for _, path := range []string{"/api/v1/guardians", "/api/v1/guardians/grd-1"} {
+		if got := resolveService(t, svc, path); got != service.ServiceMember {
+			t.Errorf("%s -> %s, want %s", path, got, service.ServiceMember)
+		}
+	}
+}
+
 // resolveService finds the first route whose prefix matches the request path on a segment
 // boundary (as the gateway's Fiber mounts do) and returns the service that serves it.
 func resolveService(t *testing.T, svc *service.RoutingService, path string) service.ServiceName {

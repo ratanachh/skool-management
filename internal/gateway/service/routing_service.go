@@ -57,6 +57,7 @@ var routeTable = []Route{
 	{"/members", ServiceMember},
 	{"/staff", ServiceMember},
 	{"/students", ServiceMember},
+	{"/guardians", ServiceMember},
 	{"/people", ServiceMember},
 	{"/admissions", ServiceMember},
 	{"/assessment", ServiceAssessment},

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/member/service"
@@ -105,6 +106,20 @@ func TestStudentsFor_EachRoleSeesOnlyItsStudents(t *testing.T) {
 	}
 }
 
+func TestGuardianFor_ScopeOutageHidesWhetherTheGuardianExists(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedAccessFixtures(t, repo)
+	svc := newMemberServiceForTest(repo, service.WithTeacherScope(&fakeTeacherScope{err: errors.New("down")}))
+	for _, id := range []string{"g-1", "g-missing"} {
+		if _, err := svc.GuardianFor(context.Background(), teacherCaller(accessSchool, "teacher-1"), id); !errors.Is(err, domain.ErrTeacherScopeUnavailable) {
+			t.Errorf("GuardianFor(%s) = %v, want ErrTeacherScopeUnavailable", id, err)
+		}
+	}
+	if _, err := svc.GuardianFor(context.Background(), adminCaller(accessSchool), "g-missing"); !errors.Is(err, domain.ErrGuardianNotFound) {
+		t.Errorf("admin GuardianFor(g-missing) = %v, want ErrGuardianNotFound", err)
+	}
+}
+
 func TestStudentsFor_TeacherScopeFailsClosed(t *testing.T) {
 	repo := newMockMemberRepository()
 	seedAccessFixtures(t, repo)
@@ -130,7 +145,7 @@ func TestReviewLeave_ApproverRules(t *testing.T) {
 		t.Fatalf("seed staff: %v", err)
 	}
 	svc := newMemberServiceForTest(repo)
-	leave, err := svc.ApplyLeave(ctx, adminCaller(accessSchool), "stf-self", service.ApplyLeaveDTO{})
+	leave, err := svc.ApplyLeave(ctx, adminCaller(accessSchool), "stf-self", service.ApplyLeaveDTO{StartDate: time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatalf("ApplyLeave: %v", err)
 	}

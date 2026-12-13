@@ -137,14 +137,23 @@ func TestPostgresGuardianAccountLinks_WithTestcontainers(t *testing.T) {
 	t.Run("parallel links of one parent create one guardian record", func(t *testing.T) {
 		const callers = 6
 		var wg sync.WaitGroup
-		for range callers {
+		errs := make([]error, callers)
+		start := make(chan struct{})
+		for i := range callers {
 			wg.Add(1)
-			go func() {
+			go func(i int) {
 				defer wg.Done()
-				_ = svc.LinkGuardianUser(ctx, schoolA, "lk-a1", "sam@example.com", "idp-sam-a", "Sam", "One")
-			}()
+				<-start
+				errs[i] = svc.LinkGuardianUser(ctx, schoolA, "lk-a1", "sam@example.com", "idp-sam-a", "Sam", "One")
+			}(i)
 		}
+		close(start)
 		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("sign-up %d of the same account failed: %v, want linked", i, err)
+			}
+		}
 		guardians, err := repo.ListStudentGuardians(ctx, schoolA, "lk-a1")
 		if err != nil {
 			t.Fatalf("ListStudentGuardians: %v", err)

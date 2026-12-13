@@ -2,7 +2,10 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
 )
@@ -52,6 +55,10 @@ func (r *PostgresMemberRepository) RecordProgression(ctx context.Context, progre
 		fromClass, toClass, fromSec, toSec, string(progression.Action), progression.Notes,
 		processedBy, progression.CreatedAt,
 	)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uq_student_progression_promoted_year" {
+		return domain.ErrAlreadyPromoted
+	}
 	if err != nil {
 		return fmt.Errorf("failed to record student progression: %w", err)
 	}

@@ -82,7 +82,6 @@ func TestPostgresStudentProgression_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("parallel promotions of one student record one promotion", func(t *testing.T) {
-		t.Skip("known bug: parallel promotions of one student all succeed and record duplicate history")
 		const callers = 5
 		var wg sync.WaitGroup
 		for range callers {

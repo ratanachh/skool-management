@@ -13,6 +13,9 @@ var (
 	ErrInvalidStaffName      = apperr.New("staff first name, last name, and email are required")
 	ErrLeaveNotFound         = apperr.New("leave request not found")
 	ErrInvalidLeaveDates     = apperr.New("leave end date must be on or after start date")
+	ErrLeaveDatesRequired    = apperr.New("leave start_date and end_date are required")
+	ErrInvalidLeaveType      = apperr.New("leave_type must be CASUAL, SICK, ANNUAL, MATERNITY or UNPAID")
+	ErrLeaveOverlap          = apperr.New("this staff member already has a pending or approved leave on these dates")
 	ErrInvalidReviewRating   = apperr.New("performance rating must be between 1 and 5")
 	ErrStudentNotFound       = apperr.New("student not found")
 	ErrInvalidStudentName    = apperr.New("student first name, last name, and admission number are required")
@@ -45,6 +48,15 @@ const (
 	LeaveTypeMaternity LeaveType = "MATERNITY"
 	LeaveTypeUnpaid    LeaveType = "UNPAID"
 )
+
+// Valid reports whether t is one of the known leave types.
+func (t LeaveType) Valid() bool {
+	switch t {
+	case LeaveTypeCasual, LeaveTypeSick, LeaveTypeAnnual, LeaveTypeMaternity, LeaveTypeUnpaid:
+		return true
+	}
+	return false
+}
 
 type LeaveStatus string
 
@@ -141,6 +153,9 @@ func (l *StaffLeave) Validate() error {
 	if l.StaffID == "" {
 		return apperr.New("staff_id is required")
 	}
+	if l.StartDate.IsZero() || l.EndDate.IsZero() {
+		return ErrLeaveDatesRequired
+	}
 	if l.EndDate.Before(l.StartDate) {
 		return ErrInvalidLeaveDates
 	}
@@ -153,7 +168,21 @@ func (l *StaffLeave) Validate() error {
 	if l.LeaveType == "" {
 		l.LeaveType = LeaveTypeCasual
 	}
+	if !l.LeaveType.Valid() {
+		return ErrInvalidLeaveType
+	}
 	return nil
+}
+
+// Overlaps reports whether l and other share at least one day (both ranges are inclusive).
+func (l *StaffLeave) Overlaps(other *StaffLeave) bool {
+	return !l.StartDate.After(other.EndDate) && !other.StartDate.After(l.EndDate)
+}
+
+// Blocking reports whether the leave still holds its days: a pending or approved leave does,
+// a rejected one does not.
+func (l *StaffLeave) Blocking() bool {
+	return l.Status == LeaveStatusPending || l.Status == LeaveStatusApproved
 }
 
 // PerformanceReview represents a periodic evaluation appraisal

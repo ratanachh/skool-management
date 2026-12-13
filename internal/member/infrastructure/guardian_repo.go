@@ -7,12 +7,20 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ratanachh/skool-management/internal/member/domain"
 )
 
 // -------------------------------------------------------------
 // Guardians & Sibling Associations
 // -------------------------------------------------------------
+
+// isGuardianLoginConflict reports whether err is the unique (school_id, user_id) index refusing a
+// login already linked to another guardian record of the school.
+func isGuardianLoginConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "uq_guardians_school_user"
+}
 
 func (r *PostgresMemberRepository) CreateGuardian(ctx context.Context, guardian *domain.Guardian) error {
 	query := `
@@ -35,6 +43,9 @@ func (r *PostgresMemberRepository) CreateGuardian(ctx context.Context, guardian 
 		guardian.CreatedAt, guardian.UpdatedAt,
 	)
 	if err != nil {
+		if isGuardianLoginConflict(err) {
+			return domain.ErrGuardianLoginTaken
+		}
 		return fmt.Errorf("failed to insert guardian: %w", err)
 	}
 	return nil

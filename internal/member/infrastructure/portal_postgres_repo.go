@@ -49,6 +49,9 @@ func (r *PostgresMemberRepository) UpdateGuardian(ctx context.Context, guardian 
 		guardian.IsPrimary, guardian.EmergencyContact, guardian.SchoolID,
 	)
 	if err != nil {
+		if isGuardianLoginConflict(err) {
+			return domain.ErrGuardianLoginTaken
+		}
 		return fmt.Errorf("failed to update guardian: %w", err)
 	}
 	if tag.RowsAffected() == 0 {

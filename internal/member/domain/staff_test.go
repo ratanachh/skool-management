@@ -71,7 +71,6 @@ func TestStaffLeave_Validate(t *testing.T) {
 		})
 	}
 	t.Run("a leave without dates is invalid", func(t *testing.T) {
-		t.Skip("known bug: a staff leave without start and end dates is accepted")
 		leave := domain.StaffLeave{StaffID: "s1"}
 		if err := leave.Validate(); err == nil {
 			t.Errorf("a leave with zero dates validated")
