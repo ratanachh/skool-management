@@ -31,7 +31,7 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// 1. Seed Initial Staff & Students
-	if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, map[string]string{"SARAH.Jenkins@greenwood.edu": "user-sarah"}); err != nil {
+	if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, map[string]string{"SARAH.Jenkins@greenwood.edu": "user-sarah"}, service.SeedPlacement{}); err != nil {
 		t.Fatalf("SyncInitialStaffAndStudents() failed: %v", err)
 	}
 	// The seeded teacher's login resolves to her staff row, as a teacher-scope check asks it.
@@ -177,4 +177,108 @@ func TestPostgresMemberIntegration_WithTestcontainers(t *testing.T) {
 	if err != nil || withdrawn.Status != domain.StudentStatusWithdrawn {
 		t.Fatalf("WithdrawStudent() failed in real DB: status=%s (err: %v)", withdrawn.Status, err)
 	}
+}
+
+// The seeded student and guardian resolve from the demo student and parent logins, the student is
+// enrolled in the academic seed's class, and running the seed again changes nothing.
+func TestSyncInitialStaffAndStudentsLinksTheSeededFamily(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx := context.Background()
+	schoolID := "tenant-greenwood-uuid-001"
+	logins := map[string]string{
+		"alex.morgan@student.greenwood.edu": "user-alex",
+		"Mary.Morgan@gmail.com":             "user-mary",
+	}
+	placement := service.SeedPlacement{ClassID: "class-g10-uuid", SectionID: "section-a-uuid"}
+	newService := func(t *testing.T) (*service.MemberService, *infrastructure.PostgresMemberRepository) {
+		t.Helper()
+		pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+		t.Cleanup(cleanup)
+		repo, err := infrastructure.NewPostgresMemberRepository(pool)
+		if err != nil {
+			t.Fatalf("NewPostgresMemberRepository() failed: %v", err)
+		}
+		return service.NewMemberService(repo, repo, outbox.NewStore()), repo
+	}
+	checkFamily := func(t *testing.T, repo *infrastructure.PostgresMemberRepository) {
+		t.Helper()
+		student, err := repo.GetStudentByUserID(ctx, schoolID, "user-alex")
+		if err != nil || student.ID != "std-alex" {
+			t.Fatalf("GetStudentByUserID(user-alex) = %v, %v; want std-alex", student, err)
+		}
+		if student.ClassID != placement.ClassID || student.SectionID != placement.SectionID {
+			t.Errorf("student placed in %q/%q, want %q/%q", student.ClassID, student.SectionID, placement.ClassID, placement.SectionID)
+		}
+		guardian, err := repo.GetGuardianByUserID(ctx, schoolID, "user-mary")
+		if err != nil {
+			t.Fatalf("GetGuardianByUserID(user-mary) failed: %v", err)
+		}
+		children, err := repo.ListGuardianStudents(ctx, schoolID, guardian.ID)
+		if err != nil || len(children) != 1 || children[0].ID != "std-alex" {
+			t.Fatalf("children of the seeded guardian = %d (err: %v); want std-alex only", len(children), err)
+		}
+	}
+
+	t.Run("an empty school is seeded with the family linked", func(t *testing.T) {
+		svc, repo := newService(t)
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatal(err)
+		}
+		checkFamily(t, repo)
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatalf("second run failed: %v", err)
+		}
+		checkFamily(t, repo)
+		guardians, err := repo.ListGuardians(ctx, schoolID, "")
+		if err != nil || len(guardians) != 1 {
+			t.Errorf("guardians after a second run = %d (err: %v); want 1", len(guardians), err)
+		}
+	})
+
+	t.Run("an older seed is repaired on a later run", func(t *testing.T) {
+		svc, repo := newService(t)
+		// The older seed: no logins, and the placeholder class no academic class has.
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, nil, service.SeedPlacement{ClassID: "cls-g10", SectionID: "sec-10a"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatal(err)
+		}
+		checkFamily(t, repo)
+	})
+
+	t.Run("a class chosen by an admin is kept", func(t *testing.T) {
+		svc, repo := newService(t)
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, service.SeedPlacement{ClassID: "class-g9-uuid"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatal(err)
+		}
+		student, err := repo.GetStudent(ctx, schoolID, "std-alex")
+		if err != nil || student.ClassID != "class-g9-uuid" {
+			t.Errorf("student class = %v (err: %v); want class-g9-uuid kept", student, err)
+		}
+	})
+
+	t.Run("a login already linked to another record is left alone", func(t *testing.T) {
+		svc, repo := newService(t)
+		other, err := svc.AdmitStudent(ctx, schoolID, service.AdmitStudentDTO{FirstName: "Other", LastName: "Pupil", Gender: "FEMALE"})
+		if err != nil {
+			t.Fatalf("AdmitStudent() failed: %v", err)
+		}
+		other.UserID = "user-alex"
+		if err := repo.UpdateStudent(ctx, other); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.SyncInitialStaffAndStudents(ctx, schoolID, logins, placement); err != nil {
+			t.Fatalf("seed failed on a taken login: %v", err)
+		}
+		seeded, err := repo.GetStudent(ctx, schoolID, "std-alex")
+		if err != nil || seeded.UserID != "" {
+			t.Errorf("seeded student user = %v (err: %v); want unlinked", seeded, err)
+		}
+	})
 }

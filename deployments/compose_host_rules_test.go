@@ -1,6 +1,7 @@
 package deployments_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -10,7 +11,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -306,6 +309,34 @@ func TestComposeRunsTheStorageInit(t *testing.T) {
 
 // runStorageInit runs the init script with an mc that records its arguments and fails at call
 // number failAt (0: never).
+// initScriptTimeout bounds one run of the storage init script, which with its fake mc takes
+// milliseconds.
+const initScriptTimeout = 30 * time.Second
+
+// runInitScript runs minio/init-buckets.sh with only env, and returns its output and exit error. A
+// run still going after initScriptTimeout is killed with every process it started. On a developer's
+// Mac the launch of the fake mc, a script written a moment before, can be held indefinitely by the
+// host's check of new executables, which says nothing about the script: there the test is skipped.
+// In CI (CI set), where that does not happen, a run that does not finish fails the test.
+func runInitScript(t *testing.T, env []string) ([]byte, error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), initScriptTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", "minio/init-buckets.sh")
+	cmd.Env = env
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatalf("the storage init did not finish within %s: %s", initScriptTimeout, out)
+		}
+		t.Skipf("the storage init did not finish within %s on this host (a held launch of the fake mc); CI runs it", initScriptTimeout)
+	}
+	return out, err
+}
+
 func runStorageInit(t *testing.T, failAt int) (calls []string, err error) {
 	t.Helper()
 	dir := t.TempDir()
@@ -314,13 +345,11 @@ func runStorageInit(t *testing.T, failAt int) (calls []string, err error) {
 	if err := os.WriteFile(filepath.Join(dir, "mc"), []byte(mc), 0o700); err != nil { //nolint:gosec // must be executable
 		t.Fatal(err)
 	}
-	cmd := exec.Command("/bin/sh", "minio/init-buckets.sh")
-	cmd.Env = []string{
+	out, err := runInitScript(t, []string{
 		"PATH=" + dir + ":/usr/bin:/bin",
 		"MINIO_ROOT_USER=root-user", "MINIO_ROOT_PASSWORD=root pass$word",
 		"MINIO_ACCESS_KEY=gateway-key", "MINIO_SECRET_KEY=gateway pass$word",
-	}
-	out, err := cmd.CombinedOutput()
+	})
 	raw, readErr := os.ReadFile(log)
 	if readErr != nil {
 		t.Fatalf("the script called nothing: %v\n%s", readErr, out)
@@ -355,14 +384,13 @@ func TestStorageInitStopsWithoutItsCredentials(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "mc"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil { //nolint:gosec // must be executable
 			t.Fatal(err)
 		}
-		cmd := exec.Command("/bin/sh", "minio/init-buckets.sh")
-		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin"}
+		env := []string{"PATH=" + dir + ":/usr/bin:/bin"}
 		for _, name := range all {
 			if name != missing {
-				cmd.Env = append(cmd.Env, name+"=some-value")
+				env = append(env, name+"=some-value")
 			}
 		}
-		if out, err := cmd.CombinedOutput(); err == nil {
+		if out, err := runInitScript(t, env); err == nil {
 			t.Errorf("the init succeeded without %s: %s", missing, out)
 		}
 	}
