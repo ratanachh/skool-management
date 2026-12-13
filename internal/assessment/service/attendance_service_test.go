@@ -215,3 +215,17 @@ func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 		t.Errorf("Expected student to be flagged as High Risk (< 75%%)")
 	}
 }
+
+func TestAttendanceService_SummaryAndAlerts(t *testing.T) {
+	ctx := context.Background()
+	attRepo := newMockAttendanceRepository()
+	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, &mockOutboxAppender{})
+	const school = "school-att-1"
+
+	if sum, err := svc.GetSchoolAttendanceSummary(ctx, school, "2026-06-01"); err != nil || sum == nil {
+		t.Errorf("GetSchoolAttendanceSummary = (%+v, %v)", sum, err)
+	}
+	if alerts, err := svc.GetLowAttendanceAlerts(ctx, school, "c1", "sec1", 75.0); err != nil || len(alerts) != 0 {
+		t.Errorf("GetLowAttendanceAlerts = (%+v, %v)", alerts, err)
+	}
+}

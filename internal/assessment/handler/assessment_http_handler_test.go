@@ -1638,3 +1638,40 @@ func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
 		}
 	}
 }
+
+func TestAssignmentsAndGradingScale_AdditionalHandlers(t *testing.T) {
+	const schoolA = "school-a"
+	repo := newMockAssessmentRepository()
+	repo.assignments["asgn-1"] = &domain.Assignment{
+		ID: "asgn-1", SchoolID: schoolA, ClassID: "c1", SubjectID: "sub-math", TeacherID: "stf-1",
+		Title: "HW1", DueDate: time.Now().Add(24 * time.Hour), MaxMarks: 20, Status: domain.AssignmentStatusPublished,
+	}
+	repo.scales["gs-1"] = &domain.GradingScale{
+		ID: "gs-1", SchoolID: schoolA, Name: "Standard", ScaleType: domain.ScaleTypePercentage, IsDefault: true,
+	}
+	app := setupExamPublishApp(repo, &mockOutboxAppender{}, &stubExamScopeSource{}, &stubStudentDir{}, nil)
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+		want   int
+	}{
+		{"list assignments", http.MethodGet, "/api/v1/assignments", "", http.StatusOK},
+		{"update assignment", http.MethodPut, "/api/v1/assignments/asgn-1", `{"title":"HW1 Updated"}`, http.StatusOK},
+		{"update assignment bad json", http.MethodPut, "/api/v1/assignments/asgn-1", `{`, http.StatusBadRequest},
+		{"update assignment missing", http.MethodPut, "/api/v1/assignments/missing", `{"title":"X"}`, http.StatusNotFound},
+		{"get grading scale", http.MethodGet, "/api/v1/exams/grading-scales/gs-1", "", http.StatusOK},
+		{"get grading scale missing", http.MethodGet, "/api/v1/exams/grading-scales/missing", "", http.StatusNotFound},
+		{"delete assignment", http.MethodDelete, "/api/v1/assignments/asgn-1", "", http.StatusOK},
+		{"delete assignment missing", http.MethodDelete, "/api/v1/assignments/missing", "", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, _ := callExamApp(t, app, schoolA, "u-admin", string(rbac.RoleSchoolAdmin), tc.method, tc.path, tc.body)
+			if st != tc.want {
+				t.Errorf("%s %s = %d, want %d", tc.method, tc.path, st, tc.want)
+			}
+		})
+	}
+}

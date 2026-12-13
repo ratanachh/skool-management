@@ -1274,3 +1274,53 @@ type fakeStudents struct {
 func (f fakeStudents) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]memberclient.Student, error) {
 	return f.students, f.err
 }
+
+func TestAssessmentService_ReadAndScaleMethods(t *testing.T) {
+	ctx := context.Background()
+	repo := newMockAssessmentRepository()
+	outbox := &mockOutboxAppender{}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	const school = "school-read-1"
+
+	scale, err := svc.CreateGradingScale(ctx, school, service.CreateGradingScaleDTO{
+		Name: "Percent", ScaleType: domain.ScaleTypePercentage, IsDefault: true,
+		Rules: []domain.GradeRule{{MinScore: 50, MaxScore: 100, Grade: "P", GPAPoint: 4}},
+	})
+	if err != nil {
+		t.Fatalf("CreateGradingScale: %v", err)
+	}
+	if got, err := svc.GetGradingScale(ctx, school, scale.ID); err != nil || got.Name != "Percent" {
+		t.Errorf("GetGradingScale = (%+v, %v)", got, err)
+	}
+	if list, err := svc.ListGradingScales(ctx, school); err != nil || len(list) != 1 {
+		t.Errorf("ListGradingScales = (%+v, %v)", list, err)
+	}
+
+	exam, err := svc.CreateExam(ctx, school, service.CreateExamDTO{
+		AcademicYearID: "ay1", Name: "Mid", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-02",
+	})
+	if err != nil {
+		t.Fatalf("CreateExam: %v", err)
+	}
+	if _, err := svc.CreateExamSchedule(ctx, school, exam.ID, service.CreateExamScheduleDTO{
+		ClassID: "c1", SubjectID: "sub1", ExamDate: "2026-06-01",
+	}); err != nil {
+		t.Fatalf("CreateExamSchedule: %v", err)
+	}
+	if got, err := svc.GetExam(ctx, school, exam.ID); err != nil || got.ID != exam.ID {
+		t.Errorf("GetExam = (%+v, %v)", got, err)
+	}
+	if list, err := svc.ListExams(ctx, school, "ay1", ""); err != nil || len(list) != 1 {
+		t.Errorf("ListExams = (%+v, %v)", list, err)
+	}
+	if scheds, err := svc.ListExamSchedules(ctx, school, exam.ID, ""); err != nil || len(scheds) != 1 {
+		t.Errorf("ListExamSchedules = (%+v, %v)", scheds, err)
+	}
+
+	if subs, err := svc.ListSubmissionsByStudent(ctx, school, "st-1"); err != nil || len(subs) != 0 {
+		t.Errorf("ListSubmissionsByStudent = (%+v, %v)", subs, err)
+	}
+	if _, err := svc.GetSubmissionByStudent(ctx, school, "asgn-none", "st-1"); !errors.Is(err, domain.ErrSubmissionNotFound) {
+		t.Errorf("GetSubmissionByStudent = %v, want ErrSubmissionNotFound", err)
+	}
+}
