@@ -8,16 +8,18 @@ import (
 )
 
 type Config struct {
-	GatewayURL    string
-	Environment   string // APP_ENV, trimmed and lower-cased
-	DebugMode     bool   // Logs every gateway call, sensitive values masked; never in production
-	DefaultTenant string
-	DefaultColor  string
-	DefaultLogo   string
-	MockMode      bool   // Forces mock responses for all external API requests (MOCK_API=true)
-	MockFallback  bool   // Automatically falls back to mock responses when API Gateway is offline; reads only (MOCK_FALLBACK=true, default false)
-	PublicOrigin  string // PUBLIC_ORIGIN (e.g. https://app.example.com); enables HSTS when https://
-	CSPEnforce    bool   // CSP_ENFORCE=true switches CSP from Report-Only to enforcing
+	GatewayURL            string
+	Environment           string // APP_ENV, trimmed and lower-cased
+	DebugMode             bool   // Logs every gateway call, sensitive values masked; never in production
+	DefaultTenant         string
+	DefaultColor          string
+	DefaultLogo           string
+	MockMode              bool   // Forces mock responses for all external API requests (MOCK_API=true)
+	MockFallback          bool   // Automatically falls back to mock responses when API Gateway is offline; reads only (MOCK_FALLBACK=true, default false)
+	PublicOrigin          string // PUBLIC_ORIGIN (e.g. https://app.example.com); enables HSTS when https://
+	CSPEnforce            bool   // CSP_ENFORCE=true switches CSP from Report-Only to enforcing
+	TWAPackageName        string // TWA_PACKAGE_NAME (e.g. com.skool.app) for /.well-known/assetlinks.json
+	TWASigningFingerprint string // TWA_SHA256_FINGERPRINT (comma-separated SHA-256 cert fingerprints)
 }
 
 // loadEnvFiles loads environment variables from .env files if not already set in the process environment.
@@ -116,18 +118,22 @@ func LoadConfig() *Config {
 	mockFallback := os.Getenv("MOCK_FALLBACK") == "true"
 	publicOrigin := strings.TrimSpace(os.Getenv("PUBLIC_ORIGIN"))
 	cspEnforce := os.Getenv("CSP_ENFORCE") == "true"
+	twaPackageName := strings.TrimSpace(os.Getenv("TWA_PACKAGE_NAME"))
+	twaSigningFingerprint := strings.TrimSpace(os.Getenv("TWA_SHA256_FINGERPRINT"))
 
 	return &Config{
-		GatewayURL:    gatewayURL,
-		Environment:   environment,
-		DebugMode:     debugMode,
-		DefaultTenant: defaultTenant,
-		DefaultColor:  defaultColor,
-		DefaultLogo:   defaultLogo,
-		MockMode:      mockMode,
-		MockFallback:  mockFallback,
-		PublicOrigin:  publicOrigin,
-		CSPEnforce:    cspEnforce,
+		GatewayURL:            gatewayURL,
+		Environment:           environment,
+		DebugMode:             debugMode,
+		DefaultTenant:         defaultTenant,
+		DefaultColor:          defaultColor,
+		DefaultLogo:           defaultLogo,
+		MockMode:              mockMode,
+		MockFallback:          mockFallback,
+		PublicOrigin:          publicOrigin,
+		CSPEnforce:            cspEnforce,
+		TWAPackageName:        twaPackageName,
+		TWASigningFingerprint: twaSigningFingerprint,
 	}
 }
 

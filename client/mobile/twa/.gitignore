@@ -1,0 +1,16 @@
+# Gradle & Android build artifacts
+.gradle/
+build/
+app/build/
+local.properties
+
+# Android signing keys & keystores (NEVER commit)
+*.keystore
+*.jks
+*.pk8
+*.pem
+keystore.properties
+
+# Built binaries
+*.apk
+*.aab
