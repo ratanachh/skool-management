@@ -125,23 +125,64 @@ func (s *AuthService) platformMFARequired(ctx context.Context, user *domain.User
 	return false, nil
 }
 
-// sessionSecondsLeft returns how long a user's session may last from now, counted from their last
-// sign-in. Zero means no limit is known, and a session past its limit gives a negative number. An
-// unreadable policy doesn't end anyone's session: unlike a password rule, guessing a limit here could
-// sign everyone out during an outage.
-func (s *AuthService) sessionSecondsLeft(ctx context.Context, user *domain.UserAccount) int64 {
-	if s.security == nil || user.LastLoginAt.IsZero() {
+const (
+	parentStudentIdleLifetime     = 30 * 24 * time.Hour
+	parentStudentAbsoluteLifetime = 90 * 24 * time.Hour
+	staffIdleLifetime             = 7 * 24 * time.Hour
+	teacherAbsoluteLifetime       = 30 * 24 * time.Hour
+)
+
+// SessionWindow returns the rolling idle window and the absolute cap from sign-in for role,
+// tightened by tenantTimeoutMins when positive. Zero absolute means no role-level cap.
+func SessionWindow(role rbac.Role, tenantTimeoutMins int) (idle time.Duration, absolute time.Duration) {
+	switch role {
+	case rbac.RoleParent, rbac.RoleStudent:
+		idle, absolute = parentStudentIdleLifetime, parentStudentAbsoluteLifetime
+	case rbac.RoleTeacher:
+		idle, absolute = staffIdleLifetime, teacherAbsoluteLifetime
+	default:
+		// SCHOOL_ADMIN, SUPER_ADMIN, and any unrecognized role keep the 7-day idle window with no
+		// extra role-level absolute cap (tenant SessionTimeoutMins still applies below).
+		idle, absolute = staffIdleLifetime, 0
+	}
+
+	if tenantTimeoutMins > 0 {
+		tenantCap := time.Duration(tenantTimeoutMins) * time.Minute
+		idle = min(idle, tenantCap)
+		if absolute == 0 || tenantCap < absolute {
+			absolute = tenantCap
+		}
+	}
+	return idle, absolute
+}
+
+// sessionSecondsLeft returns how long a user's session may last from now, counted from authTime
+// (falling back to user.LastLoginAt when authTime is zero). Zero means no limit is known, and a
+// session past its limit gives a negative number. An unreadable tenant policy still enforces the
+// role's own absolute cap, while never inventing a stricter tenant timeout during an outage.
+func (s *AuthService) sessionSecondsLeft(ctx context.Context, user *domain.UserAccount, authTime time.Time) int64 {
+	if authTime.IsZero() {
+		authTime = user.LastLoginAt
+	}
+	if authTime.IsZero() {
 		return 0
 	}
-	policy, err := s.security.GetSecurityPolicy(ctx, user.TenantID)
-	if err != nil {
-		logger.Warn("Could not read session limit", zap.String("tenant_id", user.TenantID), zap.Error(err))
+
+	tenantTimeoutMins := 0
+	if s.security != nil {
+		policy, err := s.security.GetSecurityPolicy(ctx, user.TenantID)
+		if err != nil {
+			logger.Warn("Could not read session limit", zap.String("tenant_id", user.TenantID), zap.Error(err))
+		} else {
+			tenantTimeoutMins = policy.SessionTimeoutMins
+		}
+	}
+
+	_, absolute := SessionWindow(user.Role, tenantTimeoutMins)
+	if absolute <= 0 {
 		return 0
 	}
-	if policy.SessionTimeoutMins <= 0 {
-		return 0
-	}
-	left := int64(time.Until(user.LastLoginAt.Add(time.Duration(policy.SessionTimeoutMins) * time.Minute)).Seconds())
+	left := int64(time.Until(authTime.Add(absolute)).Seconds())
 	if left == 0 {
 		return -1
 	}

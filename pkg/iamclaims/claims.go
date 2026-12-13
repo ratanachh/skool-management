@@ -20,6 +20,7 @@ type TokenClaims struct {
 	FamilyName      string   `json:"family_name"`
 	TenantID        string   `json:"tenant_id"`
 	TenantSubdomain string   `json:"tenant_subdomain"`
+	AuthTime        int64    `json:"auth_time,omitempty"`
 	Roles           []string `json:"roles"`
 	// ProjectRoles is Zitadel's role assertion: role key -> {orgID: orgDomain}. Present when the
 	// project asserts roles and the app adds them to access tokens (set by cmd/bootstrap-service).

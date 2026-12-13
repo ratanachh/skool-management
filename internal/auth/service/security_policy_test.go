@@ -291,16 +291,18 @@ func TestSessionTimeout(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
 		name       string
+		role       rbac.Role
 		source     *fakeSecurity
 		lastLogin  time.Time
 		wantErr    error
 		wantLeftAt int64
 	}{
-		{name: "within the limit", source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}, lastLogin: time.Now().Add(-10 * time.Minute), wantLeftAt: 3000},
-		{name: "past the limit", source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}, lastLogin: time.Now().Add(-61 * time.Minute), wantErr: domain.ErrInvalidRefreshToken},
-		{name: "no limit", source: &fakeSecurity{}, lastLogin: time.Now().Add(-1000 * time.Hour)},
-		{name: "unreadable policy doesn't end sessions", source: &fakeSecurity{err: errors.New("down")}, lastLogin: time.Now().Add(-1000 * time.Hour)},
-		{name: "no recorded sign-in", source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}},
+		{name: "within the limit", role: rbac.RoleTeacher, source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}, lastLogin: time.Now().Add(-10 * time.Minute), wantLeftAt: 3000},
+		{name: "past the limit", role: rbac.RoleTeacher, source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}, lastLogin: time.Now().Add(-61 * time.Minute), wantErr: domain.ErrInvalidRefreshToken},
+		{name: "no limit for admin", role: rbac.RoleSchoolAdmin, source: &fakeSecurity{}, lastLogin: time.Now().Add(-1000 * time.Hour)},
+		{name: "unreadable policy doesn't end admin sessions", role: rbac.RoleSchoolAdmin, source: &fakeSecurity{err: errors.New("down")}, lastLogin: time.Now().Add(-1000 * time.Hour)},
+		{name: "unreadable policy still enforces teacher role cap", role: rbac.RoleTeacher, source: &fakeSecurity{err: errors.New("down")}, lastLogin: time.Now().Add(-20 * 24 * time.Hour), wantLeftAt: int64((10 * 24 * time.Hour).Seconds())},
+		{name: "no recorded sign-in", role: rbac.RoleTeacher, source: &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: 60}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,6 +311,7 @@ func TestSessionTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			user.Role = tt.role
 			user.LastLoginAt = tt.lastLogin
 			if err := repo.Update(ctx, user); err != nil {
 				t.Fatal(err)
@@ -325,6 +328,124 @@ func TestSessionTimeout(t *testing.T) {
 			}
 			if tt.wantLeftAt != 0 && (resp.SessionExpiresIn > tt.wantLeftAt || resp.SessionExpiresIn < tt.wantLeftAt-60) {
 				t.Errorf("session left = %d, want about %d", resp.SessionExpiresIn, tt.wantLeftAt)
+			}
+		})
+	}
+}
+
+func TestSessionWindow(t *testing.T) {
+	t.Parallel()
+	const day = 24 * time.Hour
+	tests := []struct {
+		name              string
+		role              rbac.Role
+		tenantTimeoutMins int
+		wantIdle          time.Duration
+		wantAbsolute      time.Duration
+	}{
+		{name: "parent default", role: rbac.RoleParent, wantIdle: 30 * day, wantAbsolute: 90 * day},
+		{name: "student default", role: rbac.RoleStudent, wantIdle: 30 * day, wantAbsolute: 90 * day},
+		{name: "teacher default", role: rbac.RoleTeacher, wantIdle: 7 * day, wantAbsolute: 30 * day},
+		{name: "school admin default", role: rbac.RoleSchoolAdmin, wantIdle: 7 * day, wantAbsolute: 0},
+		{name: "super admin default", role: rbac.RoleSuperAdmin, wantIdle: 7 * day, wantAbsolute: 0},
+		{name: "shorter tenant timeout wins for parent", role: rbac.RoleParent, tenantTimeoutMins: 60, wantIdle: time.Hour, wantAbsolute: time.Hour},
+		{name: "shorter tenant timeout wins for teacher", role: rbac.RoleTeacher, tenantTimeoutMins: 120, wantIdle: 2 * time.Hour, wantAbsolute: 2 * time.Hour},
+		{name: "shorter tenant timeout wins for admin", role: rbac.RoleSchoolAdmin, tenantTimeoutMins: 30, wantIdle: 30 * time.Minute, wantAbsolute: 30 * time.Minute},
+		{name: "longer tenant timeout does not extend teacher", role: rbac.RoleTeacher, tenantTimeoutMins: 60 * 24 * 60, wantIdle: 7 * day, wantAbsolute: 30 * day},
+		{name: "longer tenant timeout does not extend parent", role: rbac.RoleParent, tenantTimeoutMins: 60 * 24 * 120, wantIdle: 30 * day, wantAbsolute: 90 * day},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gotIdle, gotAbs := service.SessionWindow(tt.role, tt.tenantTimeoutMins)
+			if gotIdle != tt.wantIdle || gotAbs != tt.wantAbsolute {
+				t.Errorf("SessionWindow(%s, %d) = (%v, %v), want (%v, %v)", tt.role, tt.tenantTimeoutMins, gotIdle, gotAbs, tt.wantIdle, tt.wantAbsolute)
+			}
+		})
+	}
+}
+
+func TestSessionAbsoluteCap_PerRole(t *testing.T) {
+	ctx := context.Background()
+	const day = 24 * time.Hour
+
+	tests := []struct {
+		name              string
+		role              rbac.Role
+		tenantTimeoutMins int
+		age               time.Duration
+		useAuthTimeClaim  bool
+		wantErr           error
+		wantRevoked       bool
+		wantLeftApprox    time.Duration
+	}{
+		{name: "parent day 89 active", role: rbac.RoleParent, age: 89 * day, wantLeftApprox: 1 * day},
+		{name: "parent day 91 active refused and revoked", role: rbac.RoleParent, age: 91 * day, wantErr: domain.ErrInvalidRefreshToken, wantRevoked: true},
+		{name: "student day 89 active", role: rbac.RoleStudent, age: 89 * day, wantLeftApprox: 1 * day},
+		{name: "student day 91 active refused and revoked", role: rbac.RoleStudent, age: 91 * day, wantErr: domain.ErrInvalidRefreshToken, wantRevoked: true},
+		{name: "teacher day 29 active", role: rbac.RoleTeacher, age: 29 * day, wantLeftApprox: 1 * day},
+		{name: "teacher day 31 active refused and revoked", role: rbac.RoleTeacher, age: 31 * day, wantErr: domain.ErrInvalidRefreshToken, wantRevoked: true},
+		{name: "school admin day 100 unchanged", role: rbac.RoleSchoolAdmin, age: 100 * day},
+		{name: "super admin day 100 unchanged", role: rbac.RoleSuperAdmin, age: 100 * day},
+		{name: "shorter tenant timeout wins over parent 90d cap", role: rbac.RoleParent, tenantTimeoutMins: 60, age: 61 * time.Minute, wantErr: domain.ErrInvalidRefreshToken, wantRevoked: true},
+		{name: "auth_time claim day 91 overrides recent LastLoginAt", role: rbac.RoleParent, age: 91 * day, useAuthTimeClaim: true, wantErr: domain.ErrInvalidRefreshToken, wantRevoked: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			idp := newMockIdentityClient()
+			if tt.useAuthTimeClaim {
+				idp.authTime = time.Now().Add(-tt.age).Unix()
+			}
+			var src *fakeSecurity
+			if tt.tenantTimeoutMins > 0 {
+				src = &fakeSecurity{policy: platformclient.SecurityPolicy{SessionTimeoutMins: tt.tenantTimeoutMins}}
+			} else {
+				src = &fakeSecurity{}
+			}
+			svc, repo := securityFixture(t, src, idp)
+			user, err := repo.FindByUsername(ctx, securityTestUser)
+			if err != nil {
+				t.Fatal(err)
+			}
+			user.Role = tt.role
+			if tt.useAuthTimeClaim {
+				user.LastLoginAt = time.Now()
+			} else {
+				user.LastLoginAt = time.Now().Add(-tt.age)
+			}
+			if err := repo.Update(ctx, user); err != nil {
+				t.Fatal(err)
+			}
+
+			resp, err := svc.RefreshToken(ctx, "refresh-token")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			idp.mu.RLock()
+			revoked := len(idp.revokedTokens)
+			idp.mu.RUnlock()
+			if tt.wantRevoked && revoked == 0 {
+				t.Errorf("expected expired refresh token to be revoked at IdP")
+			}
+			if !tt.wantRevoked && revoked != 0 {
+				t.Errorf("expected no token revocation, got %d", revoked)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			if tt.wantLeftApprox == 0 {
+				if resp.SessionExpiresIn != 0 || resp.SessionExpiresAt != 0 {
+					t.Errorf("expected no session cap, got in=%d at=%d", resp.SessionExpiresIn, resp.SessionExpiresAt)
+				}
+				return
+			}
+			wantSecs := int64(tt.wantLeftApprox.Seconds())
+			if resp.SessionExpiresIn > wantSecs || resp.SessionExpiresIn < wantSecs-60 {
+				t.Errorf("SessionExpiresIn = %d, want about %d", resp.SessionExpiresIn, wantSecs)
+			}
+			if resp.SessionExpiresAt <= time.Now().Unix() {
+				t.Errorf("SessionExpiresAt = %d, want future unix timestamp", resp.SessionExpiresAt)
 			}
 		})
 	}
