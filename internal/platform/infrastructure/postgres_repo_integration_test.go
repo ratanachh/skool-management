@@ -428,7 +428,7 @@ func TestPostgresRepository_AnalyticsKPIsAndActivities_Integration(t *testing.T)
 		t.Errorf("unexpected KPIs: %+v", kpis)
 	}
 
-	activities, total, err := repo.ListActivities(ctx, 10, 0)
+	activities, total, err := repo.ListActivities(ctx, 0, 10)
 	if err != nil {
 		t.Fatalf("ListActivities: %v", err)
 	}

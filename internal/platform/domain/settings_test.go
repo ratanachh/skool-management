@@ -107,8 +107,12 @@ func TestPlatformSettings_Validate(t *testing.T) {
 		{name: "negative trial days", build: func(s *domain.PlatformSettings) { s.Subscription.DefaultTrialDays = -1 }, want: domain.ErrInvalidSubscriptionConfig},
 		{name: "bad smtp", build: func(s *domain.PlatformSettings) { s.SMTP.IsEnabled = true }, want: domain.ErrInvalidSMTPConfig},
 		{name: "bad localization", build: func(s *domain.PlatformSettings) { s.Localization.DefaultCurrency = "us" }, want: domain.ErrInvalidCurrency},
-		{name: "bad backup frequency", build: func(s *domain.PlatformSettings) { s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "HOURLY"} }, want: domain.ErrInvalidBackupSchedule},
-		{name: "valid backup frequency", build: func(s *domain.PlatformSettings) { s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "daily"} }, want: nil},
+		{name: "bad backup frequency", build: func(s *domain.PlatformSettings) {
+			s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "HOURLY"}
+		}, want: domain.ErrInvalidBackupSchedule},
+		{name: "valid backup frequency", build: func(s *domain.PlatformSettings) {
+			s.BackupSchedule = domain.BackupScheduleConfig{IsEnabled: true, Frequency: "daily"}
+		}, want: nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
