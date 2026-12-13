@@ -304,13 +304,16 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context, schoolID st
 			if err != nil {
 				return err
 			}
+			wasOverdue := inv.Status == domain.InvoiceStatusOverdue
 			changed, err := refreshInvoice(ctx, txRepo, inv)
 			if err != nil {
 				return err
 			}
 			if changed {
 				refreshed++
-				if inv.Status == domain.InvoiceStatusOverdue {
+				// Only invoices that became overdue in this refresh: one already overdue whose
+				// late fine changed must not notify the family again.
+				if !wasOverdue && inv.Status == domain.InvoiceStatusOverdue {
 					overdueInvoices = append(overdueInvoices, domain.InvoiceStudentRef{
 						InvoiceID: inv.ID,
 						StudentID: inv.StudentID,

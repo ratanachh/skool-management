@@ -145,6 +145,8 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	var entities []*domain.AttendanceRecord
 	var present, absent, late, excused, halfDay int
 	var absentStudentIDs, lateStudentIDs []string
+	storedStatus := make(map[string]domain.AttendanceStatus, len(dto.Records))
+	var studentOrder []string
 
 	for _, entry := range dto.Records {
 		status := entry.Status
@@ -183,19 +185,33 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 
 		entities = append(entities, rec)
 
+		if _, seen := storedStatus[entry.StudentID]; !seen {
+			studentOrder = append(studentOrder, entry.StudentID)
+		}
+		storedStatus[entry.StudentID] = status
+
 		switch status {
 		case domain.StatusPresent:
 			present++
 		case domain.StatusAbsent:
 			absent++
-			absentStudentIDs = append(absentStudentIDs, entry.StudentID)
 		case domain.StatusLate:
 			late++
-			lateStudentIDs = append(lateStudentIDs, entry.StudentID)
 		case domain.StatusExcused:
 			excused++
 		case domain.StatusHalfDay:
 			halfDay++
+		}
+	}
+
+	// The repository upserts row by row, so a student listed more than once is stored with their
+	// last status: the event lists are built from that, never from an earlier entry.
+	for _, studentID := range studentOrder {
+		switch storedStatus[studentID] {
+		case domain.StatusAbsent:
+			absentStudentIDs = append(absentStudentIDs, studentID)
+		case domain.StatusLate:
+			lateStudentIDs = append(lateStudentIDs, studentID)
 		}
 	}
 
@@ -212,7 +228,7 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 			AttendanceMode:   domain.AttendanceMode(strings.ToUpper(string(dto.AttendanceMode))),
 			PeriodID:         dto.PeriodID,
 			TotalProcessed:   len(entities),
-			AbsentCount:      absent,
+			AbsentCount:      len(absentStudentIDs),
 			AbsentStudentIDs: absentStudentIDs,
 			LateStudentIDs:   lateStudentIDs,
 			RecordedAt:       recordedAt,
