@@ -49,7 +49,7 @@ func TestRunMigrations(t *testing.T) {
 		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 	)
 	if err != nil {
-		testutil.DockerUnavailable(t, err)
+		testutil.DockerUnavailable(t, testutil.PostgresStartError(err))
 	}
 	t.Cleanup(func() {
 		if err := container.Terminate(context.Background()); err != nil {

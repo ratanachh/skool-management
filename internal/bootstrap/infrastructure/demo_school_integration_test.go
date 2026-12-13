@@ -28,7 +28,7 @@ func TestEnsureDemoSchoolData(t *testing.T) {
 		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
 	)
 	if err != nil {
-		testutil.DockerUnavailable(t, err)
+		testutil.DockerUnavailable(t, testutil.PostgresStartError(err))
 	}
 	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
 	base, err := pg.ConnectionString(ctx, "sslmode=disable")
