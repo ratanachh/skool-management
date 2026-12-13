@@ -306,10 +306,8 @@ func TestPortalHTTPHandler_WriteFailureStatus(t *testing.T) {
 	}
 }
 
-// TestPortalHTTPHandler_NoMutationAndStudentRouteIsolation is the second-vendor QA check for
-// INC1-30. It proves:
-//   - the six POSTs skipped under SEC-INC1-30-01 (400 instead of 403/404) write no rows, so the
-//     known finding is a status-code defect only, not a data mutation;
+// TestPortalHTTPHandler_NoMutationAndStudentRouteIsolation proves:
+//   - rejected portal POSTs write no rows;
 //   - list routes that carry no :studentId (/student/leave-requests, /parent/ptm-appointments,
 //     /parent/children) show another family's or another school's data to nobody, with a positive
 //     control so the "not contains" checks cannot pass on an empty fixture.

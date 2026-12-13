@@ -8,7 +8,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// ExamList renders the teacher's scoped exam list from GET /api/v1/exams/mine (INC2-08).
+// ExamList renders the teacher's scoped exam list from GET /api/v1/exams/mine.
 templ ExamList(lang string, userName string, schoolName string, exams []domain.TeacherExamSummary, loadError bool) {
 	@layouts.TeacherLayout(i18n.T(lang, "teacher.exams.listTitle"), "grading", lang, userName, schoolName) {
 		<div class="space-y-6">
@@ -50,7 +50,7 @@ templ ExamList(lang string, userName string, schoolName string, exams []domain.T
 	}
 }
 
-// ExamMarks renders the teacher exam marksheet page for GET /teacher/exams/{id} (INC2-08).
+// ExamMarks renders the teacher exam marksheet page for GET /teacher/exams/{id}.
 templ ExamMarks(lang string, userName string, schoolName string, data marksheet.MarksheetData) {
 	@layouts.TeacherLayout(data.ExamName, "grading", lang, userName, schoolName) {
 		@marksheet.Marksheet(data)

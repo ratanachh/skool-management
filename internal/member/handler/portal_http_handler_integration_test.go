@@ -104,8 +104,8 @@ type memberFixture struct {
 func seedMemberFixture(t *testing.T, ctx context.Context, repo *infrastructure.PostgresMemberRepository, svc *service.MemberService) memberFixture {
 	t.Helper()
 	f := memberFixture{
-		schoolA: "school-a-sec30",
-		schoolB: "school-b-sec30",
+		schoolA: "school-a-portal",
+		schoolB: "school-b-portal",
 	}
 	dob := time.Date(2014, time.March, 9, 0, 0, 0, 0, time.UTC)
 	now := time.Now().UTC()
@@ -306,7 +306,7 @@ func TestMemberSecurity_PortalIsolation_WithTestcontainers(t *testing.T) {
 	})
 
 	t.Run("SUPER_ADMIN without a guardian record gets no child data on the parent portal", func(t *testing.T) {
-		// Documented in backlog FU-13: pkg/middleware.RequireRole always admits SUPER_ADMIN.
+		// pkg/middleware.RequireRole always admits SUPER_ADMIN.
 		// Even so, without a linked guardian/student record for that SUPER_ADMIN user, the service
 		// rejects with 403/404 and leaks zero child data.
 		st, raw := memberCall(t, app, http.MethodGet, "/api/v1/parent/children/"+f.childA1.ID, f.schoolA, "usr-superadmin", "SUPER_ADMIN", "")
@@ -495,7 +495,7 @@ func assertPortalWriteEnvelope(t *testing.T, raw []byte, wantSuccess bool, wantD
 	return env
 }
 
-// TestPortalWrites_WithTestcontainers verifies portal write status mapping (SEC-INC1-30-01) end-to-end against real PostgreSQL:
+// TestPortalWrites_WithTestcontainers verifies portal write status mapping end-to-end against real PostgreSQL:
 // parent POST leave-requests / ptm-appointments (403/404 with no data and no row written on
 // unauthorized/cross-school/no-guardian, 400 on invalid body, 201 on own child) and staff PATCH
 // review/respond (404 cross-school/nonexistent, 400 invalid status, 200 own school).

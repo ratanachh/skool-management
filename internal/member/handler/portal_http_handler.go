@@ -63,7 +63,7 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 	return schoolID, userID
 }
 
-// writeFailureStatus picks the status for a failed portal POST/PATCH (SEC-INC1-30-01). A caller
+// writeFailureStatus picks the status for a failed portal POST/PATCH. A caller
 // that is not a linked guardian of the student (another family's child, a child in another
 // school, or no guardian record at all) gets 403, as the matching GET handlers answer (C-02).
 // A record or staff member that does not exist in the caller's school gets 404. Anything else,
