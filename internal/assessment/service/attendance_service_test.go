@@ -444,3 +444,32 @@ func TestRecordBatchAttendance_SplitsLargeBatches(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordBatchAttendance_DuplicateStudentIsNotReportedAbsentWhenLastStatusIsPresent(t *testing.T) {
+	t.Parallel()
+	attRepo := newMockAttendanceRepository()
+	outbox := &mockOutboxAppender{}
+	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+
+	// The repository upserts row by row, so the last entry for a student is what is stored.
+	_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-att-dup"), service.RecordBatchAttendanceDTO{
+		ClassID: "cls-1", SectionID: "sec-1", Date: "2026-09-01", AttendanceMode: domain.ModeDaily,
+		Records: []service.BatchStudentStatusDTO{
+			{StudentID: "st1", Status: domain.StatusAbsent},
+			{StudentID: "st1", Status: domain.StatusPresent},
+		},
+	})
+	if err != nil {
+		return // rejecting duplicate students is an acceptable outcome
+	}
+	if len(outbox.appended) != 1 {
+		t.Fatalf("emitted %d events, want 1", len(outbox.appended))
+	}
+	var got domain.AttendanceRecordedPayload
+	if err := json.Unmarshal(outbox.appended[0].Payload, &got); err != nil {
+		t.Fatalf("unmarshal AttendanceRecordedPayload: %v", err)
+	}
+	if slices.Contains(got.AbsentStudentIDs, "st1") {
+		t.Errorf("absent_student_ids = %v, want st1 absent from the list: its stored status is PRESENT", got.AbsentStudentIDs)
+	}
+}
