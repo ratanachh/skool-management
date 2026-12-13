@@ -26,7 +26,8 @@ import (
 
 // AssetHandler handles asset uploads, downloads, and presigned ticket requests.
 type AssetHandler struct {
-	svc *service.AssetService
+	svc             *service.AssetService
+	enablePresigned bool
 	// Files being sent at once: public by client address, private by user.
 	public  *slotPool
 	private *slotPool
@@ -34,12 +35,29 @@ type AssetHandler struct {
 	tooLarge tooLargeLog
 }
 
-func NewAssetHandler(svc *service.AssetService) *AssetHandler {
-	return &AssetHandler{
+// Option configures optional AssetHandler behaviour.
+type Option func(*AssetHandler)
+
+// WithPresignedRoutes enables or disables the presign and chunked-multipart routes.
+// They are off by default (SEC-73-12) until large-document quotas are in place.
+func WithPresignedRoutes(enabled bool) Option {
+	return func(h *AssetHandler) {
+		h.enablePresigned = enabled
+	}
+}
+
+func NewAssetHandler(svc *service.AssetService, opts ...Option) *AssetHandler {
+	h := &AssetHandler{
 		svc:     svc,
 		public:  newSlotPool(publicSlots, publicSlotsPerAddr),
 		private: newSlotPool(privateSlots, privateSlotsPerUser),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
 }
 
 // RegisterRoutes mounts asset endpoints on the fiber router.
@@ -53,13 +71,15 @@ func (h *AssetHandler) RegisterRoutes(router fiber.Router) {
 	// Protected asset endpoints: staff only (C-09). No portal feature uses files in increment 1,
 	// so PARENT and STUDENT are refused before any key, body or object is looked at.
 	assets.Get("/private/*", requireStaffRole, h.GetPrivateAsset)
-	assets.Post("/private/presign-download", requireStaffRole, h.PresignDownload)
 	assets.Post("/upload", requireStaffRole, h.UploadSmallAsset)
-	assets.Post("/upload/presign", requireStaffRole, h.PresignUpload)
-	assets.Post("/upload/multipart/initiate", requireStaffRole, h.InitiateMultipart)
-	assets.Post("/upload/multipart/presign-parts", requireStaffRole, h.PresignMultipartParts)
-	assets.Post("/upload/multipart/complete", requireStaffRole, h.CompleteMultipart)
-	assets.Post("/upload/multipart/abort", requireStaffRole, h.AbortMultipart)
+	if h.enablePresigned {
+		assets.Post("/private/presign-download", requireStaffRole, h.PresignDownload)
+		assets.Post("/upload/presign", requireStaffRole, h.PresignUpload)
+		assets.Post("/upload/multipart/initiate", requireStaffRole, h.InitiateMultipart)
+		assets.Post("/upload/multipart/presign-parts", requireStaffRole, h.PresignMultipartParts)
+		assets.Post("/upload/multipart/complete", requireStaffRole, h.CompleteMultipart)
+		assets.Post("/upload/multipart/abort", requireStaffRole, h.AbortMultipart)
+	}
 	assets.Delete("/*", requireStaffRole, h.DeleteAsset)
 }
 
