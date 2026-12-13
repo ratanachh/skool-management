@@ -111,6 +111,11 @@
       "path": "/teacher/grading"
     },
     {
+      "name": "teacher grading assignment",
+      "role": "teacher",
+      "path": "/teacher/grading/assignments/asg-1"
+    },
+    {
       "name": "teacher attendance",
       "role": "teacher",
       "path": "/teacher/attendance"

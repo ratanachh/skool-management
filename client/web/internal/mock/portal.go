@@ -140,6 +140,18 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 
 	switch {
+	case path == "/assignments":
+		writeMockData(w, http.StatusOK, mockTeacherAssignments(), nil)
+	case len(parts) == 2 && parts[0] == "assignments":
+		for _, a := range mockTeacherAssignments() {
+			if a.ID == parts[1] {
+				writeMockData(w, http.StatusOK, a, nil)
+				return true
+			}
+		}
+		writeMockNotFound(w)
+	case len(parts) == 3 && parts[0] == "assignments" && parts[2] == "submissions":
+		writeMockData(w, http.StatusOK, mockTeacherSubmissions(parts[1]), nil)
 	case path == "/staff/payslips":
 		writeMockData(w, http.StatusOK, mockPortalPayslips(), nil)
 	case len(parts) == 3 && parts[0] == "staff" && parts[1] == "payslips":
@@ -221,4 +233,31 @@ func isMockExam(examID string) bool {
 		}
 	}
 	return false
+}
+
+func mockTeacherAssignments() []domain.TeacherAssignment {
+	return []domain.TeacherAssignment{
+		{
+			ID: "asg-1", ClassID: "cls-1", ClassName: "Grade 10", SectionName: "A", SubjectName: "Mathematics",
+			Title: "Quadratic equations: exercises 4.1 to 4.6", DueDate: time.Now().Add(48 * time.Hour),
+			MaxMarks: 20, Status: "PUBLISHED", SubmittedCount: 3, LateCount: 1, GradedCount: 1,
+		},
+	}
+}
+
+func mockTeacherSubmissions(assignmentID string) []domain.TeacherSubmission {
+	marks := 18.0
+	return []domain.TeacherSubmission{
+		{
+			ID: "sub-1", AssignmentID: assignmentID, StudentName: "Alex Student",
+			SubmittedAt: time.Now().Add(-2 * time.Hour), SubmissionText: "Worked exercises 4.1-4.6.",
+			SubmissionFileURL: "https://example.com/work.pdf", Status: "GRADED",
+			MarksObtained: &marks, MaxMarks: 20, Feedback: "Clear steps.",
+		},
+		{
+			ID: "sub-2", AssignmentID: assignmentID, StudentName: "Bella Student",
+			SubmittedAt: time.Now().Add(-1 * time.Hour), SubmissionText: "Attached notes.",
+			Status: "SUBMITTED", MaxMarks: 20,
+		},
+	}
 }

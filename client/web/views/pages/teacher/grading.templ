@@ -1,15 +1,296 @@
 package teacher
 
 import (
+	"fmt"
+	"net/url"
+	"strconv"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Grading shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Grading(lang string, userName ...string) {
+// GradingPageData holds the teacher's scoped homework assignments list.
+type GradingPageData struct {
+	Assignments []domain.TeacherAssignment
+	ErrorKey    string
+}
+
+// SubmissionView is the view model for one student submission card on the grading page.
+type SubmissionView struct {
+	ID                  string
+	AssignmentID        string
+	StudentName         string
+	SubmittedAtLabel    string
+	ExpectedSubmittedAt string
+	Status              string
+	Text                string
+	FileURL             string
+	HasGrade            bool
+	MarksLabel          string
+	MarksInput          string
+	Feedback            string
+	FormToken           string
+	FormOpen            bool
+	ErrorKey            string
+	SavedNotice         bool
+}
+
+// GradingAssignmentData holds one assignment and its student submissions.
+type GradingAssignmentData struct {
+	Assignment  domain.TeacherAssignment
+	Submissions []SubmissionView
+	ErrorKey    string
+}
+
+func formatMaxMarks(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func assignmentReviewHref(id string) string {
+	return "/teacher/grading/assignments/" + url.PathEscape(id)
+}
+
+func gradePostHref(assignmentID string, submissionID string) string {
+	return "/teacher/grading/assignments/" + url.PathEscape(assignmentID) + "/submissions/" + url.PathEscape(submissionID) + "/grade"
+}
+
+func submissionStatusBadgeClass(status string) string {
+	switch status {
+	case "GRADED":
+		return "bg-emerald-50 text-emerald-700 border-emerald-200"
+	case "LATE":
+		return "bg-amber-50 text-amber-700 border-amber-200"
+	default:
+		return "bg-sky-50 text-sky-700 border-sky-200"
+	}
+}
+
+func submissionStatusLabel(lang string, status string) string {
+	switch status {
+	case "GRADED":
+		return i18n.T(lang, "teacher.grading.statusGraded")
+	case "LATE":
+		return i18n.T(lang, "teacher.grading.statusLate")
+	default:
+		return i18n.T(lang, "teacher.grading.statusSubmitted")
+	}
+}
+
+// Grading renders the teacher's homework assignments list with submission/late/graded counts.
+templ Grading(lang string, data GradingPageData, userName ...string) {
 	@layouts.TeacherLayout(i18n.T(lang, "nav.grading"), "grading", lang, userName...) {
 		@ui.PageHeader(i18n.T(lang, "teacher.grading.title"), i18n.T(lang, "teacher.grading.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.grading")
+		if data.ErrorKey != "" {
+			<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+				{ i18n.T(lang, data.ErrorKey) }
+			</div>
+		}
+		if len(data.Assignments) == 0 && data.ErrorKey == "" {
+			<div class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-xs">
+				{ i18n.T(lang, "teacher.grading.emptyAssignments") }
+			</div>
+		} else if len(data.Assignments) > 0 {
+			<div tabindex="0" role="region" aria-labelledby="teacher-assignments-caption" class="hidden sm:block overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
+				<table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+					<caption id="teacher-assignments-caption" class="sr-only">{ i18n.T(lang, "teacher.grading.assignmentsCaption") }</caption>
+					<thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+						<tr>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "teacher.grading.colAssignment") }</th>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "teacher.grading.colClassSubject") }</th>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "teacher.grading.colDueDate") }</th>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "teacher.grading.colCounts") }</th>
+							<th scope="col" class="px-4 py-3 text-right">{ i18n.T(lang, "teacher.grading.colAction") }</th>
+						</tr>
+					</thead>
+					<tbody class="divide-y divide-slate-100">
+						for _, asgn := range data.Assignments {
+							<tr class="hover:bg-slate-50/70">
+								<td class="px-4 py-3 font-medium text-slate-900">
+									<div>{ asgn.Title }</div>
+									<div class="text-xs font-normal text-slate-500">{ i18n.T(lang, "teacher.grading.maxMarksLabel") }: { formatMaxMarks(asgn.MaxMarks) }</div>
+								</td>
+								<td class="px-4 py-3 text-slate-700">
+									{ asgn.ClassName }
+									if asgn.SectionName != "" {
+										<span> · { asgn.SectionName }</span>
+									}
+									if asgn.SubjectName != "" {
+										<span class="text-slate-500"> ({ asgn.SubjectName })</span>
+									}
+								</td>
+								<td class="px-4 py-3 text-slate-600 whitespace-nowrap">{ asgn.DueDate.Format("2006-01-02") }</td>
+								<td class="px-4 py-3 text-xs text-slate-700">
+									<div class="flex flex-wrap gap-1.5">
+										<span class="rounded-full bg-sky-50 px-2.5 py-0.5 font-medium text-sky-700">{ strconv.Itoa(asgn.SubmittedCount) } { i18n.T(lang, "teacher.grading.submittedLabel") }</span>
+										<span class="rounded-full bg-amber-50 px-2.5 py-0.5 font-medium text-amber-700">{ strconv.Itoa(asgn.LateCount) } { i18n.T(lang, "teacher.grading.lateLabel") }</span>
+										<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">{ strconv.Itoa(asgn.GradedCount) } { i18n.T(lang, "teacher.grading.gradedLabel") }</span>
+									</div>
+								</td>
+								<td class="px-4 py-3 text-right">
+									<a href={ templ.SafeURL(assignmentReviewHref(asgn.ID)) } class="inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+										{ i18n.T(lang, "teacher.grading.reviewBtn") }
+									</a>
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+			<div class="space-y-3 sm:hidden">
+				for _, asgn := range data.Assignments {
+					<article class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+						<div class="flex items-start justify-between gap-3">
+							<div class="min-w-0">
+								<h2 class="text-base font-semibold text-slate-900">{ asgn.Title }</h2>
+								<p class="mt-0.5 text-xs text-slate-600">
+									{ asgn.ClassName }
+									if asgn.SubjectName != "" {
+										<span> · { asgn.SubjectName }</span>
+									}
+									<span> · { asgn.DueDate.Format("2006-01-02") }</span>
+								</p>
+							</div>
+						</div>
+						<div class="mt-3 flex flex-wrap gap-1.5 text-xs">
+							<span class="rounded-full bg-sky-50 px-2.5 py-0.5 font-medium text-sky-700">{ strconv.Itoa(asgn.SubmittedCount) } { i18n.T(lang, "teacher.grading.submittedLabel") }</span>
+							<span class="rounded-full bg-amber-50 px-2.5 py-0.5 font-medium text-amber-700">{ strconv.Itoa(asgn.LateCount) } { i18n.T(lang, "teacher.grading.lateLabel") }</span>
+							<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700">{ strconv.Itoa(asgn.GradedCount) } { i18n.T(lang, "teacher.grading.gradedLabel") }</span>
+						</div>
+						<div class="mt-3">
+							<a href={ templ.SafeURL(assignmentReviewHref(asgn.ID)) } class="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+								{ i18n.T(lang, "teacher.grading.reviewBtn") }
+							</a>
+						</div>
+					</article>
+				}
+			</div>
+		}
 	}
+}
+
+// GradingAssignment renders one assignment's submissions and inline grading forms.
+templ GradingAssignment(lang string, data GradingAssignmentData, userName ...string) {
+	@layouts.TeacherLayout(i18n.T(lang, "nav.grading"), "grading", lang, userName...) {
+		<div class="mb-4">
+			<a href="/teacher/grading" class="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900">
+				← { i18n.T(lang, "teacher.grading.backToAssignments") }
+			</a>
+		</div>
+		@ui.PageHeader(data.Assignment.Title, fmt.Sprintf("%s: %s", i18n.T(lang, "teacher.grading.maxMarksLabel"), formatMaxMarks(data.Assignment.MaxMarks)))
+		if data.ErrorKey != "" {
+			<div role="alert" class="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+				{ i18n.T(lang, data.ErrorKey) }
+			</div>
+		}
+		if len(data.Submissions) == 0 && data.ErrorKey == "" {
+			<div class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600 shadow-xs">
+				{ i18n.T(lang, "teacher.grading.emptySubmissions") }
+			</div>
+		} else {
+			<div class="space-y-4">
+				for _, sub := range data.Submissions {
+					@SubmissionCard(lang, data.Assignment.ID, data.Assignment.MaxMarks, sub)
+				}
+			</div>
+		}
+	}
+}
+
+// SubmissionCard renders one student submission with its grade status, content, external link, and grade form.
+templ SubmissionCard(lang string, assignmentID string, maxMarks float64, sub SubmissionView) {
+	<article id={ "submission-" + sub.ID } class="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
+		<div class="flex flex-wrap items-start justify-between gap-2">
+			<div>
+				<h2 class="text-base font-semibold text-slate-900">{ sub.StudentName }</h2>
+				if sub.SubmittedAtLabel != "" {
+					<p class="text-xs text-slate-500">{ sub.SubmittedAtLabel }</p>
+				}
+			</div>
+			<span class={ "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold " + submissionStatusBadgeClass(sub.Status) }>
+				{ submissionStatusLabel(lang, sub.Status) }
+			</span>
+		</div>
+		if sub.Text != "" {
+			<p class="mt-3 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-sm text-slate-800">{ sub.Text }</p>
+		}
+		if domain.IsSafeSubmissionLink(sub.FileURL) {
+			<div class="mt-3">
+				<a href={ templ.SafeURL(sub.FileURL) } target="_blank" rel="noopener noreferrer" class="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-sky-700 hover:bg-slate-50">
+					{ i18n.T(lang, "teacher.grading.openLink") } ↗
+				</a>
+			</div>
+		}
+		if sub.HasGrade {
+			<div class="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-sm text-emerald-950">
+				<div class="font-semibold">{ i18n.T(lang, "teacher.grading.marksLabel") }: { sub.MarksLabel } / { formatMaxMarks(maxMarks) }</div>
+				if sub.Feedback != "" {
+					<p class="mt-1 text-emerald-900">{ sub.Feedback }</p>
+				}
+			</div>
+		}
+		if sub.SavedNotice {
+			<p role="status" aria-live="polite" class="mt-3 text-sm font-medium text-emerald-700">
+				{ i18n.T(lang, "teacher.grading.savedNotice") }
+			</p>
+		}
+		<details class="mt-3" open?={ sub.FormOpen }>
+			<summary class="inline-flex min-h-[44px] cursor-pointer list-none items-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+				if sub.HasGrade {
+					{ i18n.T(lang, "teacher.grading.editGradeBtn") }
+				} else {
+					{ i18n.T(lang, "teacher.grading.gradeBtn") }
+				}
+			</summary>
+			<form
+				method="POST"
+				action={ templ.SafeURL(gradePostHref(assignmentID, sub.ID)) }
+				hx-post={ gradePostHref(assignmentID, sub.ID) }
+				hx-target={ "#submission-" + sub.ID }
+				hx-swap="outerHTML"
+				class="mt-3 space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
+			>
+				<input type="hidden" name="form_token" value={ sub.FormToken }/>
+				<input type="hidden" name="expected_submitted_at" value={ sub.ExpectedSubmittedAt }/>
+				if sub.ErrorKey != "" {
+					<div id={ "grade-err-" + sub.ID } role="alert" aria-live="polite" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+						{ i18n.T(lang, sub.ErrorKey) }
+					</div>
+				}
+				<div>
+					<label for={ "marks-" + sub.ID } class="mb-1 block text-sm font-medium text-slate-700">
+						{ i18n.T(lang, "teacher.grading.marksLabel") } (0 – { formatMaxMarks(maxMarks) })
+					</label>
+					<input
+						id={ "marks-" + sub.ID }
+						name="marks_obtained"
+						type="number"
+						inputmode="decimal"
+						step="any"
+						min="0"
+						max={ formatMaxMarks(maxMarks) }
+						value={ sub.MarksInput }
+						required
+						aria-invalid={ strconv.FormatBool(sub.ErrorKey != "") }
+						class="block min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none sm:max-w-xs"
+					/>
+				</div>
+				<div>
+					<label for={ "feedback-" + sub.ID } class="mb-1 block text-sm font-medium text-slate-700">
+						{ i18n.T(lang, "teacher.grading.feedbackLabel") }
+					</label>
+					<textarea
+						id={ "feedback-" + sub.ID }
+						name="feedback"
+						rows="2"
+						class="block min-h-[44px] w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-sky-500 focus:outline-none"
+					>{ sub.Feedback }</textarea>
+				</div>
+				<button type="submit" class="inline-flex min-h-[44px] items-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
+					{ i18n.T(lang, "teacher.grading.saveGradeBtn") }
+				</button>
+			</form>
+		</details>
+	</article>
 }
