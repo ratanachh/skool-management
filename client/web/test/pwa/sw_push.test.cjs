@@ -86,11 +86,22 @@ test('a tap with no window open opens the page in a new one', async () => {
 
 test('a tap focuses an open window of the app and takes it to the page', async () => {
   const navigated = [];
-  const win = { url: ORIGIN + '/parent/', focus() { return Promise.resolve(win); }, navigate(url) { navigated.push(url); return Promise.resolve(win); } };
+  let focused = 0;
+  const win = { url: ORIGIN + '/parent/', focus() { focused++; return Promise.resolve(win); }, navigate(url) { navigated.push(url); return Promise.resolve(win); } };
   const other = { url: 'https://other.example/', focus() { throw new Error('must not touch another site'); }, navigate() { throw new Error('no'); } };
   const w = loadWorker({ windows: [other, win] });
   await dispatch(w.listeners.notificationclick, { notification: { close() {}, data: { url: '/parent/children/st1/tuition' } } });
   assert.deepStrictEqual(navigated, [ORIGIN + '/parent/children/st1/tuition']);
+  assert.strictEqual(focused, 1);
+  assert.deepStrictEqual(w.opened, []);
+});
+
+test('a window that may not take focus still goes to the page', async () => {
+  const navigated = [];
+  const win = { url: ORIGIN + '/parent/', focus() { return Promise.reject(new Error('not allowed')); }, navigate(url) { navigated.push(url); return Promise.resolve(win); } };
+  const w = loadWorker({ windows: [win] });
+  await dispatch(w.listeners.notificationclick, { notification: { close() {}, data: { url: '/parent/children' } } });
+  assert.deepStrictEqual(navigated, [ORIGIN + '/parent/children']);
   assert.deepStrictEqual(w.opened, []);
 });
 

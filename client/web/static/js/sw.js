@@ -151,7 +151,11 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const own = windows.find((w) => new URL(w.url).origin === self.location.origin);
       if (own && typeof own.navigate === 'function') {
-        return own.focus().then((w) => (w || own).navigate(target)).catch(() => self.clients.openWindow(target));
+        // Navigate first: focus is best effort and must not stop the page from opening.
+        return own
+          .navigate(target)
+          .then((w) => (w || own).focus().catch(() => {}))
+          .catch(() => self.clients.openWindow(target));
       }
       return self.clients.openWindow(target);
     })
