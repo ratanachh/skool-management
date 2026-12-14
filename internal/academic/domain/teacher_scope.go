@@ -68,7 +68,7 @@ type TeacherScopeRepository interface {
 	// ListSectionIDsByClass returns the section IDs of each given class.
 	ListSectionIDsByClass(ctx context.Context, schoolID string, classIDs []string) (map[string][]string, error)
 	// LookupPeriodSlots returns who holds the period's current-year slots for the class section on
-	// date (see PeriodSlots).
+	// date, or why that cannot be decided (see PeriodSlots).
 	LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*PeriodSlots, error)
 }
 
@@ -80,11 +80,56 @@ type PeriodSlot struct {
 // PeriodSlots answers "whose lesson is this period in this class section on this date". PeriodExists
 // is false for an unknown period and for another school's, which look the same. Slots holds the
 // current academic year's slots on the date's weekday whose term (if any) covers the date; a
-// class-wide slot counts for every section. Empty Slots means the period is free.
+// class-wide slot counts for every section. Empty Slots means the period is free, but only when
+// Undecided is empty: a lookup that cannot decide names its reason there and is never "free".
 type PeriodSlots struct {
-	PeriodExists bool         `json:"period_exists"`
-	Slots        []PeriodSlot `json:"slots"`
+	PeriodExists bool                  `json:"period_exists"`
+	Slots        []PeriodSlot          `json:"slots"`
+	Undecided    PeriodUndecidedReason `json:"-"`
 }
+
+// PeriodUndecidedReason says why the timetable cannot tell whose lesson a period is on a date.
+type PeriodUndecidedReason string
+
+// Why a period lookup cannot decide (decision 009 section 3, FU-I2-17, FU-I2-24). The order the
+// repository checks them in is the decision table: an unknown period first (not found), then no
+// current year, then no slot anywhere (free), then a date outside every term, then the slots.
+const (
+	// PeriodNoCurrentYear: the school has no current academic year.
+	PeriodNoCurrentYear PeriodUndecidedReason = "no_current_year"
+	// PeriodDateOutsideTerms: the date is in no term of the current year (in neither of its dates
+	// when the year has no terms).
+	PeriodDateOutsideTerms PeriodUndecidedReason = "date_outside_terms"
+	// PeriodSlotOtherTermOrYear: the period has slots for the class section and weekday, but none
+	// of the current year that covers the date (they belong to another year or another term).
+	PeriodSlotOtherTermOrYear PeriodUndecidedReason = "slot_other_term_or_year"
+)
+
+// ValidPeriodUndecidedReason reports whether r is one of the reasons above.
+func ValidPeriodUndecidedReason(r PeriodUndecidedReason) bool {
+	switch r {
+	case PeriodNoCurrentYear, PeriodDateOutsideTerms, PeriodSlotOtherTermOrYear:
+		return true
+	default:
+		return false
+	}
+}
+
+// ErrPeriodUndecided means the period lookup cannot decide whose lesson the period is. The answer
+// is 409 with the reason; the caller must refuse a teacher's write, never read it as "free".
+var ErrPeriodUndecided = apperr.New("the timetable cannot tell whose lesson this period is on this date")
+
+// PeriodUndecidedError carries the reason of an ErrPeriodUndecided answer.
+type PeriodUndecidedError struct {
+	Reason PeriodUndecidedReason `json:"reason"`
+}
+
+func (e *PeriodUndecidedError) Error() string {
+	return ErrPeriodUndecided.Error() + ": " + string(e.Reason)
+}
+
+// Unwrap makes errors.Is(err, ErrPeriodUndecided) hold.
+func (e *PeriodUndecidedError) Unwrap() error { return ErrPeriodUndecided }
 
 // BuildTeacherScope deduplicates grants and computes ClassWide: a subject is class-wide when a
 // mapping or timetable grant covers the whole class (SectionID ""), or when the subject is held in

@@ -43,7 +43,9 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Description  Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.
 // @Description  A TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on
 // @Description  the date, unless the section has no slot for it (then the subject grant decides): 403 for another
-// @Description  teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked.
+// @Description  teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
+// @Description  including when the timetable cannot decide the period (no current academic year, a date outside every
+// @Description  term, or slots only of another year or term); the message then says what to ask the school admin.
 // @Tags         attendance
 // @Accept       json
 // @Produce      json

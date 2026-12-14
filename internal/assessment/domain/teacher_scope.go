@@ -21,6 +21,15 @@ var (
 	ErrDailyWithPeriod = apperr.New("period_id is only for period attendance")
 	// ErrPeriodNotFound means the period does not exist in the caller's school.
 	ErrPeriodNotFound = apperr.New("timetable period not found")
+	// ErrPeriodNoCurrentYear, ErrPeriodDateOutsideTerms, ErrPeriodSlotOtherTermOrYear and
+	// ErrPeriodUndecided mean the timetable cannot tell whose lesson a period is on the date
+	// (FU-I2-17, FU-I2-24, decision 009 section 3). A teacher's PERIOD write is refused with 503 and
+	// nothing is written: an undecided period is never read as free. Each says what to ask the admin.
+	ErrPeriodNoCurrentYear       = apperr.New("The school has no current academic year, so this period cannot be checked. Ask your school admin to set the current academic year.")
+	ErrPeriodDateOutsideTerms    = apperr.New("This date is outside every term of the current academic year. Ask your school admin to check the term dates.")
+	ErrPeriodSlotOtherTermOrYear = apperr.New("This period's timetable belongs to another term or year. Ask your school admin to update the timetable for this term.")
+	// ErrPeriodUndecided is the same refusal for a reason this service does not know.
+	ErrPeriodUndecided = apperr.New("The timetable cannot tell whose lesson this period is on this date. Ask your school admin to check the academic year, term dates and timetable.")
 	// ErrMarksOutOfRange means a mark is below 0 or above the paper's maximum.
 	ErrMarksOutOfRange = apperr.New("marks must be between 0 and the paper's maximum marks")
 )

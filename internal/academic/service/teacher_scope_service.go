@@ -70,7 +70,8 @@ func (s *TeacherScopeService) ResolveTeacherScope(ctx context.Context, schoolID 
 }
 
 // PeriodSlots returns who teaches periodID in the class section on date (YYYY-MM-DD), for
-// assessment-service's PERIOD attendance check.
+// assessment-service's PERIOD attendance check. When the timetable cannot decide, the error is a
+// *domain.PeriodUndecidedError with the reason, never an empty slot list.
 func (s *TeacherScopeService) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*domain.PeriodSlots, error) {
 	if s == nil || s.repo == nil {
 		return nil, fmt.Errorf("%w: teacher scope repository is not configured", domain.ErrTeacherScopeUnavailable)
@@ -82,6 +83,12 @@ func (s *TeacherScopeService) PeriodSlots(ctx context.Context, schoolID string, 
 	slots, err := s.repo.LookupPeriodSlots(ctx, schoolID, periodID, classID, sectionID, day)
 	if err != nil {
 		return nil, fmt.Errorf("look up period slots: %w", err)
+	}
+	if slots == nil {
+		return nil, fmt.Errorf("look up period slots: empty answer")
+	}
+	if slots.Undecided != "" {
+		return nil, &domain.PeriodUndecidedError{Reason: slots.Undecided}
 	}
 	return slots, nil
 }

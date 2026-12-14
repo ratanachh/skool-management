@@ -406,32 +406,103 @@ func TestPeriodAttendanceRejectsOtherTeachersSlot(t *testing.T) {
 	expect(t, "school admin correction", status, body, http.StatusOK)
 }
 
+// A period the timetable cannot decide is refused to a teacher with 503 and a message that says what
+// to ask the admin, and nothing is written; it is never read as free (FU-I2-17, FU-I2-24). The school
+// admin is unchanged.
+func TestPeriodAttendanceRefusesAPeriodTheTimetableCannotDecide(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	// The new year has no slots and no terms: its own dates bound it. Both dates are Mondays.
+	const inNewYear, afterNewYear = "2027-08-02", "2028-08-07"
+	type step struct {
+		name, user, role, date, period string
+		want                           int
+		message                        string
+	}
+	run := func(t *testing.T, steps []step) {
+		t.Helper()
+		for _, s := range steps {
+			mustExec(t, st.assessmentPool, `DELETE FROM attendance_records`)
+			status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, s.user, s.role, periodBody(s.date, s.period, tsSt1))
+			expect(t, s.name, status, body, s.want)
+			expectMessage(t, s.name, body, s.message)
+			want := 0
+			if s.want == http.StatusOK {
+				want = 1
+			}
+			if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE school_id = $1`, tsSchoolA); n != want {
+				t.Errorf("%s: %d rows written, want %d", s.name, n, want)
+			}
+		}
+	}
+
+	t.Run("replacement current year without slots", func(t *testing.T) {
+		mustExec(t, st.academicPool, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1`, tsSchoolA)
+		mustExec(t, st.academicPool, `INSERT INTO academic_years (id, school_id, name, start_date, end_date, is_current)
+			VALUES ('ts-yr-new', $1, '2027-28', '2027-08-01', '2028-07-31', TRUE)`, tsSchoolA)
+		otherTermOrYear := domain.ErrPeriodSlotOtherTermOrYear.Error()
+		run(t, []step{
+			{"another teacher's slot of the replaced year", tsUserA, "TEACHER", inNewYear, "ts-p2", http.StatusServiceUnavailable, otherTermOrYear},
+			{"own slot of the replaced year", tsUserA, "TEACHER", inNewYear, "ts-p1", http.StatusServiceUnavailable, otherTermOrYear},
+			{"a period with no slot in any year stays free", tsUserA, "TEACHER", inNewYear, "ts-p-free", http.StatusOK, ""},
+			{"a date outside the year that has no terms", tsUserA, "TEACHER", afterNewYear, "ts-p2", http.StatusServiceUnavailable, domain.ErrPeriodDateOutsideTerms.Error()},
+			{"school admin unchanged", tsUserAdmin, "SCHOOL_ADMIN", inNewYear, "ts-p2", http.StatusOK, ""},
+		})
+	})
+
+	t.Run("no current year", func(t *testing.T) {
+		// School B keeps its current year; it does not count for school A.
+		mustExec(t, st.academicPool, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1`, tsSchoolA)
+		noYear := domain.ErrPeriodNoCurrentYear.Error()
+		run(t, []step{
+			{"another teacher's slot", tsUserA, "TEACHER", "2026-11-30", "ts-p2", http.StatusServiceUnavailable, noYear},
+			{"own slot", tsUserA, "TEACHER", "2026-11-30", "ts-p1", http.StatusServiceUnavailable, noYear},
+			{"a period with no slot anywhere", tsUserA, "TEACHER", "2026-11-30", "ts-p-free", http.StatusServiceUnavailable, noYear},
+			{"school admin unchanged", tsUserAdmin, "SCHOOL_ADMIN", "2026-11-30", "ts-p2", http.StatusOK, ""},
+		})
+	})
+}
+
 func TestPeriodAttendanceFollowsTheSectionsTimetable(t *testing.T) {
 	st := newTeacherScopeStack(t)
 	st.seedPeriodSlots(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
-	const monday, tuesday = "2026-11-30", "2026-12-01"
+	// 2027-05-03 is a Monday of the current year after Term 2 and in no term.
+	const monday, tuesday, outsideTerms = "2026-11-30", "2026-12-01", "2027-05-03"
+	otherTermOrYear := domain.ErrPeriodSlotOtherTermOrYear.Error()
 	tests := []struct {
 		name, date, period string
 		want               int
+		message            string
 	}{
-		{"own slot", monday, "ts-p1", http.StatusOK},
-		{"free period", monday, "ts-p-free", http.StatusOK},
-		{"other teacher's slot is on another weekday", tuesday, "ts-p2", http.StatusOK},
-		{"slot of a past year does not count", monday, "ts-p-old", http.StatusOK},
-		{"own past-year slot beside another's current one", monday, "ts-p2", http.StatusForbidden},
-		{"slot with no teacher", monday, "ts-p-none", http.StatusForbidden},
-		{"other teacher's class-wide slot", monday, "ts-p-wide", http.StatusForbidden},
-		{"other teacher's every-day slot", tuesday, "ts-p-all", http.StatusForbidden},
-		{"other teacher's slot inside its term", "2026-10-05", "ts-p-term1", http.StatusForbidden},
-		{"other teacher's slot after its term", monday, "ts-p-term1", http.StatusOK},
-		{"slot of another section of the class", monday, "ts-p-sec2", http.StatusOK},
+		{"own slot", monday, "ts-p1", http.StatusOK, ""},
+		{"free period", monday, "ts-p-free", http.StatusOK, ""},
+		{"other teacher's slot is on another weekday", tuesday, "ts-p2", http.StatusOK, ""},
+		// Changed by FU-I2-24: a past year's slot is a slot the timetable cannot place, not "free".
+		{"only a past year's slot cannot be decided", monday, "ts-p-old", http.StatusServiceUnavailable, otherTermOrYear},
+		{"own slot of a past year only cannot be decided", monday, "ts-p-own-old", http.StatusServiceUnavailable, otherTermOrYear},
+		{"own past-year slot beside another's current one", monday, "ts-p2", http.StatusForbidden, ""},
+		{"slot with no teacher", monday, "ts-p-none", http.StatusForbidden, ""},
+		{"other teacher's class-wide slot", monday, "ts-p-wide", http.StatusForbidden, ""},
+		{"other teacher's every-day slot", tuesday, "ts-p-all", http.StatusForbidden, ""},
+		{"other teacher's slot inside its term", "2026-10-05", "ts-p-term1", http.StatusForbidden, ""},
+		{"own slot inside its term", "2026-10-05", "ts-p-own-t1", http.StatusOK, ""},
+		// Changed by FU-I2-24 (AC4, decision 009 section 3): a Term 2 date whose only slot is bound
+		// to Term 1 is refused to every teacher, the slot's own included.
+		{"other teacher's slot bound to another term cannot be decided", monday, "ts-p-term1", http.StatusServiceUnavailable, otherTermOrYear},
+		{"own slot bound to another term cannot be decided", monday, "ts-p-own-t1", http.StatusServiceUnavailable, otherTermOrYear},
+		{"date outside every term cannot be decided", outsideTerms, "ts-p2", http.StatusServiceUnavailable, domain.ErrPeriodDateOutsideTerms.Error()},
+		{"own slot on a date outside every term cannot be decided", outsideTerms, "ts-p1", http.StatusServiceUnavailable, domain.ErrPeriodDateOutsideTerms.Error()},
+		{"free period on a date outside every term", outsideTerms, "ts-p-free", http.StatusOK, ""},
+		{"slot of another section of the class", monday, "ts-p-sec2", http.StatusOK, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mustExec(t, st.assessmentPool, `DELETE FROM attendance_records`)
 			status, body := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", periodBody(tt.date, tt.period, tsSt1))
 			expect(t, tt.name, status, body, tt.want)
+			expectMessage(t, tt.name, body, tt.message)
 			want := 0
 			if tt.want == http.StatusOK {
 				want = 1

@@ -2,6 +2,8 @@ package academicclient
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -73,9 +75,34 @@ type PeriodSlots struct {
 	Slots        []PeriodSlot `json:"slots"`
 }
 
+// Reasons academic-service gives when it cannot decide whose lesson a period is (409).
+const (
+	PeriodNoCurrentYear       = "no_current_year"
+	PeriodDateOutsideTerms    = "date_outside_terms"
+	PeriodSlotOtherTermOrYear = "slot_other_term_or_year"
+)
+
+// ErrPeriodUndecided means academic-service answered that the timetable cannot decide whose lesson
+// the period is on the date. It is a denial for a teacher, never "free".
+var ErrPeriodUndecided = errors.New("academic-service cannot decide whose lesson the period is")
+
+// PeriodUndecidedError carries academic-service's reason. Reason may be one this client does not
+// know (a newer academic-service); the caller must still deny.
+type PeriodUndecidedError struct {
+	Reason string
+}
+
+func (e *PeriodUndecidedError) Error() string {
+	return ErrPeriodUndecided.Error() + ": " + e.Reason
+}
+
+// Unwrap makes errors.Is(err, ErrPeriodUndecided) hold.
+func (e *PeriodUndecidedError) Unwrap() error { return ErrPeriodUndecided }
+
 // PeriodSlots returns who teaches periodID in the class section on date (YYYY-MM-DD) in schoolID.
 // Like TeacherScope it authorizes writes: no degrade, no cache, and every failure is an error the
-// caller must treat as a denial, including an answer without a slot list.
+// caller must treat as a denial, including an answer without a slot list. A 409 is
+// academic-service's "cannot decide" answer and comes back as a *PeriodUndecidedError.
 func (c *Client) PeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) (*PeriodSlots, error) {
 	if schoolID == "" || periodID == "" || classID == "" || date == "" {
 		return nil, fmt.Errorf("school_id, period_id, class_id and date are required")
@@ -85,6 +112,17 @@ func (c *Client) PeriodSlots(ctx context.Context, schoolID string, periodID stri
 	resp, err := c.http.Get(ctx, schoolID, "/timetable/period-slots", query)
 	if err != nil {
 		return nil, err
+	}
+	if resp.StatusCode == http.StatusConflict {
+		var envelope struct {
+			Data struct {
+				Reason string `json:"reason"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(resp.Body, &envelope); err != nil {
+			return nil, &PeriodUndecidedError{}
+		}
+		return nil, &PeriodUndecidedError{Reason: envelope.Data.Reason}
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("academic-service period-slots endpoint returned status %d", resp.StatusCode)

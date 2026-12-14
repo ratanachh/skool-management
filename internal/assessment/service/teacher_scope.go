@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -152,8 +153,9 @@ func (r *TeacherScopeResolver) listClassStudents(ctx context.Context, schoolID s
 }
 
 // PeriodTeachers returns the staff IDs holding the period's slots in the class section on date, none
-// when the period is free. A period the school does not have is domain.ErrPeriodNotFound; any lookup
-// failure is domain.ErrScopeUnavailable.
+// when the period is free. A period the school does not have is domain.ErrPeriodNotFound; a period
+// the timetable cannot decide is one of the domain.ErrPeriod... undecided errors (periodUndecided);
+// any other lookup failure is domain.ErrScopeUnavailable.
 func (r *TeacherScopeResolver) PeriodTeachers(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date string) ([]string, error) {
 	if r == nil || r.source == nil {
 		return nil, fmt.Errorf("%w: teacher scope source is not configured", domain.ErrScopeUnavailable)
@@ -161,6 +163,10 @@ func (r *TeacherScopeResolver) PeriodTeachers(ctx context.Context, schoolID stri
 	lookupCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	raw, err := r.source.PeriodSlots(lookupCtx, schoolID, periodID, classID, sectionID, date)
+	var undecided *academicclient.PeriodUndecidedError
+	if errors.As(err, &undecided) {
+		return nil, periodUndecided(undecided.Reason)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", domain.ErrScopeUnavailable, err)
 	}
@@ -175,6 +181,43 @@ func (r *TeacherScopeResolver) PeriodTeachers(ctx context.Context, schoolID stri
 		teachers = append(teachers, slot.TeacherID)
 	}
 	return teachers, nil
+}
+
+// periodUndecided maps academic-service's "cannot decide" reason to the refusal the teacher sees. An
+// unknown reason is still a refusal.
+func periodUndecided(reason string) error {
+	switch reason {
+	case academicclient.PeriodNoCurrentYear:
+		return domain.ErrPeriodNoCurrentYear
+	case academicclient.PeriodDateOutsideTerms:
+		return domain.ErrPeriodDateOutsideTerms
+	case academicclient.PeriodSlotOtherTermOrYear:
+		return domain.ErrPeriodSlotOtherTermOrYear
+	default:
+		return domain.ErrPeriodUndecided
+	}
+}
+
+// periodUndecidedReason is the reason code of an undecided-period refusal, for the log.
+func periodUndecidedReason(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrPeriodNoCurrentYear):
+		return academicclient.PeriodNoCurrentYear
+	case errors.Is(err, domain.ErrPeriodDateOutsideTerms):
+		return academicclient.PeriodDateOutsideTerms
+	case errors.Is(err, domain.ErrPeriodSlotOtherTermOrYear):
+		return academicclient.PeriodSlotOtherTermOrYear
+	default:
+		return "unknown"
+	}
+}
+
+// IsPeriodUndecided reports whether err is a refusal because the timetable cannot decide the period.
+func IsPeriodUndecided(err error) bool {
+	return errors.Is(err, domain.ErrPeriodNoCurrentYear) ||
+		errors.Is(err, domain.ErrPeriodDateOutsideTerms) ||
+		errors.Is(err, domain.ErrPeriodSlotOtherTermOrYear) ||
+		errors.Is(err, domain.ErrPeriodUndecided)
 }
 
 // canSeeAssignment is the read rule for one assignment: a sectioned assignment needs the teacher to

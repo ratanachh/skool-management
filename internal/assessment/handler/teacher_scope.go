@@ -21,12 +21,12 @@ func callerOf(c *fiber.Ctx) service.Caller {
 }
 
 // statusFor maps the errors of a staff request to their HTTP status (api contract, staff errors): 503 when
-// the teacher's scope could not be resolved, 403 when it does not cover the request, 404 when the
+// the teacher's scope could not be resolved or the timetable cannot decide a period (FU-I2-17, FU-I2-24), 403 when it does not cover the request, 404 when the
 // record is missing, of another school or not visible to the teacher, 400 for a pupil outside the
 // class and other request errors named here, otherwise fallback.
 func statusFor(err error, fallback int) int {
 	switch {
-	case errors.Is(err, domain.ErrScopeUnavailable):
+	case errors.Is(err, domain.ErrScopeUnavailable), service.IsPeriodUndecided(err):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrOutOfScope):
 		return fiber.StatusForbidden

@@ -85,6 +85,11 @@ func (r *PostgresAcademicRepository) ListSectionIDsByClass(ctx context.Context, 
 }
 
 // LookupPeriodSlots implements domain.TeacherScopeRepository. Every joined row must belong to schoolID.
+// It answers in the order of the decision table (decision 009 section 3): an unknown period; no
+// current year (cannot decide); no slot of the period for the class section and weekday in any year
+// or term (free); a date outside every term of the current year (cannot decide); the current year's
+// slots whose term, if any, covers the date (decided); otherwise slots only of another year or term
+// (cannot decide). A lookup that cannot decide never answers an empty, "free" slot list.
 func (r *PostgresAcademicRepository) LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*domain.PeriodSlots, error) {
 	out := &domain.PeriodSlots{Slots: []domain.PeriodSlot{}}
 	if schoolID == "" || periodID == "" || classID == "" {
@@ -98,33 +103,62 @@ func (r *PostgresAcademicRepository) LookupPeriodSlots(ctx context.Context, scho
 	if !out.PeriodExists {
 		return out, nil
 	}
+	// One statement, so the four answers come from one snapshot. A term counts only when it belongs
+	// to the school and to the slot's own year; a year with no terms is covered by its own dates.
 	query := `
-		SELECT COALESCE(ts.teacher_id, '')
-		FROM timetable_slots ts
-		INNER JOIN academic_years ay ON ay.id = ts.academic_year_id AND ay.school_id = $1
-		LEFT JOIN academic_terms at ON at.id = ts.academic_term_id AND at.school_id = $1
-		WHERE ts.school_id = $1 AND ts.period_id = $2 AND ts.class_id = $3
-		  AND (COALESCE(ts.section_id, '') = '' OR ts.section_id = $4)
-		  AND UPPER(ts.day_of_week) IN ($5, 'ALL')
-		  AND ay.is_current = TRUE
-		  AND (at.id IS NULL OR $6::date BETWEEN at.start_date AND at.end_date)
-		ORDER BY ts.id
+		WITH cur AS (
+			SELECT ay.id, ay.start_date, ay.end_date
+			FROM academic_years ay
+			WHERE ay.school_id = $1 AND ay.is_current = TRUE
+		), cand AS (
+			SELECT ts.id, COALESCE(ts.teacher_id, '') AS teacher_id, ts.academic_year_id, ts.academic_term_id
+			FROM timetable_slots ts
+			WHERE ts.school_id = $1 AND ts.period_id = $2 AND ts.class_id = $3
+			  AND (COALESCE(ts.section_id, '') = '' OR ts.section_id = $4)
+			  AND UPPER(ts.day_of_week) IN ($5, 'ALL')
+		)
+		SELECT
+			EXISTS (SELECT 1 FROM cur),
+			EXISTS (SELECT 1 FROM cand),
+			EXISTS (
+				SELECT 1 FROM cur
+				WHERE EXISTS (
+					SELECT 1 FROM academic_terms t
+					WHERE t.school_id = $1 AND t.academic_year_id = cur.id AND $6::date BETWEEN t.start_date AND t.end_date
+				) OR (
+					NOT EXISTS (SELECT 1 FROM academic_terms t WHERE t.school_id = $1 AND t.academic_year_id = cur.id)
+					AND $6::date BETWEEN cur.start_date AND cur.end_date
+				)
+			),
+			COALESCE((
+				SELECT array_agg(c.teacher_id ORDER BY c.id)
+				FROM cand c
+				INNER JOIN cur ON cur.id = c.academic_year_id
+				LEFT JOIN academic_terms at
+				  ON at.id = c.academic_term_id AND at.school_id = $1 AND at.academic_year_id = c.academic_year_id
+				WHERE c.academic_term_id IS NULL OR $6::date BETWEEN at.start_date AND at.end_date
+			), '{}'::text[])
 	`
 	day := strings.ToUpper(date.Weekday().String())
-	rows, err := r.db.Query(ctx, query, schoolID, periodID, classID, sectionID, day, date.Format("2006-01-02"))
-	if err != nil {
+	var hasCurrentYear, hasAnySlot, dateInTerm bool
+	var teachers []string
+	if err := r.db.QueryRow(ctx, query, schoolID, periodID, classID, sectionID, day, date.Format("2006-01-02")).
+		Scan(&hasCurrentYear, &hasAnySlot, &dateInTerm, &teachers); err != nil {
 		return nil, fmt.Errorf("failed to query period slots: %w", err)
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var slot domain.PeriodSlot
-		if err := rows.Scan(&slot.TeacherID); err != nil {
-			return nil, fmt.Errorf("failed to scan period slot: %w", err)
+	switch {
+	case !hasCurrentYear:
+		out.Undecided = domain.PeriodNoCurrentYear
+	case !hasAnySlot:
+		// Free: no year or term holds a slot of this period here.
+	case !dateInTerm:
+		out.Undecided = domain.PeriodDateOutsideTerms
+	case len(teachers) == 0:
+		out.Undecided = domain.PeriodSlotOtherTermOrYear
+	default:
+		for _, teacherID := range teachers {
+			out.Slots = append(out.Slots, domain.PeriodSlot{TeacherID: teacherID})
 		}
-		out.Slots = append(out.Slots, slot)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read period slots: %w", err)
 	}
 	return out, nil
 }

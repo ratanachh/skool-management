@@ -71,7 +71,9 @@ func (h *AcademicHTTPHandler) LookupTeacherScope(c *fiber.Ctx) error {
 // @Description  Returns the teachers of the current academic year's slots of the period in the class section
 // @Description  on the date's weekday (a class-wide slot counts for every section; a slot of a term counts only
 // @Description  when the term covers the date). period_exists is false for an unknown period and for another
-// @Description  school's; empty slots means the period is free there. Not routed by the API gateway.
+// @Description  school's; empty slots means the period is free there. When the timetable cannot decide (no
+// @Description  current year, a date outside every term, or slots only of another year or term) the answer is
+// @Description  409 with data.reason, never an empty list. Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
@@ -83,6 +85,7 @@ func (h *AcademicHTTPHandler) LookupTeacherScope(c *fiber.Ctx) error {
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse{data=domain.PeriodUndecidedError}
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Router       /internal/timetable/period-slots [get]
@@ -93,6 +96,15 @@ func (h *AcademicHTTPHandler) LookupPeriodSlots(c *fiber.Ctx) error {
 	defer cancel()
 
 	slots, err := h.scope.PeriodSlots(ctx, schoolID, c.Query("period_id"), c.Query("class_id"), c.Query("section_id"), c.Query("date"))
+	var undecided *domain.PeriodUndecidedError
+	if errors.As(err, &undecided) {
+		// A decision, not a failure: the reason goes in data so the caller can name it to the teacher.
+		return c.Status(fiber.StatusConflict).JSON(response.APIResponse{
+			Success: false,
+			Data:    undecided,
+			Error:   domain.ErrPeriodUndecided.Error(),
+		})
+	}
 	if err != nil {
 		return response.FromError(c, teacherScopeStatus(err, fiber.StatusInternalServerError), err)
 	}
