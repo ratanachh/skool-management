@@ -86,6 +86,8 @@ func TestPeriodSlots(t *testing.T) {
 		wantErr    bool
 		wantExists bool
 		wantSlots  int
+		// wantUndecided is the reason of a cannot-decide answer; "-" means one with no reason.
+		wantUndecided string
 	}{
 		{name: "slots decoded", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":true,"slots":[{"teacher_id":"stf-1"}]}}`, wantExists: true, wantSlots: 1},
 		{name: "free period", status: http.StatusOK, body: `{"success":true,"data":{"period_exists":true,"slots":[]}}`, wantExists: true},
@@ -94,6 +96,9 @@ func TestPeriodSlots(t *testing.T) {
 		{name: "a 404 is an error, never an unknown period", status: http.StatusNotFound, body: `{"success":false}`, wantErr: true},
 		{name: "500", status: http.StatusInternalServerError, body: `{"success":false}`, wantErr: true},
 		{name: "invalid JSON", status: http.StatusOK, body: `{"success":true,"data":{`, wantErr: true},
+		{name: "a 409 cannot decide, with its reason", status: http.StatusConflict, body: `{"success":false,"error":"x","data":{"reason":"no_current_year"}}`, wantErr: true, wantUndecided: academicclient.PeriodNoCurrentYear},
+		{name: "a 409 with an unknown reason still cannot decide", status: http.StatusConflict, body: `{"success":false,"data":{"reason":"newer"}}`, wantErr: true, wantUndecided: "newer"},
+		{name: "a 409 that does not decode still cannot decide", status: http.StatusConflict, body: `not json`, wantErr: true, wantUndecided: "-"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -109,6 +114,14 @@ func TestPeriodSlots(t *testing.T) {
 			slots, err := client.PeriodSlots(context.Background(), tenant, "p&1", "c1", "s1", "2026-11-30")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			var undecided *academicclient.PeriodUndecidedError
+			isUndecided := errors.As(err, &undecided)
+			if isUndecided != (tt.wantUndecided != "") || isUndecided && !errors.Is(err, academicclient.ErrPeriodUndecided) {
+				t.Errorf("err = %v, want undecided %q", err, tt.wantUndecided)
+			}
+			if isUndecided && tt.wantUndecided != "-" && undecided.Reason != tt.wantUndecided {
+				t.Errorf("reason = %q, want %q", undecided.Reason, tt.wantUndecided)
 			}
 			if err == nil && (slots.PeriodExists != tt.wantExists || len(slots.Slots) != tt.wantSlots) {
 				t.Errorf("slots = %+v", slots)

@@ -133,7 +133,12 @@ func fixtureGrants() *fakeGrantRepo {
 			fixSchoolB: {"stf-b1": {{ClassID: "c-b", SubjectID: "math-b", Source: domain.GrantSourceMapping}}},
 		},
 		periods: map[string]map[string]*domain.PeriodSlots{
-			fixSchoolA: {"p-a": {PeriodExists: true, Slots: []domain.PeriodSlot{{TeacherID: "stf-a1"}}}},
+			fixSchoolA: {
+				"p-a":       {PeriodExists: true, Slots: []domain.PeriodSlot{{TeacherID: "stf-a1"}}},
+				"p-noyear":  {PeriodExists: true, Slots: []domain.PeriodSlot{}, Undecided: domain.PeriodNoCurrentYear},
+				"p-outside": {PeriodExists: true, Slots: []domain.PeriodSlot{}, Undecided: domain.PeriodDateOutsideTerms},
+				"p-other":   {PeriodExists: true, Slots: []domain.PeriodSlot{}, Undecided: domain.PeriodSlotOtherTermOrYear},
+			},
 		},
 	}
 }
@@ -202,11 +207,15 @@ func TestLookupPeriodSlots_WithResolver(t *testing.T) {
 		name, school, query string
 		wantStatus          int
 		wantExists          bool
+		wantReason          string
 	}{
 		{name: "a known period names its teacher", school: fixSchoolA, query: "period_id=p-a&class_id=c-a&date=2026-11-30", wantStatus: 200, wantExists: true},
 		{name: "another school's period looks unknown", school: fixSchoolB, query: "period_id=p-a&class_id=c-a&date=2026-11-30", wantStatus: 200},
 		{name: "a missing period is a bad request", school: fixSchoolA, query: "class_id=c-a&date=2026-11-30", wantStatus: 400},
 		{name: "a malformed date is a bad request", school: fixSchoolA, query: "period_id=p-a&class_id=c-a&date=30/11/2026", wantStatus: 400},
+		{name: "no current year cannot be decided", school: fixSchoolA, query: "period_id=p-noyear&class_id=c-a&date=2026-11-30", wantStatus: 409, wantReason: "no_current_year"},
+		{name: "a date outside every term cannot be decided", school: fixSchoolA, query: "period_id=p-outside&class_id=c-a&date=2026-11-30", wantStatus: 409, wantReason: "date_outside_terms"},
+		{name: "a slot of another term or year cannot be decided", school: fixSchoolA, query: "period_id=p-other&class_id=c-a&date=2026-11-30", wantStatus: 409, wantReason: "slot_other_term_or_year"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -220,6 +229,21 @@ func TestLookupPeriodSlots_WithResolver(t *testing.T) {
 			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+			if tt.wantStatus == fiber.StatusConflict {
+				// The cannot-decide answer: a failure envelope with the reason, never a slot list.
+				var out struct {
+					Success bool            `json:"success"`
+					Error   string          `json:"error"`
+					Data    json.RawMessage `json:"data"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+					t.Fatal(err)
+				}
+				if want := `{"reason":"` + tt.wantReason + `"}`; out.Success || out.Error != domain.ErrPeriodUndecided.Error() || string(out.Data) != want {
+					t.Errorf("answer = %+v (data %s), want a failure with data %s", out, out.Data, want)
+				}
+				return
 			}
 			if tt.wantStatus != 200 {
 				return

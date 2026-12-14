@@ -12,9 +12,53 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
+
+// A refusal because the timetable cannot decide is logged once, with IDs and the reason code only
+// (no names, no pupil data). Not parallel: it swaps the package logger.
+func TestPeriodAttendanceLogsAnUndecidedRefusalWithIDsOnly(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	previous := logger.Log
+	logger.Log = zap.New(core)
+	t.Cleanup(func() { logger.Log = previous })
+
+	source := &fakeScopeSource{
+		scope:    &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}},
+		slotsErr: &academicclient.PeriodUndecidedError{Reason: academicclient.PeriodDateOutsideTerms},
+	}
+	resolver := service.NewTeacherScopeResolver(source, fakeStudents{students: []memberclient.Student{{ID: "st1", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Dara"}}})
+	svc := newAttendanceServiceForTest(newMockAttendanceRepository()).UseTeacherScope(resolver)
+	_, err := svc.RecordBatchAttendance(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}, service.RecordBatchAttendanceDTO{
+		ClassID: "c1", SectionID: "s1", Date: "2026-11-30", AttendanceMode: domain.ModePeriod, PeriodID: "p1", SubjectID: "m1",
+		Records: []service.BatchStudentStatusDTO{{StudentID: "st1", Status: domain.StatusAbsent, Remarks: "sick"}},
+	})
+	if !errors.Is(err, domain.ErrPeriodDateOutsideTerms) {
+		t.Fatalf("err = %v, want ErrPeriodDateOutsideTerms", err)
+	}
+	entries := logs.FilterMessage("Refused period attendance: the timetable cannot decide the period").All()
+	if len(entries) != 1 {
+		t.Fatalf("%d refusal log entries, want 1", len(entries))
+	}
+	want := map[string]any{
+		"school_id": "school-1", "staff_id": "stf-1", "period_id": "p1", "class_id": "c1",
+		"section_id": "s1", "date": "2026-11-30", "reason": academicclient.PeriodDateOutsideTerms,
+	}
+	got := entries[0].ContextMap()
+	if len(got) != len(want) {
+		t.Errorf("logged fields %v, want exactly %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("logged %s = %v, want %v", k, got[k], v)
+		}
+	}
+}
 
 func TestPeriodAttendanceChecksSlotTeacherBeforeWriting(t *testing.T) {
 	t.Parallel()
@@ -25,6 +69,9 @@ func TestPeriodAttendanceChecksSlotTeacherBeforeWriting(t *testing.T) {
 			out.Slots = append(out.Slots, academicclient.PeriodSlot{TeacherID: id})
 		}
 		return out
+	}
+	undecided := func(reason string) error {
+		return fmt.Errorf("lookup: %w", &academicclient.PeriodUndecidedError{Reason: reason})
 	}
 	tests := []struct {
 		name        string
@@ -53,6 +100,12 @@ func TestPeriodAttendanceChecksSlotTeacherBeforeWriting(t *testing.T) {
 		{name: "daily needs no slot lookup", mode: domain.ModeDaily, source: &fakeScopeSource{}},
 		{name: "daily cannot reach a period record", mode: domain.ModeDaily, period: "p1", source: &fakeScopeSource{slots: slots("stf-1")}, wantErr: domain.ErrDailyWithPeriod},
 		{name: "school admin bypasses with no lookup", role: rbac.RoleSchoolAdmin, period: "p1", source: &fakeScopeSource{slotsErr: errors.New("down")}},
+		// A lookup that cannot decide is refused with the reason's message, never read as free.
+		{name: "no current year", period: "p1", source: &fakeScopeSource{slotsErr: undecided(academicclient.PeriodNoCurrentYear)}, wantErr: domain.ErrPeriodNoCurrentYear, wantLookups: 1},
+		{name: "date outside every term", period: "p1", source: &fakeScopeSource{slotsErr: undecided(academicclient.PeriodDateOutsideTerms)}, wantErr: domain.ErrPeriodDateOutsideTerms, wantLookups: 1},
+		{name: "slot of another term or year", period: "p1", source: &fakeScopeSource{slotsErr: undecided(academicclient.PeriodSlotOtherTermOrYear)}, wantErr: domain.ErrPeriodSlotOtherTermOrYear, wantLookups: 1},
+		{name: "an unknown reason is still refused", period: "p1", source: &fakeScopeSource{slotsErr: undecided("newer")}, wantErr: domain.ErrPeriodUndecided, wantLookups: 1},
+		{name: "school admin is not asked when the timetable cannot decide", role: rbac.RoleSchoolAdmin, period: "p1", source: &fakeScopeSource{slotsErr: undecided(academicclient.PeriodNoCurrentYear)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

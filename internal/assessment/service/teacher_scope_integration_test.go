@@ -72,11 +72,13 @@ func (st *tsStack) academicWithSlotAnswer(t *testing.T, answer func(w http.Respo
 func (st *tsStack) seedPeriodSlots(t *testing.T) {
 	t.Helper()
 	p := st.academicPool
-	for _, id := range []string{"ts-p2", "ts-p-free", "ts-p-old", "ts-p-none", "ts-p-wide", "ts-p-all", "ts-p-term1", "ts-p-sec2"} {
+	for _, id := range []string{"ts-p2", "ts-p-free", "ts-p-old", "ts-p-none", "ts-p-wide", "ts-p-all", "ts-p-term1", "ts-p-sec2", "ts-p-own-t1", "ts-p-own-old"} {
 		mustExec(t, p, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time) VALUES ($1, $2, $1, 2, '09:00', '09:50')`, id, tsSchoolA)
 	}
 	mustExec(t, p, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time) VALUES ('ts-p-b', $1, 'B', 1, '08:00', '08:50')`, tsSchoolB)
 	mustExec(t, p, `INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date) VALUES ('ts-term1', $1, 'ts-yr-cur', 'T1', '2026-08-01', '2026-10-31')`, tsSchoolA)
+	// Term 2 covers the cases' date, so a slot bound to Term 1 is of another term (decision 009 section 3).
+	mustExec(t, p, `INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date) VALUES ('ts-term2', $1, 'ts-yr-cur', 'T2', '2026-11-01', '2027-03-31')`, tsSchoolA)
 	slots := []struct{ year, section, subject, teacher, period, day, term string }{
 		{"ts-yr-cur", tsS1, tsM2, tsStaff2, "ts-p2", "MONDAY", ""},
 		{"ts-yr-old", tsS1, tsM1, tsStaffA, "ts-p2", "MONDAY", ""}, // past year: not the caller's slot
@@ -86,6 +88,8 @@ func (st *tsStack) seedPeriodSlots(t *testing.T) {
 		{"ts-yr-cur", tsS1, tsM2, tsStaff2, "ts-p-all", "ALL", ""},
 		{"ts-yr-cur", tsS1, tsM2, tsStaff2, "ts-p-term1", "MONDAY", "ts-term1"},
 		{"ts-yr-cur", tsS2, tsM1, tsStaff2, "ts-p-sec2", "MONDAY", ""},
+		{"ts-yr-cur", tsS1, tsM1, tsStaffA, "ts-p-own-t1", "MONDAY", "ts-term1"}, // the caller's own, bound to Term 1
+		{"ts-yr-old", tsS1, tsM1, tsStaffA, "ts-p-own-old", "MONDAY", ""},        // the caller's own, of a past year
 	}
 	for _, s := range slots {
 		mustExec(t, p, `INSERT INTO timetable_slots (id, school_id, academic_year_id, academic_term_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week)
@@ -1275,6 +1279,20 @@ func expect(t *testing.T, what string, got int, body []byte, want int) {
 	t.Helper()
 	if got != want {
 		t.Errorf("%s: status %d, want %d (body %s)", what, got, want, body)
+	}
+}
+
+// expectMessage fails unless the error message of body is want; an empty want checks nothing.
+func expectMessage(t *testing.T, what string, body []byte, want string) {
+	t.Helper()
+	if want == "" {
+		return
+	}
+	var envelope struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil || envelope.Error != want {
+		t.Errorf("%s: message %q, want %q (body %s)", what, envelope.Error, want, body)
 	}
 }
 

@@ -198,6 +198,21 @@ definitions:
     - PeriodTypeLesson
     - PeriodTypeBreak
     - PeriodTypeAssembly
+  domain.PeriodUndecidedError:
+    properties:
+      reason:
+        $ref: '#/definitions/domain.PeriodUndecidedReason'
+    type: object
+  domain.PeriodUndecidedReason:
+    enum:
+    - no_current_year
+    - date_outside_terms
+    - slot_other_term_or_year
+    type: string
+    x-enum-varnames:
+    - PeriodNoCurrentYear
+    - PeriodDateOutsideTerms
+    - PeriodSlotOtherTermOrYear
   domain.Section:
     properties:
       capacity:
@@ -2584,7 +2599,9 @@ paths:
         Returns the teachers of the current academic year's slots of the period in the class section
         on the date's weekday (a class-wide slot counts for every section; a slot of a term counts only
         when the term covers the date). period_exists is false for an unknown period and for another
-        school's; empty slots means the period is free there. Not routed by the API gateway.
+        school's; empty slots means the period is free there. When the timetable cannot decide (no
+        current year, a date outside every term, or slots only of another year or term) the answer is
+        409 with data.reason, never an empty list. Not routed by the API gateway.
       parameters:
       - description: Internal service token (pkg/servicetoken)
         in: header
@@ -2634,6 +2651,15 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PeriodUndecidedError'
+              type: object
         "500":
           description: Internal Server Error
           schema:

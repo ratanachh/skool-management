@@ -28,6 +28,8 @@ type fakeGrantRepo struct {
 	sections map[string][]string
 	err      error
 	asked    []string
+	// undecided is the reason LookupPeriodSlots answers, if any.
+	undecided domain.PeriodUndecidedReason
 }
 
 func (f *fakeGrantRepo) ListTeacherGrants(ctx context.Context, schoolID string, staffID string) ([]domain.TeacherGrant, error) {
@@ -41,7 +43,26 @@ func (f *fakeGrantRepo) ListSectionIDsByClass(ctx context.Context, schoolID stri
 
 func (f *fakeGrantRepo) LookupPeriodSlots(ctx context.Context, schoolID string, periodID string, classID string, sectionID string, date time.Time) (*domain.PeriodSlots, error) {
 	f.asked = append(f.asked, schoolID+"/"+periodID+"/"+classID+"/"+sectionID+"/"+date.Format("2006-01-02"))
+	if f.undecided != "" {
+		return &domain.PeriodSlots{PeriodExists: true, Slots: []domain.PeriodSlot{}, Undecided: f.undecided}, f.err
+	}
 	return &domain.PeriodSlots{PeriodExists: true, Slots: []domain.PeriodSlot{{TeacherID: "stf-1"}}}, f.err
+}
+
+// A lookup that cannot decide is an error naming the reason, never an empty slot list.
+func TestTeacherScopeService_PeriodSlotsThatCannotBeDecidedAreAnError(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []domain.PeriodUndecidedReason{domain.PeriodNoCurrentYear, domain.PeriodDateOutsideTerms, domain.PeriodSlotOtherTermOrYear} {
+		t.Run(string(reason), func(t *testing.T) {
+			t.Parallel()
+			repo := &fakeGrantRepo{undecided: reason}
+			slots, err := service.NewTeacherScopeService(repo, nil, nil).PeriodSlots(context.Background(), "school-a", "p1", "c1", "s1", "2026-11-30")
+			var undecided *domain.PeriodUndecidedError
+			if slots != nil || !errors.As(err, &undecided) || undecided.Reason != reason || !errors.Is(err, domain.ErrPeriodUndecided) {
+				t.Fatalf("got %+v, %v; want a PeriodUndecidedError with reason %q", slots, err, reason)
+			}
+		})
+	}
 }
 
 func TestTeacherScopeService_PeriodSlotsValidatesQueryAndWrapsErrors(t *testing.T) {

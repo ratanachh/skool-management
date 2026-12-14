@@ -78,6 +78,19 @@ func (s *AttendanceService) checkPeriodSlot(ctx context.Context, scope domain.Sc
 		return domain.ErrInvalidAttendanceDate
 	}
 	teachers, err := s.scope.PeriodTeachers(ctx, schoolID, dto.PeriodID, dto.ClassID, dto.SectionID, dto.Date)
+	if IsPeriodUndecided(err) {
+		// IDs only (FU-I2-24 AC7): no names, no pupil data.
+		logger.Warn("Refused period attendance: the timetable cannot decide the period",
+			zap.String("school_id", schoolID),
+			zap.String("staff_id", scope.StaffID()),
+			zap.String("period_id", dto.PeriodID),
+			zap.String("class_id", dto.ClassID),
+			zap.String("section_id", dto.SectionID),
+			zap.String("date", dto.Date),
+			zap.String("reason", periodUndecidedReason(err)),
+		)
+		return err
+	}
 	if err != nil {
 		return err
 	}

@@ -2899,7 +2899,7 @@ const docTemplateacademic = `{
         },
         "/internal/timetable/period-slots": {
             "get": {
-                "description": "Returns the teachers of the current academic year's slots of the period in the class section\non the date's weekday (a class-wide slot counts for every section; a slot of a term counts only\nwhen the term covers the date). period_exists is false for an unknown period and for another\nschool's; empty slots means the period is free there. Not routed by the API gateway.",
+                "description": "Returns the teachers of the current academic year's slots of the period in the class section\non the date's weekday (a class-wide slot counts for every section; a slot of a term counts only\nwhen the term covers the date). period_exists is false for an unknown period and for another\nschool's; empty slots means the period is free there. When the timetable cannot decide (no\ncurrent year, a date outside every term, or slots only of another year or term) the answer is\n409 with data.reason, never an empty list. Not routed by the API gateway.",
                 "produces": [
                     "application/json"
                 ],
@@ -2978,6 +2978,24 @@ const docTemplateacademic = `{
                         "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PeriodUndecidedError"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     },
                     "500": {
@@ -3272,6 +3290,27 @@ const docTemplateacademic = `{
                 "PeriodTypeLesson",
                 "PeriodTypeBreak",
                 "PeriodTypeAssembly"
+            ]
+        },
+        "domain.PeriodUndecidedError": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "$ref": "#/definitions/domain.PeriodUndecidedReason"
+                }
+            }
+        },
+        "domain.PeriodUndecidedReason": {
+            "type": "string",
+            "enum": [
+                "no_current_year",
+                "date_outside_terms",
+                "slot_other_term_or_year"
+            ],
+            "x-enum-varnames": [
+                "PeriodNoCurrentYear",
+                "PeriodDateOutsideTerms",
+                "PeriodSlotOtherTermOrYear"
             ]
         },
         "domain.Section": {
