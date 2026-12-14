@@ -34,63 +34,72 @@ func (r *PostgresPushRepository) UpsertPushSubscription(ctx context.Context, sub
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	var existingID, existingSchoolID, existingUserID string
-	var existingCreatedAt time.Time
-	err = tx.QueryRow(ctx, `
-		SELECT id, school_id, user_id, created_at
-		FROM push_subscriptions
-		WHERE endpoint = $1
-		FOR UPDATE`,
-		sub.Endpoint,
-	).Scan(&existingID, &existingSchoolID, &existingUserID, &existingCreatedAt)
-
-	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		if _, err := tx.Exec(ctx, `
+	// Insert atomically first so concurrent first-time POSTs of the same endpoint never fail with 23505.
+	for attempt := 0; attempt < 2; attempt++ {
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO push_subscriptions (
 				id, school_id, user_id, endpoint, p256dh, auth,
 				user_agent_label, locale, vapid_key_id, role, created_at, failure_count
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0)`,
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 0)
+			ON CONFLICT (endpoint) DO NOTHING`,
 			sub.ID, sub.SchoolID, sub.UserID, sub.Endpoint, sub.P256dh, sub.Auth,
 			sub.UserAgentLabel, sub.Locale, sub.VAPIDKeyID, string(sub.Role), sub.CreatedAt,
-		); err != nil {
+		)
+		if err != nil {
 			return 0, fmt.Errorf("insert push subscription: %w", err)
 		}
-		if err := tx.Commit(ctx); err != nil {
-			return 0, fmt.Errorf("commit push insert: %w", err)
+		if tag.RowsAffected() == 1 {
+			if err := tx.Commit(ctx); err != nil {
+				return 0, fmt.Errorf("commit push insert: %w", err)
+			}
+			return domain.PushSubscriptionCreated, nil
 		}
-		return domain.PushSubscriptionCreated, nil
 
-	case err != nil:
-		return 0, fmt.Errorf("lookup push endpoint: %w", err)
-
-	case existingSchoolID != sub.SchoolID:
-		return 0, domain.ErrPushEndpointConflict
-
-	case existingUserID == sub.UserID:
-		if _, err := tx.Exec(ctx, `
-			UPDATE push_subscriptions
-			SET p256dh = $1,
-			    auth = $2,
-			    user_agent_label = $3,
-			    locale = $4,
-			    vapid_key_id = $5,
-			    role = $6,
-			    failure_count = 0
-			WHERE id = $7 AND school_id = $8 AND user_id = $9`,
-			sub.P256dh, sub.Auth, sub.UserAgentLabel, sub.Locale, sub.VAPIDKeyID, string(sub.Role),
-			existingID, sub.SchoolID, sub.UserID,
-		); err != nil {
-			return 0, fmt.Errorf("update push subscription: %w", err)
+		var existingID, existingSchoolID, existingUserID string
+		var existingCreatedAt time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT id, school_id, user_id, created_at
+			FROM push_subscriptions
+			WHERE endpoint = $1
+			FOR UPDATE`,
+			sub.Endpoint,
+		).Scan(&existingID, &existingSchoolID, &existingUserID, &existingCreatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Concurrent delete between ON CONFLICT and SELECT FOR UPDATE; retry insert once.
+			continue
 		}
-		sub.ID = existingID
-		sub.CreatedAt = existingCreatedAt
-		if err := tx.Commit(ctx); err != nil {
-			return 0, fmt.Errorf("commit push update: %w", err)
+		if err != nil {
+			return 0, fmt.Errorf("lookup push endpoint: %w", err)
 		}
-		return domain.PushSubscriptionUpdated, nil
 
-	default:
+		if existingSchoolID != sub.SchoolID {
+			return 0, domain.ErrPushEndpointConflict
+		}
+
+		if existingUserID == sub.UserID {
+			if _, err := tx.Exec(ctx, `
+				UPDATE push_subscriptions
+				SET p256dh = $1,
+				    auth = $2,
+				    user_agent_label = $3,
+				    locale = $4,
+				    vapid_key_id = $5,
+				    role = $6,
+				    failure_count = 0
+				WHERE id = $7 AND school_id = $8 AND user_id = $9`,
+				sub.P256dh, sub.Auth, sub.UserAgentLabel, sub.Locale, sub.VAPIDKeyID, string(sub.Role),
+				existingID, sub.SchoolID, sub.UserID,
+			); err != nil {
+				return 0, fmt.Errorf("update push subscription: %w", err)
+			}
+			sub.ID = existingID
+			sub.CreatedAt = existingCreatedAt
+			if err := tx.Commit(ctx); err != nil {
+				return 0, fmt.Errorf("commit push update: %w", err)
+			}
+			return domain.PushSubscriptionUpdated, nil
+		}
+
 		// Same school, different user (shared device): replace the existing row for the caller.
 		if _, err := tx.Exec(ctx, `
 			UPDATE push_subscriptions
@@ -116,6 +125,8 @@ func (r *PostgresPushRepository) UpsertPushSubscription(ctx context.Context, sub
 		}
 		return domain.PushSubscriptionCreated, nil
 	}
+
+	return 0, fmt.Errorf("upsert push subscription: exhausted retries")
 }
 
 // DeletePushSubscription removes a subscription owned by userID in schoolID.

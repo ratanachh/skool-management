@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -215,5 +216,107 @@ func TestPushRepository_PreferencesTenantIsolation(t *testing.T) {
 	must(t, err)
 	if len(prefsB) != 0 {
 		t.Fatalf("schoolB prefs = %+v, want empty", prefsB)
+	}
+}
+
+func TestPushRepository_ConcurrentFirstUpsertSameEndpoint(t *testing.T) {
+	repo, _ := newPushRepo(t)
+	ctx := context.Background()
+
+	// Cross-school concurrent first POST of the same endpoint: one must get Created, the other ErrPushEndpointConflict (never 23505).
+	for round := range 10 {
+		endpoint := "https://fcm.googleapis.com/fcm/send/race-cross-" + time.Now().Add(time.Duration(round)*time.Nanosecond).Format("150405.000000000")
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		outcomes := make([]domain.UpsertPushSubscriptionOutcome, 2)
+
+		for i, school := range []string{schoolA, schoolB} {
+			wg.Add(1)
+			go func(idx int, s string) {
+				defer wg.Done()
+				<-start
+				sub := &domain.PushSubscription{
+					ID:         "ps_race_" + s + "_" + time.Duration(round).String(),
+					SchoolID:   s,
+					UserID:     "user-" + s,
+					Endpoint:   endpoint,
+					P256dh:     "BPublicKey87Chars0000000000000000000000000000000000000000000000000000000000000000000000",
+					Auth:       "AuthSecret22Chars00000",
+					Locale:     "en",
+					VAPIDKeyID: "BPublicKey16Char",
+					Role:       rbac.RoleParent,
+					CreatedAt:  base,
+				}
+				outcomes[idx], errs[idx] = repo.UpsertPushSubscription(ctx, sub)
+			}(i, school)
+		}
+		close(start)
+		wg.Wait()
+
+		created := 0
+		conflicts := 0
+		for i := range 2 {
+			switch {
+			case errs[i] == nil && outcomes[i] == domain.PushSubscriptionCreated:
+				created++
+			case errors.Is(errs[i], domain.ErrPushEndpointConflict):
+				conflicts++
+			default:
+				t.Fatalf("round %d worker %d unexpected outcome=%v err=%v", round, i, outcomes[i], errs[i])
+			}
+		}
+		if created != 1 || conflicts != 1 {
+			t.Fatalf("round %d: created=%d conflicts=%d, want 1 and 1", round, created, conflicts)
+		}
+	}
+
+	// Same-school same-user concurrent first POST: one Created, one Updated, zero errors.
+	for round := range 10 {
+		endpoint := "https://fcm.googleapis.com/fcm/send/race-same-" + time.Now().Add(time.Duration(round)*time.Nanosecond).Format("150405.000000000")
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		errs := make([]error, 2)
+		outcomes := make([]domain.UpsertPushSubscriptionOutcome, 2)
+
+		for i := range 2 {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				<-start
+				sub := &domain.PushSubscription{
+					ID:         "ps_same_" + time.Duration(idx+round*10).String(),
+					SchoolID:   schoolA,
+					UserID:     "user-same",
+					Endpoint:   endpoint,
+					P256dh:     "BPublicKey87Chars0000000000000000000000000000000000000000000000000000000000000000000000",
+					Auth:       "AuthSecret22Chars00000",
+					Locale:     "en",
+					VAPIDKeyID: "BPublicKey16Char",
+					Role:       rbac.RoleParent,
+					CreatedAt:  base,
+				}
+				outcomes[idx], errs[idx] = repo.UpsertPushSubscription(ctx, sub)
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+
+		created := 0
+		updated := 0
+		for i := range 2 {
+			if errs[i] != nil {
+				t.Fatalf("round %d worker %d unexpected err=%v", round, i, errs[i])
+			}
+			switch outcomes[i] {
+			case domain.PushSubscriptionCreated:
+				created++
+			case domain.PushSubscriptionUpdated:
+				updated++
+			}
+		}
+		if created != 1 || updated != 1 {
+			t.Fatalf("round %d: created=%d updated=%d, want 1 and 1", round, created, updated)
+		}
 	}
 }
