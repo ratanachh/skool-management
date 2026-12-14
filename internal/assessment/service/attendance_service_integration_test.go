@@ -733,3 +733,52 @@ func TestAttendanceModeCaseNormalization(t *testing.T) {
 		t.Errorf("stored (mode, status) = (%q, %q), want (DAILY, ABSENT)", storedMode, storedStatus)
 	}
 }
+
+// A PERIOD save without a period, by a teacher or an admin, leaves the pupil's DAILY row as it was,
+// and a DAILY row stored in lower case before the fix is updated in place, not duplicated.
+func TestPeriodSaveWithoutPeriodLeavesDailyRowUnchanged(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	ctx := context.Background()
+
+	status, out := call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", batchBody(tsC1, tsS1, "DAILY", "", tsSt1))
+	expect(t, "teacher A DAILY save", status, out, http.StatusOK)
+
+	expectDaily := func(step string) {
+		t.Helper()
+		var taker, recStatus, mode string
+		if err := st.assessmentPool.QueryRow(ctx, `SELECT COALESCE(taken_by_teacher_id, ''), status, attendance_mode FROM attendance_records
+			WHERE school_id = $1 AND student_id = $2 AND attendance_mode = 'DAILY'`, tsSchoolA, tsSt1).Scan(&taker, &recStatus, &mode); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		if taker != tsStaffA || recStatus != "ABSENT" {
+			t.Errorf("%s: DAILY row is (%s, %s), want (%s, ABSENT)", step, taker, recStatus, tsStaffA)
+		}
+	}
+
+	teacherPeriod := withStatus(periodBody(slotMonday, "", tsSt1), "PRESENT")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", teacherPeriod)
+	expect(t, "teacher A PERIOD without period", status, out, http.StatusOK)
+	expectDaily("after teacher PERIOD without period")
+
+	adminPeriod := withStatus(periodBody(slotMonday, "", tsSt1), "LATE")
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", adminPeriod)
+	expect(t, "admin PERIOD without period", status, out, http.StatusOK)
+	expectDaily("after admin PERIOD without period")
+
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1`, tsSt1); n != 2 {
+		t.Errorf("rows for %s = %d, want 1 DAILY + 1 PERIOD", tsSt1, n)
+	}
+
+	mustExec(t, st.assessmentPool, `INSERT INTO attendance_records (id, school_id, student_id, class_id, section_id, date, attendance_mode, status)
+		VALUES ('legacy-lower-daily', $1, $2, $3, $4, $5, 'daily', 'LATE')`, tsSchoolA, tsSt2, tsC1, tsS1, slotMonday)
+	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", batchBody(tsC1, tsS1, "DAILY", "", tsSt2))
+	expect(t, "admin DAILY over a stored lower-case row", status, out, http.StatusOK)
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1 AND attendance_mode = 'DAILY' AND status = 'ABSENT'`, tsSt2); n != 1 {
+		t.Errorf("upper-case ABSENT DAILY rows for %s = %d, want 1", tsSt2, n)
+	}
+	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1`, tsSt2); n != 1 {
+		t.Errorf("rows for %s = %d, want 1", tsSt2, n)
+	}
+}
