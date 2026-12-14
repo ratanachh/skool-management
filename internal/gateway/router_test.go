@@ -452,6 +452,12 @@ func TestGateway_CommunicationRoutesReachNotificationService(t *testing.T) {
 		{"PUT", "/api/v1/messages/msg-1/read"},
 		{"GET", "/api/v1/class-streams"},
 		{"DELETE", "/api/v1/class-streams/post-1"},
+		{"GET", "/api/v1/notification/push/public-key"},
+		{"POST", "/api/v1/notification/push/subscriptions"},
+		{"DELETE", "/api/v1/notification/push/subscriptions"},
+		{"GET", "/api/v1/notification/push/subscriptions"},
+		{"GET", "/api/v1/notification/preferences"},
+		{"PUT", "/api/v1/notification/preferences"},
 	} {
 		if status := send(rt.method, rt.path); status != http.StatusOK {
 			t.Errorf("%s %s = %d, want 200 from notification-service", rt.method, rt.path, status)

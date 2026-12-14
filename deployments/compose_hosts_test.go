@@ -83,7 +83,7 @@ var addressLiterals = map[string]string{
 }
 
 // tools are the binaries under cmd that do not run in the Compose stack.
-var tools = []string{"identity-keygen", "service-keygen"}
+var tools = []string{"identity-keygen", "service-keygen", "vapid-keygen"}
 
 var (
 	hostVar = regexp.MustCompile(`^([A-Z]+)_SERVICE_HOST$`)

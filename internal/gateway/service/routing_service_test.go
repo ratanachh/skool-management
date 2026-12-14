@@ -323,6 +323,9 @@ func TestRouting_CommunicationRoutesReachNotificationService(t *testing.T) {
 		"/api/v1/messages/msg-1/read",
 		"/api/v1/class-streams",
 		"/api/v1/class-streams/post-1",
+		"/api/v1/notification/push/public-key",
+		"/api/v1/notification/push/subscriptions",
+		"/api/v1/notification/preferences",
 	} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()

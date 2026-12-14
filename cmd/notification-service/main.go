@@ -121,6 +121,15 @@ func main() {
 	commHandler := handler.NewCommunicationHTTPHandler(commAccess)
 	commHandler.RegisterRoutes(api)
 
+	// Register Web Push Subscription & Preferences Handlers
+	pushRepo, err := infrastructure.NewPostgresPushRepository(rt.DB.Pool)
+	if err != nil {
+		log.Fatalf("Failed to initialize PostgreSQL push repository: %v", err)
+	}
+	pushSvc := service.NewPushService(pushRepo, cfg.WebPush, log.Default())
+	pushHandler := handler.NewPushHTTPHandler(pushSvc)
+	pushHandler.RegisterRoutes(api)
+
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("notification-service stopped: %v", err)
 	}

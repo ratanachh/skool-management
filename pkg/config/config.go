@@ -28,6 +28,7 @@ type Config struct {
 	Proxy    ProxyConfig    `mapstructure:"proxy"`
 	Auth     AuthConfig     `mapstructure:"auth"`
 	Web      WebConfig      `mapstructure:"web"`
+	WebPush  WebPushConfig  `mapstructure:"webpush"`
 	Internal InternalConfig `mapstructure:"internal"`
 }
 
@@ -77,6 +78,38 @@ type WebConfig struct {
 	// AllowedOrigins lists the browser origins allowed to call the API gateway, comma-separated (env
 	// CORS_ALLOWED_ORIGINS). Empty allows only BaseURL.
 	AllowedOrigins string `mapstructure:"allowed_origins"`
+}
+
+// WebPushConfig holds VAPID credentials and contact subject for Web Push (notification-service
+// only, ADR-002). If any field is empty, push notifications start disabled.
+type WebPushConfig struct {
+	// VAPIDPublicKey is the 65-byte P-256 uncompressed public key in base64url without padding (env
+	// WEBPUSH_VAPID_PUBLIC_KEY).
+	VAPIDPublicKey string `mapstructure:"vapid_public_key"`
+	// VAPIDPrivateKey is the 32-byte P-256 private scalar in base64url without padding (env
+	// WEBPUSH_VAPID_PRIVATE_KEY). Never logged or served.
+	VAPIDPrivateKey string `mapstructure:"vapid_private_key"`
+	// Subject is the owner's https: (or mailto:) contact URL (env WEBPUSH_SUBJECT). Never logged
+	// or served.
+	Subject string `mapstructure:"subject"`
+}
+
+// String redacts the private key and subject so formatting Config never leaks them to logs.
+func (w WebPushConfig) String() string {
+	priv := ""
+	if w.VAPIDPrivateKey != "" {
+		priv = "[REDACTED]"
+	}
+	subj := ""
+	if w.Subject != "" {
+		subj = "[REDACTED]"
+	}
+	return fmt.Sprintf("{VAPIDPublicKey:%s VAPIDPrivateKey:%s Subject:%s}", w.VAPIDPublicKey, priv, subj)
+}
+
+// GoString redacts the private key and subject for %#v formatting.
+func (w WebPushConfig) GoString() string {
+	return "config.WebPushConfig" + w.String()
 }
 
 // ProxyConfig tunes how api-gateway forwards to downstream services: a per-request timeout and a
@@ -368,6 +401,9 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.finance_service.host", "FINANCE_SERVICE_HOST", "SERVICES_FINANCE_SERVICE_HOST")
 	_ = v.BindEnv("services.finance_service.url", "FINANCE_SERVICE_URL", "SERVICES_FINANCE_SERVICE_URL")
 	_ = v.BindEnv("services.finance_service.port", "FINANCE_SERVICE_PORT")
+	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
+	_ = v.BindEnv("webpush.vapid_private_key", "WEBPUSH_VAPID_PRIVATE_KEY")
+	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
 
 	// Operational Defaults (Pool limits & timeouts)
 	v.SetDefault("app_env", env)
@@ -729,6 +765,9 @@ func (c *Config) productionProblems(service string) []string {
 	case "notification-service":
 		if strings.Contains(c.Web.BaseURL, "localhost") {
 			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")
+		}
+		if strings.Contains(c.WebPush.Subject, "example.invalid") {
+			problems = append(problems, "webpush.subject (WEBPUSH_SUBJECT) still uses the local example.invalid placeholder")
 		}
 	}
 	return problems
