@@ -323,6 +323,14 @@ func TestGatewayDebugLog_MasksSensitiveValues(t *testing.T) {
 			kept:      []string{"GET http", "/api/v1/me HTTP/1.1", "Authorization: " + marker},
 		},
 		{
+			name:      "push subscription endpoint and keys",
+			path:      "/api/v1/notification/push/subscriptions",
+			reqHeader: jsonType,
+			reqBody:   `{"endpoint":"https://fcm.googleapis.com/fcm/send/push-cap-url","keys":{"p256dh":"push-p256dh-value","auth":"push-auth-value"},"locale":"km"}`,
+			hidden:    []string{"push-cap-url", "push-p256dh-value", "push-auth-value"},
+			kept:      []string{`"locale":"km"`},
+		},
+		{
 			name:      "cookie header",
 			path:      "/api/v1/me",
 			reqHeader: http.Header{"Cookie": {"session=hdr-cookie-value"}},

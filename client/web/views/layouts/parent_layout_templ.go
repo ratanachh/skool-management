@@ -48,8 +48,9 @@ func ParentLayout(title string, activeID string, lang string, userName ...string
 			IconSVGType: "user-group",
 		}
 		user := navigation.UserInfo{
-			Name:     name,
-			RoleName: "Parent",
+			Name:       name,
+			RoleName:   "Parent",
+			NotifyPath: "/parent/notifications",
 		}
 		navItems := navigation.GetParentNav(activeID, lang)
 		templ_7745c5c3_Var2 := templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
@@ -75,7 +76,7 @@ func ParentLayout(title string, activeID string, lang string, userName ...string
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(i18n.T(lang, "privacy.link"))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layouts/parent_layout.templ`, Line: 34, Col: 142}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/layouts/parent_layout.templ`, Line: 35, Col: 142}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {

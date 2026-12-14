@@ -1,4 +1,4 @@
-.PHONY: all build dev templ tailwind vendor clean kill-dev docker-build docker-run check-390 check-390-checker
+.PHONY: all build dev templ tailwind vendor clean kill-dev docker-build docker-run check-390 check-390-checker test-js
 
 # Ensure GOPATH/bin is on PATH so air and templ are found
 export PATH := $(shell go env GOPATH)/bin:$(PATH)
@@ -47,6 +47,10 @@ clean:
 check-390: vendor
 	go build -o bin/web ./cmd/web
 	WEB_BIN=./bin/web node test/responsive/run.cjs
+
+# Tests of the service worker's push paths and the notification script (also run by go test).
+test-js:
+	node --test test/pwa/*.test.cjs
 
 # Tests of the checker itself, including a page made deliberately wider than 390 px.
 check-390-checker:

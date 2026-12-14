@@ -23,8 +23,9 @@ templ StudentLayout(title string, activeID string, lang string, userName ...stri
 			IconSVGType: "academic-cap",
 		}
 		user := navigation.UserInfo{
-			Name:     name,
-			RoleName: "Student",
+			Name:       name,
+			RoleName:   "Student",
+			NotifyPath: "/student/notifications",
 		}
 		navItems := navigation.GetStudentNav(activeID, lang)
 	}}

@@ -218,12 +218,16 @@ func isURLHeader(name string) bool {
 }
 
 // isSensitiveField reports whether a JSON, form or query field carries a credential: passwords,
-// tokens, secrets, keys, sessions, one-time codes, and the sign-in "code" and "challenge" of reset
-// and MFA calls. Other names ending in code (subject_code, employee_code) are not secrets.
+// tokens, secrets, keys, sessions, one-time codes, the sign-in "code" and "challenge" of reset
+// and MFA calls, and a push subscription's endpoint and keys. Other names ending in code (subject_code, employee_code) are not secrets.
 func isSensitiveField(name string) bool {
 	n := normalizeName(name)
-	return n == "code" || hasSensitiveNamePart(n)
+	return n == "code" || pushSubscriptionFields[n] || hasSensitiveNamePart(n)
 }
+
+// pushSubscriptionFields are the parts of a Web Push subscription: its endpoint is a capability URL
+// anyone could push to, and its keys encrypt the messages.
+var pushSubscriptionFields = map[string]bool{"endpoint": true, "p256dh": true, "auth": true}
 
 // isSensitiveValue reports whether a string is a credential whatever its field is called: a bearer
 // token, an authenticator setup link, which holds the authenticator's secret, or a signed token.

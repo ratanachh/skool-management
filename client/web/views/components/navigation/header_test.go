@@ -3,6 +3,7 @@ package navigation_test
 import (
 	"bytes"
 	"context"
+	"html"
 	"regexp"
 	"strings"
 	"testing"
@@ -71,5 +72,46 @@ func TestHeader_InstallItemsStayHiddenUntilTheBrowserOffersThem(t *testing.T) {
 		} else if visibleTag(menu, pattern) {
 			t.Errorf("%s must start hidden; pwa.js shows it only where install is possible", pattern)
 		}
+	}
+}
+
+func TestHeader_NotificationItemOnlyForRolesThatGetPushes(t *testing.T) {
+	tests := []struct {
+		name     string
+		lang     string
+		user     navigation.UserInfo
+		wantItem bool
+	}{
+		{name: "parent", lang: "en", user: navigation.UserInfo{Name: "Mary", RoleName: "Parent", NotifyPath: "/parent/notifications"}, wantItem: true},
+		{name: "student in Khmer", lang: "km", user: navigation.UserInfo{Name: "Alex", RoleName: "Student", NotifyPath: "/student/notifications"}, wantItem: true},
+		{name: "teacher", lang: "en", user: navigation.UserInfo{Name: "Sarah", RoleName: "Teacher"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			menu := profileMenu(t, tt.lang, tt.user)
+			if got := strings.Contains(menu, "data-notif-scope"); got != tt.wantItem {
+				t.Fatalf("notification item shown = %v, want %v", got, tt.wantItem)
+			}
+			if !tt.wantItem {
+				return
+			}
+			// Every state starts hidden: the script shows the one that fits; nothing prompts on load.
+			for _, state := range []string{"turn-on", "on", "blocked", "ios unsupported", "unavailable"} {
+				if visibleTag(menu, `<[a-z]+[^>]*data-notif-when="`+state+`"[^>]*>`) {
+					t.Errorf("state %q must start hidden", state)
+				}
+			}
+			if !visibleTag(menu, `<a[^>]*href="`+tt.user.NotifyPath+`"[^>]*role="menuitem"[^>]*class="w-full[^>]*>`) {
+				t.Error("the settings link must always be shown")
+			}
+			for _, key := range []string{"notif.turnOn", "notif.on", "notif.blocked.item", "notif.blocked.body", "notif.ios.body", "notif.unsupported", "notif.unavailable", "notif.settings.title"} {
+				if !strings.Contains(menu, html.EscapeString(i18n.T(tt.lang, key))) {
+					t.Errorf("menu misses %s (%q)", key, i18n.T(tt.lang, key))
+				}
+			}
+			if strings.Contains(menu, "<script") {
+				t.Error("the menu must carry no inline script (CSP)")
+			}
+		})
 	}
 }

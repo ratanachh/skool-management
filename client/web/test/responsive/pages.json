@@ -144,6 +144,16 @@
       "name": "teacher exam marksheet",
       "role": "teacher",
       "path": "/teacher/exams/exm-mid-1"
+    },
+    {
+      "name": "parent notification settings",
+      "role": "parent",
+      "path": "/parent/notifications"
+    },
+    {
+      "name": "student notification settings",
+      "role": "student",
+      "path": "/student/notifications"
     }
   ]
 }

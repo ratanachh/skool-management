@@ -40,8 +40,11 @@ const (
 	maxPublicPassword = 1024
 	maxPublicToken    = 2048
 	maxPublicTenant   = 253 // a DNS name
-	maxFieldName      = 64
-	tenantCookie      = "tenant_subdomain"
+	// maxPushEndpoint is the longest push endpoint the notification service stores; sign-out sends
+	// this device's endpoint so its subscription is deleted.
+	maxPushEndpoint = 1024
+	maxFieldName    = 64
+	tenantCookie    = "tenant_subdomain"
 
 	logoReadTimeout = 60 * time.Second
 	logoPath        = "/admin/settings/logo"
@@ -245,6 +248,8 @@ func fieldsFit(args *fasthttp.Args) bool {
 			allowed = maxPublicToken
 		case "subdomain", "tenant":
 			allowed = maxPublicTenant
+		case "push_endpoint":
+			allowed = maxPushEndpoint
 		}
 		if len(name) > maxFieldName || len(value) > allowed {
 			return false

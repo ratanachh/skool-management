@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -394,3 +395,22 @@ func TestOffline_LanguageFromQueryThenCookie(t *testing.T) {
 }
 
 func i18nTitle(lang string) string { return i18n.T(lang, "pwa.offline.title") }
+
+// The worker's push and notificationclick paths and the page script's notification flow are tested
+// in Node (client/web/test/pwa). Run here so that make check and CI run them too; skipped where Node
+// is not installed.
+func TestServiceWorker_PushAndScriptTestsInNode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	files, err := filepath.Glob("../../test/pwa/*.test.cjs")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no script tests found: %v", err)
+	}
+	cmd := exec.Command(node, append([]string{"--test"}, files...)...) //nolint:gosec // fixed test files of this repo
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("node --test failed: %v\n%s", err, out)
+	}
+}

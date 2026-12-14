@@ -93,13 +93,23 @@
     });
   };
 
+  // Puts this device's push subscription in the sign-out form (notifications.js), so the server deletes
+  // it before the device is cleared. Bounded: sign-out never waits on it for long.
+  const removePushSubscription = (form) => {
+    if (!window.skoolPush || typeof window.skoolPush.prepareLogout !== 'function') return Promise.resolve();
+    return Promise.race([
+      Promise.resolve().then(() => window.skoolPush.prepareLogout(form)).catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+  };
+
   document.addEventListener('submit', (e) => {
     const form = e.target.closest('form[hx-post="/logout"], form[action="/logout"]');
     if (!form || form.dataset.swCleared === '1') return;
-    if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
+    if (!('serviceWorker' in navigator)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    clearWorkerCaches().finally(() => {
+    removePushSubscription(form).then(clearWorkerCaches).finally(() => {
       form.dataset.swCleared = '1';
       if (typeof form.requestSubmit === 'function') {
         form.requestSubmit();

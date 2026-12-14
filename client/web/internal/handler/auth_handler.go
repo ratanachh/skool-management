@@ -235,6 +235,18 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 // @Description Revokes the refresh token, clears session and legacy cookies, sends Clear-Site-Data, and redirects to /login via HX-Redirect
 // @Router /logout [post]
 func (h *AuthHandler) PostLogout(c *fiber.Ctx) error {
+	// This device's push subscription goes first, while the access token still works: the next
+	// person on this device must get no pushes meant for this user.
+	if endpoint := strings.TrimSpace(c.FormValue("push_endpoint")); endpoint != "" {
+		if token := c.Cookies("access_token"); token != "" && validPushEndpoint(endpoint) {
+			ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+			err := h.client.UnsubscribePush(ctx, token, endpoint)
+			cancel()
+			if err != nil {
+				log.Printf("[auth] logout: deleting this device's push subscription failed: %v", err)
+			}
+		}
+	}
 	if refreshToken := strings.TrimSpace(c.Cookies("refresh_token")); refreshToken != "" {
 		ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 		err := h.client.RevokeToken(ctx, refreshToken)
