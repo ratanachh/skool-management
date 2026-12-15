@@ -64,6 +64,16 @@ type AttendanceProps struct {
 	Notice               string
 	Alert                AttendanceAlert
 	SaveToken            string
+	// PendingTaps are the statuses of a refused save whose register could not be shown again (the
+	// date was refused): the page keeps them, JSON, and puts them back on the next grid of the
+	// same register, so the teacher can fix the date and save again.
+	PendingTaps          string
+}
+
+// attendanceRegister names the register a grid belongs to, without its date: a teacher's taps move
+// with it when the date changes.
+func attendanceRegister(p AttendanceProps) string {
+	return p.ClassID + "|" + p.SectionID + "|" + p.Mode
 }
 
 // Attendance is the full page.
@@ -76,7 +86,18 @@ templ Attendance(p AttendanceProps) {
 
 // AttendanceContent is the part HTMX swaps: pickers, messages, grid and save bar.
 templ AttendanceContent(p AttendanceProps) {
-	<div id="attendance-root" class="space-y-4 pb-28" data-testid="attendance-root">
+	<div
+		id="attendance-root"
+		class="space-y-4 pb-28"
+		data-testid="attendance-root"
+		if p.PendingTaps != "" {
+			data-attendance-pending={ p.PendingTaps }
+			data-attendance-register={ attendanceRegister(p) }
+		}
+		if p.Notice != "" {
+			data-attendance-saved
+		}
+	>
 		@ui.PageHeader(i18n.T(p.Lang, "teacher.attendance.title"), attendanceSubtitle(p))
 		if p.Unavailable {
 			@attendanceAlert(AttendanceAlert{Tone: "warning", Message: i18n.T(p.Lang, "teacher.scope.unavailable")})
@@ -231,6 +252,7 @@ templ attendanceGrid(p AttendanceProps) {
 			hx-disabled-elt="find button[type=submit]"
 			data-testid="attendance-form"
 			data-attendance-grid
+			data-attendance-register={ attendanceRegister(p) }
 			data-label-present={ i18n.T(p.Lang, "common.present") }
 			data-label-absent={ i18n.T(p.Lang, "common.absent") }
 			data-label-late={ i18n.T(p.Lang, "common.late") }

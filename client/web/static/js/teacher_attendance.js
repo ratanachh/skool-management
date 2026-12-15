@@ -62,6 +62,64 @@
         }
     });
 
+    // Taps of a save the server refused, kept in memory only: { register, statuses }. A refused
+    // date comes back without the grid, so they go back on the next grid of the same register (the
+    // teacher fixes the date and saves again). Cleared by a saved page or another register.
+    let pending = null;
+
+    function collectTaps(grid) {
+        const statuses = {};
+        grid.querySelectorAll('[data-attendance-status]').forEach(function(input) {
+            statuses[input.name.replace(/^status_/, '')] = input.value;
+        });
+        return statuses;
+    }
+
+    function applyTaps(grid, statuses) {
+        let changed = false;
+        grid.querySelectorAll('[data-attendance-toggle]').forEach(function(button) {
+            const input = button.closest('li') && button.closest('li').querySelector('[data-attendance-status]');
+            const status = input && statuses[input.name.replace(/^status_/, '')];
+            if (status && BADGE[status] && status !== input.value) {
+                setStatus(grid, button, status);
+                changed = true;
+            }
+        });
+        if (changed) grid.dataset.dirty = 'true';
+        updateCounts(grid);
+    }
+
+    // htmx 4 event names (colon form); the old camelCase names never fire.
+    document.addEventListener('htmx:before:request', function(event) {
+        const grid = event.target && event.target.closest && event.target.closest('[data-attendance-grid]');
+        if (grid && grid.dataset.dirty === 'true') {
+            pending = { register: grid.dataset.attendanceRegister || '', statuses: collectTaps(grid) };
+        }
+    });
+
+    document.addEventListener('htmx:after:swap', function() {
+        const root = document.getElementById('attendance-root');
+        if (!root) return;
+        if (root.hasAttribute('data-attendance-saved')) {
+            pending = null;
+            return;
+        }
+        if (root.dataset.attendancePending) {
+            try {
+                pending = { register: root.dataset.attendanceRegister || '', statuses: JSON.parse(root.dataset.attendancePending) };
+            } catch (e) {
+                pending = null;
+            }
+        }
+        const grid = root.querySelector('[data-attendance-grid]');
+        if (!pending || !grid) return;
+        if (grid.dataset.attendanceRegister !== pending.register) {
+            pending = null;
+            return;
+        }
+        applyTaps(grid, pending.statuses);
+    });
+
     // A picker change reloads the grid: with unsaved taps, ask first and put the picker back if the
     // teacher keeps them. Capture phase, so it runs before HTMX sees the change.
     document.addEventListener('change', function(event) {
@@ -69,7 +127,10 @@
         if (!pickers) return;
         const grid = document.querySelector('[data-attendance-grid]');
         if (!grid || grid.dataset.dirty !== 'true') return;
-        if (window.confirm(grid.dataset.discard || '')) return;
+        if (window.confirm(grid.dataset.discard || '')) {
+            pending = null;
+            return;
+        }
         event.stopImmediatePropagation();
         event.preventDefault();
         const field = event.target;

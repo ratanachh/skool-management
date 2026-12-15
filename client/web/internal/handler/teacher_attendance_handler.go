@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -125,7 +127,9 @@ func (h *PageHandler) TeacherSaveAttendance(c *fiber.Ctx) error {
 		return renderTeacherAttendanceNotFound(c, props.Lang, props.SchoolName)
 	}
 	if !props.ShowGrid {
-		// The register cannot be loaded (refused or unavailable): nothing to save; the page says why.
+		// The register cannot be loaded (refused or unavailable): nothing to save; the page says why
+		// and keeps the taps for the next grid of the register (a fixed date).
+		props.PendingTaps = pendingTaps(props, posted)
 		return renderAttendance(c, props)
 	}
 	lang := props.Lang
@@ -168,6 +172,28 @@ func (h *PageHandler) TeacherSaveAttendance(c *fiber.Ctx) error {
 	return renderAttendance(c, fresh)
 }
 
+// pendingTaps is the JSON of the posted statuses the page keeps when the posted register cannot be
+// shown again; "" when there is no register (no section picked, or the page failed) or no valid tap.
+func pendingTaps(props teacher.AttendanceProps, posted map[string]string) string {
+	if props.ClassID == "" || props.Unavailable || props.Failed {
+		return ""
+	}
+	kept := make(map[string]string, len(posted))
+	for studentID, status := range posted {
+		if attendanceStatuses[status] && studentID != "" {
+			kept[studentID] = status
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
 // attendanceQuery is what the page was asked for, from the URL or the posted form.
 type attendanceQuery struct {
 	target    string // class_id|section_id
@@ -189,7 +215,7 @@ func (h *PageHandler) loadAttendance(ctx context.Context, c *fiber.Ctx, q attend
 	scope, err := h.client.GetMyTeacherScope(ctx, token)
 	if err != nil {
 		log.Printf("[teacher attendance] scope: %v", err)
-		if apiStatus(err) == http.StatusServiceUnavailable {
+		if attendanceUnavailable(err) {
 			props.Unavailable = true
 		} else {
 			props.Failed = true
@@ -262,7 +288,11 @@ func (h *PageHandler) loadAttendance(ctx context.Context, c *fiber.Ctx, q attend
 		schedule, err := h.client.GetMyTeacherSchedule(ctx, token, sel.date)
 		if err != nil {
 			log.Printf("[teacher attendance] schedule: %v", err)
-			props.Failed = true
+			if attendanceUnavailable(err) {
+				props.Unavailable = true
+			} else {
+				props.Failed = true
+			}
 			return props, false
 		}
 		periodID, subjectID, _ := strings.Cut(q.period, "|")
@@ -324,7 +354,7 @@ func (h *PageHandler) attendanceLoadFailed(ctx context.Context, token string, pr
 	log.Printf("[teacher attendance] roster: %v", err)
 	props.Date = sel.date
 	props.PeriodID, props.SubjectID = sel.periodID, sel.subjectID
-	if status := apiStatus(err); status == http.StatusBadRequest || status == http.StatusForbidden || status == http.StatusServiceUnavailable {
+	if status := apiStatus(err); status == http.StatusBadRequest || status == http.StatusForbidden || attendanceUnavailable(err) {
 		props.Alert = attendanceRefusalAlert(props.Lang, err)
 		if props.MinDate == "" {
 			h.fillWindow(ctx, token, &props, sel)
@@ -368,7 +398,7 @@ func attendanceRefusalAlert(lang string, err error) teacher.AttendanceAlert {
 	switch {
 	case status == http.StatusForbidden:
 		return teacher.AttendanceAlert{Tone: "danger", Message: i18n.T(lang, "teacher.attendance.forbidden")}
-	case status == http.StatusServiceUnavailable:
+	case attendanceUnavailable(err):
 		return teacher.AttendanceAlert{Tone: "warning", Message: i18n.T(lang, "teacher.scope.unavailable")}
 	}
 	if message, ok := client.ValidationMessage(err); ok {
@@ -445,6 +475,21 @@ func selectedIndex(options []teacher.AttendanceOption) int {
 // attendanceTokenResource ties a save token to one register.
 func attendanceTokenResource(props teacher.AttendanceProps) string {
 	return strings.Join([]string{props.ClassID, props.SectionID, props.Date, props.Mode, props.PeriodID}, "|")
+}
+
+// attendanceUnavailable reports a service that could not answer: the fail-closed 503, the gateway's
+// 502 or 504 for a service it cannot reach (academic-service down), or no answer from the gateway at
+// all. The page says "try again" for each, never the generic error.
+func attendanceUnavailable(err error) bool {
+	switch apiStatus(err) {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	case 0:
+		var transport *url.Error
+		return errors.As(err, &transport)
+	default:
+		return false
+	}
 }
 
 // apiStatus is the gateway's status of err, 0 when it is not an API answer.

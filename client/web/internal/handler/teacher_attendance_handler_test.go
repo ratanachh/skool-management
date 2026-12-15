@@ -26,8 +26,12 @@ type fakeAttendanceGateway struct {
 	saved       map[string]map[string]string       // register -> student -> status
 	rosterFail  func(q url.Values) (int, string, string)
 	batchFail   func() (int, string, string)
-	batches     []map[string]any
-	rosterCalls []url.Values
+	// scheduleStatus, when set, refuses the timetable lookup; hangUpScope drops the scope call's
+	// connection with no answer (the gateway cannot be reached).
+	scheduleStatus int
+	hangUpScope    bool
+	batches        []map[string]any
+	rosterCalls    []url.Values
 }
 
 func newFakeAttendanceGateway() *fakeAttendanceGateway {
@@ -75,12 +79,22 @@ func (g *fakeAttendanceGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 	defer g.mu.Unlock()
 	switch {
 	case r.URL.Path == "/api/v1/academic/teachers/me/scope":
+		if g.hangUpScope {
+			if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		if g.scopeStatus != 0 {
 			refuse(g.scopeStatus, "teacher permissions are temporarily unavailable", "")
 			return
 		}
 		writeJSON(http.StatusOK, g.scope)
 	case r.URL.Path == "/api/v1/academic/timetable/teachers/me":
+		if g.scheduleStatus != 0 {
+			refuse(g.scheduleStatus, "bad gateway", "")
+			return
+		}
 		if g.datedSlots != nil && r.URL.Query().Get("date") != "" {
 			writeJSON(http.StatusOK, domain.TeacherSchedule{Slots: *g.datedSlots})
 			return
@@ -450,6 +464,46 @@ func TestTeacherAttendanceDateOutsideTheWindow(t *testing.T) {
 	assertNotContains(t, body, `data-testid="attendance-form"`)
 }
 
+// A save the server refuses for its date (the register of that date cannot be shown) keeps the
+// teacher's taps on the page, tied to the register, nothing is sent; the grid of the fixed date
+// names the same register, so the page puts the taps back there.
+func TestTeacherAttendanceRefusedDateKeepsTheTapsForTheFixedDate(t *testing.T) {
+	t.Parallel()
+	gateway := newFakeAttendanceGateway()
+	app := payrollApp(t, gateway)
+	form := attendanceSaveForm(t, app, "/teacher/attendance?target=c7%7Cs7a&date=2026-12-14")
+	form.Set("status_st-1", "ABSENT")
+	form.Set("status_st-2", "LATE")
+	form.Set("status_st-3", "BOGUS")
+	gateway.mu.Lock()
+	gateway.rosterFail = func(q url.Values) (int, string, string) {
+		if q.Get("date") == "2026-12-14" {
+			return http.StatusBadRequest, "Attendance older than 7 days can only be changed by your school admin.", "older_than_window"
+		}
+		return 0, "", ""
+	}
+	gateway.mu.Unlock()
+
+	_, body := examRequest(t, app, "teacher", http.MethodPost, "/teacher/attendance", form, true)
+	assertContains(t, body,
+		"Attendance older than 7 days can only be changed by your school admin.",
+		`data-attendance-pending="{&#34;st-1&#34;:&#34;ABSENT&#34;,&#34;st-2&#34;:&#34;LATE&#34;}"`,
+		`data-attendance-register="c7|s7a|DAILY"`,
+		`data-testid="attendance-pickers"`)
+	assertNotContains(t, body, "BOGUS", "data-attendance-saved", "Attendance saved")
+	gateway.mu.Lock()
+	batches := len(gateway.batches)
+	gateway.mu.Unlock()
+	if batches != 0 {
+		t.Errorf("%d batches sent for a refused date", batches)
+	}
+
+	// The fixed date's grid is the same register: the page script puts the taps back on it.
+	_, body = examRequest(t, app, "teacher", http.MethodGet, "/teacher/attendance?target=c7%7Cs7a&date=2026-12-15", nil, true)
+	assertContains(t, body, `data-attendance-grid data-attendance-register="c7|s7a|DAILY"`)
+	assertNotContains(t, body, "data-attendance-pending")
+}
+
 func TestTeacherAttendanceScopeStates(t *testing.T) {
 	t.Parallel()
 	unavailable := newFakeAttendanceGateway()
@@ -468,6 +522,41 @@ func TestTeacherAttendanceScopeStates(t *testing.T) {
 	_, body = examRequest(t, payrollApp(t, none), "teacher", http.MethodGet, "/teacher/attendance", nil, false)
 	assertContains(t, body, "You have no classes assigned yet. Ask your school admin.")
 	assertNotContains(t, body, `data-testid="attendance-pickers"`)
+}
+
+// academic-service down: the gateway answers 502 (or 504), or gives no answer at all. Each is the
+// same "try again" text as the fail-closed 503, in English and Khmer, never the generic error.
+func TestTeacherAttendanceUnreachableServiceSaysTryAgainInEnglishAndKhmer(t *testing.T) {
+	t.Parallel()
+	const wantEn = "We can&#39;t check your class permissions right now"
+	const wantKm = "យើងមិនអាចពិនិត្យសិទ្ធិលើថ្នាក់របស់អ្នកបានទេ"
+	tests := []struct {
+		name  string
+		setup func(g *fakeAttendanceGateway)
+		path  string
+	}{
+		{name: "scope lookup answers 502", setup: func(g *fakeAttendanceGateway) { g.scopeStatus = http.StatusBadGateway }, path: "/teacher/attendance"},
+		{name: "scope lookup answers 504", setup: func(g *fakeAttendanceGateway) { g.scopeStatus = http.StatusGatewayTimeout }, path: "/teacher/attendance"},
+		{name: "scope lookup gets no answer", setup: func(g *fakeAttendanceGateway) { g.hangUpScope = true }, path: "/teacher/attendance"},
+		{name: "timetable lookup answers 502", setup: func(g *fakeAttendanceGateway) { g.scheduleStatus = http.StatusBadGateway }, path: "/teacher/attendance?target=c7%7Cs7a&mode=PERIOD&date=2026-12-14"},
+		{name: "roster answers 502", setup: func(g *fakeAttendanceGateway) {
+			g.rosterFail = func(url.Values) (int, string, string) { return http.StatusBadGateway, "bad gateway", "" }
+		}, path: "/teacher/attendance?target=c7%7Cs7a&date=2026-12-14"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gateway := newFakeAttendanceGateway()
+			tt.setup(gateway)
+			app := payrollApp(t, gateway)
+			_, body := examRequest(t, app, "teacher", http.MethodGet, tt.path, nil, false)
+			assertContains(t, body, wantEn)
+			assertNotContains(t, body, "Something went wrong", `data-testid="list-error"`)
+			if km := teacherAttendanceKhmer(t, app, tt.path); !strings.Contains(km, wantKm) {
+				t.Errorf("km page lacks %q", wantKm)
+			}
+		})
+	}
 }
 
 func TestTeacherAttendanceIsTeachersOnly(t *testing.T) {
