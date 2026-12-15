@@ -260,7 +260,6 @@ services:
     ports:
       - "127.0.0.1:8081:8081"
     environment:
-      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
       # Zitadel, in this network, reaches the local mail catcher at this address.
       ZITADEL_SMTP_HOST_OVERRIDE: ${ZITADEL_SMTP_HOST_OVERRIDE:-mailpit:1025}
       PORT: 8081
@@ -314,6 +313,8 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
     environment:
+      # Only tenant-service decrypts stored platform settings (SMTP password).
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
       PORT: 8082
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080

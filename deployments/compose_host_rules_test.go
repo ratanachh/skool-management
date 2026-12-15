@@ -466,3 +466,18 @@ func TestImageBuildsLeaveOutEnvFiles(t *testing.T) {
 		t.Error(".dockerignore does not exclude **/.env: credentials would enter the image builds")
 	}
 }
+
+// A service whose config validation requires a key stops at start without it (pkg/config).
+func TestComposeGivesEachServiceTheKeysItsConfigRequires(t *testing.T) {
+	compose := readCompose(t, "docker-compose.yml")
+	for service, names := range map[string][]string{
+		"tenant-service": {"SETTINGS_ENCRYPTION_KEY"},
+		"auth-service":   {"AUTH_SEALING_KEY"},
+	} {
+		for _, name := range names {
+			if compose.Services[service].Environment[name] == "" {
+				t.Errorf("%s: %s is not set, so the service exits on config validation", service, name)
+			}
+		}
+	}
+}
