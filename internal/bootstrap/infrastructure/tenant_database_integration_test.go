@@ -2,10 +2,12 @@ package infrastructure_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
@@ -213,5 +215,48 @@ func TestEnsureSeedTenants_TrialFollowsPlatformSettings(t *testing.T) {
 				t.Fatal("no seed schools were created")
 			}
 		})
+	}
+}
+
+// A failure after the migrations, here the platform settings refused by the database, fails the
+// step instead of being logged and passed over.
+func TestEnsureTenantDatabase_FailsWhenTheSettingsCannotBeSaved(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pg, err := tcpostgres.Run(ctx, "postgres:16-alpine",
+		tcpostgres.WithDatabase("skool_tenant"), tcpostgres.WithUsername("u"), tcpostgres.WithPassword("p"),
+		testcontainers.WithWaitStrategy(testutil.PostgresReady()),
+	)
+	if err != nil {
+		testutil.DockerUnavailable(t, testutil.PostgresStartError(err))
+	}
+	t.Cleanup(func() { _ = pg.Terminate(context.Background()) })
+	dbURL, err := pg.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.RunMigrations(dbURL, tenantMigrations.MigrationFiles, "."); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `
+		CREATE FUNCTION refuse_settings() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'settings refused'; END $$;
+		CREATE TRIGGER refuse_settings BEFORE INSERT ON platform_settings FOR EACH ROW EXECUTE FUNCTION refuse_settings();`); err != nil {
+		t.Fatal(err)
+	}
+
+	err = (infrastructure.Seeds{}).EnsureTenantDatabase(ctx, dbURL, false)
+	if err == nil || !strings.Contains(err.Error(), "failed to ensure platform settings") {
+		t.Fatalf("err = %v, want the platform settings failure", err)
+	}
+	if domain.IsTransient(err) {
+		t.Errorf("a refused insert is transient: %v", err)
 	}
 }

@@ -30,7 +30,14 @@ import (
 //
 // A database whose URL is empty is skipped. It applies migrations itself rather than waiting for the
 // service to: migrate serializes concurrent runs with a lock, and only the first one has anything to do.
+//
+// A database that can't be reached yet is a transient error. Both seeds skip what is already there,
+// so running it again resumes.
 func (Seeds) EnsureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string, users bootstrapDomain.SeededUsers) error {
+	return transientIfUnreachable(ensureDemoSchoolData(ctx, academicDBURL, memberDBURL, users))
+}
+
+func ensureDemoSchoolData(ctx context.Context, academicDBURL string, memberDBURL string, users bootstrapDomain.SeededUsers) error {
 	var placement memberService.SeedPlacement
 	if academicDBURL != "" {
 		db, err := openMigrated(ctx, academicDBURL, academicMigrations.MigrationFiles)

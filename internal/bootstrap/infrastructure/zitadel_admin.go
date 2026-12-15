@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 )
 
@@ -76,6 +77,27 @@ func NewZitadelAdmin(baseURL string, send SendFunc) *ZitadelAdmin {
 	return &ZitadelAdmin{baseURL: strings.TrimRight(baseURL, "/"), send: send}
 }
 
+// StatusError is a call Zitadel answered with a status other than 2xx. What the status means is
+// read from Status, never from the body: a 503 whose body says "409" is still a 503.
+type StatusError struct {
+	Method string
+	Path   string
+	Status int
+	Body   string // cut to zitadel.MaxErrorBodyBytes by NewHTTPSend
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("zitadel %s %s failed (status %d): %s", e.Method, e.Path, e.Status, e.Body)
+}
+
+// Transient reports whether the same call may pass later: a server error (Zitadel or the proxy in
+// front of it still starting, or overloaded) or 429. Any other 4xx is an answer, not an outage.
+func (e *StatusError) Transient() bool {
+	return e.Status >= 500 || e.Status == http.StatusTooManyRequests
+}
+
+// doJSON sends one call. A call that got no full answer (refused, reset, timed out) is a transient
+// error; one Zitadel answered with an error status is a *StatusError.
 func (z *ZitadelAdmin) doJSON(ctx context.Context, method string, path string, token string, body any, out any) (int, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -83,10 +105,10 @@ func (z *ZitadelAdmin) doJSON(ctx context.Context, method string, path string, t
 	}
 	status, respBytes, err := z.send(ctx, method, z.baseURL+path, token, payload)
 	if err != nil {
-		return 0, fmt.Errorf("failed to call zitadel %s %s: %w", method, path, err)
+		return 0, domain.Transient(fmt.Errorf("failed to call zitadel %s %s: %w", method, path, err))
 	}
 	if status < 200 || status >= 300 {
-		return status, fmt.Errorf("zitadel %s %s failed (status %d): %s", method, path, status, string(respBytes))
+		return status, &StatusError{Method: method, Path: path, Status: status, Body: string(respBytes)}
 	}
 	if out != nil && len(respBytes) > 0 {
 		if err := json.Unmarshal(respBytes, out); err != nil {
@@ -96,9 +118,15 @@ func (z *ZitadelAdmin) doJSON(ctx context.Context, method string, path string, t
 	return status, nil
 }
 
+// isAlreadyExists reports whether Zitadel answered 409 Conflict, its status for AlreadyExists.
 func isAlreadyExists(err error) bool {
-	return err != nil && (strings.Contains(err.Error(), "409") || strings.Contains(strings.ToLower(err.Error()), "already exists"))
+	var statusErr *StatusError
+	return errors.As(err, &statusErr) && statusErr.Status == http.StatusConflict
 }
+
+// errNotVisibleYet is a create that Zitadel says conflicts with an object a search does not find
+// yet: its search views lag behind its writes for a moment, so the step is tried again.
+var errNotVisibleYet = errors.New("zitadel reports it already exists, but does not list it yet")
 
 // EnsureLoginClientRole grants the service account IAM_LOGIN_CLIENT, which the Login UI needs.
 func (z *ZitadelAdmin) EnsureLoginClientRole(ctx context.Context, token string, userID string) error {
@@ -119,10 +147,18 @@ func (z *ZitadelAdmin) EnsureLoginClientRole(ctx context.Context, token string, 
 	return err
 }
 
+// loginPATExpiration is the expiry of every PAT this program issues. It also tells them apart from
+// any other PAT of the service account.
+const loginPATExpiration = "2099-01-01T00:00:00Z"
+
 // EnsureLoginClientPAT keeps a working PAT for the Login UI at outputPath. An existing file is
 // reused only if Zitadel still accepts its token: after Zitadel's database is re-initialized the
 // file survives on the host bind mount, but its token belongs to the old instance, and the Login
-// UI would fail at startup with Errors.Token.Invalid.
+// UI would fail at startup with Errors.Token.Invalid. A file whose PAT works is never rewritten.
+//
+// Before a new PAT is issued, the ones this program issued earlier are removed. None of them can be
+// in use, since the file holds none that works; one may be left by an attempt whose answer was
+// lost. So a service account has at most one unused PAT, and none once a run has passed.
 func (z *ZitadelAdmin) EnsureLoginClientPAT(ctx context.Context, token string, userID string, outputPath string) error {
 	if existing, err := os.ReadFile(outputPath); err == nil {
 		valid, err := z.patIsValid(ctx, strings.TrimSpace(string(existing)))
@@ -134,13 +170,16 @@ func (z *ZitadelAdmin) EnsureLoginClientPAT(ctx context.Context, token string, u
 		}
 		log.Printf("bootstrap-service: %s holds a PAT Zitadel no longer accepts; issuing a new one", outputPath)
 	}
+	if err := z.removeIssuedPATs(ctx, token, userID); err != nil {
+		return err
+	}
 
 	var result struct {
 		Token string `json:"token"`
 	}
 	path := fmt.Sprintf("/v2/users/%s/pats", url.PathEscape(userID))
 	if _, err := z.doJSON(ctx, http.MethodPost, path, token, map[string]any{
-		"expirationDate": "2099-01-01T00:00:00Z",
+		"expirationDate": loginPATExpiration,
 	}, &result); err != nil {
 		return err
 	}
@@ -151,6 +190,38 @@ func (z *ZitadelAdmin) EnsureLoginClientPAT(ctx context.Context, token string, u
 		return fmt.Errorf("failed to write login-client PAT: %w", err)
 	}
 	return nil
+}
+
+// removeIssuedPATs removes the service account's PATs that this program issued.
+func (z *ZitadelAdmin) removeIssuedPATs(ctx context.Context, token string, userID string) error {
+	var found struct {
+		Result []struct {
+			ID             string `json:"id"`
+			ExpirationDate string `json:"expirationDate"`
+		} `json:"result"`
+	}
+	path := fmt.Sprintf("/management/v1/users/%s/pats/_search", url.PathEscape(userID))
+	if _, err := z.doJSON(ctx, http.MethodPost, path, token, map[string]any{}, &found); err != nil {
+		return fmt.Errorf("failed to list the service account's PATs: %w", err)
+	}
+	for _, pat := range found.Result {
+		if !sameInstant(pat.ExpirationDate, loginPATExpiration) {
+			continue
+		}
+		path := fmt.Sprintf("/management/v1/users/%s/pats/%s", url.PathEscape(userID), url.PathEscape(pat.ID))
+		// 404: removed already, by an attempt whose answer was lost.
+		if status, err := z.doJSON(ctx, http.MethodDelete, path, token, nil, nil); err != nil && status != http.StatusNotFound {
+			return fmt.Errorf("failed to remove unused PAT %s: %w", pat.ID, err)
+		}
+	}
+	return nil
+}
+
+// sameInstant reports whether two RFC 3339 times are the same instant, however they are written.
+func sameInstant(a string, b string) bool {
+	ta, errA := time.Parse(time.RFC3339Nano, a)
+	tb, errB := time.Parse(time.RFC3339Nano, b)
+	return errA == nil && errB == nil && ta.Equal(tb)
 }
 
 // patIsValid reports whether Zitadel accepts pat. A 401 means it doesn't (revoked, expired, or
@@ -286,14 +357,19 @@ func (z *ZitadelAdmin) findProjectByName(ctx context.Context, token string, name
 
 // EnsureProject returns the ID of the project called name, creating it if needed.
 func (z *ZitadelAdmin) EnsureProject(ctx context.Context, token string, name string) (string, error) {
-	if existingID, err := z.findProjectByName(ctx, token, name); err == nil && existingID != "" {
+	// Searched first, every attempt: a create whose answer was lost must be found, not made twice.
+	existingID, err := z.findProjectByName(ctx, token, name)
+	if err != nil {
+		return "", fmt.Errorf("failed to search for project %s: %w", name, err)
+	}
+	if existingID != "" {
 		return existingID, nil
 	}
 
 	var result struct {
 		ID string `json:"id"`
 	}
-	_, err := z.doJSON(ctx, http.MethodPost, "/management/v1/projects", token, map[string]any{
+	_, err = z.doJSON(ctx, http.MethodPost, "/management/v1/projects", token, map[string]any{
 		"name":                 name,
 		"projectRoleAssertion": true,
 	}, &result)
@@ -303,7 +379,19 @@ func (z *ZitadelAdmin) EnsureProject(ctx context.Context, token string, name str
 	if result.ID != "" {
 		return result.ID, nil
 	}
-	return z.findProjectByName(ctx, token, name)
+	return z.foundAfterConflict(z.findProjectByName(ctx, token, name))
+}
+
+// foundAfterConflict is the search made after a create that conflicted: a found ID, the search's
+// error, or errNotVisibleYet, which is worth another attempt.
+func (z *ZitadelAdmin) foundAfterConflict(id string, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	if id == "" {
+		return "", domain.Transient(errNotVisibleYet)
+	}
+	return id, nil
 }
 
 func (z *ZitadelAdmin) findApplicationByName(ctx context.Context, token string, projectID string, name string) (string, error) {
@@ -336,7 +424,11 @@ func (z *ZitadelAdmin) findApplicationByName(ctx context.Context, token string, 
 // EnsureApplication returns the client ID of the OIDC app called name, creating it with
 // redirectURI if needed.
 func (z *ZitadelAdmin) EnsureApplication(ctx context.Context, token string, projectID string, name string, redirectURI string) (clientID string, err error) {
-	if existingClientID, err := z.findApplicationByName(ctx, token, projectID, name); err == nil && existingClientID != "" {
+	existingClientID, err := z.findApplicationByName(ctx, token, projectID, name)
+	if err != nil {
+		return "", fmt.Errorf("failed to search for application %s: %w", name, err)
+	}
+	if existingClientID != "" {
 		return existingClientID, nil
 	}
 
@@ -361,7 +453,7 @@ func (z *ZitadelAdmin) EnsureApplication(ctx context.Context, token string, proj
 	if result.ClientID != "" {
 		return result.ClientID, nil
 	}
-	return z.findApplicationByName(ctx, token, projectID, name)
+	return z.foundAfterConflict(z.findApplicationByName(ctx, token, projectID, name))
 }
 
 // EnsureProjectRoleAssertion makes Zitadel include the user's project roles in tokens issued for
@@ -416,7 +508,8 @@ func (z *ZitadelAdmin) EnsureAccessTokenRoleAssertion(ctx context.Context, token
 		return fmt.Errorf("failed to find application %s: %w", name, err)
 	}
 	if len(found.Result) == 0 || found.Result[0].OIDCConfig == nil {
-		return fmt.Errorf("application %s not found", name)
+		// The step before ensured it, so it is only not listed yet.
+		return domain.Transient(fmt.Errorf("application %s not found: %w", name, errNotVisibleYet))
 	}
 	app := found.Result[0]
 	if asserted, _ := app.OIDCConfig["accessTokenRoleAssertion"].(bool); asserted {

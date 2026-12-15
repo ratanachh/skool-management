@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,11 +167,30 @@ func TestNewHTTPSendBoundsTheBody(t *testing.T) {
 }
 
 // fakeZitadelPAT accepts "live-pat" on /auth/v1/users/me and issues "new-pat" on /v2/users/{id}/pats.
-func fakeZitadelPAT(t *testing.T, meStatus int) (*httptest.Server, *atomic.Int32) {
+// The service account starts with the PATs in pats (ID to expiry); issued ones are added, and the
+// list and remove calls work on them.
+func fakeZitadelPAT(t *testing.T, meStatus int, pats map[string]string) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	var issued atomic.Int32
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/management/v1/users/sa-1/pats/_search":
+			result := []map[string]any{}
+			for id, expiry := range pats {
+				result = append(result, map[string]any{"id": id, "expirationDate": expiry})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": result})
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/management/v1/users/sa-1/pats/"):
+			id := strings.TrimPrefix(r.URL.Path, "/management/v1/users/sa-1/pats/")
+			if _, ok := pats[id]; !ok {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			delete(pats, id)
+			_, _ = w.Write([]byte(`{}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/auth/v1/users/me":
 			if meStatus != 0 {
 				w.WriteHeader(meStatus)
@@ -186,7 +207,8 @@ func fakeZitadelPAT(t *testing.T, meStatus int) (*httptest.Server, *atomic.Int32
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			issued.Add(1)
+			n := issued.Add(1)
+			pats[fmt.Sprintf("issued-%d", n)] = "2099-01-01T00:00:00Z"
 			_, _ = w.Write([]byte(`{"token":"new-pat"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -204,16 +226,34 @@ func TestEnsureLoginClientPAT(t *testing.T) {
 		wantToken  string
 		wantIssued int32
 		wantErr    bool
+		pats       map[string]string // the service account's PATs before the call, ID to expiry
+		wantPATs   []string          // its PATs after the call; nil: not checked
 	}{
 		{name: "no file issues a PAT", wantToken: "new-pat", wantIssued: 1},
 		{name: "valid PAT is kept", existing: new("live-pat\n"), wantToken: "live-pat\n", wantIssued: 0},
 		{name: "PAT from a previous Zitadel instance is replaced", existing: new("stale-pat"), wantToken: "new-pat", wantIssued: 1},
 		{name: "empty file is replaced", existing: new(""), wantToken: "new-pat", wantIssued: 1},
 		{name: "Zitadel unavailable keeps the file and fails", existing: new("live-pat"), meStatus: http.StatusServiceUnavailable, wantToken: "live-pat", wantErr: true},
+		{
+			name: "a PAT issued by an attempt whose answer was lost is removed before the next is issued",
+			pats: map[string]string{"lost-1": "2099-01-01T00:00:00Z", "lost-2": "2099-01-01T00:00:00.000Z", "other": "2030-01-01T00:00:00Z"},
+			// Only the PAT issued now is left of this program's, and the other one is not touched.
+			wantToken: "new-pat", wantIssued: 1, wantPATs: []string{"issued-1", "other"},
+		},
+		{
+			name:      "a valid PAT keeps every PAT",
+			existing:  new("live-pat"),
+			pats:      map[string]string{"in-use": "2099-01-01T00:00:00Z"},
+			wantToken: "live-pat", wantPATs: []string{"in-use"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			srv, issued := fakeZitadelPAT(t, tt.meStatus)
+			pats := tt.pats
+			if pats == nil {
+				pats = map[string]string{}
+			}
+			srv, issued := fakeZitadelPAT(t, tt.meStatus, pats)
 			path := filepath.Join(t.TempDir(), "login-client.pat")
 			if tt.existing != nil {
 				if err := os.WriteFile(path, []byte(*tt.existing), 0o600); err != nil {
@@ -237,6 +277,12 @@ func TestEnsureLoginClientPAT(t *testing.T) {
 			}
 			if tt.wantErr && !strings.Contains(err.Error(), "503") {
 				t.Errorf("error doesn't carry the cause: %v", err)
+			}
+			if tt.wantPATs != nil {
+				left := slices.Sorted(maps.Keys(pats))
+				if !slices.Equal(left, tt.wantPATs) {
+					t.Errorf("PATs left = %v, want %v", left, tt.wantPATs)
+				}
 			}
 		})
 	}

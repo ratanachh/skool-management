@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	"github.com/ratanachh/skool-management/internal/bootstrap/infrastructure"
 	"github.com/ratanachh/skool-management/internal/bootstrap/service"
 	"github.com/ratanachh/skool-management/pkg/config"
@@ -45,15 +44,13 @@ func main() {
 		Tokens:        zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader),
 		ServiceUserID: func() (string, error) { return zitadelClient.MachineKeyUserID(machineKeyPath) },
 		Zitadel:       infrastructure.NewZitadelAdmin(baseURL, infrastructure.NewHTTPSend(hostHeader)),
-		Users: func(projectID string) domain.UserEnsurer {
-			tokens := zitadelClient.NewServiceAccountTokenSource(baseURL, machineKeyPath, hostHeader)
-			return zitadelClient.NewClient(baseURL, "", projectID, "", "", tokens, hostHeader)
-		},
-		Seeds:       infrastructure.Seeds{},
-		WriteOutput: infrastructure.WriteOutputEnvFile,
+		Seeds:         infrastructure.Seeds{},
+		WriteOutput:   infrastructure.WriteOutputEnvFile,
 	}
+	// A failure exits non-zero, so compose starts none of the services waiting for this run. The
+	// error names the step that failed.
 	if err := service.Run(ctx, cfg, deps); err != nil {
-		log.Fatalf("bootstrap-service: %v", err)
+		log.Fatalf("bootstrap-service: FAILED, the setup is incomplete: %v", err)
 	}
 }
 

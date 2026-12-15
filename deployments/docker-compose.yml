@@ -17,7 +17,9 @@ services:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      # Over TCP: the server the image runs its init scripts on listens on the socket only, so this
+      # cannot pass before the databases exist and the real server is up.
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -186,8 +188,11 @@ services:
         condition: service_started
       postgres:
         condition: service_healthy
+      # Healthy, not only started: bootstrap also retries every call, but need not start on a
+      # Zitadel that is still initializing. No restart policy: a bootstrap that failed (it names the
+      # step) leaves auth, tenant, the gateway and the Login UI stopped rather than half set up.
       zitadel-api:
-        condition: service_started
+        condition: service_healthy
 
   # -----------------------------------------------------------
   # Go Microservices Backend Platform (Database-Per-Service)

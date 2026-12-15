@@ -5,11 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"net"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/bootstrap/domain"
 	platform "github.com/ratanachh/skool-management/internal/platform/defaults"
 	platformDomain "github.com/ratanachh/skool-management/internal/platform/domain"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
@@ -21,26 +27,51 @@ import (
 
 // EnsureTenantDatabase applies the tenant database's migrations and fills it. It can't wait for
 // tenant-service to create the tables, because tenant-service only starts after this program finishes.
-// Migrating twice is safe, so tenant-service finds nothing left to do. A failed seed is only logged, as
-// the rest can still be useful, but there's nothing to seed without the tables.
+// Migrating twice is safe, so tenant-service finds nothing left to do. Any failure is returned, as
+// tenant-service must not start on a half-filled database; every part skips what is already there,
+// so running it again resumes. A database that can't be reached yet is a transient error.
 func (Seeds) EnsureTenantDatabase(ctx context.Context, dbURL string, demoData bool) error {
 	if err := database.RunMigrations(dbURL, tenantMigrations.MigrationFiles, "."); err != nil {
-		return fmt.Errorf("failed to apply tenant migrations: %w", err)
+		return transientIfUnreachable(fmt.Errorf("failed to apply tenant migrations: %w", err))
 	}
 	if demoData {
 		if err := ensureSeedTenants(ctx, dbURL); err != nil {
-			log.Printf("bootstrap-service: warning: failed to ensure seed tenants: %v", err)
+			return transientIfUnreachable(fmt.Errorf("failed to ensure seed tenants: %w", err))
 		}
 	}
 	if err := ensureSeedPlatformSettings(ctx, dbURL); err != nil {
-		log.Printf("bootstrap-service: warning: failed to ensure platform settings: %v", err)
+		return transientIfUnreachable(fmt.Errorf("failed to ensure platform settings: %w", err))
 	}
 	if demoData {
 		if err := ensureDemoSMTP(ctx, dbURL); err != nil {
-			log.Printf("bootstrap-service: warning: failed to point demo email at the local mail catcher: %v", err)
+			return transientIfUnreachable(fmt.Errorf("failed to point demo email at the local mail catcher: %w", err))
 		}
 	}
 	return nil
+}
+
+// transientIfUnreachable marks err transient when the database could not be reached or was not
+// taking connections yet (still starting, or shutting down its init-time server); any other
+// database error is final.
+func transientIfUnreachable(err error) error {
+	var connectErr *pgconn.ConnectError
+	var netErr net.Error
+	var sqlState interface{ SQLState() string }
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &connectErr), errors.As(err, &netErr),
+		errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, syscall.ECONNRESET),
+		errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return domain.Transient(err)
+	case errors.As(err, &sqlState):
+		// Class 08: connection exception. 57P01-57P03: admin or crash shutdown, cannot connect now.
+		code := sqlState.SQLState()
+		if strings.HasPrefix(code, "08") || code == "57P01" || code == "57P02" || code == "57P03" {
+			return domain.Transient(err)
+		}
+	}
+	return err
 }
 
 func ensureSeedTenants(ctx context.Context, dbURL string) error {
@@ -64,8 +95,7 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 	for _, t := range tenantRecords {
 		var exists bool
 		if err := pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tenants WHERE subdomain = $1)", t.Subdomain).Scan(&exists); err != nil {
-			log.Printf("bootstrap-service: warning: failed to check tenant %s: %v", t.Subdomain, err)
-			continue
+			return fmt.Errorf("failed to check tenant %s: %w", t.Subdomain, err)
 		}
 		if exists {
 			log.Printf("bootstrap-service: tenant %s already exists, skipping", t.Subdomain)
@@ -85,16 +115,14 @@ func ensureSeedTenants(ctx context.Context, dbURL string) error {
 		}
 		if len(t.Quota) > 0 {
 			if err := json.Unmarshal(t.Quota, &tenant.Quota); err != nil {
-				log.Printf("bootstrap-service: warning: invalid quota for seed tenant %s: %v", t.Subdomain, err)
-				continue
+				return fmt.Errorf("invalid quota for seed tenant %s: %w", t.Subdomain, err)
 			}
 		}
 		err = repo.RunInTx(ctx, func(ctx context.Context, txRepo tenantDomain.TenantRepository, _ pgx.Tx) error {
 			return txRepo.Save(ctx, tenant)
 		})
 		if err != nil {
-			log.Printf("bootstrap-service: warning: failed to insert seed tenant %s: %v", t.Subdomain, err)
-			continue
+			return fmt.Errorf("failed to insert seed tenant %s: %w", t.Subdomain, err)
 		}
 		log.Printf("bootstrap-service: ensured seed tenant %s (%s)", t.Subdomain, t.Name)
 	}

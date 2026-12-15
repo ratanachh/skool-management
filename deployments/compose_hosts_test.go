@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"go/types"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +107,16 @@ type composeService struct {
 	NetworkMode any `yaml:"network_mode"`
 	Networks    any `yaml:"networks"`
 	Ports       any `yaml:"ports"`
+	// Start order.
+	DependsOn   map[string]composeDependency `yaml:"depends_on"`
+	Restart     string                       `yaml:"restart"`
+	Healthcheck struct {
+		Test any `yaml:"test"`
+	} `yaml:"healthcheck"`
+}
+
+type composeDependency struct {
+	Condition string `yaml:"condition"`
 }
 
 type composeFile struct {
@@ -846,4 +857,103 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// startOrderProblems lists what in compose would let auth, tenant, the gateway or the Login UI
+// start on a half-built setup, or a service start before what it needs can answer.
+func startOrderProblems(compose composeFile) []string {
+	var problems []string
+	needs := func(service string, dependency string, condition string) {
+		if got := compose.Services[service].DependsOn[dependency].Condition; got != condition {
+			problems = append(problems, fmt.Sprintf("%s waits for %s to be %q, want %q", service, dependency, got, condition))
+		}
+	}
+	needs("bootstrap-service", "zitadel-api", "service_healthy")
+	needs("bootstrap-service", "postgres", "service_healthy")
+	// Restarted, a failed bootstrap would let its dependants start once a later attempt passed;
+	// it retries each step itself instead.
+	if restart := compose.Services["bootstrap-service"].Restart; restart != "" && restart != "no" {
+		problems = append(problems, fmt.Sprintf("bootstrap-service has restart %q, want none", restart))
+	}
+	for _, service := range []string{"auth-service", "tenant-service", "zitadel-login"} {
+		needs(service, "bootstrap-service", "service_completed_successfully")
+	}
+	needs("api-gateway", "auth-service", "service_healthy")
+	needs("api-gateway", "tenant-service", "service_healthy")
+
+	// The server the postgres image runs its init scripts on listens on the socket only.
+	test := fmt.Sprint(compose.Services["postgres"].Healthcheck.Test)
+	if !strings.Contains(test, "pg_isready") || !strings.Contains(test, "-h 127.0.0.1") {
+		problems = append(problems, fmt.Sprintf("postgres healthcheck %s does not check over TCP (pg_isready -h 127.0.0.1)", test))
+	}
+
+	// NATS has no healthcheck. A service that dials it once at startup (pkg/serviceapp) must be
+	// restarted if NATS was not up yet; it also waits for a healthy Postgres, which takes longer
+	// than NATS to come up. The gateway keeps redialling NATS in the background instead.
+	for _, name := range slices.Sorted(maps.Keys(compose.Services)) {
+		service := compose.Services[name]
+		if service.Environment["NATS_URL"] == "" || name == "api-gateway" {
+			continue
+		}
+		if service.Restart != "on-failure:5" {
+			problems = append(problems, fmt.Sprintf("%s dials NATS once but has restart %q, want on-failure:5", name, service.Restart))
+		}
+		needs(name, "postgres", "service_healthy")
+		needs(name, "nats", "service_started")
+	}
+	return problems
+}
+
+func TestComposeStartOrder(t *testing.T) {
+	t.Parallel()
+	for _, problem := range startOrderProblems(readCompose(t, "docker-compose.yml")) {
+		t.Error(problem)
+	}
+}
+
+// Each start-order rule catches the change it is there for.
+func TestComposeStartOrderCheck(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		change func(compose composeFile)
+		want   string
+	}{
+		{"bootstrap starts on a Zitadel that only started", func(c composeFile) {
+			c.Services["bootstrap-service"].DependsOn["zitadel-api"] = composeDependency{Condition: "service_started"}
+		}, `bootstrap-service waits for zitadel-api to be "service_started"`},
+		{"bootstrap starts before Postgres is healthy", func(c composeFile) { delete(c.Services["bootstrap-service"].DependsOn, "postgres") }, "bootstrap-service waits for postgres"},
+		{"bootstrap is restarted", func(c composeFile) {
+			setService(c, "bootstrap-service", func(s *composeService) { s.Restart = "on-failure:3" })
+		}, `bootstrap-service has restart "on-failure:3"`},
+		{"auth starts when bootstrap only started", func(c composeFile) {
+			c.Services["auth-service"].DependsOn["bootstrap-service"] = composeDependency{Condition: "service_started"}
+		}, "auth-service waits for bootstrap-service"},
+		{"tenant does not wait for bootstrap", func(c composeFile) { delete(c.Services["tenant-service"].DependsOn, "bootstrap-service") }, "tenant-service waits for bootstrap-service"},
+		{"the Login UI does not wait for bootstrap", func(c composeFile) { delete(c.Services["zitadel-login"].DependsOn, "bootstrap-service") }, "zitadel-login waits for bootstrap-service"},
+		{"the gateway does not wait for a healthy auth", func(c composeFile) { delete(c.Services["api-gateway"].DependsOn, "auth-service") }, "api-gateway waits for auth-service"},
+		{"the gateway does not wait for a healthy tenant", func(c composeFile) { delete(c.Services["api-gateway"].DependsOn, "tenant-service") }, "api-gateway waits for tenant-service"},
+		{"the Postgres healthcheck uses the socket", func(c composeFile) {
+			setService(c, "postgres", func(s *composeService) { s.Healthcheck.Test = []any{"CMD-SHELL", "pg_isready -U postgres"} })
+		}, "postgres healthcheck"},
+		{"a NATS user is not restarted", func(c composeFile) { setService(c, "academic-service", func(s *composeService) { s.Restart = "" }) }, `academic-service dials NATS once but has restart ""`},
+		{"a NATS user does not wait for Postgres", func(c composeFile) { delete(c.Services["member-service"].DependsOn, "postgres") }, "member-service waits for postgres"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			compose := readCompose(t, "docker-compose.yml")
+			tt.change(compose)
+			problems := startOrderProblems(compose)
+			if !slices.ContainsFunc(problems, func(p string) bool { return strings.Contains(p, tt.want) }) {
+				t.Errorf("problems = %v, want one with %q", problems, tt.want)
+			}
+		})
+	}
+}
+
+func setService(compose composeFile, name string, change func(s *composeService)) {
+	service := compose.Services[name]
+	change(&service)
+	compose.Services[name] = service
 }
