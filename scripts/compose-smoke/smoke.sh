@@ -211,10 +211,23 @@ if [[ -z "$TOKEN" ]]; then
 fi
 expect_hit "Call 1 (auth -> tenant)" tenant-service "$AUTH_IP" "$STATUS_PATH" "$B"
 
-# 2. tenant -> member: billing usage counts students through member-service.
+# 2. tenant -> member: billing usage (super admin only) counts students through member-service.
 echo "[$PROJECT] Call 2 (tenant -> member): GET /api/v1/billing/tenants/tenant-greenwood-uuid-001/usage"
+SA_LOGIN="$(python3 -c '
+import json, sys
+users = json.load(open(sys.argv[1]))
+users = users if isinstance(users, list) else next(v for v in users.values() if isinstance(v, list))
+u = next(x for x in users if x["username"] == "superadmin")
+print(json.dumps({"username": u["username"], "password": u["password"], "subdomain": u["subdomain"]}))
+' "${REPO_ROOT}/internal/bootstrap/infrastructure/seeds/users.json")"
+SA_TOKEN="$(curl -s -X POST "${GATEWAY_URL}/api/v1/auth/login" -H "Content-Type: application/json" -d "$SA_LOGIN" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("data") or {}).get("access_token",""))' 2>/dev/null || true)"
+if [[ -z "$SA_TOKEN" ]]; then
+  echo "FAIL: super admin login did not return an access token" >&2
+  exit 1
+fi
 B="$(hits member-service "$TENANT_IP" "$STUDENTS_PATH")"
-USAGE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" \
+USAGE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${SA_TOKEN}" \
   "${GATEWAY_URL}/api/v1/billing/tenants/tenant-greenwood-uuid-001/usage")"
 if [[ "$USAGE_CODE" != "200" ]]; then
   echo "FAIL: usage returned HTTP $USAGE_CODE" >&2
