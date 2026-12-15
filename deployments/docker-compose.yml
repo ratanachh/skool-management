@@ -481,6 +481,12 @@ services:
       # Class membership and message recipients (pkg/academicclient, pkg/memberclient).
       ACADEMIC_SERVICE_HOST: academic-service
       MEMBER_SERVICE_HOST: member-service
+      # Web Push (ADR-002). Empty keys leave push off; set all three from your own .env (generate with
+      # `go run ./cmd/vapid-keygen`). Never commit real values.
+      WEBPUSH_VAPID_PUBLIC_KEY: ${WEBPUSH_VAPID_PUBLIC_KEY:-}
+      WEBPUSH_VAPID_PRIVATE_KEY: ${WEBPUSH_VAPID_PRIVATE_KEY:-}
+      WEBPUSH_SUBJECT: ${WEBPUSH_SUBJECT:-}
+      WEBPUSH_WORKERS: ${WEBPUSH_WORKERS:-8}
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
       interval: 10s

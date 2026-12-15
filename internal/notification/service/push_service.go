@@ -96,6 +96,11 @@ func NewPushService(repo domain.PushRepository, cfg config.WebPushConfig, logger
 	return svc
 }
 
+// Enabled reports whether push notifications are configured (all VAPID settings present and valid).
+func (s *PushService) Enabled() bool {
+	return s.enabled
+}
+
 func validVAPIDConfig(cfg config.WebPushConfig) bool {
 	if len(cfg.VAPIDPublicKey) != domain.P256dhLength {
 		return false

@@ -92,6 +92,8 @@ type WebPushConfig struct {
 	// Subject is the owner's https: (or mailto:) contact URL (env WEBPUSH_SUBJECT). Never logged
 	// or served.
 	Subject string `mapstructure:"subject"`
+	// Workers is how many pushes are sent at once (env WEBPUSH_WORKERS, default 8, ADR-002).
+	Workers int `mapstructure:"workers"`
 }
 
 // String redacts the private key and subject so formatting Config never leaks them to logs.
@@ -104,7 +106,7 @@ func (w WebPushConfig) String() string {
 	if w.Subject != "" {
 		subj = "[REDACTED]"
 	}
-	return fmt.Sprintf("{VAPIDPublicKey:%s VAPIDPrivateKey:%s Subject:%s}", w.VAPIDPublicKey, priv, subj)
+	return fmt.Sprintf("{VAPIDPublicKey:%s VAPIDPrivateKey:%s Subject:%s Workers:%d}", w.VAPIDPublicKey, priv, subj, w.Workers)
 }
 
 // GoString redacts the private key and subject for %#v formatting.
@@ -404,12 +406,14 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
 	_ = v.BindEnv("webpush.vapid_private_key", "WEBPUSH_VAPID_PRIVATE_KEY")
 	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
+	_ = v.BindEnv("webpush.workers", "WEBPUSH_WORKERS")
 
 	// Operational Defaults (Pool limits & timeouts)
 	v.SetDefault("app_env", env)
 	v.SetDefault("port", 8000)
 	// 7 services share one Postgres (default max_connections 100) with Zitadel, so 7 x 10 leaves room.
 	v.SetDefault("database.max_connections", 10)
+	v.SetDefault("webpush.workers", 8)
 	v.SetDefault("database.min_connections", 2)
 	v.SetDefault("database.max_conn_lifetime", "1h")
 	v.SetDefault("database.max_conn_idle_time", "15m")
