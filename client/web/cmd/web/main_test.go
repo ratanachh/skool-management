@@ -972,7 +972,7 @@ func TestWebServer_ShowsThatTheGatewayFoundAFormTooLarge(t *testing.T) {
 // has is one whose bound was decided. A new field must be added here and to the bounds of the forms.
 func TestWebServer_FormsBeforeSignInHaveBoundedFields(t *testing.T) {
 	bounds := map[string]int{
-		"password": 1024, "new_password": 1024, "confirm_password": 1024, "token": 2048, "subdomain": 253, "tenant": 253,
+		"password": 1024, "new_password": 1024, "confirm_password": 1024, "token": 2048, "subdomain": 253, "tenant": 253, "push_endpoint": 1024,
 		"email": 320, "username": 320, "first_name": 320, "last_name": 320, "admission_number": 320, "date_of_birth": 320, "user_id": 320, "code": 320,
 	}
 	found := map[string]bool{}

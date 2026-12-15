@@ -19,6 +19,9 @@ templ AppShell(title string, lang string, brand navigation.BrandInfo, items []na
 					</div>
 				</main>
 			</div>
+			if user.NotifyPath != "" {
+				@navigation.NotificationsToast(lang)
+			}
 		</div>
 	}
 }

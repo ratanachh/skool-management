@@ -48,6 +48,9 @@ func (h *MockHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.MockMode && servePortal(w, r) {
 		return
 	}
+	if h.cfg.MockMode && serveNotification(w, r) {
+		return
+	}
 	if serveSchoolAdmin(w, r) {
 		return
 	}

@@ -93,6 +93,10 @@ templ Header(title string, lang string, user UserInfo) {
 						</button>
 					</div>
 
+					if user.NotifyPath != "" {
+						@NotificationsMenu(lang, user.NotifyPath)
+					}
+
 					<form hx-post="/logout">
 						<button
 							type="submit"

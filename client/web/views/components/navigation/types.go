@@ -29,6 +29,9 @@ type UserInfo struct {
 	Name     string
 	RoleName string
 	Avatar   string
+	// NotifyPath is the notification settings page of a role that gets pushes (parent, student);
+	// empty for other roles, whose menu has no notification item.
+	NotifyPath string
 }
 
 // NewSuperAdminBrand returns the BrandInfo configured for the Super Admin platform.

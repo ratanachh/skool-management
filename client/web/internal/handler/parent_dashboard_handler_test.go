@@ -261,7 +261,9 @@ func TestParentDashboard_OneChildBlockFails(t *testing.T) {
 	}
 	// stu-1 attendance still renders, stu-2 fees still renders.
 	assertContains(t, body, "92.7%", "Nothing due")
-	if n := strings.Count(body, "Something went wrong"); n != 2 {
+	// Counted in the page's content: the profile menu keeps its own hidden error line.
+	main := body[strings.Index(body, "<main"):]
+	if n := strings.Count(main, "Something went wrong"); n != 2 {
 		t.Errorf("expected 2 inline block errors, got %d", n)
 	}
 	assertNotContains(t, body, rawPortalError, `data-testid="list-error"`, "$1,270.50")

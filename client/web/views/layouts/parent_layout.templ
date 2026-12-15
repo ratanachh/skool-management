@@ -23,8 +23,9 @@ templ ParentLayout(title string, activeID string, lang string, userName ...strin
 			IconSVGType: "user-group",
 		}
 		user := navigation.UserInfo{
-			Name:     name,
-			RoleName: "Parent",
+			Name:       name,
+			RoleName:   "Parent",
+			NotifyPath: "/parent/notifications",
 		}
 		navItems := navigation.GetParentNav(activeID, lang)
 	}}

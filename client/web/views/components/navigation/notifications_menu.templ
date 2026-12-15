@@ -1,0 +1,91 @@
+package navigation
+
+import "github.com/ratanachh/skool-management/client/web/internal/i18n"
+
+// NotificationsMenu is the profile menu's notification item (S-NOTIF). The page renders every state
+// hidden; static/js/notifications.js shows the one that matches this browser and device, by
+// data-notif-when. Nothing asks for permission until the person taps "Turn on notifications".
+templ NotificationsMenu(lang string, settingsPath string) {
+	<div data-notif-scope data-notif-base={ settingsPath } class="space-y-1">
+		<button
+			type="button"
+			role="menuitem"
+			data-notif-when="turn-on"
+			data-notif-subscribe
+			class="hidden w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-sky-300 hover:bg-sky-500/10 transition-colors text-left"
+		>
+			{ i18n.T(lang, "notif.turnOn") }
+		</button>
+		<a
+			href={ templ.SafeURL(settingsPath) }
+			role="menuitem"
+			data-notif-when="on"
+			class="hidden w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-emerald-300 hover:bg-emerald-500/10 transition-colors"
+		>
+			<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+				<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+			</svg>
+			<span>{ i18n.T(lang, "notif.on") }</span>
+		</a>
+		<button
+			type="button"
+			role="menuitem"
+			data-notif-when="blocked"
+			data-notif-toggle="blocked"
+			aria-expanded="false"
+			class="hidden w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/10 transition-colors text-left"
+		>
+			{ i18n.T(lang, "notif.blocked.item") }
+		</button>
+		<button
+			type="button"
+			role="menuitem"
+			data-notif-when="ios unsupported"
+			data-notif-toggle="info"
+			aria-expanded="false"
+			class="hidden w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-zinc-300 hover:bg-white/5 transition-colors text-left"
+		>
+			{ i18n.T(lang, "notif.menu") }
+		</button>
+		<div data-notif-panel="blocked" class="hidden rounded-xl border border-zinc-700/70 bg-zinc-900/90 p-3 text-xs text-zinc-300">
+			<p>{ i18n.T(lang, "notif.blocked.body") }</p>
+		</div>
+		<div data-notif-panel="info" class="hidden rounded-xl border border-zinc-700/70 bg-zinc-900/90 p-3 text-xs text-zinc-300 space-y-2">
+			<p data-notif-when="ios" class="hidden">{ i18n.T(lang, "notif.ios.body") }</p>
+			<button
+				type="button"
+				data-notif-when="ios"
+				data-notif-ios-add
+				class="hidden min-h-[44px] w-full rounded-lg bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+			>
+				{ i18n.T(lang, "notif.ios.add") }
+			</button>
+			<p data-notif-when="unsupported" class="hidden">{ i18n.T(lang, "notif.unsupported") }</p>
+		</div>
+		<p data-notif-when="unavailable" class="hidden px-3 py-2 text-xs text-zinc-400">{ i18n.T(lang, "notif.unavailable") }</p>
+		<p data-notif-error role="alert" class="hidden rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+			{ i18n.T(lang, "common.error.generic") }
+		</p>
+		<a
+			href={ templ.SafeURL(settingsPath) }
+			role="menuitem"
+			class="w-full min-h-[44px] flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium text-zinc-300 hover:bg-white/5 transition-colors"
+		>
+			{ i18n.T(lang, "notif.settings.title") }
+		</a>
+	</div>
+}
+
+// NotificationsToast is the short confirmation shown after a notification change. The messages ride
+// on data attributes, so the script carries no text of its own.
+templ NotificationsToast(lang string) {
+	<div
+		data-notif-toast
+		data-msg-on={ i18n.T(lang, "notif.turnedOn") }
+		data-msg-off={ i18n.T(lang, "notif.turnedOff") }
+		data-msg-saved={ i18n.T(lang, "notif.saved") }
+		role="status"
+		aria-live="polite"
+		class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] rounded-xl border border-emerald-500/30 bg-zinc-900 px-4 py-3 text-sm text-emerald-200 shadow-2xl"
+	></div>
+}

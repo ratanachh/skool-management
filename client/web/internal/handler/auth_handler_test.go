@@ -1744,3 +1744,111 @@ func TestPostRefresh_PerRoleCookieMaxAge(t *testing.T) {
 		})
 	}
 }
+
+func TestPostLogout_DeletesThisDevicesPushSubscriptionFirst(t *testing.T) {
+	const endpoint = "https://fcm.googleapis.com/fcm/send/device-1"
+	tests := []struct {
+		name       string
+		form       string
+		wantDelete bool
+	}{
+		{name: "device subscribed", form: "push_endpoint=" + url.QueryEscape(endpoint), wantDelete: true},
+		{name: "no subscription on this device", form: ""},
+		{name: "endpoint that is not https", form: "push_endpoint=" + url.QueryEscape("http://fcm.googleapis.com/x")},
+		{name: "endpoint too long", form: "push_endpoint=" + url.QueryEscape("https://fcm.googleapis.com/"+strings.Repeat("a", 1024))},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var order []string
+			var deleted map[string]string
+			var deleteAuth string
+			gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				order = append(order, r.Method+" "+r.URL.Path)
+				if r.URL.Path == "/api/v1/notification/push/subscriptions" {
+					_ = json.NewDecoder(r.Body).Decode(&deleted)
+					deleteAuth = r.Header.Get("Authorization")
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer gatewayServer.Close()
+
+			app := fiber.New()
+			cfg := newTestConfig(gatewayServer.URL)
+			handler.NewAuthHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+
+			req := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader(tt.form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: "at-123"})
+			req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "rt-1"})
+			resp, err := app.Test(req, 5000)
+			if err != nil {
+				t.Fatalf("request failed: %v", err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/login" || resp.Header.Get("Clear-Site-Data") == "" {
+				t.Fatalf("logout did not complete: %d %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			if !tt.wantDelete {
+				for _, call := range order {
+					if strings.Contains(call, "/notification/") {
+						t.Errorf("unexpected push call %q", call)
+					}
+				}
+				return
+			}
+			want := []string{"DELETE /api/v1/notification/push/subscriptions", "POST /api/v1/auth/logout"}
+			if strings.Join(order, ",") != strings.Join(want, ",") {
+				t.Fatalf("gateway calls = %v, want %v (subscription deleted before the revoke)", order, want)
+			}
+			if deleted["endpoint"] != endpoint || deleteAuth != "Bearer at-123" {
+				t.Errorf("delete body = %v, auth = %q", deleted, deleteAuth)
+			}
+		})
+	}
+}
+
+func TestPostLogout_PushDeleteFailureStillSignsOutAndLogsNoEndpoint(t *testing.T) {
+	const endpoint = "https://fcm.googleapis.com/fcm/send/secret-capability-url"
+	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/notification/push/subscriptions" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer gatewayServer.Close()
+
+	var logBuf bytes.Buffer
+	origWriter := log.Writer()
+	log.SetOutput(&logBuf)
+	t.Cleanup(func() { log.SetOutput(origWriter) })
+
+	app := fiber.New()
+	cfg := newTestConfig(gatewayServer.URL)
+	handler.NewAuthHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+
+	req := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader("push_endpoint="+url.QueryEscape(endpoint)))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: "at-123"})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/login" {
+		t.Fatalf("status=%d, HX-Redirect=%q, want 200 and /login", resp.StatusCode, resp.Header.Get("HX-Redirect"))
+	}
+	logged := logBuf.String()
+	if !strings.Contains(logged, "push subscription failed") {
+		t.Errorf("expected the failure in the log, got %q", logged)
+	}
+	if strings.Contains(logged, "secret-capability-url") {
+		t.Errorf("log leaked the push endpoint: %q", logged)
+	}
+}

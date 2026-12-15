@@ -61,6 +61,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	studentGroup.Get("/schedule", h.StudentSchedule)
 	h.setupStudentAssignmentRoutes(studentGroup)
 	h.setupStudentGradeRoutes(studentGroup)
+	h.setupNotificationRoutes(studentGroup, "student")
 
 	// Parent Subpages
 	parentGroup := router.Group("/parent", authMw, middleware.RequireRole("parent"))
@@ -71,6 +72,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	parentGroup.Get("/attendance", h.ParentAttendance)
 	h.setupParentProgressRoutes(parentGroup)
 	h.setupParentTuitionRoutes(parentGroup)
+	h.setupNotificationRoutes(parentGroup, "parent")
 
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
