@@ -143,17 +143,6 @@ func (h *PageHandler) TeacherClasses(c *fiber.Ctx) error {
 	return Render(c, teacher.Classes(props))
 }
 
-// TeacherAttendance renders class attendance page.
-// @Description Renders class attendance page
-// @Router /teacher/attendance [get]
-func (h *PageHandler) TeacherAttendance(c *fiber.Ctx) error {
-	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
-	defer cancel()
-	_ = ctx
-	lang, userName, schoolName := h.getLangAndUser(c)
-	return Render(c, teacher.Attendance(lang, userName, schoolName))
-}
-
 // TeacherSchedule renders the teaching schedule from GET /academic/timetable/teachers/me.
 // @Summary Teacher weekly schedule
 // @Description Renders the signed-in teacher's weekly teaching schedule grouped by weekday

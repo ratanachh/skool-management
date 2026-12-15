@@ -613,6 +613,58 @@ func TestInternalTenantStatusRoute(t *testing.T) {
 	}
 }
 
+func TestInternalTenantRegionalRouteAnswersOnlyTheSavedZone(t *testing.T) {
+	_, repo := setupTenantApp(t)
+	// Round-trip through the stored fields, as the repository does: schoolA saved a zone,
+	// schoolB saved none and so reads the code default UTC in Regional.
+	repo.tenants[schoolA].Regional = domain.TenantRegional{Timezone: "Asia/Bangkok"}
+	repo.tenants[schoolB].Regional = domain.TenantRegional{}
+	for _, id := range []string{schoolA, schoolB} {
+		fields, err := repo.tenants[id].ConfigFields()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.tenants[id].ApplyConfigFields(fields); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := fiber.New()
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("tenant-service", "assessment-service")))
+	handler.NewTenantHandler(newTenantServiceForTest(repo)).RegisterInternalRoutes(internal)
+
+	tests := []struct {
+		name     string
+		caller   string
+		tenantID string
+		want     int
+		contains string
+	}{
+		{name: "a school's saved zone", caller: "assessment-service", tenantID: schoolA, want: 200, contains: `"data":{"timezone":"Asia/Bangkok"}`},
+		{name: "a school with no saved zone answers empty, never the UTC default", caller: "assessment-service", tenantID: schoolB, want: 200, contains: `"data":{"timezone":""}`},
+		{name: "an unknown school", caller: "assessment-service", tenantID: "no-such-school", want: 404},
+		{name: "a caller tenant-service does not trust", caller: "finance-service", tenantID: schoolA, want: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			token, err := servicetokentest.ServiceSigner(tt.caller).Sign("tenant-service", tt.tenantID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("GET", "/api/v1/internal/tenant/regional", nil)
+			req.Header.Set(servicetoken.Header, token)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want || !strings.Contains(string(raw), tt.contains) {
+				t.Errorf("status = %d, body = %s, want %d containing %s", resp.StatusCode, raw, tt.want, tt.contains)
+			}
+		})
+	}
+}
+
 func TestInternalTenantPoliciesRoute(t *testing.T) {
 	_, repo := setupTenantApp(t)
 	repo.tenants[schoolA].Policies = domain.TenantPolicies{RequireStaff2FA: true}

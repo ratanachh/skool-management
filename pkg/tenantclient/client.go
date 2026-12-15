@@ -90,3 +90,30 @@ func (c *Client) GetStatus(ctx context.Context, tenantID string) (*Status, error
 	}
 	return &status, nil
 }
+
+// Regional is a school's saved regional settings that other services need.
+type Regional struct {
+	// Timezone is the IANA zone the school saved, "" when it saved none.
+	Timezone string `json:"timezone"`
+}
+
+// GetRegional returns a school's saved regional settings. An error means "can't tell": the caller
+// applies its own fallback.
+func (c *Client) GetRegional(ctx context.Context, tenantID string) (*Regional, error) {
+	resp, err := c.http.Get(ctx, tenantID, "/tenant/regional", nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", ErrTenantNotFound, tenantID)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tenant-service returned status %d for tenant regional settings", resp.StatusCode)
+	}
+
+	var regional Regional
+	if err := resp.DecodeData(&regional); err != nil {
+		return nil, fmt.Errorf("failed to read tenant regional settings: %w", err)
+	}
+	return &regional, nil
+}

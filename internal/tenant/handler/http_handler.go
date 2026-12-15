@@ -58,6 +58,7 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/tenant/policies", h.GetTenantPolicies)
 	router.Get("/tenant/status", h.GetTenantStatus)
+	router.Get("/tenant/regional", h.GetTenantRegional)
 }
 
 // GetMyTenant godoc
@@ -205,6 +206,45 @@ func (h *TenantHandler) GetTenantStatus(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, TenantStatus{ID: tenant.ID, Status: tenant.Status, InService: tenant.Status.InService()})
+}
+
+// TenantRegional is what the internal regional read answers: the time zone the school saved, "" when
+// it saved none (never the code default), so the caller applies its own fallback.
+type TenantRegional struct {
+	Timezone string `json:"timezone"`
+}
+
+// GetTenantRegional godoc
+// GetTenantRegional returns the saved time zone of the tenant named by the service token. Never routed
+// by the gateway.
+// @Summary      [Internal] Get a school's saved time zone
+// @Description  The IANA time zone the school named by the service token saved, or "" when it saved none. Callers are limited by servicetoken.AllowedCallers.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=TenantRegional}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/tenant/regional [get]
+func (h *TenantHandler) GetTenantRegional(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, TenantRegional{Timezone: tenant.SavedTimezone()})
 }
 
 // RegisterTenant godoc

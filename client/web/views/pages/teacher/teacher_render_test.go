@@ -11,26 +11,63 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
-func TestTeacherPages_RenderNotAvailable(t *testing.T) {
+// The attendance page is the grid (no "not available yet" panel): one toggle per pupil
+// with its status and an accessible label, live counts, a save form that never carries a taker.
+func TestTeacherAttendanceGridRenders(t *testing.T) {
 	t.Parallel()
-
+	props := teacher.AttendanceProps{
+		Lang: "en", UserName: "Teacher User", SchoolName: "Greenwood High",
+		Options: []teacher.AttendanceOption{{Value: "c7|s7a", Label: "Grade 7 · Section A", Selected: true}, {Value: "c8|s8b", Label: "Grade 8 · Section B"}},
+		Title:   "Grade 7 · Section A",
+		ClassID: "c7", SectionID: "s7a", Date: "2026-12-15", MinDate: "2026-12-08", MaxDate: "2026-12-15",
+		Mode: "DAILY", ShowModeSwitch: true, ShowGrid: true, AlreadySaved: true, SaveToken: "tok",
+		Pupils: []teacher.AttendancePupil{
+			{StudentID: "st-1", Name: "Sok <Dara>", Roll: "01", Status: "ABSENT"},
+			{StudentID: "st-2", Name: "Chan Bopha", Roll: "02", Status: "PRESENT"},
+			{StudentID: "st-3", Name: "Keo Mony", Status: "EXCUSED"},
+		},
+	}
 	var buf bytes.Buffer
-	if err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf); err != nil {
-		t.Fatalf("failed to render Attendance: %v", err)
+	if err := teacher.Attendance(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
 	}
 	html := buf.String()
+	for _, want := range []string{
+		`hx-post="/teacher/attendance"`, `name="form_token" value="tok"`, `name="target" value="c7|s7a"`,
+		`name="status_st-1" value="ABSENT"`, `name="status_st-3" value="EXCUSED"`,
+		`aria-label="Sok &lt;Dara&gt;: Absent. Tap to change."`, "Excused",
+		"Present 1 · Absent 1 · Late 0", "Attendance was already saved for this day.",
+		`min="2026-12-08"`, `max="2026-12-15"`, `<option value="c7|s7a" selected>`,
+		"Whole day", "By period", `/static/js/teacher_attendance.js`, "min-h-14", "min-h-11",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("grid lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{`data-testid="not-available"`, "taken_by_teacher_id", "Sok <Dara>"} {
+		if strings.Contains(html, unwanted) {
+			t.Errorf("grid contains %q", unwanted)
+		}
+	}
 
-	if !strings.Contains(html, "Coming in a later update") {
-		t.Error("Attendance missing 'Coming in a later update'")
+	// One section only: shown as text, not a select.
+	props.Options = props.Options[:1]
+	buf.Reset()
+	if err := teacher.AttendanceContent(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(html, "Marking attendance will be available here in a later update.") {
-		t.Error("Attendance missing feature text")
+	if !strings.Contains(buf.String(), `data-testid="attendance-single-class"`) || strings.Contains(buf.String(), `data-testid="attendance-class-select"`) {
+		t.Error("a single section must be text, not a select")
 	}
-	if !strings.Contains(html, `data-testid="not-available"`) {
-		t.Error("Attendance missing data-testid='not-available'")
+
+	// Khmer.
+	props.Lang = "km"
+	buf.Reset()
+	if err := teacher.AttendanceContent(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(strings.ToLower(html), `action="/teacher/attendance"`) || strings.Contains(strings.ToLower(html), `hx-post="/teacher/attendance"`) {
-		t.Error("Attendance page must post nothing (no attendance form or hx-post)")
+	if !strings.Contains(buf.String(), "រក្សាទុកវត្តមាន") {
+		t.Error("Khmer save button missing")
 	}
 }
 
@@ -70,9 +107,9 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 			}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
-		{"Attendance", func() (string, error) {
+		{"AttendanceContent_NoClasses", func() (string, error) {
 			var buf bytes.Buffer
-			err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
+			err := teacher.AttendanceContent(teacher.AttendanceProps{Lang: "en", NoClasses: true}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
 	}
@@ -86,13 +123,6 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 			}
 
 			content := html
-			if p.name == "Attendance" {
-				startIdx := strings.Index(html, `data-testid="not-available"`)
-				if startIdx == -1 {
-					t.Fatalf("%s missing data-testid='not-available'", p.name)
-				}
-				content = html[startIdx:]
-			}
 
 			inTag := false
 			var textOnly strings.Builder

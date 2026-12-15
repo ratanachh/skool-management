@@ -17,6 +17,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	assessmentMigrations "github.com/ratanachh/skool-management/migrations/assessment"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/testutil"
@@ -851,5 +852,84 @@ func TestPeriodSaveWithoutPeriodLeavesDailyRowUnchanged(t *testing.T) {
 	}
 	if n := st.countRows(t, `SELECT COUNT(*) FROM attendance_records WHERE student_id = $1`, tsSt2); n != 1 {
 		t.Errorf("rows for %s = %d, want 1", tsSt2, n)
+	}
+}
+
+// The roster reads the saved register on the upsert's key against PostgreSQL: one register per
+// (date, mode, period), other schools' and other days' rows never shown, a lower-case mode row read
+// as its register, and saving the same register twice leaves one row per pupil.
+func TestRosterReadsTheSavedRegisterFromPostgres(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, assessmentMigrations.MigrationFiles)
+	defer cleanup()
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresAttendanceRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const day = "2026-12-15"
+	pupils := []memberclient.Student{
+		{ID: "r-st1", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Arun", RollNumber: 1, Status: "ENROLLED"},
+		{ID: "r-st2", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Bopha", RollNumber: 2, Status: "ENROLLED"},
+	}
+	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
+	resolver := service.NewTeacherScopeResolver(&fakeScopeSource{scope: teacher, slots: &academicclient.PeriodSlots{PeriodExists: true, Slots: []academicclient.PeriodSlot{{TeacherID: "stf-1"}}}}, fakeStudents{students: pupils})
+	calendar := service.NewAttendanceCalendar(&fakeRegional{zone: "Asia/Phnom_Penh"}, currentYear).WithClock(func() time.Time { return phnomPenhMorning })
+	svc := service.NewAttendanceService(repo, repo, &mockOutboxAppender{}).UseTeacherScope(resolver).UseCalendar(calendar)
+	caller := service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}
+
+	// Rows the roster must not read as this school's DAILY register of the day.
+	mustExec(t, pool, `INSERT INTO attendance_records (id, school_id, student_id, class_id, section_id, date, attendance_mode, period_id, status)
+		VALUES ('x-other-school', 'school-2', 'r-st1', 'c1', 's1', $1, 'DAILY', NULL, 'ABSENT'),
+		       ('x-other-day', 'school-1', 'r-st1', 'c1', 's1', '2026-12-14', 'DAILY', NULL, 'ABSENT'),
+		       ('x-period', 'school-1', 'r-st1', 'c1', 's1', $1, 'PERIOD', 'p1', 'LATE')`, day)
+
+	daily := service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: day, Mode: domain.ModeDaily}
+	roster, err := svc.GetRoster(ctx, caller, daily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roster.AlreadySaved || roster.Students[0].Status != domain.StatusPresent {
+		t.Fatalf("unsaved DAILY register read other rows: %+v", roster)
+	}
+	period, err := svc.GetRoster(ctx, caller, service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: day, Mode: domain.ModePeriod, PeriodID: "p1", SubjectID: "m1"})
+	if err != nil || !period.AlreadySaved || period.Students[0].Status != domain.StatusLate || period.Students[1].Status != domain.StatusPresent {
+		t.Fatalf("PERIOD p1 register = %+v, %v; want r-st1 LATE, r-st2 PRESENT", period, err)
+	}
+
+	// Save the DAILY register twice (a double tap or a retry): one row per pupil, the last status.
+	save := func(status1 domain.AttendanceStatus) {
+		t.Helper()
+		if _, err := svc.RecordBatchAttendance(ctx, caller, service.RecordBatchAttendanceDTO{
+			ClassID: "c1", SectionID: "s1", Date: day, AttendanceMode: domain.ModeDaily,
+			Records: []service.BatchStudentStatusDTO{{StudentID: "r-st1", Status: status1}, {StudentID: "r-st2", Status: domain.StatusPresent}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(domain.StatusAbsent)
+	save(domain.StatusLate)
+	var rows int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM attendance_records WHERE school_id = 'school-1' AND date = $1 AND attendance_mode = 'DAILY'`, day).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Errorf("DAILY rows after two saves = %d, want 2", rows)
+	}
+	roster, err = svc.GetRoster(ctx, caller, daily)
+	if err != nil || !roster.AlreadySaved || roster.Students[0].Status != domain.StatusLate {
+		t.Fatalf("DAILY register after saving = %+v, %v; want r-st1 LATE", roster, err)
+	}
+
+	// A row stored with a lower-case mode belongs to its register.
+	mustExec(t, pool, `UPDATE attendance_records SET attendance_mode = 'daily' WHERE school_id = 'school-1' AND student_id = 'r-st2' AND date = $1 AND attendance_mode = 'DAILY'`, day)
+	statuses, err := repo.ListRegisterStatuses(ctx, "school-1", day, domain.ModeDaily, "", []string{"r-st1", "r-st2", "unknown"})
+	if err != nil || len(statuses) != 2 || statuses["r-st2"] != domain.StatusPresent {
+		t.Errorf("statuses = %v, %v; want both pupils", statuses, err)
+	}
+	if none, err := repo.ListRegisterStatuses(ctx, "school-1", day, domain.ModeDaily, "", nil); err != nil || len(none) != 0 {
+		t.Errorf("no pupils: %v, %v", none, err)
 	}
 }

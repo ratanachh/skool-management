@@ -1,26 +1,26 @@
 {
   "academic_years": [
     {
-      "name": "2025-2026 Academic Year",
-      "start_date": "2025-09-01T00:00:00Z",
-      "end_date": "2026-06-30T00:00:00Z",
+      "name": "2026-2027 Academic Year",
+      "start_date": "2026-09-01T00:00:00Z",
+      "end_date": "2027-08-31T00:00:00Z",
       "is_current": true,
       "terms": [
         {
           "name": "Term 1 (Fall Semester)",
-          "start_date": "2025-09-01T00:00:00Z",
-          "end_date": "2025-12-20T00:00:00Z",
-          "exam_start_date": "2025-12-10T00:00:00Z",
-          "exam_end_date": "2025-12-18T00:00:00Z",
-          "is_current": false
+          "start_date": "2026-09-01T00:00:00Z",
+          "end_date": "2027-01-31T00:00:00Z",
+          "exam_start_date": "2027-01-18T00:00:00Z",
+          "exam_end_date": "2027-01-29T00:00:00Z",
+          "is_current": true
         },
         {
           "name": "Term 2 (Spring Semester)",
-          "start_date": "2026-01-05T00:00:00Z",
-          "end_date": "2026-06-30T00:00:00Z",
-          "exam_start_date": "2026-06-15T00:00:00Z",
-          "exam_end_date": "2026-06-25T00:00:00Z",
-          "is_current": true
+          "start_date": "2027-02-01T00:00:00Z",
+          "end_date": "2027-08-31T00:00:00Z",
+          "exam_start_date": "2027-08-16T00:00:00Z",
+          "exam_end_date": "2027-08-27T00:00:00Z",
+          "is_current": false
         }
       ]
     }

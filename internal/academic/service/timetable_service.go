@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -366,4 +367,56 @@ func (s *AcademicService) GetTeacherSchedule(ctx context.Context, schoolID strin
 		TotalPeriods: len(slots),
 		Slots:        slots,
 	}, nil
+}
+
+// GetTeacherScheduleOn returns the teacher's slots held on date: the date's weekday (or ALL),
+// slots of the school's current academic year only, and of those with a term only the ones whose term
+// covers the date. Like the period lookup (FU-I2-17), a date in no term of the current year (a year with
+// no terms: outside its own dates) has no slots, and so does a school with no current year.
+func (s *AcademicService) GetTeacherScheduleOn(ctx context.Context, schoolID string, teacherID string, date time.Time) (*domain.TeacherSchedule, error) {
+	schedule, err := s.GetTeacherSchedule(ctx, schoolID, teacherID)
+	if err != nil {
+		return nil, err
+	}
+	schedule = FilterScheduleByDate(schedule, date)
+	none := &domain.TeacherSchedule{TeacherID: teacherID, Slots: []*domain.TimetableSlot{}}
+
+	year, err := s.repo.GetActiveAcademicYear(ctx, schoolID)
+	if errors.Is(err, domain.ErrAcademicYearNotFound) {
+		return none, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed reading the current academic year: %w", err)
+	}
+	terms, err := s.repo.ListAcademicTerms(ctx, schoolID, year.ID)
+	if err != nil {
+		return nil, fmt.Errorf("failed reading the current year's terms: %w", err)
+	}
+	day := date.Format("2006-01-02")
+	covers := func(start time.Time, end time.Time) bool {
+		return start.Format("2006-01-02") <= day && day <= end.Format("2006-01-02")
+	}
+	covering := make(map[string]bool, len(terms))
+	inAnyTerm := false
+	for _, term := range terms {
+		if term.SchoolID == schoolID && term.AcademicYearID == year.ID && covers(term.StartDate, term.EndDate) {
+			covering[term.ID] = true
+			inAnyTerm = true
+		}
+	}
+	if (len(terms) > 0 && !inAnyTerm) || (len(terms) == 0 && !covers(year.StartDate, year.EndDate)) {
+		return none, nil
+	}
+
+	for _, slot := range schedule.Slots {
+		if slot.AcademicYearID != year.ID {
+			continue
+		}
+		if slot.AcademicTermID != "" && !covering[slot.AcademicTermID] {
+			continue
+		}
+		none.Slots = append(none.Slots, slot)
+	}
+	none.TotalPeriods = len(none.Slots)
+	return none, nil
 }

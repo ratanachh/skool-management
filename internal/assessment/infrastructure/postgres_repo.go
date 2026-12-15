@@ -203,6 +203,40 @@ func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context
 	return list, nil
 }
 
+// ListRegisterStatuses reads the saved statuses of one register on the upsert's key, so the roster
+// shows exactly the rows a save would overwrite.
+func (r *PostgresAttendanceRepository) ListRegisterStatuses(ctx context.Context, schoolID string, date string, mode domain.AttendanceMode, periodID string, studentIDs []string) (map[string]domain.AttendanceStatus, error) {
+	statuses := make(map[string]domain.AttendanceStatus, len(studentIDs))
+	if len(studentIDs) == 0 {
+		return statuses, nil
+	}
+	query := `
+		SELECT student_id, status
+		FROM attendance_records
+		WHERE school_id = $1
+		  AND date = $2::date
+		  AND UPPER(attendance_mode) = UPPER($3)
+		  AND COALESCE(period_id, '') = $4
+		  AND student_id = ANY($5::varchar[])
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, date, string(mode), periodID, studentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list register statuses: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var studentID, status string
+		if err := rows.Scan(&studentID, &status); err != nil {
+			return nil, fmt.Errorf("failed to read a register status: %w", err)
+		}
+		statuses[studentID] = domain.AttendanceStatus(status)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list register statuses: %w", err)
+	}
+	return statuses, nil
+}
+
 func (r *PostgresAttendanceRepository) GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*domain.AttendanceRecord, error) {
 	query := `
 		SELECT 

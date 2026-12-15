@@ -1,15 +1,352 @@
 package teacher
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Attendance shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Attendance(lang string, userName ...string) {
-	@layouts.TeacherLayout(i18n.T(lang, "nav.attendance"), "attendance", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.attendance.title"), i18n.T(lang, "teacher.attendance.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.attendance")
+// AttendanceOption is one of the teacher's sections: Value is "class_id|section_id".
+type AttendanceOption struct {
+	Value    string
+	Label    string
+	Selected bool
+}
+
+// AttendancePeriodOption is one of the day's lessons: Value is "period_id|subject_id".
+type AttendancePeriodOption struct {
+	Value     string
+	PeriodID  string
+	SubjectID string
+	Label     string
+	Selected  bool
+}
+
+// AttendancePupil is one row of the grid.
+type AttendancePupil struct {
+	StudentID string
+	Name      string
+	Roll      string
+	Status    string
+}
+
+// AttendanceAlert is a message above the grid; Tone is "info", "warning" or "danger".
+type AttendanceAlert struct {
+	Tone    string
+	Message string
+}
+
+// AttendanceProps is the teacher attendance grid.
+type AttendanceProps struct {
+	Lang, UserName, SchoolName string
+
+	// Page states without pickers.
+	NoClasses   bool
+	Unavailable bool
+	Failed      bool
+
+	Options              []AttendanceOption
+	Title                string
+	ClassID, SectionID   string
+	Date, MinDate        string
+	MaxDate              string
+	ShowModeSwitch       bool
+	Mode                 string
+	Periods              []AttendancePeriodOption
+	PeriodID, SubjectID  string
+	NoLessons            bool
+	ShowGrid             bool
+	AlreadySaved         bool
+	Pupils               []AttendancePupil
+	Notice               string
+	Alert                AttendanceAlert
+	SaveToken            string
+}
+
+// Attendance is the full page.
+templ Attendance(p AttendanceProps) {
+	@layouts.TeacherLayout(i18n.T(p.Lang, "nav.attendance"), "attendance", p.Lang, p.UserName, p.SchoolName) {
+		@AttendanceContent(p)
+		<script defer src="/static/js/teacher_attendance.js"></script>
 	}
+}
+
+// AttendanceContent is the part HTMX swaps: pickers, messages, grid and save bar.
+templ AttendanceContent(p AttendanceProps) {
+	<div id="attendance-root" class="space-y-4 pb-28" data-testid="attendance-root">
+		@ui.PageHeader(i18n.T(p.Lang, "teacher.attendance.title"), attendanceSubtitle(p))
+		if p.Unavailable {
+			@attendanceAlert(AttendanceAlert{Tone: "warning", Message: i18n.T(p.Lang, "teacher.scope.unavailable")})
+			<a href="/teacher/attendance" class="inline-flex items-center min-h-11 px-4 rounded-xl bg-white/10 text-sm text-white" data-testid="attendance-retry">{ i18n.T(p.Lang, "common.retry") }</a>
+		} else if p.Failed {
+			@ui.ListError(p.Lang, "/teacher/attendance")
+		} else if p.NoClasses {
+			@ui.ListEmpty(p.Lang, "teacher.classes.none", nil)
+		} else {
+			@attendancePickers(p)
+			if p.Notice != "" {
+				<p role="status" data-testid="attendance-notice" class="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ p.Notice }</p>
+			}
+			if p.Alert.Message != "" {
+				@attendanceAlert(p.Alert)
+			}
+			if p.NoLessons {
+				@attendanceAlert(AttendanceAlert{Tone: "info", Message: i18n.T(p.Lang, "teacher.attendance.noLessons")})
+			}
+			if p.ShowGrid {
+				@attendanceGrid(p)
+			}
+		}
+	</div>
+}
+
+func attendanceSubtitle(p AttendanceProps) string {
+	if p.Title == "" {
+		return i18n.T(p.Lang, "teacher.attendance.subtitle")
+	}
+	if p.Date == "" {
+		return p.Title
+	}
+	return p.Title + " · " + p.Date
+}
+
+templ attendanceAlert(a AttendanceAlert) {
+	<p
+		role={ alertRole(a.Tone) }
+		data-testid={ "attendance-alert-" + a.Tone }
+		class={ "px-4 py-3 rounded-xl border text-sm break-words", alertClass(a.Tone) }
+	>{ a.Message }</p>
+}
+
+func alertRole(tone string) string {
+	if tone == "info" {
+		return "status"
+	}
+	return "alert"
+}
+
+func alertClass(tone string) string {
+	switch tone {
+	case "danger":
+		return "bg-red-500/10 border-red-500/20 text-red-300"
+	case "warning":
+		return "bg-amber-500/10 border-amber-500/20 text-amber-200"
+	default:
+		return "bg-blue-500/10 border-blue-500/20 text-blue-200"
+	}
+}
+
+templ attendancePickers(p AttendanceProps) {
+	<form
+		method="get"
+		action="/teacher/attendance"
+		hx-get="/teacher/attendance"
+		hx-trigger="change"
+		hx-target="#attendance-root"
+		hx-swap="outerHTML"
+		hx-push-url="true"
+		class="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 grid grid-cols-1 md:grid-cols-4 gap-3"
+		data-testid="attendance-pickers"
+		data-attendance-pickers
+	>
+		<div class="md:col-span-2">
+			<label for="att-target" class="block text-xs font-medium text-zinc-400 mb-1">{ i18n.T(p.Lang, "teacher.attendance.class") }</label>
+			if len(p.Options) == 1 {
+				<input type="hidden" name="target" value={ p.Options[0].Value }/>
+				<p id="att-target" class="min-h-11 flex items-center text-sm font-semibold text-white" data-testid="attendance-single-class">{ p.Options[0].Label }</p>
+			} else {
+				<select id="att-target" name="target" class="w-full min-h-11 rounded-xl border border-white/10 bg-zinc-950 px-3 text-sm text-white" data-testid="attendance-class-select">
+					for _, o := range p.Options {
+						<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+					}
+				</select>
+			}
+		</div>
+		<div>
+			<label for="att-date" class="block text-xs font-medium text-zinc-400 mb-1">{ i18n.T(p.Lang, "teacher.attendance.date") }</label>
+			<input
+				id="att-date"
+				type="date"
+				name="date"
+				value={ p.Date }
+				if p.MinDate != "" {
+					min={ p.MinDate }
+				}
+				if p.MaxDate != "" {
+					max={ p.MaxDate }
+				}
+				class="w-full min-h-11 rounded-xl border border-white/10 bg-zinc-950 px-3 text-sm text-white"
+				data-testid="attendance-date"
+			/>
+		</div>
+		<div>
+			if p.ShowModeSwitch {
+				<fieldset>
+					<legend class="block text-xs font-medium text-zinc-400 mb-1">{ i18n.T(p.Lang, "teacher.attendance.mode") }</legend>
+					<div class="grid grid-cols-2 rounded-xl border border-white/10 overflow-hidden" data-testid="attendance-mode">
+						@attendanceModeOption(p, "DAILY", "teacher.attendance.mode.daily")
+						@attendanceModeOption(p, "PERIOD", "teacher.attendance.mode.period")
+					</div>
+				</fieldset>
+			} else {
+				<input type="hidden" name="mode" value={ p.Mode }/>
+			}
+		</div>
+		if p.Mode == "PERIOD" && len(p.Periods) > 0 {
+			<div class="md:col-span-4">
+				<label for="att-period" class="block text-xs font-medium text-zinc-400 mb-1">{ i18n.T(p.Lang, "teacher.attendance.period") }</label>
+				<select id="att-period" name="period" class="w-full min-h-11 rounded-xl border border-white/10 bg-zinc-950 px-3 text-sm text-white" data-testid="attendance-period-select">
+					for _, o := range p.Periods {
+						<option value={ o.Value } selected?={ o.Selected }>{ o.Label }</option>
+					}
+				</select>
+			</div>
+		}
+		<noscript>
+			<button type="submit" class="min-h-11 px-4 rounded-xl bg-white/10 text-sm text-white">{ i18n.T(p.Lang, "teacher.attendance.show") }</button>
+		</noscript>
+	</form>
+}
+
+templ attendanceModeOption(p AttendanceProps, mode string, labelKey string) {
+	<label class="min-h-11 flex items-center justify-center text-sm cursor-pointer has-[:checked]:bg-indigo-600 has-[:checked]:text-white text-zinc-300">
+		<input type="radio" name="mode" value={ mode } checked?={ p.Mode == mode } class="sr-only"/>
+		{ i18n.T(p.Lang, labelKey) }
+	</label>
+}
+
+templ attendanceGrid(p AttendanceProps) {
+	if len(p.Pupils) == 0 {
+		@ui.ListEmpty(p.Lang, "teacher.attendance.noStudents", nil)
+	} else {
+		<form
+			method="post"
+			action="/teacher/attendance"
+			hx-post="/teacher/attendance"
+			hx-target="#attendance-root"
+			hx-swap="outerHTML"
+			hx-disabled-elt="find button[type=submit]"
+			data-testid="attendance-form"
+			data-attendance-grid
+			data-label-present={ i18n.T(p.Lang, "common.present") }
+			data-label-absent={ i18n.T(p.Lang, "common.absent") }
+			data-label-late={ i18n.T(p.Lang, "common.late") }
+			data-label-toggle={ i18n.T(p.Lang, "teacher.attendance.toggleLabel") }
+			data-discard={ i18n.T(p.Lang, "teacher.attendance.discardChanges") }
+		>
+			<input type="hidden" name="form_token" value={ p.SaveToken }/>
+			<input type="hidden" name="target" value={ p.ClassID + "|" + p.SectionID }/>
+			<input type="hidden" name="date" value={ p.Date }/>
+			<input type="hidden" name="mode" value={ p.Mode }/>
+			if p.Mode == "PERIOD" {
+				<input type="hidden" name="period" value={ p.PeriodID + "|" + p.SubjectID }/>
+			}
+			if p.AlreadySaved {
+				@attendanceAlert(AttendanceAlert{Tone: "info", Message: i18n.T(p.Lang, "teacher.attendance.alreadySaved")})
+			}
+			<div class="flex flex-wrap items-center justify-between gap-2 my-3">
+				<p class="text-xs text-zinc-400">{ i18n.T(p.Lang, "teacher.attendance.hint") }</p>
+				<button type="button" data-attendance-all-present class="min-h-11 px-4 rounded-xl border border-white/10 bg-white/5 text-sm text-white" data-testid="attendance-all-present">
+					{ i18n.T(p.Lang, "teacher.attendance.allPresent") }
+				</button>
+			</div>
+			<ul class="divide-y divide-white/5 rounded-2xl border border-white/10 bg-zinc-900/60 overflow-hidden" data-testid="attendance-list">
+				for _, pupil := range p.Pupils {
+					@attendanceToggle(p.Lang, pupil)
+				}
+			</ul>
+			<div class="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-zinc-950/95 backdrop-blur px-4 py-3 md:static md:mt-4 md:border-0 md:bg-transparent md:px-0" data-testid="attendance-save-bar">
+				<div class="mx-auto max-w-5xl flex items-center justify-between gap-3">
+					<p class="text-xs sm:text-sm text-zinc-300" aria-live="polite" data-attendance-counts data-template={ i18n.T(p.Lang, "teacher.attendance.counts") }>
+						{ attendanceCounts(p) }
+					</p>
+					<button type="submit" class="min-h-11 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white disabled:opacity-60" data-testid="attendance-save">
+						<span class="hx-hide-on-request">{ i18n.T(p.Lang, "teacher.attendance.save") }</span>
+					</button>
+				</div>
+			</div>
+		</form>
+	}
+}
+
+templ attendanceToggle(lang string, pupil AttendancePupil) {
+	<li class="flex items-center" data-testid="attendance-row">
+		<input type="hidden" name={ "status_" + pupil.StudentID } value={ pupil.Status } data-attendance-status/>
+		<button
+			type="button"
+			data-attendance-toggle
+			data-name={ pupil.Name }
+			data-status={ pupil.Status }
+			aria-label={ toggleLabel(lang, pupil) }
+			class="w-full min-h-14 px-4 flex items-center justify-between gap-3 text-left hover:bg-white/5"
+		>
+			<span class="min-w-0 flex items-center gap-3">
+				if pupil.Roll != "" {
+					<span class="w-7 shrink-0 text-xs tabular-nums text-zinc-500">{ pupil.Roll }</span>
+				}
+				<span class="text-sm font-medium text-white break-words">{ pupil.Name }</span>
+			</span>
+			<span class={ "shrink-0 min-w-20 text-center rounded-full px-3 py-1 text-xs font-semibold", statusClass(pupil.Status) } data-attendance-badge>
+				{ statusLabel(lang, pupil.Status) }
+			</span>
+		</button>
+	</li>
+}
+
+func statusLabel(lang string, status string) string {
+	switch status {
+	case "ABSENT":
+		return i18n.T(lang, "common.absent")
+	case "LATE":
+		return i18n.T(lang, "common.late")
+	case "EXCUSED":
+		return i18n.T(lang, "common.excused")
+	case "HALF_DAY":
+		return i18n.T(lang, "teacher.attendance.halfDay")
+	default:
+		return i18n.T(lang, "common.present")
+	}
+}
+
+func statusClass(status string) string {
+	switch status {
+	case "ABSENT":
+		return "bg-red-500/15 text-red-300"
+	case "LATE":
+		return "bg-amber-500/15 text-amber-200"
+	case "EXCUSED", "HALF_DAY":
+		return "bg-blue-500/15 text-blue-200"
+	default:
+		return "bg-emerald-500/15 text-emerald-300"
+	}
+}
+
+func toggleLabel(lang string, pupil AttendancePupil) string {
+	return fill(i18n.T(lang, "teacher.attendance.toggleLabel"), map[string]string{"name": pupil.Name, "status": statusLabel(lang, pupil.Status)})
+}
+
+func attendanceCounts(p AttendanceProps) string {
+	var present, absent, late int
+	for _, pupil := range p.Pupils {
+		switch pupil.Status {
+		case "ABSENT":
+			absent++
+		case "LATE":
+			late++
+		case "PRESENT":
+			present++
+		}
+	}
+	return fill(i18n.T(p.Lang, "teacher.attendance.counts"), map[string]string{"p": strconv.Itoa(present), "a": strconv.Itoa(absent), "l": strconv.Itoa(late)})
+}
+
+// fill replaces each {key} of text with its value.
+func fill(text string, values map[string]string) string {
+	for key, value := range values {
+		text = strings.ReplaceAll(text, "{"+key+"}", value)
+	}
+	return text
 }

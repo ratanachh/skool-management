@@ -419,3 +419,15 @@ func TestStaffProfileByUser(t *testing.T) {
 		t.Error("expected an error without a school")
 	}
 }
+
+// The roster sorts by roll number, so ListStudents must read the field member-service sends.
+func TestListStudentsReadsTheRollNumber(t *testing.T) {
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"std-1","roll_number":7,"status":"ACTIVE"},{"id":"std-2"}]}`))
+	})
+	students, err := newClient(srv.URL).ListStudents(context.Background(), tenant, "c1", "", "")
+	if err != nil || len(students) != 2 || students[0].RollNumber != 7 || students[1].RollNumber != 0 {
+		t.Fatalf("students = %+v, err = %v", students, err)
+	}
+}

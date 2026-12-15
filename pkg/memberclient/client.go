@@ -61,6 +61,8 @@ type Student struct {
 	GuardianEmail   string `json:"guardian_email"`
 	GuardianPhone   string `json:"guardian_phone"`
 	Status          string `json:"status"`
+	// RollNumber is the pupil's roll number in their section, 0 when none is assigned.
+	RollNumber int `json:"roll_number,omitempty"`
 }
 
 // FullName returns the student's display name ("First Last").

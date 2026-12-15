@@ -61,8 +61,9 @@ const (
 // only against these callers' public keys (serviceapp.Runtime.ServiceTokenVerifier), and config
 // validation requires exactly those keys. Add a caller here when you add an internal call.
 var AllowedCallers = map[string][]string{
-	// Tenant policies (gateway, auth-service) and platform SMTP settings (auth-, notification-service).
-	"tenant-service": {"api-gateway", "auth-service", "notification-service"},
+	// Tenant policies (gateway, auth-service), platform SMTP settings (auth-, notification-service) and
+	// the school's saved time zone for assessment's attendance date window.
+	"tenant-service": {"api-gateway", "auth-service", "notification-service", "assessment-service"},
 	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
 	// teacher's staff ID for the teacher-scope check (ADR-004); notification-service resolves who a
 	// message recipient is and which children a parent has.

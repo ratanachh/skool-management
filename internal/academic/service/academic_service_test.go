@@ -1179,3 +1179,48 @@ func assertSingleEvent[T any](t *testing.T, outboxMock *mockOutboxAppender, want
 	}
 	check(payload)
 }
+
+// The demo seed's current year covers the demo period (anchor 2026-12-15, the day the seed was moved)
+// and its terms cover every day of the year, so a slotted period is never "outside every term" on a
+// school day of the demo.
+func TestDemoSeedCurrentYearAndTermsCoverTheDemoPeriod(t *testing.T) {
+	repo := newMockAcademicRepository()
+	svc := newAcademicServiceForTest(repo)
+	ctx := context.Background()
+	if err := svc.SyncInitialAcademicStructures(ctx, "seed-school"); err != nil {
+		t.Fatal(err)
+	}
+	year, err := svc.GetActiveAcademicYear(ctx, "seed-school")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(s string) time.Time {
+		d, _ := time.Parse("2006-01-02", s)
+		return d
+	}
+	if year.StartDate.After(day("2026-12-15")) || year.EndDate.Before(day("2027-06-30")) {
+		t.Fatalf("current year %s..%s does not cover 2026-12-15..2027-06-30", year.StartDate, year.EndDate)
+	}
+	terms, err := svc.ListAcademicTerms(ctx, "seed-school", year.ID)
+	if err != nil || len(terms) == 0 {
+		t.Fatalf("terms %v, %v", terms, err)
+	}
+	for d := year.StartDate; !d.After(year.EndDate); d = d.AddDate(0, 0, 1) {
+		covered := false
+		for _, term := range terms {
+			if !d.Before(term.StartDate) && !d.After(term.EndDate) {
+				covered = true
+			}
+		}
+		if !covered {
+			t.Fatalf("%s is in no term of the seeded year", d.Format("2006-01-02"))
+		}
+	}
+	// Seeding again changes nothing (the classes guard).
+	if err := svc.SyncInitialAcademicStructures(ctx, "seed-school"); err != nil {
+		t.Fatal(err)
+	}
+	if years, _ := svc.ListAcademicYears(ctx, "seed-school"); len(years) != 1 {
+		t.Errorf("%d years after seeding twice, want 1", len(years))
+	}
+}

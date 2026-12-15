@@ -294,6 +294,40 @@ func TestTeacherRecords_OnlyTheTeacherOrAnAdmin(t *testing.T) {
 	}
 }
 
+// With a date, a teacher's own timetable lists only slots held that day: a past-year slot and
+// a slot of a term that does not cover the date, on the same weekday, are not listed.
+func TestMyTeacherSchedule_DateListsOnlyCurrentYearSlotsOfACoveringTerm(t *testing.T) {
+	t.Parallel()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	repo.years["y-a"].IsCurrent = true
+	repo.years["y-a-old"] = &domain.AcademicYear{ID: "y-a-old", SchoolID: fixSchoolA, Name: "2025",
+		StartDate: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC)}
+	repo.terms["t-a1"] = &domain.AcademicTerm{ID: "t-a1", SchoolID: fixSchoolA, AcademicYearID: "y-a",
+		StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)}
+	repo.terms["t-a2"] = &domain.AcademicTerm{ID: "t-a2", SchoolID: fixSchoolA, AcademicYearID: "y-a",
+		StartDate: time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)}
+	for id, s := range map[string][2]string{"slot-now": {"y-a", "t-a1"}, "slot-past-year": {"y-a-old", ""}, "slot-other-term": {"y-a", "t-a2"}} {
+		repo.slots[id] = &domain.TimetableSlot{ID: id, SchoolID: fixSchoolA, AcademicYearID: s[0], AcademicTermID: s[1],
+			ClassID: "c-a", SubjectID: "math-a", TeacherID: "stf-a1", PeriodID: "p1", DayOfWeek: domain.DayTuesday}
+	}
+	app := setupScopedAcademicApp(repo, fixtureGrants())
+
+	status, body := send(t, app, teachA1, "GET", "/timetable/teachers/me?date=2026-12-15", "")
+	if status != 200 {
+		t.Fatalf("status = %d: %s", status, body)
+	}
+	var out struct {
+		Data domain.TeacherSchedule `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Data.Slots) != 1 || out.Data.Slots[0].ID != "slot-now" {
+		t.Errorf("slots = %+v, want only slot-now", out.Data.Slots)
+	}
+}
+
 func TestMyTeacherScope_ListsOnlyOwnClasses(t *testing.T) {
 	t.Parallel()
 	repo := newMockAcademicRepository()

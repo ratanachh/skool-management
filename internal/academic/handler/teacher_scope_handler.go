@@ -178,11 +178,13 @@ func (h *AcademicHTTPHandler) GetMyTeacherDashboard(c *fiber.Ctx) error {
 // GetMyTeacherSchedule godoc
 // @Summary      Get the calling teacher's timetable
 // @Description  Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With
-// @Description  date, only that weekday's slots. A teacher with no staff row gets no slots; 503 when
-// @Description  permissions cannot be checked.
+// @Description  date, only the slots held that day: its weekday, the current academic year, and a term covering
+// @Description  the date when the slot has one; none when the date is in no term of the current year or the
+// @Description  school has no current year. A teacher with no staff row gets no slots; 503 when permissions
+// @Description  cannot be checked.
 // @Tags         timetable
 // @Produce      json
-// @Param        date query string false "Date (YYYY-MM-DD): only the slots of its weekday"
+// @Param        date query string false "Date (YYYY-MM-DD): only the slots held that day"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TeacherSchedule}
 // @Failure      400 {object} response.APIResponse
@@ -214,12 +216,16 @@ func (h *AcademicHTTPHandler) GetMyTeacherSchedule(c *fiber.Ctx) error {
 	if staffID == "" {
 		return response.Success(c, service.EmptyTeacherSchedule())
 	}
+	if !date.IsZero() {
+		schedule, err := h.svc.GetTeacherScheduleOn(ctx, schoolID, staffID, date)
+		if err != nil {
+			return response.FromError(c, fiber.StatusInternalServerError, err)
+		}
+		return response.Success(c, schedule)
+	}
 	schedule, err := h.svc.GetTeacherSchedule(ctx, schoolID, staffID)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
-	}
-	if !date.IsZero() {
-		schedule = service.FilterScheduleByDate(schedule, date)
 	}
 	return response.Success(c, schedule)
 }

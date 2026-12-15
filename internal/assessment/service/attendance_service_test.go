@@ -15,6 +15,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
@@ -567,5 +568,398 @@ func TestRecordBatchAttendance_NormalizesModeBeforeRulesAndStorage(t *testing.T)
 		if rec.AttendanceMode != domain.ModeDaily {
 			t.Errorf("stored mode = %q, want %q", rec.AttendanceMode, domain.ModeDaily)
 		}
+	}
+}
+
+// -------------------------------------------------------------
+// Date window and school time zone
+// -------------------------------------------------------------
+
+type fakeRegional struct {
+	zone  string
+	err   error
+	calls int
+}
+
+func (f *fakeRegional) GetRegional(ctx context.Context, tenantID string) (*tenantclient.Regional, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &tenantclient.Regional{Timezone: f.zone}, nil
+}
+
+type fakeYears struct {
+	year *academicclient.CurrentYear
+	err  error
+}
+
+func (f fakeYears) CurrentYear(ctx context.Context, schoolID string) (*academicclient.CurrentYear, error) {
+	return f.year, f.err
+}
+
+var (
+	// 06:30 on 15 Dec in Asia/Phnom_Penh is 23:30 UTC on 14 Dec.
+	phnomPenhMorning = time.Date(2026, 12, 14, 23, 30, 0, 0, time.UTC)
+	currentYear      = fakeYears{year: &academicclient.CurrentYear{Exists: true, StartDate: "2026-09-01", EndDate: "2027-08-31"}}
+)
+
+// windowService is an attendance service for one teacher of c1/s1 (subject m1) and pupil st1, with a
+// calendar at clock now.
+func windowService(repo *mockAttendanceRepository, regional service.RegionalSource, years service.AcademicYearSource, now time.Time) *service.AttendanceService {
+	source := &fakeScopeSource{scope: &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}}
+	resolver := service.NewTeacherScopeResolver(source, fakeStudents{students: []memberclient.Student{{ID: "st1", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Dara"}}})
+	calendar := service.NewAttendanceCalendar(regional, years).WithClock(func() time.Time { return now })
+	return newAttendanceServiceForTest(repo).UseTeacherScope(resolver).UseCalendar(calendar)
+}
+
+func TestAttendanceDateWindowByRole(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		role    rbac.Role
+		date    string
+		years   service.AcademicYearSource
+		wantErr error
+	}{
+		{name: "teacher today", role: rbac.RoleTeacher, date: "2026-12-15"},
+		{name: "teacher today - 7", role: rbac.RoleTeacher, date: "2026-12-08"},
+		{name: "teacher today - 8 is the admin's", role: rbac.RoleTeacher, date: "2026-12-07", wantErr: domain.ErrAttendanceTooOld},
+		{name: "teacher tomorrow", role: rbac.RoleTeacher, date: "2026-12-16", wantErr: domain.ErrAttendanceFutureDate},
+		{name: "teacher is not limited by the academic year lookup", role: rbac.RoleTeacher, date: "2026-12-10", years: fakeYears{err: errors.New("down")}},
+		{name: "admin today - 8", role: rbac.RoleSchoolAdmin, date: "2026-12-07"},
+		{name: "admin first day of the year", role: rbac.RoleSchoolAdmin, date: "2026-09-01"},
+		{name: "admin before the year", role: rbac.RoleSchoolAdmin, date: "2026-08-31", wantErr: domain.ErrAttendanceOutsideYear},
+		{name: "admin tomorrow", role: rbac.RoleSchoolAdmin, date: "2026-12-16", wantErr: domain.ErrAttendanceFutureDate},
+		{name: "admin with no current year", role: rbac.RoleSchoolAdmin, date: "2026-12-10", years: fakeYears{err: academicclient.ErrNoCurrentYear}, wantErr: domain.ErrNoCurrentAcademicYear},
+		{name: "admin when academic cannot answer", role: rbac.RoleSchoolAdmin, date: "2026-12-10", years: fakeYears{err: errors.New("down")}, wantErr: domain.ErrAcademicYearUnavailable},
+		{name: "admin with no year source", role: rbac.RoleSchoolAdmin, date: "2026-12-10", years: nilYears{}, wantErr: domain.ErrAcademicYearUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			years := tt.years
+			if years == nil {
+				years = currentYear
+			}
+			if _, ok := years.(nilYears); ok {
+				years = nil
+			}
+			repo := newMockAttendanceRepository()
+			svc := windowService(repo, &fakeRegional{zone: "Asia/Phnom_Penh"}, years, phnomPenhMorning)
+			_, err := svc.RecordBatchAttendance(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: tt.role}, service.RecordBatchAttendanceDTO{
+				ClassID: "c1", SectionID: "s1", Date: tt.date, AttendanceMode: domain.ModeDaily,
+				Records: []service.BatchStudentStatusDTO{{StudentID: "st1", Status: domain.StatusAbsent}},
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil && len(repo.records) != 0 {
+				t.Errorf("%d records written on a refusal", len(repo.records))
+			}
+			if _, err := svc.GetRoster(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: tt.role}, service.RosterQuery{
+				ClassID: "c1", SectionID: "s1", Date: tt.date, Mode: domain.ModeDaily,
+			}); !errors.Is(err, tt.wantErr) {
+				t.Errorf("roster err = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// nilYears marks "no year source at all" in the table above.
+type nilYears struct{}
+
+func (nilYears) CurrentYear(ctx context.Context, schoolID string) (*academicclient.CurrentYear, error) {
+	return nil, errors.New("unused")
+}
+
+// "Today" is the school's date in the zone it saved, else Asia/Phnom_Penh, never UTC.
+func TestAttendanceTodayUsesTheSchoolsZone(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		regional *fakeRegional
+		date     string
+		wantErr  error
+	}{
+		{name: "06:30 in Phnom Penh is today there, not a future date", regional: &fakeRegional{zone: "Asia/Phnom_Penh"}, date: "2026-12-15"},
+		{name: "a failed tenant lookup uses the Phnom Penh window", regional: &fakeRegional{err: errors.New("down")}, date: "2026-12-15"},
+		{name: "no saved zone uses Phnom Penh", regional: &fakeRegional{zone: ""}, date: "2026-12-15"},
+		{name: "a zone that does not load uses Phnom Penh", regional: &fakeRegional{zone: "Mars/Olympus"}, date: "2026-12-15"},
+		{name: "a school in another zone uses it: still 14 Dec in New York", regional: &fakeRegional{zone: "America/New_York"}, date: "2026-12-15", wantErr: domain.ErrAttendanceFutureDate},
+		{name: "and 14 Dec is today there", regional: &fakeRegional{zone: "America/New_York"}, date: "2026-12-14"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc := windowService(newMockAttendanceRepository(), tt.regional, currentYear, phnomPenhMorning)
+			_, err := svc.RecordBatchAttendance(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}, service.RecordBatchAttendanceDTO{
+				ClassID: "c1", SectionID: "s1", Date: tt.date, AttendanceMode: domain.ModeDaily,
+				Records: []service.BatchStudentStatusDTO{{StudentID: "st1"}},
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// A batch with no date records the school's today, not the server's.
+func TestBatchWithoutDateRecordsTheSchoolsToday(t *testing.T) {
+	t.Parallel()
+	repo := newMockAttendanceRepository()
+	svc := windowService(repo, &fakeRegional{zone: "Asia/Phnom_Penh"}, currentYear, phnomPenhMorning)
+	result, err := svc.RecordBatchAttendance(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}, service.RecordBatchAttendanceDTO{
+		ClassID: "c1", SectionID: "s1", AttendanceMode: domain.ModeDaily, Records: []service.BatchStudentStatusDTO{{StudentID: "st1"}},
+	})
+	if err != nil || result.Date != "2026-12-15" {
+		t.Fatalf("result = %+v, err = %v, want the school's date 2026-12-15", result, err)
+	}
+}
+
+// The school's zone is cached for at most 5 minutes.
+func TestSchoolZoneIsCachedFiveMinutes(t *testing.T) {
+	t.Parallel()
+	regional := &fakeRegional{zone: "Asia/Phnom_Penh"}
+	now := phnomPenhMorning
+	calendar := service.NewAttendanceCalendar(regional, currentYear).WithClock(func() time.Time { return now })
+	ctx := context.Background()
+	calendar.Today(ctx, "school-1")
+	now = now.Add(4 * time.Minute)
+	calendar.Today(ctx, "school-1")
+	if regional.calls != 1 {
+		t.Fatalf("lookups within 5 minutes = %d, want 1", regional.calls)
+	}
+	calendar.Today(ctx, "school-2")
+	if regional.calls != 2 {
+		t.Fatalf("another school is looked up on its own: %d lookups, want 2", regional.calls)
+	}
+	now = now.Add(2 * time.Minute)
+	calendar.Today(ctx, "school-1")
+	if regional.calls != 3 {
+		t.Fatalf("lookups after 6 minutes = %d, want 3", regional.calls)
+	}
+}
+
+// -------------------------------------------------------------
+// Roster
+// -------------------------------------------------------------
+
+func rosterPupils() []memberclient.Student {
+	return []memberclient.Student{
+		{ID: "st-b", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Bopha", RollNumber: 2, Status: "ENROLLED"},
+		{ID: "st-a", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Arun", RollNumber: 10, Status: "ENROLLED"},
+		{ID: "st-c", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Chan", Status: "PROMOTED"},
+		{ID: "st-n", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Aaron", Status: "RETAINED"},
+		{ID: "st-left", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Left", Status: "WITHDRAWN"},
+		{ID: "st-grad", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Grad", Status: "GRADUATED"},
+		{ID: "st-susp", SchoolID: "school-1", ClassID: "c1", SectionID: "s1", FirstName: "Susp", Status: "SUSPENDED"},
+		{ID: "st-s2", SchoolID: "school-1", ClassID: "c1", SectionID: "s2", FirstName: "Other", Status: "ENROLLED"},
+		{ID: "st-x", SchoolID: "school-2", ClassID: "c1", SectionID: "s1", FirstName: "Elsewhere", Status: "ENROLLED"},
+	}
+}
+
+func rosterService(repo *mockAttendanceRepository, scope *academicclient.TeacherScope, pupils []memberclient.Student, source *fakeScopeSource) *service.AttendanceService {
+	if source == nil {
+		source = &fakeScopeSource{}
+	}
+	source.scope = scope
+	resolver := service.NewTeacherScopeResolver(source, fakeStudents{students: pupils})
+	calendar := service.NewAttendanceCalendar(&fakeRegional{zone: "Asia/Phnom_Penh"}, currentYear).WithClock(func() time.Time { return phnomPenhMorning })
+	return newAttendanceServiceForTest(repo).UseTeacherScope(resolver).UseCalendar(calendar)
+}
+
+func TestRosterListsActivePupilsByRollThenNameWithSavedStatus(t *testing.T) {
+	t.Parallel()
+	repo := newMockAttendanceRepository()
+	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
+	svc := rosterService(repo, teacher, rosterPupils(), nil)
+	caller := service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}
+	q := service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: "2026-12-15", Mode: "daily"}
+
+	roster, err := svc.GetRoster(context.Background(), caller, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, p := range roster.Students {
+		order = append(order, p.StudentID+"/"+p.RollNumber+"/"+string(p.Status))
+	}
+	want := []string{"st-b/02/PRESENT", "st-a/10/PRESENT", "st-n//PRESENT", "st-c//PRESENT"}
+	if !slices.Equal(order, want) || roster.AlreadySaved || roster.Mode != domain.ModeDaily {
+		t.Fatalf("roster = %v saved %v mode %s, want %v unsaved DAILY", order, roster.AlreadySaved, roster.Mode, want)
+	}
+
+	// Save one register, then read it back; a PERIOD register of the same day is another register.
+	if _, err := svc.RecordBatchAttendance(context.Background(), caller, service.RecordBatchAttendanceDTO{
+		ClassID: "c1", SectionID: "s1", Date: "2026-12-15", AttendanceMode: domain.ModeDaily,
+		Records: []service.BatchStudentStatusDTO{{StudentID: "st-a", Status: domain.StatusAbsent}, {StudentID: "st-b", Status: domain.StatusLate}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	roster, err = svc.GetRoster(context.Background(), caller, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]domain.AttendanceStatus{}
+	for _, p := range roster.Students {
+		got[p.StudentID] = p.Status
+	}
+	if !roster.AlreadySaved || got["st-a"] != domain.StatusAbsent || got["st-b"] != domain.StatusLate || got["st-c"] != domain.StatusPresent {
+		t.Errorf("after save: saved %v statuses %v", roster.AlreadySaved, got)
+	}
+	period, err := svc.GetRoster(context.Background(), caller, service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: "2026-12-15", Mode: domain.ModePeriod, SubjectID: "m1"})
+	if err != nil || period.AlreadySaved {
+		t.Errorf("the PERIOD register must not show the DAILY save: %+v, %v", period, err)
+	}
+}
+
+func TestRosterRefusals(t *testing.T) {
+	t.Parallel()
+	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
+	noSections := []memberclient.Student{{ID: "st-1", SchoolID: "school-1", ClassID: "c9", FirstName: "Solo", Status: "ENROLLED"}}
+	wholeClassNoSections := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c9", SubjectID: "m1", Source: "mapping"}}}
+	slots := func(teachers ...string) *academicclient.PeriodSlots {
+		out := &academicclient.PeriodSlots{PeriodExists: true, Slots: []academicclient.PeriodSlot{}}
+		for _, id := range teachers {
+			out.Slots = append(out.Slots, academicclient.PeriodSlot{TeacherID: id})
+		}
+		return out
+	}
+	tests := []struct {
+		name    string
+		role    rbac.Role
+		scope   *academicclient.TeacherScope
+		pupils  []memberclient.Student
+		source  *fakeScopeSource
+		query   service.RosterQuery
+		wantErr error
+		wantN   int
+	}{
+		{name: "another section of the class", query: service.RosterQuery{ClassID: "c1", SectionID: "s2"}, wantErr: domain.ErrOutOfScope},
+		{name: "a class of another school, or unknown", query: service.RosterQuery{ClassID: "c-other", SectionID: "s1"}, wantErr: domain.ErrClassNotFound},
+		{name: "an unknown section", query: service.RosterQuery{ClassID: "c1", SectionID: "s-none"}, wantErr: domain.ErrClassNotFound},
+		{name: "admin of another school's class", role: rbac.RoleSchoolAdmin, query: service.RosterQuery{ClassID: "c-other", SectionID: "s1"}, wantErr: domain.ErrClassNotFound},
+		{name: "no section on a class with sections", query: service.RosterQuery{ClassID: "c1", SectionID: ""}, wantErr: domain.ErrSectionRequired},
+		{name: "a class with no sections, no section", scope: wholeClassNoSections, pupils: noSections, query: service.RosterQuery{ClassID: "c9", SectionID: ""}, wantN: 1},
+		{name: "no class", query: service.RosterQuery{SectionID: "s1"}, wantErr: domain.ErrInvalidClassOrSection},
+		{name: "a date in another spelling", query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: "15/12/2026"}, wantErr: domain.ErrInvalidAttendanceDate},
+		{name: "bad mode", query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: "WEEKLY"}, wantErr: domain.ErrInvalidAttendanceMode},
+		{name: "daily with a period", query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModeDaily, PeriodID: "p1"}, wantErr: domain.ErrDailyWithPeriod},
+		{name: "period without a subject", query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModePeriod}, wantErr: domain.ErrPeriodSubjectRequired},
+		{name: "period of a subject not taught", query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModePeriod, SubjectID: "m2"}, wantErr: domain.ErrOutOfScope},
+		{name: "own period", source: &fakeScopeSource{slots: slots("stf-1")}, query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModePeriod, SubjectID: "m1", PeriodID: "p1"}, wantN: 4},
+		{name: "another teacher's period", source: &fakeScopeSource{slots: slots("stf-2")}, query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModePeriod, SubjectID: "m1", PeriodID: "p1"}, wantErr: domain.ErrOutOfScope},
+		{name: "a period the timetable cannot decide", source: &fakeScopeSource{slotsErr: &academicclient.PeriodUndecidedError{Reason: academicclient.PeriodDateOutsideTerms}}, query: service.RosterQuery{ClassID: "c1", SectionID: "s1", Mode: domain.ModePeriod, SubjectID: "m1", PeriodID: "p1"}, wantErr: domain.ErrPeriodDateOutsideTerms},
+		{name: "a class with no pupils at all", pupils: []memberclient.Student{}, query: service.RosterQuery{ClassID: "c1", SectionID: "s1"}, wantErr: domain.ErrClassNotFound},
+		{name: "scope cannot be resolved", source: &fakeScopeSource{err: errors.New("down")}, query: service.RosterQuery{ClassID: "c1", SectionID: "s1"}, wantErr: domain.ErrScopeUnavailable},
+		{name: "admin reads any section", role: rbac.RoleSchoolAdmin, query: service.RosterQuery{ClassID: "c1", SectionID: "s2"}, wantN: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			role := tt.role
+			if role == "" {
+				role = rbac.RoleTeacher
+			}
+			scope := tt.scope
+			if scope == nil {
+				scope = teacher
+			}
+			pupils := tt.pupils
+			if pupils == nil {
+				pupils = rosterPupils()
+			}
+			q := tt.query
+			if q.Date == "" {
+				q.Date = "2026-12-15"
+			}
+			source := tt.source
+			if source != nil && source.err != nil {
+				// The scope lookup fails: the resolver reads err, not scope.
+				svc := rosterService(newMockAttendanceRepository(), nil, pupils, source)
+				source.scope = nil
+				_, err := svc.GetRoster(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: role}, q)
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			svc := rosterService(newMockAttendanceRepository(), scope, pupils, source)
+			roster, err := svc.GetRoster(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: role}, q)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if err == nil && len(roster.Students) != tt.wantN {
+				t.Errorf("%d pupils, want %d", len(roster.Students), tt.wantN)
+			}
+		})
+	}
+}
+
+// A member-service failure is a 503, never an empty roster.
+func TestRosterFailsClosedWhenPupilsCannotBeListed(t *testing.T) {
+	t.Parallel()
+	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
+	resolver := service.NewTeacherScopeResolver(&fakeScopeSource{scope: teacher}, fakeStudents{err: errors.New("down")})
+	svc := newAttendanceServiceForTest(newMockAttendanceRepository()).UseTeacherScope(resolver)
+	_, err := svc.GetRoster(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}, service.RosterQuery{ClassID: "c1", SectionID: "s1", Date: "2026-12-15"})
+	if !errors.Is(err, domain.ErrScopeUnavailable) {
+		t.Fatalf("err = %v, want ErrScopeUnavailable", err)
+	}
+}
+
+func TestAttendanceRefusalReasonNamesEachCause(t *testing.T) {
+	t.Parallel()
+	for err, want := range map[error]string{
+		domain.ErrPeriodNoCurrentYear:                   "no_current_year",
+		domain.ErrPeriodDateOutsideTerms:                "date_outside_terms",
+		domain.ErrPeriodSlotOtherTermOrYear:             "slot_other_term_or_year",
+		domain.ErrPeriodUndecided:                       "period_undecided",
+		domain.ErrAttendanceFutureDate:                  "future_date",
+		domain.ErrAttendanceTooOld:                      "older_than_window",
+		domain.ErrAttendanceOutsideYear:                 "outside_academic_year",
+		domain.ErrNoCurrentAcademicYear:                 "no_current_academic_year",
+		domain.ErrAcademicYearUnavailable:               "academic_year_unavailable",
+		fmt.Errorf("x: %w", domain.ErrScopeUnavailable): "scope_unavailable",
+		domain.ErrOutOfScope:                            "out_of_scope",
+		domain.ErrStudentNotInClass:                     "",
+	} {
+		if got := service.AttendanceRefusalReason(err); got != want {
+			t.Errorf("%v: reason %q, want %q", err, got, want)
+		}
+	}
+}
+
+// With no date the roster is the school's today, and it names the caller's date window for the page.
+func TestRosterDefaultsToTheSchoolsTodayAndNamesTheWindow(t *testing.T) {
+	t.Parallel()
+	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
+	tests := []struct {
+		role             rbac.Role
+		wantMin, wantMax string
+	}{
+		{role: rbac.RoleTeacher, wantMin: "2026-12-08", wantMax: "2026-12-15"},
+		{role: rbac.RoleSchoolAdmin, wantMin: "2026-09-01", wantMax: "2026-12-15"},
+	}
+	for _, tt := range tests {
+		svc := rosterService(newMockAttendanceRepository(), teacher, rosterPupils(), nil)
+		roster, err := svc.GetRoster(context.Background(), service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: tt.role}, service.RosterQuery{ClassID: "c1", SectionID: "s1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if roster.Date != "2026-12-15" || roster.MinDate != tt.wantMin || roster.MaxDate != tt.wantMax {
+			t.Errorf("%s: date %s window %s..%s, want 2026-12-15 %s..%s", tt.role, roster.Date, roster.MinDate, roster.MaxDate, tt.wantMin, tt.wantMax)
+		}
+	}
+	// An admin's window ends with the academic year when the year ended before today.
+	calendar := service.NewAttendanceCalendar(&fakeRegional{zone: "Asia/Phnom_Penh"}, fakeYears{year: &academicclient.CurrentYear{Exists: true, StartDate: "2026-01-05", EndDate: "2026-12-10"}}).
+		WithClock(func() time.Time { return phnomPenhMorning })
+	window, err := calendar.Window(context.Background(), "school-1", rbac.RoleSchoolAdmin)
+	if err != nil || window.Max != "2026-12-10" {
+		t.Errorf("window %+v, %v; want it to end 2026-12-10", window, err)
+	}
+	if _, err := calendar.CheckDate(context.Background(), "school-1", rbac.RoleSchoolAdmin, "2026-12-12"); !errors.Is(err, domain.ErrAttendanceOutsideYear) {
+		t.Errorf("a date after the year's end: %v, want ErrAttendanceOutsideYear", err)
 	}
 }

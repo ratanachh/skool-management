@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // @title           Skool Assessment & Attendance Service API
@@ -61,7 +62,14 @@ func main() {
 	// It asks academic-service on every request (no cache) and fails closed when it cannot.
 	teacherScope := service.NewTeacherScopeResolver(academicSvcClient, memberSvcClient)
 
-	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox).UseTeacherScope(teacherScope)
+	// The attendance date window: "today" in the zone the school saved (tenant-service,
+	// Asia/Phnom_Penh when it cannot tell) and, for a school admin, the current academic year.
+	tenantSvcClient := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
+	attendanceCalendar := service.NewAttendanceCalendar(tenantSvcClient, academicSvcClient)
+
+	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox).
+		UseTeacherScope(teacherScope).
+		UseCalendar(attendanceCalendar)
 	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).
 		UseTeacherScope(teacherScope).
 		UseSubjectLookup(academicSvcClient)
