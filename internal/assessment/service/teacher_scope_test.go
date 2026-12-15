@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func TestTeacherScopeResolver_Resolve(t *testing.T) {
@@ -64,6 +67,45 @@ func TestTeacherScopeResolver_Resolve(t *testing.T) {
 			}
 			if tt.source != nil && tt.source.calls != tt.wantCalls {
 				t.Errorf("lookups = %d, want %d", tt.source.calls, tt.wantCalls)
+			}
+		})
+	}
+}
+
+// An academic-service that answers 502 or cannot be reached at all is the same fail-closed 503 as a
+// 503 answer: the scope and the period slot lookups both end in ErrScopeUnavailable, never an allow.
+func TestTeacherScopeFailsClosedWhenAcademicIsUnreachable(t *testing.T) {
+	t.Parallel()
+	badGateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	t.Cleanup(badGateway.Close)
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closed.URL
+	closed.Close()
+
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{name: "academic answers 502", url: badGateway.URL},
+		{name: "academic is not reachable", url: closedURL},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			source := academicclient.NewClient(tt.url, servicetokentest.ServiceSigner("assessment-service"), academicclient.WithRetryDelays())
+			resolver := service.NewTeacherScopeResolver(source, nil)
+
+			scope, err := resolver.Resolve(context.Background(), "school-1", "usr-1", rbac.RoleTeacher)
+			if !errors.Is(err, domain.ErrScopeUnavailable) {
+				t.Errorf("scope err = %v, want ErrScopeUnavailable", err)
+			}
+			if scope.IsAdmin() || scope.CanTakeAttendance("c1", "s1", domain.ModeDaily, "") {
+				t.Error("an unreachable academic-service must deny, not allow")
+			}
+			if _, err := resolver.PeriodTeachers(context.Background(), "school-1", "p1", "c1", "s1", "2026-11-30"); !errors.Is(err, domain.ErrScopeUnavailable) {
+				t.Errorf("period slots err = %v, want ErrScopeUnavailable", err)
 			}
 		})
 	}
