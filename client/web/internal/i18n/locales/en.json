@@ -652,7 +652,6 @@
 	"common.notAvailable.title": "Coming in a later update",
 	"teacher.notAvailable.dashboard": "Your teaching overview will be available here in a later update.",
 	"teacher.notAvailable.classes": "Your class lists will be available here in a later update.",
-	"teacher.notAvailable.attendance": "Marking attendance will be available here in a later update.",
 	"teacher.notAvailable.grading": "Grading will be available here in a later update.",
 	"teacher.notAvailable.schedule": "Your teaching schedule will be available here in a later update.",
 	"superadmin.activity.empty": "No activity yet",

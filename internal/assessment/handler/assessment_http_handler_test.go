@@ -731,6 +731,22 @@ type mockAttendanceRepository struct {
 	records map[string]*domain.AttendanceRecord
 }
 
+func (m *mockAttendanceRepository) ListRegisterStatuses(ctx context.Context, schoolID string, date string, mode domain.AttendanceMode, periodID string, studentIDs []string) (map[string]domain.AttendanceStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	wanted := make(map[string]bool, len(studentIDs))
+	for _, id := range studentIDs {
+		wanted[id] = true
+	}
+	out := map[string]domain.AttendanceStatus{}
+	for _, r := range m.records {
+		if r.SchoolID == schoolID && r.Date == date && strings.EqualFold(string(r.AttendanceMode), string(mode)) && r.PeriodID == periodID && wanted[r.StudentID] {
+			out[r.StudentID] = r.Status
+		}
+	}
+	return out, nil
+}
+
 func newMockAttendanceRepository() *mockAttendanceRepository {
 	return &mockAttendanceRepository{
 		records: make(map[string]*domain.AttendanceRecord),

@@ -26,7 +26,8 @@ func callerOf(c *fiber.Ctx) service.Caller {
 // class and other request errors named here, otherwise fallback.
 func statusFor(err error, fallback int) int {
 	switch {
-	case errors.Is(err, domain.ErrScopeUnavailable), service.IsPeriodUndecided(err):
+	case errors.Is(err, domain.ErrScopeUnavailable), service.IsPeriodUndecided(err),
+		errors.Is(err, domain.ErrAcademicYearUnavailable):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrOutOfScope):
 		return fiber.StatusForbidden
@@ -39,13 +40,22 @@ func statusFor(err error, fallback int) int {
 		errors.Is(err, domain.ErrSubmissionNotFound),
 		errors.Is(err, domain.ErrPeriodNotFound),
 		errors.Is(err, domain.ErrExamNotFound),
-		errors.Is(err, domain.ErrExamScheduleNotFound):
+		errors.Is(err, domain.ErrExamScheduleNotFound),
+		errors.Is(err, domain.ErrClassNotFound):
 		return fiber.StatusNotFound
 	case errors.Is(err, domain.ErrStudentNotInClass),
 		errors.Is(err, domain.ErrPeriodSubjectRequired),
 		errors.Is(err, domain.ErrDailyWithPeriod),
 		errors.Is(err, domain.ErrMarksOutOfRange),
-		errors.Is(err, domain.ErrExamNoSchedules):
+		errors.Is(err, domain.ErrExamNoSchedules),
+		errors.Is(err, domain.ErrSectionRequired),
+		errors.Is(err, domain.ErrInvalidClassOrSection),
+		errors.Is(err, domain.ErrInvalidAttendanceDate),
+		errors.Is(err, domain.ErrInvalidAttendanceMode),
+		errors.Is(err, domain.ErrAttendanceFutureDate),
+		errors.Is(err, domain.ErrAttendanceTooOld),
+		errors.Is(err, domain.ErrAttendanceOutsideYear),
+		errors.Is(err, domain.ErrNoCurrentAcademicYear):
 		return fiber.StatusBadRequest
 	default:
 		return fallback

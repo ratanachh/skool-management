@@ -10,6 +10,10 @@ type AttendanceRepository interface {
 	UpsertBatchAttendance(ctx context.Context, records []*AttendanceRecord) error
 	GetAttendanceRecord(ctx context.Context, schoolID string, id string) (*AttendanceRecord, error)
 	ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*AttendanceRecord, error)
+	// ListRegisterStatuses returns the saved status of each of studentIDs for one register: the same
+	// key as the upsert (school, student, date, mode, period). Students with no record are absent from
+	// the map.
+	ListRegisterStatuses(ctx context.Context, schoolID string, date string, mode AttendanceMode, periodID string, studentIDs []string) (map[string]AttendanceStatus, error)
 	GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*AttendanceRecord, error)
 	GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*AttendanceSummary, error)
 	ListSectionAttendanceSummaries(ctx context.Context, schoolID string, date string) ([]*AttendanceSummary, error)

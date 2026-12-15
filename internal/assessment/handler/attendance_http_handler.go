@@ -9,9 +9,12 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
 	"github.com/ratanachh/skool-management/internal/assessment/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
+	"go.uber.org/zap"
 )
 
 type AttendanceHTTPHandler struct {
@@ -30,6 +33,7 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 	// Fast Attendance Entry & Roster Grid
 	attendance.Post("/batch", middleware.RequirePermission(rbac.PermAttendanceWrite), h.RecordBatchAttendance)
 	attendance.Get("", h.ListAttendanceRecords)
+	attendance.Get("/roster", h.GetRoster)
 
 	// Analytics, Summaries & High-Risk Low Attendance Triggers
 	attendance.Get("/summary", h.GetSchoolAttendanceSummary)
@@ -72,9 +76,77 @@ func (h *AttendanceHTTPHandler) RecordBatchAttendance(c *fiber.Ctx) error {
 
 	result, err := h.svc.RecordBatchAttendance(ctx, caller, dto)
 	if err != nil {
-		return response.FromError(c, statusFor(err, fiber.StatusBadRequest), err)
+		return attendanceRefusal(c, err, fiber.StatusBadRequest)
 	}
 	return response.Success(c, result)
+}
+
+// attendanceRefusal answers an attendance error like response.FromError, and adds data.reason
+// (service.AttendanceRefusalReason) to a refusal with a known reason so the web can show its own
+// localized text.
+func attendanceRefusal(c *fiber.Ctx, err error, fallback int) error {
+	status := statusFor(err, fallback)
+	reason := service.AttendanceRefusalReason(err)
+	message, ok := apperr.Message(err)
+	if reason == "" || !ok {
+		return response.FromError(c, status, err)
+	}
+	if status >= fiber.StatusInternalServerError {
+		logger.Warn("Attendance request refused", zap.String("path", c.Path()), zap.Int("status", status), zap.Error(err))
+	}
+	return c.Status(status).JSON(response.APIResponse{Success: false, Error: message, Data: fiber.Map{"reason": reason}})
+}
+
+// GetRoster godoc
+// @Summary      Read a section's attendance register
+// @Description  The section's active pupils (roll number, then name) with the saved status of the register named by
+// @Description  date (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved
+// @Description  false), and the caller's date window (min_date, max_date). Same rules as the batch:
+// @Description  date window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future
+// @Description  date), and for a TEACHER the section and mode they may take and a period not of another teacher.
+// @Description  section_id must be present; "" only for a class with no sections. 400 bad request or date outside
+// @Description  the window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,
+// @Description  pupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.
+// @Tags         attendance
+// @Produce      json
+// @Param        class_id query string true "Class ID"
+// @Param        section_id query string true "Section ID (empty for a class with no sections)"
+// @Param        date query string false "Date (YYYY-MM-DD); default the school's today"
+// @Param        mode query string false "DAILY (default) or PERIOD"
+// @Param        period_id query string false "Timetable period ID (PERIOD)"
+// @Param        subject_id query string false "Subject ID (PERIOD, required for a TEACHER)"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=service.Roster}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
+// @Router       /attendance/roster [get]
+func (h *AttendanceHTTPHandler) GetRoster(c *fiber.Ctx) error {
+	caller := callerOf(c)
+	// A missing section_id is a bad request; a present empty one is a class with no sections.
+	if !c.Request().URI().QueryArgs().Has("section_id") {
+		return response.FromError(c, fiber.StatusBadRequest, domain.ErrInvalidClassOrSection)
+	}
+	query := service.RosterQuery{
+		ClassID:   c.Query("class_id"),
+		SectionID: c.Query("section_id"),
+		Date:      c.Query("date"),
+		Mode:      domain.AttendanceMode(c.Query("mode")),
+		PeriodID:  c.Query("period_id"),
+		SubjectID: c.Query("subject_id"),
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	roster, err := h.svc.GetRoster(ctx, caller, query)
+	if err != nil {
+		return attendanceRefusal(c, err, fiber.StatusInternalServerError)
+	}
+	return response.Success(c, roster)
 }
 
 // ListAttendanceRecords godoc

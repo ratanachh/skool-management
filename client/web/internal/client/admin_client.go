@@ -26,6 +26,8 @@ const adminRequestTimeout = 8 * time.Second
 type APIError struct {
 	Status  int
 	Message string
+	// Reason is the API's reason code for a refusal (data.reason), "" when it gave none.
+	Reason string
 }
 
 func (e *APIError) Error() string {
@@ -90,7 +92,14 @@ func (c *GatewayClient) sendForJSON(req *http.Request, token string, out any, me
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&envelope)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &APIError{Status: resp.StatusCode, Message: envelope.Error}
+		apiErr := &APIError{Status: resp.StatusCode, Message: envelope.Error}
+		var refusal struct {
+			Reason string `json:"reason"`
+		}
+		if len(envelope.Data) > 0 && json.Unmarshal(envelope.Data, &refusal) == nil {
+			apiErr.Reason = refusal.Reason
+		}
+		return apiErr
 	}
 	if decodeErr != nil {
 		return fmt.Errorf("failed to decode response of %s: %w", req.URL.Path, decodeErr)

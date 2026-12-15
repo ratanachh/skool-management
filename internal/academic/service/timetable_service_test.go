@@ -268,3 +268,72 @@ func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
 		})
 	}
 }
+
+// A teacher's slots on a date are those of the current academic year whose term, if any, covers the
+// date: a past-year slot and an out-of-term slot on the same weekday are not listed.
+func TestGetTeacherScheduleOnListsOnlySlotsHeldThatDay(t *testing.T) {
+	const school, teacher = "school-a", "stf-1"
+	day := func(s string) time.Time {
+		d, err := time.Parse("2006-01-02", s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	build := func(withCurrentYear bool, withTerms bool) *mockAcademicRepository {
+		repo := newMockAcademicRepository()
+		repo.years["y-old"] = &domain.AcademicYear{ID: "y-old", SchoolID: school, StartDate: day("2025-09-01"), EndDate: day("2026-08-31")}
+		repo.years["y-now"] = &domain.AcademicYear{ID: "y-now", SchoolID: school, IsCurrent: withCurrentYear, StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+		// Another school's current year and term must not count.
+		repo.years["y-b"] = &domain.AcademicYear{ID: "y-b", SchoolID: "school-b", IsCurrent: true, StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+		if withTerms {
+			repo.terms["t1"] = &domain.AcademicTerm{ID: "t1", SchoolID: school, AcademicYearID: "y-now", StartDate: day("2026-09-01"), EndDate: day("2026-12-20")}
+			repo.terms["t2"] = &domain.AcademicTerm{ID: "t2", SchoolID: school, AcademicYearID: "y-now", StartDate: day("2027-01-05"), EndDate: day("2027-06-30")}
+		}
+		for _, s := range []*domain.TimetableSlot{
+			{ID: "now-noterm", AcademicYearID: "y-now"},
+			{ID: "now-t1", AcademicYearID: "y-now", AcademicTermID: "t1"},
+			{ID: "now-t2", AcademicYearID: "y-now", AcademicTermID: "t2"},
+			{ID: "old-year", AcademicYearID: "y-old"},
+			{ID: "now-other-day", AcademicYearID: "y-now", DayOfWeek: domain.DayFriday},
+		} {
+			s.SchoolID, s.TeacherID, s.PeriodID = school, teacher, "p1"
+			if s.DayOfWeek == "" {
+				s.DayOfWeek = domain.DayTuesday
+			}
+			repo.slots[s.ID] = s
+		}
+		return repo
+	}
+	tests := []struct {
+		name        string
+		currentYear bool
+		terms       bool
+		date        string
+		want        []string
+	}{
+		{name: "a Term 1 Tuesday: current-year slots with no term or Term 1", currentYear: true, terms: true, date: "2026-12-15", want: []string{"now-noterm", "now-t1"}},
+		{name: "a Term 2 Tuesday: Term 2 only", currentYear: true, terms: true, date: "2027-01-05", want: []string{"now-noterm", "now-t2"}},
+		{name: "a Tuesday between terms: none", currentYear: true, terms: true, date: "2026-12-22", want: nil},
+		{name: "a year with no terms, inside its dates: slots with no term", currentYear: true, terms: false, date: "2026-12-15", want: []string{"now-noterm"}},
+		{name: "a year with no terms, outside its dates: none", currentYear: true, terms: false, date: "2027-09-07", want: nil},
+		{name: "no current year: none", currentYear: false, terms: true, date: "2026-12-15", want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newAcademicServiceForTest(build(tt.currentYear, tt.terms))
+			got, err := svc.GetTeacherScheduleOn(context.Background(), school, teacher, day(tt.date))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, s := range got.Slots {
+				ids = append(ids, s.ID)
+			}
+			slices.Sort(ids)
+			if !slices.Equal(ids, tt.want) || got.TotalPeriods != len(tt.want) || got.Slots == nil {
+				t.Errorf("slots = %v (total %d), want %v", ids, got.TotalPeriods, tt.want)
+			}
+		})
+	}
+}

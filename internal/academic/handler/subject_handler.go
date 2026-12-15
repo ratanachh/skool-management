@@ -23,6 +23,7 @@ func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/subjects", h.LookupSubjects)
 	router.Get("/teachers/by-user/:userId/assignments", h.LookupTeacherScope)
 	router.Get("/timetable/period-slots", h.LookupPeriodSlots)
+	router.Get("/academic-years/current", h.LookupCurrentYear)
 }
 
 // InternalSubject is the allow-listed view of a subject sent to other services.

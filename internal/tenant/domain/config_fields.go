@@ -82,6 +82,7 @@ func (t *SchoolTenant) ApplyConfigFields(fields []settingsfields.Field) error {
 	if err := settingsfields.Decode(SectionPolicies, bySection[SectionPolicies], &t.Policies); err != nil {
 		return err
 	}
+	t.savedTimezone = t.Regional.Timezone
 	t.Regional.applyDefaults()
 	return nil
 }

@@ -2,12 +2,15 @@ package handler_test
 
 import (
 	"encoding/json"
+	"io"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
 const (
@@ -149,4 +152,43 @@ func mustDay(t *testing.T, s string) time.Time {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// The internal current-year read answers the school of the service token only, and "no year" is a 200
+// with exists false (a 404 means a missing route, never "no year").
+func TestInternalCurrentYearLookup(t *testing.T) {
+	repo := newMockAcademicRepository()
+	repo.years["y-a"] = &domain.AcademicYear{ID: "y-a", SchoolID: internalSchoolA, Name: "2026-2027", IsCurrent: true,
+		StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 8, 31, 0, 0, 0, 0, time.UTC)}
+	repo.years["y-a-old"] = &domain.AcademicYear{ID: "y-a-old", SchoolID: internalSchoolA, Name: "2025-2026",
+		StartDate: time.Date(2025, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 8, 31, 0, 0, 0, 0, time.UTC)}
+	app := setupInternalAcademicApp(t, repo)
+
+	tests := []struct {
+		name  string
+		token string
+		want  int
+		exact string
+	}{
+		{name: "the school's current year", token: signAs(t, "assessment-service", "academic-service", internalSchoolA), want: 200,
+			exact: `{"success":true,"data":{"exists":true,"start_date":"2026-09-01","end_date":"2027-08-31"}}`},
+		{name: "a school with no current year: another school's does not count", token: signAs(t, "assessment-service", "academic-service", internalSchoolB), want: 200,
+			exact: `{"success":true,"data":{"exists":false,"start_date":"","end_date":""}}`},
+		{name: "an untrusted caller", token: signAs(t, "finance-service", "academic-service", internalSchoolA), want: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/api/v1/internal/academic-years/current", nil)
+			req.Header.Set(servicetoken.Header, tt.token)
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want || (tt.exact != "" && string(raw) != tt.exact) {
+				t.Errorf("status %d body %s, want %d %s", resp.StatusCode, raw, tt.want, tt.exact)
+			}
+		})
+	}
 }

@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -56,6 +58,46 @@ func (h *AcademicHTTPHandler) GetActiveAcademicYear(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, year)
+}
+
+// InternalCurrentYear is the allow-listed view of the current academic year sent to other services.
+// Exists is false, with no dates, when the school has none: an answer, so a 404 (an older service
+// without this route) is never read as "no year".
+type InternalCurrentYear struct {
+	Exists    bool   `json:"exists"`
+	StartDate string `json:"start_date"` // YYYY-MM-DD
+	EndDate   string `json:"end_date"`   // YYYY-MM-DD
+}
+
+// LookupCurrentYear answers assessment-service's attendance date window for a school admin.
+// @Summary      [Internal] The school's current academic year dates
+// @Description  Start and end date of the current academic year of the school named by the service token;
+// @Description  exists is false when the school has no current academic year. Not routed by the API gateway.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=InternalCurrentYear}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/academic-years/current [get]
+func (h *AcademicHTTPHandler) LookupCurrentYear(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	year, err := h.svc.GetActiveAcademicYear(ctx, schoolID)
+	if errors.Is(err, domain.ErrAcademicYearNotFound) {
+		return response.Success(c, InternalCurrentYear{})
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, InternalCurrentYear{
+		Exists:    true,
+		StartDate: year.StartDate.Format("2006-01-02"),
+		EndDate:   year.EndDate.Format("2006-01-02"),
+	})
 }
 
 // GetAcademicYear godoc

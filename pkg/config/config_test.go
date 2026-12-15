@@ -608,7 +608,7 @@ func TestLoadConfig_DatabasePool(t *testing.T) {
 			t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 			t.Setenv("ZITADEL_URL", "http://localhost:8090")
 			t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service"))
+			t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
 			t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 			t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 			for key, value := range tt.env {
@@ -925,7 +925,7 @@ func loadServices(t *testing.T, env map[string]string) config.ServicesConfig {
 	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/db")
 	t.Setenv("ZITADEL_URL", "http://localhost:8090")
 	t.Setenv("SERVICE_TOKEN_KEY_TENANT_SERVICE", servicetokentest.ServiceKey("tenant-service"))
-	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service"))
+	t.Setenv("SERVICE_TOKEN_PUBLIC_KEYS", servicetokentest.ServicePublicKeys("api-gateway", "auth-service", "notification-service", "assessment-service"))
 	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
 	t.Setenv("SETTINGS_ENCRYPTION_KEY", validServiceSecret)
 	for key, value := range env {

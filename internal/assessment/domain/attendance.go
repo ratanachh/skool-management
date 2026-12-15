@@ -15,7 +15,24 @@ var (
 	ErrInvalidStudentID         = apperr.New("student_id is required")
 	ErrInvalidClassOrSection    = apperr.New("class_id and section_id are required")
 	ErrEmptyAttendanceBatch     = apperr.New("attendance batch cannot be empty")
+	// ErrSectionRequired: section_id "" is only for a class that has no sections (contract I2-C3).
+	ErrSectionRequired = apperr.New("this class has sections: choose one of its sections")
+	// ErrClassNotFound: the class or section has no pupils in this school (another school's, or unknown).
+	ErrClassNotFound = apperr.New("class or section not found")
+
+	// Attendance date window: every role, no future date; a TEACHER today and the 7 days
+	// before it; a SCHOOL_ADMIN any date of the current academic year up to today.
+	ErrAttendanceFutureDate  = apperr.New("Attendance cannot be recorded for a future date.")
+	ErrAttendanceTooOld      = apperr.New("Attendance older than 7 days can only be changed by your school admin.")
+	ErrAttendanceOutsideYear = apperr.New("Attendance can only be recorded for dates in the current academic year.")
+	ErrNoCurrentAcademicYear = apperr.New("The school has no current academic year. Set the current academic year in academic settings first.")
+	// ErrAcademicYearUnavailable: academic-service could not say what the current year is (fail closed, 503).
+	ErrAcademicYearUnavailable = apperr.New("The academic year cannot be checked right now. Try again in a moment.")
 )
+
+// TeacherAttendanceWindowDays is how many days before today a TEACHER may still record or change
+// attendance (N = 7).
+const TeacherAttendanceWindowDays = 7
 
 type AttendanceStatus string
 

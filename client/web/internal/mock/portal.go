@@ -133,6 +133,10 @@ func mockPortalPayslips() []domain.Payslip {
 // servePortal answers the parent, student and staff payslip reads and the school currency, reporting
 // whether it did.
 func servePortal(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/attendance/batch" {
+		writeMockData(w, http.StatusOK, domain.AttendanceBatchResult{TotalProcessed: len(mockAttendanceRoster("", "").Students)}, nil)
+		return true
+	}
 	if r.Method != http.MethodGet {
 		return false
 	}
@@ -146,6 +150,8 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 		writeMockData(w, http.StatusOK, mockTeacherScope(), nil)
 	case path == "/academic/timetable/teachers/me":
 		writeMockData(w, http.StatusOK, mockTeacherSchedule(), nil)
+	case path == "/attendance/roster":
+		writeMockData(w, http.StatusOK, mockAttendanceRoster(r.URL.Query().Get("class_id"), r.URL.Query().Get("section_id")), nil)
 	case path == "/assignments":
 		writeMockData(w, http.StatusOK, mockTeacherAssignments(), nil)
 	case len(parts) == 2 && parts[0] == "assignments":
@@ -331,6 +337,20 @@ func mockTeacherSchedule() domain.TeacherSchedule {
 				PeriodID: "per-2", PeriodName: "Period 2", PeriodNumber: 2,
 				StartTime: "09:00", EndTime: "09:45", DayOfWeek: "TUESDAY", RoomNumber: "202",
 			},
+		},
+	}
+}
+
+// mockAttendanceRoster is a register of the teacher grid, with a long Khmer name for the 390 px check.
+func mockAttendanceRoster(classID string, sectionID string) domain.AttendanceRoster {
+	today := time.Now().Format("2006-01-02")
+	return domain.AttendanceRoster{
+		ClassID: classID, SectionID: sectionID, Date: today, Mode: "DAILY",
+		MinDate: time.Now().AddDate(0, 0, -7).Format("2006-01-02"), MaxDate: today,
+		Students: []domain.AttendanceRosterStudent{
+			{StudentID: "stu-1", DisplayName: "Alex Morgan", RollNumber: "01", Status: "PRESENT"},
+			{StudentID: "stu-2", DisplayName: "សុខ ចាន់ដារ៉ាវិសាលសុវណ្ណារិទ្ធិ", RollNumber: "02", Status: "ABSENT"},
+			{StudentID: "stu-3", DisplayName: "Bella Rodriguez-Montgomery", RollNumber: "03", Status: "LATE"},
 		},
 	}
 }
