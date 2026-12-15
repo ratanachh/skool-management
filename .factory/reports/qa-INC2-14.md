@@ -1,12 +1,19 @@
-# QA report: INC2-14 live Compose smoke (rerun 2026-12-15)
+# QA report: INC2-14 live Compose smoke (series 2026-12-15)
 
-VERDICT: FAIL
+VERDICT: PASS
 
-- Code under test: develop `ac4b490` (includes FU-I2-21 `bbbc9fb` and #177). Harness at branch commit `4282c95`, with `scripts/compose-smoke/` only.
-- Result: 0 of 10. Run 1 (`inc2smoke-1`) failed and the series stopped.
-- Run 1: pre-up safety PASS. bootstrap-service exited 0 with no warning. tenant, academic, member, assessment, notification and finance services were `unhealthy`, `up -d` failed on "dependency tenant-service failed to start", and api-gateway was never created. None of the 4 cross-service calls could run. `down -v`: PASS.
-- Cause (reproduced, deterministic): the compose healthchecks run `wget http://localhost:<port>/…`. BusyBox wget picks `[::1]` and does not fall back, and the services listen on tcp4 only (Fiber v2 default, no `Network` in `pkg/serviceapp`). Fix: use `127.0.0.1` in the 9 healthchecks, or listen on dual-stack `tcp`. This is backend work, then a fresh series at the new SHA.
-- The earlier worker hit the same failure at `ac4b490`, so this is not luck.
-- Harness hardened: each call is now proven by a 200 line in the receiving service's access log, sent from the calling container's IP. The parent-registration 202-only check and the nested policy PATCH were fixed. The gateway port is now 18790, because 18700 is held by a host QA process.
-- Safety: the owner's `skool_*` containers and `deployments_*` volumes were identical before and after. Leftovers: none.
-- Evidence: `docs/qa/smoke-compose-inc2.md`.
+- Code under test: develop `43f0fb7` (#178 healthchecks on 127.0.0.1; includes FU-I2-21 `bbbc9fb` and #177). Harness at branch commit `48a0a20`, with `scripts/compose-smoke/` only and no production code. PR #176.
+- Result: 10 of 10 consecutive cold starts, `inc2smoke-1` to `inc2smoke-10`, all at the one SHA. They ran one after another, each on 4 new empty volumes with one `up -d`, then `down -v`.
+- Every run met all of these:
+  - pre-up config safety passed (no `skool_` container_name, only host port 18790, no `deployments_*` volume, every bind mount inside the worktree);
+  - bootstrap exited 0 with no warning line;
+  - 16/16 services were up and healthy, and both init containers exited 0;
+  - all 4 calls were proven.
+- How a call is proven: the receiving service's access log has a new 200 line for the internal endpoint, from the calling container's IP. The four calls:
+  - auth -> tenant: `/internal/tenant/status`, from login;
+  - tenant -> member: `/internal/students`, from billing usage;
+  - notification -> tenant: `/internal/tenant/status`, from the admission event's school gate, and the announcement was listed;
+  - auth -> member: `/internal/guardians/verify-claim`, from parent registration, with no "Could not verify" warning.
+- The attempt before this series stopped at its run 1: the stack was healthy and call 1 passed, then call 2 got a 403. This was a harness bug: billing usage is super-admin only and the script sent the school admin. It was fixed in `48a0a20`, calls 3 and 4 were checked the same way, and the count restarted at 1. The stack did not fail.
+- Safety: the owner's `skool_*` containers and `deployments_*` volumes were identical before and after, and networks were identical. Leftovers: none.
+- Evidence: `docs/qa/smoke-compose-inc2.md`. AC1 to AC3 are met. AC4 (FU-W7-6 marked Done with the evidence path) is for the PO or Team lead.
