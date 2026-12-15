@@ -9,7 +9,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BASE_COMPOSE="${REPO_ROOT}/deployments/docker-compose.yml"
 OVERRIDE_COMPOSE="${REPO_ROOT}/scripts/compose-smoke/docker-compose.override.yml"
 SHARED_DIR="${REPO_ROOT}/deployments/zitadel-shared"
-GATEWAY_URL="http://127.0.0.1:18700"
+export SMOKE_GATEWAY_PORT="${SMOKE_GATEWAY_PORT:-18790}"
+GATEWAY_URL="http://127.0.0.1:${SMOKE_GATEWAY_PORT}"
 
 # Throwaway demo-only MinIO values (never read deployments/.env).
 export MINIO_ROOT_USER="${MINIO_ROOT_USER:-smoke_minio_user}"
@@ -66,6 +67,10 @@ for src in $BIND_SOURCES; do
       ;;
   esac
 done
+if lsof -nP -iTCP:"$SMOKE_GATEWAY_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "FAIL: host port $SMOKE_GATEWAY_PORT is already in use" >&2
+  exit 1
+fi
 echo "[$PROJECT] Safety checks passed."
 
 cleanup_shared
@@ -147,72 +152,121 @@ if [[ "$ALL_HEALTHY" != "1" ]]; then
 fi
 echo "[$PROJECT] All 16 services up/healthy (init containers exited 0)."
 
-# 1. auth -> tenant: login calls tenant-service GetStatus
+# Each cross-service call is proven by the receiving service's own access log: a 200 line for the
+# internal path, sent from the calling service's container IP. A gateway answer alone does not count.
+service_ip() {
+  docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(dc ps -q "$1")"
+}
+
+# hits <receiving service> <caller IP> <path regex>: count of 200 access-log lines from that caller.
+hits() {
+  dc logs --no-color "$1" | grep -E "\| 200 \|" | grep -F "| $2 |" | grep -cE "$3 \|" || true
+}
+
+# show <receiving service> <caller IP> <path regex>: the last such line, for the evidence.
+show() {
+  dc logs --no-color "$1" | grep -E "\| 200 \|" | grep -F "| $2 |" | grep -E "$3 \|" | tail -n 1
+}
+
+# expect_hit <label> <receiving service> <caller IP> <path regex> <count before>
+expect_hit() {
+  local label="$1" target="$2" ip="$3" path="$4" before="$5" after
+  for _ in $(seq 1 20); do
+    after="$(hits "$target" "$ip" "$path")"
+    if [[ "$after" -gt "$before" ]]; then
+      echo "[$PROJECT] $label OK: $(show "$target" "$ip" "$path")"
+      return 0
+    fi
+    sleep 1
+  done
+  echo "FAIL: $label: no new 200 line for $path from $ip in $target's access log" >&2
+  dc logs --no-color "$target" | grep -E "$path \|" | tail -n 5 >&2 || true
+  exit 1
+}
+
+AUTH_IP="$(service_ip auth-service)"
+TENANT_IP="$(service_ip tenant-service)"
+NOTIF_IP="$(service_ip notification-service)"
+STATUS_PATH='/tenant/status'
+STUDENTS_PATH='/internal/students'
+CLAIM_PATH='/guardians/verify-claim'
+
+# 1. auth -> tenant: login asks tenant-service whether the school is in service.
 echo "[$PROJECT] Call 1 (auth -> tenant): POST /api/v1/auth/login"
-LOGIN_RESP="$(curl -sf -X POST "${GATEWAY_URL}/api/v1/auth/login" \
+B="$(hits tenant-service "$AUTH_IP" "$STATUS_PATH")"
+LOGIN_RESP="$(curl -s -X POST "${GATEWAY_URL}/api/v1/auth/login" \
   -H "Content-Type: application/json" \
   -d '{"username":"greenwood.admin","password":"AdminSecret123!","subdomain":"greenwood"}')"
-TOKEN="$(echo "$LOGIN_RESP" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("access_token",""))')"
+TOKEN="$(echo "$LOGIN_RESP" | python3 -c 'import json,sys; d=json.load(sys.stdin); print((d.get("data") or {}).get("access_token",""))' 2>/dev/null || true)"
 if [[ -z "$TOKEN" ]]; then
-  echo "FAIL: login did not return access_token" >&2
+  echo "FAIL: login did not return an access token" >&2
   exit 1
 fi
-echo "[$PROJECT] Call 1 OK (HTTP 200, token issued)."
+expect_hit "Call 1 (auth -> tenant)" tenant-service "$AUTH_IP" "$STATUS_PATH" "$B"
 
-# 2. tenant -> member: billing usage calls member-service ListStudents
+# 2. tenant -> member: billing usage counts students through member-service.
 echo "[$PROJECT] Call 2 (tenant -> member): GET /api/v1/billing/tenants/tenant-greenwood-uuid-001/usage"
-USAGE_RESP="$(curl -sf -H "Authorization: Bearer ${TOKEN}" \
+B="$(hits member-service "$TENANT_IP" "$STUDENTS_PATH")"
+USAGE_CODE="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" \
   "${GATEWAY_URL}/api/v1/billing/tenants/tenant-greenwood-uuid-001/usage")"
-STUDENT_COUNT="$(echo "$USAGE_RESP" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("data",{}).get("active_student_count",""))')"
-if [[ -z "$STUDENT_COUNT" ]]; then
-  echo "FAIL: usage endpoint did not return active_student_count" >&2
+if [[ "$USAGE_CODE" != "200" ]]; then
+  echo "FAIL: usage returned HTTP $USAGE_CODE" >&2
   exit 1
 fi
-echo "[$PROJECT] Call 2 OK (HTTP 200, active_student_count=${STUDENT_COUNT})."
+expect_hit "Call 2 (tenant -> member)" member-service "$TENANT_IP" "$STUDENTS_PATH" "$B"
 
-# 3. auth -> member: enable parent_self_registration, then POST /api/v1/auth/parent-registration
-echo "[$PROJECT] Call 3 (auth -> member): enabling parent_self_registration & POST /api/v1/auth/parent-registration"
-curl -sf -X PATCH "${GATEWAY_URL}/api/v1/tenants/me" \
+# 3. notification -> tenant: an admission publishes skool.member.student.enrolled; notification-service
+# asks tenant-service whether the school is in service before announcing it.
+ADMISSION_NO="SMOKE-$(date +%s)"
+echo "[$PROJECT] Call 3 (notification -> tenant): POST /api/v1/admissions ($ADMISSION_NO)"
+B="$(hits tenant-service "$NOTIF_IP" "$STATUS_PATH")"
+ADMIT_BODY="$(curl -s -w '\n%{http_code}' -X POST "${GATEWAY_URL}/api/v1/admissions" \
   -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
-  -d '{"policies":{"parent_self_registration":true}}' >/dev/null
-
-PARENT_REG_STATUS="$(curl -s -o /dev/null -w "%{http_code}" -X POST "${GATEWAY_URL}/api/v1/auth/parent-registration" \
-  -H "Host: greenwood.localhost" \
-  -H "Content-Type: application/json" \
-  -d '{"admission_number":"GW-SMOKE-001","date_of_birth":"2015-01-01","email":"smoke.parent@example.com"}')"
-if [[ "$PARENT_REG_STATUS" != "202" ]]; then
-  echo "FAIL: parent-registration returned HTTP $PARENT_REG_STATUS (expected 202)" >&2
+  -d "{\"admission_number\":\"${ADMISSION_NO}\",\"first_name\":\"Smoke\",\"last_name\":\"Student\",\"gender\":\"MALE\",\"date_of_birth\":\"2015-01-01T00:00:00Z\",\"guardian_name\":\"Smoke Parent\",\"guardian_email\":\"smoke.parent@example.com\",\"guardian_relation\":\"FATHER\"}")"
+ADMIT_CODE="$(echo "$ADMIT_BODY" | tail -n 1)"
+if [[ "$ADMIT_CODE" != "201" && "$ADMIT_CODE" != "200" ]]; then
+  echo "FAIL: admissions returned HTTP $ADMIT_CODE: $(echo "$ADMIT_BODY" | sed '$d' | head -c 400)" >&2
   exit 1
 fi
-echo "[$PROJECT] Call 3 OK (HTTP 202, auth-service called member-service VerifyGuardianClaim)."
-
-# 4. notification -> tenant: admit a student (publishes member.student.enrolled.v1 -> notification-service -> tenant-service GetStatus)
-echo "[$PROJECT] Call 4 (notification -> tenant): POST /api/v1/admissions -> NATS -> notification-service -> tenant-service"
-ADMIT_STATUS="$(curl -s -o /dev/null -w "%{http_code}" -X POST "${GATEWAY_URL}/api/v1/admissions" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{"first_name":"Smoke","last_name":"Student","gender":"MALE"}')"
-if [[ "$ADMIT_STATUS" != "201" && "$ADMIT_STATUS" != "200" ]]; then
-  echo "FAIL: admissions returned HTTP $ADMIT_STATUS" >&2
-  exit 1
-fi
-
-# Wait briefly for notification-service to consume member.student.enrolled.v1 and query tenant-service
-NOTIF_OK=0
-for _ in $(seq 1 15); do
-  if dc logs --no-color notification-service | grep -qiE "enrolled|announcement|member\.student\.enrolled"; then
-    NOTIF_OK=1
+expect_hit "Call 3 (notification -> tenant)" tenant-service "$NOTIF_IP" "$STATUS_PATH" "$B"
+ANN_OK=0
+for _ in $(seq 1 20); do
+  if curl -s -H "Authorization: Bearer ${TOKEN}" "${GATEWAY_URL}/api/v1/announcements" | grep -q "New student enrolled: Smoke Student"; then
+    ANN_OK=1
     break
   fi
   sleep 1
 done
-
-if [[ "$NOTIF_OK" != "1" ]]; then
-  echo "FAIL: notification-service did not log processing member.student.enrolled.v1" >&2
-  dc logs --no-color notification-service | tail -n 30 >&2
+if [[ "$ANN_OK" != "1" ]]; then
+  echo "FAIL: notification-service did not announce the enrolment after the tenant check" >&2
   exit 1
 fi
-echo "[$PROJECT] Call 4 OK (admissions HTTP ${ADMIT_STATUS}, notification-service processed event via tenant-service gate)."
+echo "[$PROJECT] Call 3 result: announcement 'New student enrolled: Smoke Student' listed."
+
+# 4. auth -> member: a parent registration request is checked against member-service's guardians.
+echo "[$PROJECT] Call 4 (auth -> member): POST /api/v1/auth/parent-registration"
+POLICY_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "${GATEWAY_URL}/api/v1/tenants/me" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"parent_self_registration":true}')"
+if [[ "$POLICY_CODE" != "200" ]]; then
+  echo "FAIL: turning on parent self-registration returned HTTP $POLICY_CODE" >&2
+  exit 1
+fi
+B="$(hits member-service "$AUTH_IP" "$CLAIM_PATH")"
+REG_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST "${GATEWAY_URL}/api/v1/auth/parent-registration" \
+  -H "X-Tenant-Subdomain: greenwood" \
+  -H "Content-Type: application/json" \
+  -d "{\"admission_number\":\"${ADMISSION_NO}\",\"date_of_birth\":\"2015-01-01\",\"email\":\"smoke.parent@example.com\"}")"
+if [[ "$REG_CODE" != "202" ]]; then
+  echo "FAIL: parent-registration returned HTTP $REG_CODE (expected 202)" >&2
+  exit 1
+fi
+expect_hit "Call 4 (auth -> member)" member-service "$AUTH_IP" "$CLAIM_PATH" "$B"
+if dc logs --no-color auth-service | grep -q "Could not verify a parent registration request"; then
+  echo "FAIL: auth-service logged a failed guardian check" >&2
+  exit 1
+fi
 
 echo "[$PROJECT] PASS: cold start and all 4 cross-service calls succeeded."

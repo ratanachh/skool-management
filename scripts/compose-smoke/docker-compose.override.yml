@@ -32,7 +32,7 @@ services:
   api-gateway:
     container_name: !reset null
     ports: !override
-      - "127.0.0.1:18700:8080"
+      - "127.0.0.1:${SMOKE_GATEWAY_PORT:-18790}:8080"
 
   auth-service:
     container_name: !reset null
