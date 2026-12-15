@@ -209,3 +209,56 @@ func TestPostgresGuardianRepository_SchoolScoping(t *testing.T) {
 		}
 	})
 }
+
+// Student user links name only users of the asked school: a student or guardian of another school,
+// a guardian without a login and a student with no linked user are never returned.
+func TestPostgresGuardianRepository_StudentUserLinksStayInTheSchool(t *testing.T) {
+	repo, _ := newMemberRepoAndPool(t)
+	ctx := context.Background()
+	const schoolA, schoolB = "links-school-a", "links-school-b"
+	addStudentWithUser := func(id string, school string, userID string) {
+		t.Helper()
+		if err := repo.CreateStudent(ctx, &domain.Student{
+			ID: id, SchoolID: school, UserID: userID, AdmissionNumber: "ADM-" + id, FirstName: "Kid", LastName: id,
+			Gender: "F", ClassID: "c1", Status: domain.StudentStatusEnrolled, GuardianName: "Guardian",
+		}); err != nil {
+			t.Fatalf("CreateStudent(%s): %v", id, err)
+		}
+	}
+	addStudentWithUser("ls-a1", schoolA, "stu-a1")
+	addStudentWithUser("ls-a2", schoolA, "")
+	addStudentWithUser("ls-a3", schoolA, "")
+	addStudentWithUser("ls-b1", schoolB, "stu-b1")
+	addGuardian(t, repo, "lg-a1", schoolA, "par-a1", "Lim")
+	addGuardian(t, repo, "lg-a2", schoolA, "par-a2", "Chan")
+	addGuardian(t, repo, "lg-a3", schoolA, "", "Nologin")
+	addGuardian(t, repo, "lg-b1", schoolB, "par-b1", "Lim")
+	linkGuardian(t, repo, "ll-a1", schoolA, "ls-a1", "lg-a1")
+	linkGuardian(t, repo, "ll-a2", schoolA, "ls-a1", "lg-a2")
+	linkGuardian(t, repo, "ll-a3", schoolA, "ls-a2", "lg-a1")
+	linkGuardian(t, repo, "ll-a4", schoolA, "ls-a3", "lg-a3")
+	linkGuardian(t, repo, "ll-b1", schoolB, "ls-b1", "lg-b1")
+
+	links, err := repo.ListStudentUserLinks(ctx, schoolA, []string{"ls-a1", "ls-a2", "ls-a3", "ls-b1", "missing"})
+	if err != nil {
+		t.Fatalf("ListStudentUserLinks: %v", err)
+	}
+	want := []domain.StudentUserLinks{
+		{StudentID: "ls-a1", StudentUserID: "stu-a1", GuardianUserIDs: []string{"par-a1", "par-a2"}},
+		{StudentID: "ls-a2", StudentUserID: "", GuardianUserIDs: []string{"par-a1"}},
+	}
+	if len(links) != len(want) {
+		t.Fatalf("links = %+v, want %+v", links, want)
+	}
+	for i := range want {
+		if links[i].StudentID != want[i].StudentID || links[i].StudentUserID != want[i].StudentUserID ||
+			strings.Join(links[i].GuardianUserIDs, ",") != strings.Join(want[i].GuardianUserIDs, ",") {
+			t.Errorf("links[%d] = %+v, want %+v", i, links[i], want[i])
+		}
+	}
+
+	other, err := repo.ListStudentUserLinks(ctx, schoolB, []string{"ls-a1"})
+	if err != nil || len(other) != 0 {
+		t.Errorf("school B asking for a school A student = %+v, %v; want nothing", other, err)
+	}
+}

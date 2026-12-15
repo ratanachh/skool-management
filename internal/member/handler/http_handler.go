@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -112,6 +113,7 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/students/:id", h.GetStudentInternal)
 	router.Post("/guardians/verify-claim", h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", h.LinkGuardianUser)
+	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
 	router.Get("/staff/by-user/:userId", h.GetStaffByUser)
 	router.Post("/staff/exists", h.StaffExists)
 }
@@ -280,4 +282,66 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 		return response.FromError(c, failureStatus(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, fiber.Map{"linked": true})
+}
+
+// studentUserLinkReaders are the services that may resolve students to their linked users: only
+// notification-service, which pushes to those users.
+var studentUserLinkReaders = []string{"notification-service"}
+
+// onlyFrom limits an internal route to the named calling services. The router's service-token check
+// has already verified who the caller is.
+func onlyFrom(services []string) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		if !slices.Contains(services, middleware.ServiceCaller(c)) {
+			return response.Error(c, fiber.StatusForbidden, "This service may not use this route")
+		}
+		return c.Next()
+	}
+}
+
+// GuardiansByStudentsRequest names the students whose linked users are wanted (1 to 500 IDs).
+type GuardiansByStudentsRequest struct {
+	StudentIDs []string `json:"student_ids"`
+}
+
+// GuardiansByStudentsResponse lists, per known student of the school, its linked user IDs.
+type GuardiansByStudentsResponse struct {
+	Students []domain.StudentUserLinks `json:"students"`
+}
+
+// GuardiansByStudents answers notification-service's recipient lookup for push notifications.
+// @Summary      [Internal] Users linked to students
+// @Description  For each of the 1 to 500 given student IDs of the token's school, the student's own user ID and
+// @Description  its guardians' user IDs. Unknown IDs, IDs of another school and students with no linked user are
+// @Description  omitted. IDs only, no names or contact data. Only notification-service may call it. Not routed
+// @Description  by the API gateway.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        request body GuardiansByStudentsRequest true "Student IDs"
+// @Success      200 {object} response.APIResponse{data=GuardiansByStudentsResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/guardians/by-students [post]
+func (h *MemberHTTPHandler) GuardiansByStudents(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var req GuardiansByStudentsRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	links, err := h.svc.StudentUserLinks(ctx, schoolID, req.StudentIDs)
+	if errors.Is(err, service.ErrStudentUserLinkIDs) {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, GuardiansByStudentsResponse{Students: links})
 }

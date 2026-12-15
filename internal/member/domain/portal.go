@@ -111,3 +111,12 @@ type AuthorizedStudents struct {
 	Role       string   `json:"role"` // STUDENT or PARENT
 	StudentIDs []string `json:"student_ids"`
 }
+
+// StudentUserLinks names the platform users linked to one student: the student's own user and the
+// users of the student's guardians. It carries IDs only, never names or contact data, because it
+// feeds push notifications.
+type StudentUserLinks struct {
+	StudentID       string   `json:"student_id"`
+	StudentUserID   string   `json:"student_user_id"`
+	GuardianUserIDs []string `json:"guardian_user_ids"`
+}

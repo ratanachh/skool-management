@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -234,4 +235,39 @@ func (s *MemberService) GetStudentSiblings(ctx context.Context, schoolID string,
 		}
 	}
 	return siblings, nil
+}
+
+// MaxStudentUserLinkIDs caps the student IDs one StudentUserLinks call may name (I2-C6).
+const MaxStudentUserLinkIDs = 500
+
+// ErrStudentUserLinkIDs is returned when a lookup names no student ID, or more than MaxStudentUserLinkIDs.
+var ErrStudentUserLinkIDs = apperr.New(fmt.Sprintf("between 1 and %d student ids are required", MaxStudentUserLinkIDs))
+
+// StudentUserLinks returns, for the students of schoolID among studentIDs, the user IDs linked to each:
+// the student's own user and its guardians' users. Unknown IDs, IDs of another school and students
+// with no linked user are left out. IDs only: no names or contact data.
+func (s *MemberService) StudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]domain.StudentUserLinks, error) {
+	if len(studentIDs) == 0 || len(studentIDs) > MaxStudentUserLinkIDs {
+		return nil, ErrStudentUserLinkIDs
+	}
+	seen := make(map[string]struct{}, len(studentIDs))
+	wanted := make([]string, 0, len(studentIDs))
+	for _, id := range studentIDs {
+		if id == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		wanted = append(wanted, id)
+	}
+	if schoolID == "" || len(wanted) == 0 {
+		return []domain.StudentUserLinks{}, nil
+	}
+	links, err := s.repo.ListStudentUserLinks(ctx, schoolID, wanted)
+	if err != nil {
+		return nil, fmt.Errorf("look up student user links: %w", err)
+	}
+	return links, nil
 }

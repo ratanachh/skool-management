@@ -179,6 +179,49 @@ func (r *PostgresMemberRepository) ListGuardiansOfStudents(ctx context.Context, 
 	return list, rows.Err()
 }
 
+// ListStudentUserLinks returns the user IDs linked to each of studentIDs in schoolID: the student's own
+// user and, once each, the users of its guardians. Every table is filtered by school_id, so a student
+// or guardian of another school is never named. Students with no linked user are left out.
+func (r *PostgresMemberRepository) ListStudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]domain.StudentUserLinks, error) {
+	if len(studentIDs) == 0 {
+		return []domain.StudentUserLinks{}, nil
+	}
+	query := `
+		SELECT s.id, COALESCE(s.user_id, ''),
+			COALESCE(
+				ARRAY_AGG(DISTINCT g.user_id ORDER BY g.user_id) FILTER (WHERE g.user_id IS NOT NULL AND g.user_id <> ''),
+				'{}'
+			)
+		FROM students s
+		LEFT JOIN student_guardians sg ON sg.student_id = s.id AND sg.school_id = $1
+		LEFT JOIN guardians g ON g.id = sg.guardian_id AND g.school_id = $1
+		WHERE s.school_id = $1 AND s.id = ANY($2)
+		GROUP BY s.id, s.user_id
+		ORDER BY s.id
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, studentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list student user links: %w", err)
+	}
+	defer rows.Close()
+
+	links := []domain.StudentUserLinks{}
+	for rows.Next() {
+		var link domain.StudentUserLinks
+		if err := rows.Scan(&link.StudentID, &link.StudentUserID, &link.GuardianUserIDs); err != nil {
+			return nil, fmt.Errorf("failed to scan student user links: %w", err)
+		}
+		if link.StudentUserID == "" && len(link.GuardianUserIDs) == 0 {
+			continue
+		}
+		links = append(links, link)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read student user links: %w", err)
+	}
+	return links, nil
+}
+
 func (r *PostgresMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
 	query := `
 		SELECT 

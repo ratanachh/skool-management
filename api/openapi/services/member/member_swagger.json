@@ -222,6 +222,83 @@
                 }
             }
         },
+        "/internal/guardians/by-students": {
+            "post": {
+                "description": "For each of the 1 to 500 given student IDs of the token's school, the student's own user ID and\nits guardians' user IDs. Unknown IDs, IDs of another school and students with no linked user are\nomitted. IDs only, no names or contact data. Only notification-service may call it. Not routed\nby the API gateway.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Users linked to students",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Student IDs",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.GuardiansByStudentsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.GuardiansByStudentsResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/guardians/link-user": {
             "post": {
                 "description": "Records the platform user created for a parent on the matching guardian record.\nUsed by auth-service after parent self-registration. The school comes from the service token.",
@@ -274,6 +351,12 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "The account is already linked to another guardian",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3493,8 +3576,14 @@
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3557,8 +3646,14 @@
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3673,8 +3768,14 @@
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4025,6 +4126,45 @@
                 "StudentStatusSuspended",
                 "StudentStatusWithdrawn"
             ]
+        },
+        "domain.StudentUserLinks": {
+            "type": "object",
+            "properties": {
+                "guardian_user_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "student_id": {
+                    "type": "string"
+                },
+                "student_user_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.GuardiansByStudentsRequest": {
+            "type": "object",
+            "properties": {
+                "student_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handler.GuardiansByStudentsResponse": {
+            "type": "object",
+            "properties": {
+                "students": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.StudentUserLinks"
+                    }
+                }
+            }
         },
         "handler.LinkGuardianUserRequest": {
             "type": "object",

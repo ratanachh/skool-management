@@ -303,3 +303,35 @@ func (c *Client) LinkGuardianUser(ctx context.Context, schoolID string, studentI
 	request := map[string]string{"student_id": studentID, "email": email, "user_id": userID, "first_name": firstName, "last_name": lastName}
 	return c.post(ctx, schoolID, "/guardians/link-user", request, nil)
 }
+
+// MaxStudentsPerLinkLookup is how many student IDs member-service accepts in one
+// /guardians/by-students call; GuardianUsersByStudents splits longer lists.
+const MaxStudentsPerLinkLookup = 500
+
+// StudentUsers names the platform users linked to one student: its own user ("" when it has none) and
+// its guardians' users. IDs only.
+type StudentUsers struct {
+	StudentID       string   `json:"student_id"`
+	StudentUserID   string   `json:"student_user_id"`
+	GuardianUserIDs []string `json:"guardian_user_ids"`
+}
+
+// GuardianUsersByStudents returns, for the students of schoolID among studentIDs, the user IDs linked
+// to each. Unknown IDs and students with no linked user are left out. The list is sent in calls of at
+// most MaxStudentsPerLinkLookup IDs; any failed call fails the whole lookup.
+func (c *Client) GuardianUsersByStudents(ctx context.Context, schoolID string, studentIDs []string) ([]StudentUsers, error) {
+	if schoolID == "" {
+		return nil, fmt.Errorf("school_id is required")
+	}
+	all := []StudentUsers{}
+	for chunk := range slices.Chunk(studentIDs, MaxStudentsPerLinkLookup) {
+		var result struct {
+			Students []StudentUsers `json:"students"`
+		}
+		if err := c.post(ctx, schoolID, "/guardians/by-students", map[string][]string{"student_ids": chunk}, &result); err != nil {
+			return nil, err
+		}
+		all = append(all, result.Students...)
+	}
+	return all, nil
+}
