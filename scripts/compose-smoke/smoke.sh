@@ -29,6 +29,13 @@ cleanup_shared() {
 }
 
 cleanup() {
+  local rc=$?
+  if [[ "$rc" != "0" ]]; then
+    echo "[$PROJECT] Failure diagnostics (filtered, no secrets):" >&2
+    dc ps -a >&2 || true
+    dc logs --no-color --tail 40 bootstrap-service auth-service tenant-service member-service notification-service api-gateway 2>/dev/null \
+      | grep -viE 'password|secret|token|pat|key|authorization' >&2 || true
+  fi
   echo "[$PROJECT] Cleaning up with down -v..."
   dc down -v --remove-orphans >/dev/null 2>&1 || true
   cleanup_shared
