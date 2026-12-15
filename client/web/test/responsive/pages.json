@@ -1,5 +1,5 @@
 {
-  "_comment": "Every parent, student and teacher page the 390 px check visits, in en and km. Add new pages here in the same PR (ui-spec I2-1.1). A page may be skipped only by name with a follow-up id: \"skip\": \"FU-...: reason\".",
+  "_comment": "Every parent, student and teacher page (and the admin pages listed here) the 390 px check visits, in en and km. Add new pages here in the same PR (ui-spec I2-1.1). A page may be skipped only by name with a follow-up id: \"skip\": \"FU-...: reason\".",
   "users": {
     "parent": {
       "username": "parent.mary",
@@ -12,6 +12,10 @@
     "teacher": {
       "username": "sarah.teacher",
       "fullName": "Sarah Jenkins"
+    },
+    "school_admin": {
+      "username": "admin.riverside",
+      "fullName": "Amara Admin"
     }
   },
   "pages": [
@@ -154,6 +158,11 @@
       "name": "student notification settings",
       "role": "student",
       "path": "/student/notifications"
+    },
+    {
+      "name": "admin attendance",
+      "role": "school_admin",
+      "path": "/admin/attendance"
     }
   ]
 }
