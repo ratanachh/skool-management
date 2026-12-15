@@ -1,15 +1,12 @@
-# QA Report: INC2-14 Live Compose Smoke Rerun
+# QA report: INC2-14 live Compose smoke (rerun 2026-12-15)
 
-**VERDICT: FAIL**
+VERDICT: FAIL
 
-- **Date**: 2026-12-15
-- **Code under test**: `origin/develop` `ac4b490` (`fix(compose): give tenant-service its settings encryption key (#177)`)
-- **Target**: 10 consecutive cold starts on empty volumes with all 4 cross-service calls (`auth -> tenant`, `auth -> member`, `tenant -> member`, `notification -> tenant`)
-- **Result**: 0/10 passed. Run 1 (`inc2smoke-1`) failed during `docker compose up -d` with `dependency failed to start: container inc2smoke-1-tenant-service-1 is unhealthy`; the series was stopped immediately per INC2-14 rules.
-
-## Findings
-- **Bootstrap**: `bootstrap-service` exited `0` with no warnings (all seed users, tenants, and platform settings created).
-- **Cause**: All Go services in `deployments/docker-compose.yml` use `wget -q -O /dev/null http://localhost:808X/ready` inside `alpine:3.19`. BusyBox `wget` resolves `localhost` to `[::1]` and does not fall back to `127.0.0.1`, while Fiber v2 binds IPv4 `0.0.0.0:808X` only (`tcp4`). Every Go service healthcheck fails with `Connection refused` on `[::1]`, leaving `api-gateway` in `Created`.
-- **Evidence**: [docs/qa/smoke-compose-inc2.md](file:///Users/ratana/orca/workspaces/skool-management/fix-inc2-14-compose-smoke/docs/qa/smoke-compose-inc2.md)
-- **Reusable smoke tooling**: [scripts/compose-smoke/docker-compose.override.yml](file:///Users/ratana/orca/workspaces/skool-management/fix-inc2-14-compose-smoke/scripts/compose-smoke/docker-compose.override.yml) and [scripts/compose-smoke/smoke.sh](file:///Users/ratana/orca/workspaces/skool-management/fix-inc2-14-compose-smoke/scripts/compose-smoke/smoke.sh)
-- **Leftovers**: None. All `inc2smoke-1` containers, volumes, networks, and the 9 `inc2smoke-1-*-service:latest` images were removed by exact name. Owner's `skool_*` containers and `deployments_*` volumes are unchanged.
+- Code under test: develop `ac4b490` (includes FU-I2-21 `bbbc9fb` and #177). Harness at branch commit `4282c95`, with `scripts/compose-smoke/` only.
+- Result: 0 of 10. Run 1 (`inc2smoke-1`) failed and the series stopped.
+- Run 1: pre-up safety PASS. bootstrap-service exited 0 with no warning. tenant, academic, member, assessment, notification and finance services were `unhealthy`, `up -d` failed on "dependency tenant-service failed to start", and api-gateway was never created. None of the 4 cross-service calls could run. `down -v`: PASS.
+- Cause (reproduced, deterministic): the compose healthchecks run `wget http://localhost:<port>/…`. BusyBox wget picks `[::1]` and does not fall back, and the services listen on tcp4 only (Fiber v2 default, no `Network` in `pkg/serviceapp`). Fix: use `127.0.0.1` in the 9 healthchecks, or listen on dual-stack `tcp`. This is backend work, then a fresh series at the new SHA.
+- The earlier worker hit the same failure at `ac4b490`, so this is not luck.
+- Harness hardened: each call is now proven by a 200 line in the receiving service's access log, sent from the calling container's IP. The parent-registration 202-only check and the nested policy PATCH were fixed. The gateway port is now 18790, because 18700 is held by a host QA process.
+- Safety: the owner's `skool_*` containers and `deployments_*` volumes were identical before and after. Leftovers: none.
+- Evidence: `docs/qa/smoke-compose-inc2.md`.
