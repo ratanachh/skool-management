@@ -481,3 +481,15 @@ func TestComposeGivesEachServiceTheKeysItsConfigRequires(t *testing.T) {
 		}
 	}
 }
+
+// Services listen on IPv4 only; BusyBox wget resolves localhost to ::1 first and does not fall
+// back, so a healthcheck naming localhost never passes and dependent services never start.
+func TestComposeHealthchecksUseIPv4Loopback(t *testing.T) {
+	compose := readCompose(t, "docker-compose.yml")
+	for name, service := range compose.Services {
+		test := fmt.Sprint(service.Healthcheck.Test)
+		if strings.Contains(test, "wget") && strings.Contains(test, "localhost") {
+			t.Errorf("%s: healthcheck %s uses localhost; use 127.0.0.1", name, test)
+		}
+	}
+}

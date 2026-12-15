@@ -235,7 +235,7 @@ services:
       - ./zitadel-shared:/shared:ro
     # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/health" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -290,7 +290,7 @@ services:
     # Busybox wget (in the alpine runtime image) exits non-zero on the 503 /ready returns while
     # Postgres or NATS is unreachable.
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -329,7 +329,7 @@ services:
       NATS_URL: nats://nats:4222
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -369,7 +369,7 @@ services:
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
       NATS_URL: nats://nats:4222
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -405,7 +405,7 @@ services:
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
       NATS_URL: nats://nats:4222
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8084/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -444,7 +444,7 @@ services:
       ACADEMIC_SERVICE_HOST: academic-service
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -482,7 +482,7 @@ services:
       ACADEMIC_SERVICE_HOST: academic-service
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8086/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -516,7 +516,7 @@ services:
       NATS_URL: nats://nats:4222
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8087/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8087/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
