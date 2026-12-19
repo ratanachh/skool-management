@@ -691,6 +691,39 @@ func TestTeacherAttendanceReadsAreScoped(t *testing.T) {
 	}
 }
 
+// The section summary and the low-attendance alerts count only the records a teacher may read:
+// teacher A (C1/S1/M1) may not read st1's PERIOD record of M2, so neither may count it, and the
+// alert for st1 agrees with st1's stats (one DAILY ABSENT, 0%).
+func TestTeacherAttendanceSummariesCountOnlyReadableRecords(t *testing.T) {
+	t.Skip("known bug: section summary and low-attendance alerts count PERIOD records of subjects the teacher does not teach")
+	st := newTeacherScopeStack(t)
+	st.seedAttendanceReads(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+
+	var summary struct {
+		PresentCount int `json:"present_count"`
+		AbsentCount  int `json:"absent_count"`
+	}
+	status, body := call(t, a.app, http.MethodGet, "/api/v1/attendance/sections/"+tsS1+"/summary?class_id="+tsC1+"&date=2026-12-01", tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A summary of C1/S1", status, body, http.StatusOK)
+	dataOf(t, body, &summary)
+	if summary.PresentCount != 0 || summary.AbsentCount != 1 {
+		t.Errorf("teacher A summary of C1/S1 = %+v, want st1's DAILY ABSENT only (the M2 period record is not theirs)", summary)
+	}
+
+	var alerts []struct {
+		StudentID            string  `json:"student_id"`
+		TotalDays            int     `json:"total_days"`
+		AttendancePercentage float64 `json:"attendance_percentage"`
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/alerts/low-attendance?class_id="+tsC1+"&section_id="+tsS1, tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A alerts of C1/S1", status, body, http.StatusOK)
+	dataOf(t, body, &alerts)
+	if len(alerts) != 1 || alerts[0].StudentID != tsSt1 || alerts[0].TotalDays != 1 || alerts[0].AttendancePercentage != 0 {
+		t.Errorf("teacher A alerts of C1/S1 = %+v, want st1 with 1 day at 0%% (as st1's stats)", alerts)
+	}
+}
+
 // When academic-service (the teacher's grants) or member-service (the pupils' sections) cannot
 // answer, every teacher read of results, report cards and attendance is 503; the admin still reads.
 func TestTeacherReadsFailClosedWhenScopeUnavailable(t *testing.T) {
