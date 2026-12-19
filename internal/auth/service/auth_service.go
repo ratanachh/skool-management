@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -94,7 +96,6 @@ type IdentityClient interface {
 	LoginDirectGrant(ctx context.Context, username string, password string) (*iamclaims.TokenResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error)
 	RevokeToken(ctx context.Context, refreshToken string) error
-	IntrospectToken(ctx context.Context, refreshToken string) (sub string, active bool, err error)
 	EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error)
 	// ListUsers and GetUserMetadata are used together by SyncInitialUsers to discover which
 	// application users already exist in the IdP (cmd/bootstrap-service is what actually creates
@@ -150,6 +151,53 @@ type AuthService struct {
 	security SecurityPolicySource
 	// Set by UseFeatureFlags.
 	features FeatureFlagSource
+	// Set by UseRefreshTokenOwners. Without it, a sign-out that sends an access token is refused.
+	tokenOwners domain.RefreshTokenOwnerRepository
+}
+
+// RefreshTokenOwnerRetention is how long the owner of a refresh token is remembered. It matches the
+// IdP's absolute refresh token lifetime (deployments/docker-compose.yml), after which the token is
+// dead anyway.
+const RefreshTokenOwnerRetention = 90 * 24 * time.Hour
+
+// UseRefreshTokenOwners connects the store that remembers who each issued refresh token belongs
+// to. cmd/auth-service always calls it.
+func (s *AuthService) UseRefreshTokenOwners(owners domain.RefreshTokenOwnerRepository) {
+	s.tokenOwners = owners
+}
+
+// hashRefreshToken is the only form of a refresh token that is stored.
+func hashRefreshToken(refreshToken string) string {
+	sum := sha256.Sum256([]byte(refreshToken))
+	return hex.EncodeToString(sum[:])
+}
+
+// rememberRefreshTokenOwner records who a refresh token handed out belongs to. A failure does not
+// stop the sign-in: that token can still be revoked by a sign-out without an access token.
+func (s *AuthService) rememberRefreshTokenOwner(ctx context.Context, refreshToken string, externalID string) {
+	if s.tokenOwners == nil || refreshToken == "" || externalID == "" {
+		return
+	}
+	now := time.Now()
+	if err := s.tokenOwners.Record(ctx, hashRefreshToken(refreshToken), externalID, now, now.Add(-RefreshTokenOwnerRetention)); err != nil {
+		logger.Warn("Could not record the owner of a refresh token", zap.String("external_id", externalID), zap.Error(err))
+	}
+}
+
+// checkRefreshTokenOwner fails closed: unless the stored owner of refreshToken is callerID, the
+// token must not be revoked on this caller's behalf.
+func (s *AuthService) checkRefreshTokenOwner(ctx context.Context, refreshToken string, callerID string) error {
+	if s.tokenOwners == nil {
+		return domain.ErrRefreshTokenOwnerUnknown
+	}
+	owner, err := s.tokenOwners.FindOwner(ctx, hashRefreshToken(refreshToken))
+	if err != nil {
+		return err
+	}
+	if owner != callerID {
+		return domain.ErrPermissionDenied
+	}
+	return nil
 }
 
 // UseAccessPolicies connects the service to what enforcing school policies needs: 2FA for staff and
@@ -367,6 +415,8 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 	// Resolve Effective Permissions
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
+
+	s.rememberRefreshTokenOwner(ctx, tokenResp.RefreshToken, user.ExternalID)
 
 	sessionLeft := s.sessionSecondsLeft(ctx, user, user.LastLoginAt)
 	var sessionExpiresAt int64
@@ -816,6 +866,8 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		return nil, domain.ErrInvalidRefreshToken
 	}
 
+	s.rememberRefreshTokenOwner(ctx, tokenResp.RefreshToken, claims.UserID)
+
 	// 4. Resolve Effective Permissions
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
@@ -839,8 +891,10 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 }
 
 // Logout revokes the given refresh token at the IdP (RFC 7009). If a valid Bearer token is also
-// supplied (either via bearerToken or authenticatedUserID), its subject must match the refresh
-// token's subject; otherwise ErrPermissionDenied is returned and nothing is revoked.
+// supplied (either via bearerToken or authenticatedUserID), the refresh token must be recorded as
+// that user's own: ErrPermissionDenied if it belongs to someone else, ErrRefreshTokenOwnerUnknown
+// if its owner isn't known. Either way nothing is revoked. The IdP is not asked who owns the token:
+// Zitadel refuses introspection from this public client.
 func (s *AuthService) Logout(ctx context.Context, refreshToken string, bearerToken string, authenticatedUserID string) error {
 	cleanToken := strings.TrimSpace(refreshToken)
 	if cleanToken == "" {
@@ -857,15 +911,8 @@ func (s *AuthService) Logout(ctx context.Context, refreshToken string, bearerTok
 	}
 
 	if bearerUserID != "" {
-		sub, active, err := s.identityClient.IntrospectToken(ctx, cleanToken)
-		if err != nil {
-			return fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
-		}
-		if !active {
-			return nil
-		}
-		if sub != bearerUserID {
-			return domain.ErrPermissionDenied
+		if err := s.checkRefreshTokenOwner(ctx, cleanToken, bearerUserID); err != nil {
+			return err
 		}
 	}
 

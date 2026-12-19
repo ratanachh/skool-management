@@ -66,6 +66,7 @@ func main() {
 	registrationMailer := mailer.NewTenantDynamic(platformSettings.TenantMailerSource())
 	tenants := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), serviceSigner)
 	authSvc.UseSchoolStatus(tenants)
+	authSvc.UseRefreshTokenOwners(infrastructure.NewPostgresRefreshTokenOwnerRepository(rt.DB.Pool))
 	authSvc.UseAccessPolicies(
 		tenants,
 		memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), serviceSigner),

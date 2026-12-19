@@ -135,7 +135,7 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 
 // Logout godoc
 // @Summary      Logout and Revoke Refresh Token
-// @Description  Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, its subject must match the refresh token's subject.
+// @Description  Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, the refresh token must have been issued to that user, or nothing is revoked (403).
 // @Tags         Authentication (Public)
 // @Security     BearerAuth
 // @Accept       json
@@ -161,7 +161,7 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusNoContent)
 	case errors.Is(err, domain.ErrInvalidInput):
 		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
-	case errors.Is(err, domain.ErrPermissionDenied):
+	case errors.Is(err, domain.ErrPermissionDenied), errors.Is(err, domain.ErrRefreshTokenOwnerUnknown):
 		return response.FromError(c, fiber.StatusForbidden, err)
 	case errors.Is(err, domain.ErrIdentityProvider):
 		return response.FromError(c, fiber.StatusServiceUnavailable, err)

@@ -31,6 +31,9 @@ var (
 	ErrRegistrationDisabled    = apperr.New("parent registration is not available for this school")
 	ErrInvalidRegistrationLink = apperr.New("this registration link is invalid or has expired")
 	ErrGuardianLinkFailed      = apperr.New("your account was created, but your school needs to link it to your child")
+	// ErrRefreshTokenOwnerUnknown means a sign-out sent an access token, but it can't be confirmed
+	// that the refresh token belongs to that user, so nothing was revoked.
+	ErrRefreshTokenOwnerUnknown = apperr.New("this session can't be confirmed as yours; sign out without an access token or sign in again")
 )
 
 // UserAccount represents a platform user with RBAC claims

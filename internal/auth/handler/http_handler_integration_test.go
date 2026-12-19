@@ -44,9 +44,6 @@ func (m *mockIDP) RefreshToken(context.Context, string) (*iamclaims.TokenRespons
 	return nil, errors.New("unused")
 }
 func (m *mockIDP) RevokeToken(context.Context, string) error { return nil }
-func (m *mockIDP) IntrospectToken(context.Context, string) (string, bool, error) {
-	return "", false, nil
-}
 func (m *mockIDP) EnsureUser(_ context.Context, username, _, _, _, _, _ string, _ map[string]any) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -304,8 +301,10 @@ func signIntegrationToken(t *testing.T, userID string) string {
 	return signed
 }
 
-// TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers verifies AC1 and AC5 end-to-end
-// through AuthHandler + AuthService + real zitadel.Client against a fake Zitadel IdP and real PostgreSQL.
+// TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers checks logout end-to-end through
+// AuthHandler + AuthService + real zitadel.Client against a fake Zitadel and real PostgreSQL. The fake
+// refuses unauthenticated introspection as Zitadel does, so ownership must come from auth-service's
+// own record of the tokens it handed out.
 func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testing.T) {
 	pool, cleanup := testutil.SetupTestPostgres(t, authMigrations.MigrationFiles)
 	defer cleanup()
@@ -358,10 +357,14 @@ func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testi
 				"token_type":    "Bearer",
 			})
 		case "/oauth/v2/introspect":
-			rt := r.FormValue("token")
-			sub, ok := activeTokens[rt]
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"active": ok, "sub": sub})
+			// Zitadel only introspects for an API client authenticated by JWT profile or basic auth.
+			if _, _, ok := r.BasicAuth(); !ok && r.FormValue("client_assertion") == "" {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":"invalid_client","error_description":"client must be authenticated"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotImplemented)
 		case "/oauth/v2/revoke":
 			delete(activeTokens, r.FormValue("token"))
 			w.WriteHeader(http.StatusOK)
@@ -373,6 +376,7 @@ func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testi
 
 	zClient := zitadel.NewClient(fakeIdP.URL, "org-1", "proj-1", "client-1", "", nil, "")
 	svc := service.NewAuthServiceWithClient(&config.Config{}, zClient, integrationFakeVerifier{}, userRepo, auditRepo, userRepo, outbox.NewStore())
+	svc.UseRefreshTokenOwners(infrastructure.NewPostgresRefreshTokenOwnerRepository(pool))
 
 	app := fiber.New()
 	handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
@@ -391,9 +395,13 @@ func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testi
 		return resp.StatusCode
 	}
 
-	// 1. Refresh works before logout.
+	// 1. Refresh works before logout, and records that the token is Alice's.
 	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusOK {
 		t.Fatalf("initial refresh status = %d, want 200", status)
+	}
+	var stored int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM refresh_token_owners WHERE token_hash = 'rt-alice-live' OR external_id <> 'ext-alice'`).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("stored raw token or wrong owner: count=%d err=%v", stored, err)
 	}
 
 	// 2. Mismatched Bearer token is refused with 403 and does not revoke.
@@ -405,13 +413,29 @@ func TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers(t *testi
 		t.Fatalf("refresh after 403 logout status = %d, want 200 (must not be revoked)", status)
 	}
 
-	// 3. Logout revokes the refresh token at /oauth/v2/revoke.
-	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusNoContent {
-		t.Fatalf("logout status = %d, want 204", status)
+	// 3. Logout with Alice's own bearer revokes the refresh token at /oauth/v2/revoke.
+	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-live"}`, aliceAccessToken); status != http.StatusNoContent {
+		t.Fatalf("logout with the owner's bearer status = %d, want 204", status)
 	}
 
 	// 4. Subsequent refresh with the revoked token fails with 401.
 	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-live"}`, ""); status != http.StatusUnauthorized {
 		t.Fatalf("refresh after logout status = %d, want 401", status)
+	}
+
+	// 5. Logging out again is harmless: the owner is still known and the IdP accepts a dead token.
+	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-live"}`, aliceAccessToken); status != http.StatusNoContent {
+		t.Fatalf("repeated logout status = %d, want 204", status)
+	}
+
+	// 6. Without a bearer (the web client's path) the refresh token alone is enough to revoke it.
+	mu.Lock()
+	activeTokens["rt-alice-web"] = "ext-alice"
+	mu.Unlock()
+	if status := post("/api/v1/auth/logout", `{"refresh_token":"rt-alice-web"}`, ""); status != http.StatusNoContent {
+		t.Fatalf("logout without bearer status = %d, want 204", status)
+	}
+	if status := post("/api/v1/auth/refresh", `{"refresh_token":"rt-alice-web"}`, ""); status != http.StatusUnauthorized {
+		t.Fatalf("refresh after logout without bearer status = %d, want 401", status)
 	}
 }

@@ -2,6 +2,8 @@ package handler_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -185,17 +187,6 @@ func (m *mockIdentityClient) RemoveTOTP(ctx context.Context, userID string) erro
 
 func (m *mockIdentityClient) RevokeToken(context.Context, string) error {
 	return nil
-}
-
-func (m *mockIdentityClient) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	if refreshToken == "" {
-		return "", false, nil
-	}
-	username := "sarah.teacher"
-	if strings.Contains(refreshToken, "student") {
-		username = "alex.student"
-	}
-	return "kc-" + username, true, nil
 }
 
 func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
@@ -683,14 +674,6 @@ func (z *zitadelLikeIdP) LoginDirectGrant(ctx context.Context, username string, 
 
 func (z *zitadelLikeIdP) RevokeToken(context.Context, string) error {
 	return nil
-}
-
-func (z *zitadelLikeIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	var id string
-	if _, err := fmt.Sscanf(refreshToken, "refresh-%s", &id); err != nil {
-		return "", false, nil
-	}
-	return id, true, nil
 }
 
 // RefreshToken expects tokens of the form "refresh-<userId>".
@@ -1432,10 +1415,9 @@ func TestLoginHandler_StatusCodes(t *testing.T) {
 
 type logoutHandlerMockIdP struct {
 	*mockIdentityClient
-	mu         sync.Mutex
-	subByToken map[string]string
-	revoked    []string
-	revokeErr  error
+	mu        sync.Mutex
+	revoked   []string
+	revokeErr error
 }
 
 func (l *logoutHandlerMockIdP) RevokeToken(_ context.Context, refreshToken string) error {
@@ -1448,11 +1430,44 @@ func (l *logoutHandlerMockIdP) RevokeToken(_ context.Context, refreshToken strin
 	return nil
 }
 
-func (l *logoutHandlerMockIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	sub, ok := l.subByToken[refreshToken]
-	return sub, ok, nil
+// IntrospectToken answers as Zitadel does for this public client: introspection needs an
+// authenticated API client, so it is refused.
+func (l *logoutHandlerMockIdP) IntrospectToken(context.Context, string) (string, bool, error) {
+	return "", false, errors.New(`zitadel introspect request failed (status 400): {"error":"invalid_client","error_description":"client must be authenticated"}`)
+}
+
+// handlerTokenOwners is an in-memory domain.RefreshTokenOwnerRepository keyed by token hash.
+type handlerTokenOwners struct {
+	mu     sync.Mutex
+	byHash map[string]string
+}
+
+func ownersOf(ownerByToken map[string]string) *handlerTokenOwners {
+	o := &handlerTokenOwners{byHash: map[string]string{}}
+	for token, owner := range ownerByToken {
+		sum := sha256.Sum256([]byte(token))
+		o.byHash[hex.EncodeToString(sum[:])] = owner
+	}
+	return o
+}
+
+func (o *handlerTokenOwners) Record(_ context.Context, tokenHash string, externalID string, _ time.Time, _ time.Time) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if _, known := o.byHash[tokenHash]; !known {
+		o.byHash[tokenHash] = externalID
+	}
+	return nil
+}
+
+func (o *handlerTokenOwners) FindOwner(_ context.Context, tokenHash string) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	owner, ok := o.byHash[tokenHash]
+	if !ok {
+		return "", domain.ErrRefreshTokenOwnerUnknown
+	}
+	return owner, nil
 }
 
 func signLogoutBearer(t *testing.T, userID string) string {
@@ -1502,6 +1517,13 @@ func TestAuthHandler_Logout(t *testing.T) {
 			wantRevoked: 0,
 		},
 		{
+			name:        "bearer with a token of unknown owner returns 403 and does not revoke",
+			body:        `{"refresh_token":"rt-carol"}`,
+			bearer:      signLogoutBearer(t, "user-alice"),
+			wantStatus:  fiber.StatusForbidden,
+			wantRevoked: 0,
+		},
+		{
 			name:       "IdP unreachable returns 503",
 			body:       `{"refresh_token":"rt-alice"}`,
 			revokeErr:  errors.New("connection refused"),
@@ -1512,12 +1534,9 @@ func TestAuthHandler_Logout(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			idp := &logoutHandlerMockIdP{
-				mockIdentityClient: newMockIdentityClient(),
-				subByToken:         map[string]string{"rt-alice": "user-alice"},
-				revokeErr:          tt.revokeErr,
-			}
+			idp := &logoutHandlerMockIdP{mockIdentityClient: newMockIdentityClient(), revokeErr: tt.revokeErr}
 			svc := newAuthServiceForTest(&config.Config{}, idp, newMockUserRepository(), newMockAuditLogRepository())
+			svc.UseRefreshTokenOwners(ownersOf(map[string]string{"rt-alice": "user-alice"}))
 			app := fiber.New()
 			handler.NewAuthHandler(svc).RegisterRoutes(app.Group("/api/v1"))
 

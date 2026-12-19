@@ -1317,43 +1317,6 @@ func TestClient_RevokeToken(t *testing.T) {
 	})
 }
 
-func TestClient_IntrospectToken(t *testing.T) {
-	t.Parallel()
-
-	t.Run("returns subject and active status", func(t *testing.T) {
-		t.Parallel()
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path != "/oauth/v2/introspect" {
-				t.Errorf("path = %q, want /oauth/v2/introspect", r.URL.Path)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"active":true,"sub":"user-42"}`))
-		}))
-		defer srv.Close()
-
-		sub, active, err := clientFor(srv).IntrospectToken(context.Background(), "rt-42")
-		if err != nil || !active || sub != "user-42" {
-			t.Fatalf("IntrospectToken = (%q, %v, %v), want (user-42, true, nil)", sub, active, err)
-		}
-	})
-
-	t.Run("inactive token returns false", func(t *testing.T) {
-		t.Parallel()
-		sub, active, err := clientFor(answeringServer(t, http.StatusOK, `{"active":false}`)).IntrospectToken(context.Background(), "rt-old")
-		if err != nil || active || sub != "" {
-			t.Fatalf("IntrospectToken = (%q, %v, %v), want ('', false, nil)", sub, active, err)
-		}
-	})
-
-	t.Run("error status returns error", func(t *testing.T) {
-		t.Parallel()
-		_, _, err := clientFor(answeringServer(t, http.StatusInternalServerError, "boom")).IntrospectToken(context.Background(), "rt-1")
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-	})
-}
-
 func TestClient_RevokeThenRefreshFails(t *testing.T) {
 	t.Parallel()
 
