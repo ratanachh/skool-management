@@ -78,8 +78,8 @@ func TestSchoolCurrency_WithTestcontainers(t *testing.T) {
 		if err := json.Unmarshal(raw, &env); err != nil {
 			t.Fatalf("decode %s: %v", raw, err)
 		}
-		if len(env.Data) != 1 {
-			t.Fatalf("data = %v, want only currency", env.Data)
+		if len(env.Data) != 2 {
+			t.Fatalf("data = %v, want only currency and timezone", env.Data)
 		}
 		return env.Data["currency"]
 	}

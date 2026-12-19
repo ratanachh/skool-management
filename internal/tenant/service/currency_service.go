@@ -5,12 +5,19 @@ import (
 	"fmt"
 )
 
-// GetSchoolCurrency returns the currency of the school schoolID, or domain.DefaultCurrency when
-// the school has not set one. It reads nothing else, so portal roles can be served from it.
-func (s *TenantService) GetSchoolCurrency(ctx context.Context, schoolID string) (string, error) {
+// SchoolPortalSettings is what any member of a school may learn of its settings: its currency and
+// its time zone. It holds nothing else, so portal roles can be served from it.
+type SchoolPortalSettings struct {
+	Currency string
+	Timezone string
+}
+
+// GetSchoolPortalSettings returns the currency of the school schoolID (domain.DefaultCurrency when
+// the school has not set one) and its IANA time zone ("" when the stored zone is not valid).
+func (s *TenantService) GetSchoolPortalSettings(ctx context.Context, schoolID string) (SchoolPortalSettings, error) {
 	tenant, err := s.repo.FindByID(ctx, schoolID)
 	if err != nil {
-		return "", fmt.Errorf("get school currency: %w", err)
+		return SchoolPortalSettings{}, fmt.Errorf("get school portal settings: %w", err)
 	}
-	return tenant.CurrencyOrDefault(), nil
+	return SchoolPortalSettings{Currency: tenant.CurrencyOrDefault(), Timezone: tenant.TimezoneOrEmpty()}, nil
 }

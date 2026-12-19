@@ -120,10 +120,14 @@ func TestPortalDemoData_ReadsReturnFilledData(t *testing.T) {
 		{"school currency", "/api/v1/tenants/me/currency", func(t *testing.T, d json.RawMessage) {
 			var v struct {
 				Currency string `json:"currency"`
+				Timezone string `json:"timezone"`
 			}
 			mustDecode(t, d, &v)
 			if v.Currency != "USD" {
 				t.Errorf("want USD, got %q", v.Currency)
+			}
+			if v.Timezone != "Asia/Phnom_Penh" {
+				t.Errorf("want Asia/Phnom_Penh, got %q", v.Timezone)
 			}
 		}},
 	}

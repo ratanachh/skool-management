@@ -108,7 +108,8 @@ templ newNoticeButton(lang string) {
 	</button>
 }
 
-// noticeAdminFooter is a card's audience chips, the "Notification sent" badge and its actions.
+// noticeAdminFooter is a card's audience chips, the "Notification requested" badge (shown when the
+// admin asked for a push; whether anyone was subscribed is not known here) and its actions.
 templ noticeAdminFooter(lang string, notice domain.Notice, deleteToken string) {
 	<div class="flex flex-wrap items-center gap-2 pt-1">
 		for _, group := range domain.NoticeAudiences {
@@ -117,7 +118,7 @@ templ noticeAdminFooter(lang string, notice domain.Notice, deleteToken string) {
 			}
 		}
 		if notice.Notify {
-			@ui.Badge(i18n.T(lang, "notices.sent"), "info")
+			@ui.Badge(i18n.T(lang, "notices.notifyRequested"), "info")
 		}
 	</div>
 	<div class="flex flex-wrap justify-end gap-2 pt-1">

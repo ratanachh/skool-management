@@ -491,6 +491,9 @@ definitions:
       currency:
         example: KHR
         type: string
+      timezone:
+        example: Asia/Phnom_Penh
+        type: string
     type: object
   handler.TenantStatus:
     properties:
@@ -2856,10 +2859,11 @@ paths:
       - Tenants
   /tenants/me/currency:
     get:
-      description: 'Returns the ISO 4217 currency of the school the caller belongs
-        to, taken from their verified identity. USD when the school has not set one.
-        No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT;
-        SUPER_ADMIN gets 403.'
+      description: 'Returns the ISO 4217 currency and the IANA time zone of the
+        school the caller belongs to, taken from their verified identity. Currency
+        is USD when the school has not set one; timezone is empty when the stored
+        zone is not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN,
+        TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.'
       produces:
       - application/json
       responses:
@@ -2894,7 +2898,7 @@ paths:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Get the caller's school currency
+      summary: Get the caller's school currency and time zone
       tags:
       - Tenants
   /tenants/public/{subdomain}:

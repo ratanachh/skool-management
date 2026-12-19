@@ -194,6 +194,15 @@ func isSafeLogoURL(raw string) bool {
 	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
 }
 
+// TimezoneOrEmpty returns the school's IANA time zone, or "" when the stored value is not a named
+// IANA zone, so a caller can apply its own fallback instead of trusting a bad value.
+func (t *SchoolTenant) TimezoneOrEmpty() string {
+	if zone := strings.TrimSpace(t.Regional.Timezone); isIANATimezone(zone) {
+		return zone
+	}
+	return ""
+}
+
 // DefaultCurrency is the currency used for a school that has not set one ("USD", the default the
 // web money formatter also uses).
 const DefaultCurrency = defaultCurrency
