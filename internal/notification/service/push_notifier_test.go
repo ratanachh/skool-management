@@ -86,20 +86,57 @@ func (z zoneBySchool) GetRegional(_ context.Context, tenantID string) (*tenantcl
 	return &tenantclient.Regional{Timezone: z[tenantID]}, nil
 }
 
+// fakeNotices is the stored noticeboard, read back by the notifier per school.
+type fakeNotices struct {
+	mu    sync.Mutex
+	byKey map[string]domain.Announcement // school|id
+	err   error
+}
+
+func (s *fakeNotices) GetAnnouncement(_ context.Context, schoolID string, id string) (*domain.Announcement, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return nil, s.err
+	}
+	ann, ok := s.byKey[schoolID+"|"+id]
+	if !ok {
+		return nil, domain.ErrAnnouncementNotFound
+	}
+	return &ann, nil
+}
+
+func (s *fakeNotices) store(ann domain.Announcement) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.byKey[ann.SchoolID+"|"+ann.ID] = ann
+}
+
+func (s *fakeNotices) remove(schoolID string, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.byKey, schoolID+"|"+id)
+}
+
 type notifierFixture struct {
 	repo     domain.PushDeliveryRepository
 	sender   *recordingSender
 	members  *fakeMembers
+	notices  *fakeNotices
 	notifier *service.PushNotifier
+	rebuild  func(notices service.NoticeSource)
 }
 
 func newNotifierFixture(t *testing.T, repo domain.PushDeliveryRepository, zones zoneBySchool) *notifierFixture {
 	t.Helper()
-	f := &notifierFixture{repo: repo, sender: newRecordingSender(), members: newFakeMembers()}
+	f := &notifierFixture{repo: repo, sender: newRecordingSender(), members: newFakeMembers(), notices: &fakeNotices{byKey: map[string]domain.Announcement{}}}
 	dispatcher := service.NewPushDispatcher(repo, f.sender, 4)
 	dispatcher.SetTiming(time.Second, time.Millisecond)
-	f.notifier = service.NewPushNotifier(dispatcher, repo, f.members, zones, []byte("topic-key-for-tests"))
-	f.notifier.SetClock(func() time.Time { return pushNow })
+	f.rebuild = func(notices service.NoticeSource) {
+		f.notifier = service.NewPushNotifier(dispatcher, repo, f.members, notices, zones, []byte("topic-key-for-tests"))
+		f.notifier.SetClock(func() time.Time { return pushNow })
+	}
+	f.rebuild(f.notices)
 	return f
 }
 
@@ -376,7 +413,7 @@ func TestPushNotifier_DisabledAndLookupFailure(t *testing.T) {
 	repo := newMemoryDeliveryRepo(pushSub("ps-mum", "school-a", "u-mum", "PARENT"))
 	members := newFakeMembers()
 	members.link("school-a", "st-1", "", "u-mum")
-	disabled := service.NewPushNotifier(service.NewPushDispatcher(repo, nil, 1), repo, members, nil, nil)
+	disabled := service.NewPushNotifier(service.NewPushDispatcher(repo, nil, 1), repo, members, nil, nil, nil)
 	if err := disabled.HandleEvent(context.Background(), attendanceEvent(t, "school-a", time.Now().In(time.FixedZone("ICT", 7*3600)).Format(time.DateOnly), "DAILY", []string{"st-1"}, nil)); err != nil {
 		t.Errorf("disabled HandleEvent = %v", err)
 	}
@@ -397,6 +434,19 @@ func noticeEvent(t *testing.T, school string, id string, audiences ...string) ev
 	return pushEvent(t, domain.EventNoticePublished, school, domain.NoticePostedPayload{AnnouncementID: id, SchoolID: school, Audiences: audiences})
 }
 
+// storedNotice is a notice posted with notify on an hour before pushNow, for the given reader groups.
+func storedNotice(school string, id string, audiences ...string) domain.Announcement {
+	groups := make([]domain.TargetAudience, 0, len(audiences))
+	for _, group := range audiences {
+		groups = append(groups, domain.TargetAudience(group))
+	}
+	return domain.Announcement{
+		ID: id, SchoolID: school, Title: "Sports day", Content: "Bring water.", Priority: domain.PriorityNormal,
+		TargetAudience: domain.AudienceGroups, Audiences: groups, Notify: true,
+		PublishedAt: pushNow.Add(-time.Hour), CreatedAt: pushNow.Add(-time.Hour), UpdatedAt: pushNow.Add(-time.Hour),
+	}
+}
+
 // A notice posted with "notify" on sends one generic push to each subscribed user of its audience in
 // its school whose notice preference is on; the payload has no notice text.
 func TestPushNotifier_NoticePushesOnceToSubscribedAudience(t *testing.T) {
@@ -410,6 +460,7 @@ func TestPushNotifier_NoticePushesOnceToSubscribedAudience(t *testing.T) {
 	)
 	repo.overrides["school-a|u-off|notice.posted"] = false
 	f := newNotifierFixture(t, repo, nil)
+	f.notices.store(storedNotice("school-a", "ann-1", "PARENTS", "TEACHERS"))
 
 	f.handle(t, noticeEvent(t, "school-a", "ann-1", "PARENTS", "TEACHERS"))
 	if got := f.sentTo(); !slices.Equal(got, []string{"ps-mum-laptop", "ps-mum-phone"}) {
@@ -455,7 +506,10 @@ func TestPushNotifier_NoticeAudienceDecidesWhoIsPushed(t *testing.T) {
 				pushSub("ps-b", "school-b", "u-b", "PARENT"),
 			)
 			f := newNotifierFixture(t, repo, nil)
-			evt := noticeEvent(t, tt.school, "ann-1", tt.audiences...)
+			f.notices.store(storedNotice("school-a", "ann-1", tt.audiences...))
+			f.notices.store(storedNotice("school-b", "ann-1", tt.audiences...))
+			// The payload names every group: only the stored row decides who is pushed.
+			evt := noticeEvent(t, tt.school, "ann-1", "PARENTS", "STUDENTS", "TEACHERS")
 			evt.TenantID = tt.tenant
 			f.handle(t, evt)
 			if got := f.sentTo(); !slices.Equal(got, tt.want) {
@@ -467,5 +521,74 @@ func TestPushNotifier_NoticeAudienceDecidesWhoIsPushed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The notifier reads the notice back from the event's school before any push: a notice that is gone,
+// has notify off, has expired or is older than the delivery claims are kept sends nothing, whatever
+// the event says.
+func TestPushNotifier_NoticeIsReadBackBeforePushing(t *testing.T) {
+	t.Parallel()
+	expired := pushNow.Add(-time.Minute)
+	later := pushNow.Add(24 * time.Hour)
+	for _, tt := range []struct {
+		name  string
+		setup func(f *notifierFixture)
+		want  []string
+	}{
+		{"never stored", func(_ *notifierFixture) {}, nil},
+		{"deleted before the event is consumed", func(f *notifierFixture) {
+			f.notices.store(storedNotice("school-a", "ann-1", "PARENTS"))
+			f.notices.remove("school-a", "ann-1")
+		}, nil},
+		{"stored in another school only", func(f *notifierFixture) {
+			f.notices.store(storedNotice("school-b", "ann-1", "PARENTS"))
+		}, nil},
+		{"notify off", func(f *notifierFixture) {
+			ann := storedNotice("school-a", "ann-1", "PARENTS")
+			ann.Notify = false
+			f.notices.store(ann)
+		}, nil},
+		{"expired", func(f *notifierFixture) {
+			ann := storedNotice("school-a", "ann-1", "PARENTS")
+			ann.ExpiresAt = &expired
+			f.notices.store(ann)
+		}, nil},
+		{"older than the delivery claims are kept", func(f *notifierFixture) {
+			ann := storedNotice("school-a", "ann-1", "PARENTS")
+			ann.PublishedAt = pushNow.Add(-8*24*time.Hour - time.Minute)
+			f.notices.store(ann)
+		}, nil},
+		{"a week old and not yet expired", func(f *notifierFixture) {
+			ann := storedNotice("school-a", "ann-1", "PARENTS")
+			ann.PublishedAt = pushNow.Add(-7 * 24 * time.Hour)
+			ann.ExpiresAt = &later
+			f.notices.store(ann)
+		}, []string{"ps-mum"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMemoryDeliveryRepo(pushSub("ps-mum", "school-a", "u-mum", "PARENT"))
+			f := newNotifierFixture(t, repo, nil)
+			tt.setup(f)
+			f.handle(t, noticeEvent(t, "school-a", "ann-1", "PARENTS", "STUDENTS"))
+			if got := f.sentTo(); !slices.Equal(got, tt.want) {
+				t.Errorf("pushed to %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// When the notice cannot be read the event is returned for redelivery and nothing is sent.
+func TestPushNotifier_NoticeReadFailureSendsNothingAndRetries(t *testing.T) {
+	t.Parallel()
+	repo := newMemoryDeliveryRepo(pushSub("ps-mum", "school-a", "u-mum", "PARENT"))
+	f := newNotifierFixture(t, repo, nil)
+	f.notices.store(storedNotice("school-a", "ann-1", "PARENTS"))
+	readErr := errors.New("database is down")
+	f.notices.err = readErr
+	err := f.notifier.HandleEvent(context.Background(), noticeEvent(t, "school-a", "ann-1", "PARENTS"))
+	if !errors.Is(err, readErr) || len(f.sentTo()) != 0 {
+		t.Errorf("read failure: err %v, sent %v; want the error and nothing sent", err, f.sentTo())
 	}
 }

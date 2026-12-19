@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -39,6 +40,11 @@ type SchoolRegionalSource interface {
 	GetRegional(ctx context.Context, tenantID string) (*tenantclient.Regional, error)
 }
 
+// NoticeSource reads a stored notice of one school (domain.CommunicationRepository).
+type NoticeSource interface {
+	GetAnnouncement(ctx context.Context, schoolID string, id string) (*domain.Announcement, error)
+}
+
 // PushNotifier turns assessment and finance events, and notices posted with "notify" on, into Web
 // Push messages for the guardians and students they concern. Every lookup and every subscription read is scoped to the event's school.
 // Events it does not push for, PERIOD attendance, past-day attendance and events of older producers
@@ -47,16 +53,19 @@ type PushNotifier struct {
 	dispatcher *PushDispatcher
 	repo       domain.PushDeliveryRepository
 	members    StudentUsersSource
+	notices    NoticeSource
 	zones      *schoolZones
 	topicKey   []byte
 }
 
-// NewPushNotifier builds the notifier. topicKey keys the opaque Topic header (domain.DeriveTopicKey).
-func NewPushNotifier(dispatcher *PushDispatcher, repo domain.PushDeliveryRepository, members StudentUsersSource, regional SchoolRegionalSource, topicKey []byte) *PushNotifier {
+// NewPushNotifier builds the notifier. notices is read back for every notice event; without it no
+// notice pushes. topicKey keys the opaque Topic header (domain.DeriveTopicKey).
+func NewPushNotifier(dispatcher *PushDispatcher, repo domain.PushDeliveryRepository, members StudentUsersSource, notices NoticeSource, regional SchoolRegionalSource, topicKey []byte) *PushNotifier {
 	return &PushNotifier{
 		dispatcher: dispatcher,
 		repo:       repo,
 		members:    members,
+		notices:    notices,
 		zones:      newSchoolZones(regional),
 		topicKey:   topicKey,
 	}
@@ -286,18 +295,33 @@ func indexStudentUsers(links []memberclient.StudentUsers) map[string]memberclien
 // the notice's audience in its school. Teachers have no push subscriptions. The payload carries no
 // title or body of the notice, and the delivery is claimed per (notice, user), so a redelivered event
 // sends nothing twice.
+//
+// The event only names the notice: it is read back from the event's school, and its stored reader
+// groups decide who is pushed. A notice that is gone, has notify off, has expired or is older than
+// the delivery claims are kept sends nothing, so neither a late, a forged nor a re-published event
+// can push for it.
 func (n *PushNotifier) onNoticePosted(ctx context.Context, evt eventbus.Event) error {
 	var p domain.NoticePostedPayload
 	if err := decodePayload(evt, &p); err != nil {
 		return err
 	}
 	schoolID := eventSchool(evt, p.SchoolID)
-	if schoolID == "" || p.AnnouncementID == "" {
+	if schoolID == "" || p.AnnouncementID == "" || n.notices == nil {
+		return nil
+	}
+	notice, err := n.notices.GetAnnouncement(ctx, schoolID, p.AnnouncementID)
+	if errors.Is(err, domain.ErrAnnouncementNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("push: read notice for event %s: %w", evt.ID, err)
+	}
+	if !noticeStillPushes(notice, n.zones.now()) {
 		return nil
 	}
 	var roles []rbac.Role
-	for _, group := range p.Audiences {
-		switch domain.TargetAudience(group) {
+	for _, group := range notice.Audiences {
+		switch group {
 		case domain.AudienceParents:
 			roles = append(roles, rbac.RoleParent)
 		case domain.AudienceStudents:
@@ -313,7 +337,7 @@ func (n *PushNotifier) onNoticePosted(ctx context.Context, evt eventbus.Event) e
 	}
 
 	event := domain.EventNoticePosted
-	topic := domain.PushTopic(n.topicKey, schoolID, event, p.AnnouncementID)
+	topic := domain.PushTopic(n.topicKey, schoolID, event, notice.ID)
 	seen := map[string]bool{}
 	var recipients []pushRecipient
 	for _, sub := range subs {
@@ -327,11 +351,24 @@ func (n *PushNotifier) onNoticePosted(ctx context.Context, evt eventbus.Event) e
 			role:     sub.Role,
 			event:    event,
 			url:      domain.NoticesURL(sub.Role),
-			dedupKey: domain.DeliveryKey(event, sub.UserID, p.AnnouncementID),
+			dedupKey: domain.DeliveryKey(event, sub.UserID, notice.ID),
 			topic:    topic,
 		})
 	}
 	return n.deliverTo(ctx, schoolID, recipients, subs)
+}
+
+// noticeStillPushes reports whether a stored notice may still be pushed at now: it was posted with
+// notify on, has not expired, and is younger than pushDeliveryRetention. Past that age its delivery
+// claims may already be pruned, so a push could repeat one already sent.
+func noticeStillPushes(notice *domain.Announcement, now time.Time) bool {
+	if !notice.Notify {
+		return false
+	}
+	if notice.ExpiresAt != nil && !notice.ExpiresAt.After(now) {
+		return false
+	}
+	return now.Sub(notice.PublishedAt) < pushDeliveryRetention
 }
 
 // deliver sends to each recipient's subscriptions in schoolID whose role matches the recipient and

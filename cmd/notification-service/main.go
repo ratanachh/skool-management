@@ -138,7 +138,7 @@ func main() {
 	// guardians and students they concern. With push disabled the consumers still run and ack every
 	// event without sending.
 	pushDispatcher, topicKey := newPushDispatcher(pushSvc, pushRepo, cfg.WebPush)
-	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, tenantSvcClient, topicKey)
+	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, commRepo, tenantSvcClient, topicKey)
 	if pushDispatcher.Enabled() {
 		rt.Go(func(ctx context.Context) { pushDispatcher.RunSweep(ctx, memberSvcClient) })
 	}
