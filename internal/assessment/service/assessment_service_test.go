@@ -1133,7 +1133,7 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	})
 
 	// 4. Generate Student Report Card
-	card, err := svc.GenerateStudentReportCard(ctx, schoolID, exam.ID, "std-01")
+	card, err := svc.GenerateStudentReportCard(ctx, adminCaller(schoolID), exam.ID, "std-01")
 	if err != nil {
 		t.Fatalf("GenerateStudentReportCard() failed: %v", err)
 	}
@@ -1148,7 +1148,7 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	}
 
 	// 5. Generate Class Report Cards and Verify Ranking
-	classCards, err := svc.GenerateClassReportCards(ctx, schoolID, exam.ID, "cls-10")
+	classCards, err := svc.GenerateClassReportCards(ctx, adminCaller(schoolID), exam.ID, "cls-10")
 	if err != nil {
 		t.Fatalf("GenerateClassReportCards() failed: %v", err)
 	}

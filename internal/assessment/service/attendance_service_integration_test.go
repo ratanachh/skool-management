@@ -58,7 +58,7 @@ func TestPostgresSchoolAttendanceSummary_WithTestcontainers(t *testing.T) {
 	}
 
 	svc := newAttendanceServiceForTest(repo)
-	summary, err := svc.GetSchoolAttendanceSummary(ctx, schoolA, day)
+	summary, err := svc.GetSchoolAttendanceSummary(ctx, adminCaller(schoolA), day)
 	if err != nil {
 		t.Fatalf("GetSchoolAttendanceSummary failed: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestPostgresSchoolAttendanceSummary_WithTestcontainers(t *testing.T) {
 		t.Errorf("unexpected total: %+v", total)
 	}
 
-	if blank, err := svc.GetSchoolAttendanceSummary(ctx, "", day); err != nil || len(blank.Sections) != 0 {
+	if blank, err := svc.GetSchoolAttendanceSummary(ctx, adminCaller(""), day); err != nil || len(blank.Sections) != 0 {
 		t.Errorf("blank tenant saw %+v (err %v)", blank, err)
 	}
 }
@@ -661,7 +661,7 @@ func TestAttendanceModeKeySeparation(t *testing.T) {
 	}
 
 	// 3. ListAttendanceRecords with periodID="DAILY" returns only DAILY rows, not period-less PERIOD rows.
-	listed, err := a.attendance.ListAttendanceRecords(ctx, tsSchoolA, tsC1, tsS1, slotMonday, "DAILY")
+	listed, err := a.attendance.ListAttendanceRecords(ctx, adminCaller(tsSchoolA), tsC1, tsS1, slotMonday, "DAILY")
 	if err != nil {
 		t.Fatalf("ListAttendanceRecords(DAILY) failed: %v", err)
 	}

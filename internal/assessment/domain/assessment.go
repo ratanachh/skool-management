@@ -18,8 +18,10 @@ var (
 	ErrExamNoSchedules      = apperr.New("cannot publish an exam with no schedules")
 	ErrExamScheduleNotFound = apperr.New("exam schedule not found")
 	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
-	ErrExamScheduleHasMarks   = apperr.New("marks have been entered for this subject, so it cannot be removed")
-	ErrExamResultNotFound     = apperr.New("exam result record not found")
+	ErrExamScheduleHasMarks = apperr.New("marks have been entered for this subject, so it cannot be removed")
+	ErrExamResultNotFound   = apperr.New("exam result record not found")
+	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.
+	ErrNoMarksForStudent      = apperr.New("no recorded marks found for student in this exam")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
 	ErrInvalidExamName        = apperr.New("exam name is required")
 	// ErrExamNameTooLong is returned for a name longer than ExamNameMaxLength characters

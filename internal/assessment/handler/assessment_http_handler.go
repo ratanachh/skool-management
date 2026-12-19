@@ -754,6 +754,9 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 
 // ListExamResults godoc
 // @Summary      Query exam results and marksheet
+// @Description  A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the
+// @Description  pupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's
+// @Description  exam is 404. 503 when the teacher's scope cannot be checked.
 // @Tags         exams
 // @Produce      json
 // @Param        id path string true "Exam ID"
@@ -761,10 +764,11 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 // @Param        student_id query string false "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /exams/{id}/results [get]
 func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	scheduleID := c.Query("schedule_id")
 	studentID := c.Query("student_id")
@@ -772,16 +776,19 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	results, err := h.svc.ListExamResults(ctx, schoolID, examID, scheduleID, studentID)
+	results, err := h.svc.ListExamResults(ctx, callerOf(c), examID, scheduleID, studentID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, results)
 }
 
 // GenerateStudentReportCard godoc
 // @Summary      Generate student term report card
-// @Description  Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage
+// @Description  Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.
+// @Description  A TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no
+// @Description  readable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the
+// @Description  teacher's scope cannot be checked.
 // @Tags         exams
 // @Produce      json
 // @Param        id path string true "Exam ID"
@@ -790,25 +797,28 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /exams/{id}/students/{studentId}/report-card [get]
 func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	studentID := c.Params("studentId")
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	reportCard, err := h.svc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	reportCard, err := h.svc.GenerateStudentReportCard(ctx, callerOf(c), examID, studentID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, reportCard)
 }
 
 // GenerateClassReportCards godoc
 // @Summary      Generate report cards for entire class
-// @Description  Calculate marks, grades, and class rank across all students in a grade class
+// @Description  Calculate marks, grades, and class rank across all students in a grade class.
+// @Description  A TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;
+// @Description  a class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's
+// @Description  scope cannot be checked.
 // @Tags         exams
 // @Produce      json
 // @Param        id path string true "Exam ID"
@@ -817,18 +827,18 @@ func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /exams/{id}/classes/{classId}/report-cards [get]
 func (h *AssessmentHTTPHandler) GenerateClassReportCards(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	examID := c.Params("id")
 	classID := c.Params("classId")
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	cards, err := h.svc.GenerateClassReportCards(ctx, schoolID, examID, classID)
+	cards, err := h.svc.GenerateClassReportCards(ctx, callerOf(c), examID, classID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, cards)
 }

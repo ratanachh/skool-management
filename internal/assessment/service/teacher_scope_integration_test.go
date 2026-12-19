@@ -474,29 +474,257 @@ func TestMarksheetForUntaughtSubjectIsForbidden(t *testing.T) {
 	}
 }
 
-// A teacher reads exam results only for the classes, sections and subjects they teach: the
-// admin's M2 marks stay hidden from the M1 teacher on the results, report-card and class
-// report-card reads (refused or left out).
+// A teacher reads exam results only for the classes, sections and subjects they teach: teacher A
+// (C1/S1/M1) sees st1's M1 mark and nothing of M2 or of section S2, on the results, report-card and
+// class report-card reads. A pupil, class or exam with nothing in scope is 404. The admin sees all.
 func TestTeacherReadsOfResultsAndReportCardsAreScoped(t *testing.T) {
-	t.Skip("known bug: teacher reads of exam results and report cards check only role and school (FU-I2-10, open)")
 	st := newTeacherScopeStack(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
-	status, body := call(t, a.app, http.MethodPost, "/api/v1/exams/"+st.examID+"/marksheet", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", marksBody(st.schedM2, map[string]float64{tsSt1: 40}))
+	marksheet := "/api/v1/exams/" + st.examID + "/marksheet"
+	status, body := call(t, a.app, http.MethodPost, marksheet, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", marksBody(st.schedM1, map[string]float64{tsSt1: 70, tsSt3: 60}))
+	expect(t, "admin M1 marks", status, body, http.StatusOK)
+	status, body = call(t, a.app, http.MethodPost, marksheet, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", marksBody(st.schedM2, map[string]float64{tsSt1: 40}))
 	expect(t, "admin M2 marks", status, body, http.StatusOK)
 
+	type result struct {
+		StudentID      string `json:"student_id"`
+		ExamScheduleID string `json:"exam_schedule_id"`
+	}
+	type card struct {
+		StudentID string `json:"student_id"`
+		Subjects  []struct {
+			SubjectID string `json:"subject_id"`
+		} `json:"subjects"`
+	}
+	results := "/api/v1/exams/" + st.examID + "/results"
+	reportCard := func(student string) string {
+		return "/api/v1/exams/" + st.examID + "/students/" + student + "/report-card"
+	}
+	classCards := func(class string) string { return "/api/v1/exams/" + st.examID + "/classes/" + class + "/report-cards" }
+
+	var got []result
+	status, body = call(t, a.app, http.MethodGet, results, tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A results", status, body, http.StatusOK)
+	dataOf(t, body, &got)
+	if len(got) != 1 || got[0].StudentID != tsSt1 || got[0].ExamScheduleID != st.schedM1 {
+		t.Errorf("teacher A results = %+v, want st1's M1 result only", got)
+	}
+
+	var one card
+	status, body = call(t, a.app, http.MethodGet, reportCard(tsSt1), tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A report card of st1", status, body, http.StatusOK)
+	dataOf(t, body, &one)
+	if len(one.Subjects) != 1 || one.Subjects[0].SubjectID != tsM1 {
+		t.Errorf("teacher A report card of st1 = %+v, want the M1 subject only", one)
+	}
+	status, body = call(t, a.app, http.MethodGet, reportCard(tsSt3), tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A report card of st3 (section S2)", status, body, http.StatusNotFound)
+
+	var cards []card
+	status, body = call(t, a.app, http.MethodGet, classCards(tsC1), tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A class report cards of C1", status, body, http.StatusOK)
+	dataOf(t, body, &cards)
+	if len(cards) != 1 || cards[0].StudentID != tsSt1 || len(cards[0].Subjects) != 1 || cards[0].Subjects[0].SubjectID != tsM1 {
+		t.Errorf("teacher A class report cards = %+v, want st1 with M1 only", cards)
+	}
+	status, body = call(t, a.app, http.MethodGet, classCards(tsC2), tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A class report cards of C2", status, body, http.StatusNotFound)
+
+	// Teacher 2 (C1/S2/M1) sees st3 only.
+	status, body = call(t, a.app, http.MethodGet, results, tsSchoolA, tsUser2, "TEACHER", nil)
+	expect(t, "teacher 2 results", status, body, http.StatusOK)
+	dataOf(t, body, &got)
+	if len(got) != 1 || got[0].StudentID != tsSt3 {
+		t.Errorf("teacher 2 results = %+v, want st3's only", got)
+	}
+
+	// Teacher U (C2/S3/M2) has no subject of this exam: every read is 404.
+	for _, path := range []string{results, reportCard(tsSt1), classCards(tsC1)} {
+		status, body = call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserU, "TEACHER", nil)
+		expect(t, "teacher U "+path, status, body, http.StatusNotFound)
+	}
+
+	// The admin is unchanged: every result, both subjects on st1's card, both pupils' class cards.
+	status, body = call(t, a.app, http.MethodGet, results, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "admin results", status, body, http.StatusOK)
+	dataOf(t, body, &got)
+	if len(got) != 3 {
+		t.Errorf("admin results = %+v, want 3", got)
+	}
+	status, body = call(t, a.app, http.MethodGet, reportCard(tsSt1), tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "admin report card of st1", status, body, http.StatusOK)
+	dataOf(t, body, &one)
+	if len(one.Subjects) != 2 {
+		t.Errorf("admin report card of st1 = %+v, want 2 subjects", one)
+	}
+	status, body = call(t, a.app, http.MethodGet, classCards(tsC1), tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "admin class report cards", status, body, http.StatusOK)
+	dataOf(t, body, &cards)
+	if len(cards) != 2 {
+		t.Errorf("admin class report cards = %+v, want 2", cards)
+	}
+}
+
+// Another school's exam is 404 on every result read, for its admin-role caller and a teacher alike,
+// never 200 with empty data.
+func TestAnotherSchoolsExamResultsAreNotFound(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
 	for _, path := range []string{
+		"/api/v1/exams/" + st.examBID + "/results",
+		"/api/v1/exams/" + st.examBID + "/students/" + tsStB + "/report-card",
+		"/api/v1/exams/" + st.examBID + "/classes/" + tsC9 + "/report-cards",
+	} {
+		status, body := call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+		expect(t, "school A admin "+path, status, body, http.StatusNotFound)
+		status, body = call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserA, "TEACHER", nil)
+		expect(t, "school A teacher "+path, status, body, http.StatusNotFound)
+	}
+}
+
+// seedAttendanceReads stores, on 2026-12-01: DAILY ABSENT for st1 (C1/S1), st3 (C1/S2) and st4
+// (C2/S3), and a PERIOD M2 record for st1.
+func (st *tsStack) seedAttendanceReads(t *testing.T) {
+	t.Helper()
+	daily := []struct{ student, class, section string }{{tsSt1, tsC1, tsS1}, {tsSt3, tsC1, tsS2}, {tsSt4, tsC2, tsS3}}
+	for _, d := range daily {
+		mustExec(t, st.assessmentPool, `INSERT INTO attendance_records (id, school_id, student_id, class_id, section_id, date, attendance_mode, status)
+			VALUES ($1, $2, $3, $4, $5, '2026-12-01', 'DAILY', 'ABSENT')`, "ts-read-"+d.student, tsSchoolA, d.student, d.class, d.section)
+	}
+	mustExec(t, st.assessmentPool, `INSERT INTO attendance_records (id, school_id, student_id, class_id, section_id, date, attendance_mode, period_id, subject_id, taken_by_teacher_id, status)
+		VALUES ('ts-read-period', $1, $2, $3, $4, '2026-12-01', 'PERIOD', 'ts-p2', $5, $6, 'PRESENT')`, tsSchoolA, tsSt1, tsC1, tsS1, tsM2, tsStaff2)
+}
+
+// A teacher reads the attendance of the sections they teach in or head: teacher A (C1/S1/M1) gets
+// st1's DAILY record but not the PERIOD record of M2; the head teacher of C1/S1 gets both. Other
+// sections are left out of lists, summaries and alerts, and naming them is 404. The admin sees all.
+func TestTeacherAttendanceReadsAreScoped(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedAttendanceReads(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+
+	type record struct {
+		StudentID      string `json:"student_id"`
+		AttendanceMode string `json:"attendance_mode"`
+	}
+	var records []record
+	list := func(user string, role string) []record {
+		t.Helper()
+		status, body := call(t, a.app, http.MethodGet, "/api/v1/attendance?date=2026-12-01", tsSchoolA, user, role, nil)
+		expect(t, user+" list", status, body, http.StatusOK)
+		dataOf(t, body, &records)
+		return records
+	}
+	if got := list(tsUserA, "TEACHER"); len(got) != 1 || got[0].StudentID != tsSt1 || got[0].AttendanceMode != "DAILY" {
+		t.Errorf("teacher A list = %+v, want st1's DAILY record only", got)
+	}
+	if got := list(tsUserHead, "TEACHER"); len(got) != 2 {
+		t.Errorf("head teacher list = %+v, want st1's DAILY and PERIOD records", got)
+	}
+	if got := list(tsUserAdmin, "SCHOOL_ADMIN"); len(got) != 4 {
+		t.Errorf("admin list = %+v, want 4 records", got)
+	}
+
+	for _, path := range []string{
+		"/api/v1/attendance?class_id=" + tsC2,
+		"/api/v1/attendance?class_id=" + tsC1 + "&section_id=" + tsS2,
+		"/api/v1/attendance/sections/" + tsS2 + "/summary?class_id=" + tsC1 + "&date=2026-12-01",
+		"/api/v1/attendance/sections/" + tsS1 + "/summary?date=2026-12-01",
+		"/api/v1/attendance/students/" + tsSt3 + "/stats",
+		"/api/v1/attendance/alerts/low-attendance?class_id=" + tsC2,
+	} {
+		status, body := call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserA, "TEACHER", nil)
+		expect(t, "teacher A "+path, status, body, http.StatusNotFound)
+	}
+
+	status, body := call(t, a.app, http.MethodGet, "/api/v1/attendance/sections/"+tsS1+"/summary?class_id="+tsC1+"&date=2026-12-01", tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A summary of C1/S1", status, body, http.StatusOK)
+
+	var stats struct {
+		TotalDaysRecorded int `json:"total_days_recorded"`
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/students/"+tsSt1+"/stats", tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A stats of st1", status, body, http.StatusOK)
+	dataOf(t, body, &stats)
+	if stats.TotalDaysRecorded != 1 {
+		t.Errorf("teacher A stats of st1 count %d records, want 1 (the M2 period record is not theirs)", stats.TotalDaysRecorded)
+	}
+
+	var summary struct {
+		Total struct {
+			TotalStudents int `json:"total_students"`
+		} `json:"total"`
+		Sections []struct {
+			ClassID   string `json:"class_id"`
+			SectionID string `json:"section_id"`
+		} `json:"sections"`
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/summary?date=2026-12-01", tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A school summary", status, body, http.StatusOK)
+	dataOf(t, body, &summary)
+	if len(summary.Sections) != 1 || summary.Sections[0].SectionID != tsS1 || summary.Total.TotalStudents != 1 {
+		t.Errorf("teacher A school summary = %+v, want C1/S1 only, total 1", summary)
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/summary?date=2026-12-01", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "admin school summary", status, body, http.StatusOK)
+	dataOf(t, body, &summary)
+	if len(summary.Sections) != 3 {
+		t.Errorf("admin school summary = %+v, want 3 sections", summary)
+	}
+
+	var alerts []struct {
+		StudentID string `json:"student_id"`
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/alerts/low-attendance", tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "teacher A alerts", status, body, http.StatusOK)
+	dataOf(t, body, &alerts)
+	for _, al := range alerts {
+		if al.StudentID != tsSt1 {
+			t.Errorf("teacher A alerts include %s, want st1's at most", al.StudentID)
+		}
+	}
+	status, body = call(t, a.app, http.MethodGet, "/api/v1/attendance/alerts/low-attendance", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "admin alerts", status, body, http.StatusOK)
+	dataOf(t, body, &alerts)
+	if len(alerts) < 2 {
+		t.Errorf("admin alerts = %+v, want st3's and st4's at least", alerts)
+	}
+}
+
+// When academic-service (the teacher's grants) or member-service (the pupils' sections) cannot
+// answer, every teacher read of results, report cards and attendance is 503; the admin still reads.
+func TestTeacherReadsFailClosedWhenScopeUnavailable(t *testing.T) {
+	st := newTeacherScopeStack(t)
+	st.seedAttendanceReads(t)
+	broken := failingServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"success":false,"error":"boom"}`))
+	})
+	reads := []string{
 		"/api/v1/exams/" + st.examID + "/results",
 		"/api/v1/exams/" + st.examID + "/students/" + tsSt1 + "/report-card",
 		"/api/v1/exams/" + st.examID + "/classes/" + tsC1 + "/report-cards",
-	} {
-		status, body = call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserA, "TEACHER", nil)
-		if status == http.StatusForbidden || status == http.StatusNotFound {
-			continue
-		}
-		if strings.Contains(string(body), tsM2) || strings.Contains(string(body), st.schedM2) {
-			t.Errorf("GET %s: status %d shows the untaught subject's marks", path, status)
-		}
+		"/api/v1/attendance?date=2026-12-01",
+		"/api/v1/attendance/summary?date=2026-12-01",
+		"/api/v1/attendance/sections/" + tsS1 + "/summary?class_id=" + tsC1 + "&date=2026-12-01",
+		"/api/v1/attendance/students/" + tsSt1 + "/stats",
+		"/api/v1/attendance/alerts/low-attendance",
 	}
+	academicDown := st.newAssessment(t, broken, st.memberURL)
+	for _, path := range reads {
+		status, body := call(t, academicDown.app, http.MethodGet, path, tsSchoolA, tsUserA, "TEACHER", nil)
+		expect(t, "academic down, teacher "+path, status, body, http.StatusServiceUnavailable)
+	}
+	status, body := call(t, academicDown.app, http.MethodGet, reads[0], tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", nil)
+	expect(t, "academic down, admin results", status, body, http.StatusOK)
+
+	// Results need the pupils' sections: with member-service down the teacher's read is 503.
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	status, body = call(t, a.app, http.MethodPost, "/api/v1/exams/"+st.examID+"/marksheet", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", marksBody(st.schedM1, map[string]float64{tsSt1: 70}))
+	expect(t, "admin M1 marks", status, body, http.StatusOK)
+	memberDown := st.newAssessment(t, st.academicURL, broken)
+	status, body = call(t, memberDown.app, http.MethodGet, reads[0], tsSchoolA, tsUserA, "TEACHER", nil)
+	expect(t, "member down, teacher results", status, body, http.StatusServiceUnavailable)
 }
 
 // Homework of C1/S1/M1 lists and grades; C1/S2/M1 and C2 are out of scope (single-record

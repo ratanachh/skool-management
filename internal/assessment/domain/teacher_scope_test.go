@@ -96,3 +96,49 @@ func TestScope_SectionsFor(t *testing.T) {
 		t.Errorf("AdminScope().SectionsFor = %v, want nil", adm)
 	}
 }
+
+func TestAttendanceReadRules(t *testing.T) {
+	t.Parallel()
+	teacher := domain.NewTeacherScope("stf-1", []domain.ScopeGrant{
+		{ClassID: "c1", SectionID: "s1", SubjectID: "math", Source: domain.GrantSourceMapping},
+	}, nil)
+	head := domain.NewTeacherScope("stf-h", []domain.ScopeGrant{
+		{ClassID: "c1", SectionID: "s1", Source: domain.GrantSourceHeadTeacher},
+	}, nil)
+	tests := []struct {
+		name    string
+		scope   domain.Scope
+		class   string
+		section string
+		mode    domain.AttendanceMode
+		subject string
+		want    bool
+	}{
+		{"teacher reads DAILY of own section", teacher, "c1", "s1", domain.ModeDaily, "", true},
+		{"teacher cannot read DAILY of another section", teacher, "c1", "s2", domain.ModeDaily, "", false},
+		{"teacher cannot read DAILY of another class", teacher, "c2", "s1", domain.ModeDaily, "", false},
+		{"teacher reads PERIOD of own subject", teacher, "c1", "s1", domain.ModePeriod, "math", true},
+		{"teacher cannot read PERIOD of another subject", teacher, "c1", "s1", domain.ModePeriod, "art", false},
+		{"head teacher reads PERIOD of any subject in own section", head, "c1", "s1", domain.ModePeriod, "art", true},
+		{"head teacher cannot read another section", head, "c1", "s2", domain.ModePeriod, "art", false},
+		{"admin reads everything", domain.AdminScope(), "c9", "s9", domain.ModePeriod, "art", true},
+		{"deny scope reads nothing", domain.DenyScope(), "c1", "s1", domain.ModeDaily, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.scope.CanReadAttendance(tt.class, tt.section, tt.mode, tt.subject); got != tt.want {
+				t.Errorf("CanReadAttendance = %v, want %v", got, tt.want)
+			}
+		})
+	}
+	if !teacher.CanSeeClass("c1") || teacher.CanSeeClass("c2") || teacher.CanSeeClass("") {
+		t.Error("CanSeeClass must hold only the classes with a grant")
+	}
+	if !domain.AdminScope().CanSeeClass("c2") || domain.DenyScope().CanSeeClass("c1") {
+		t.Error("CanSeeClass: admin sees every class, deny scope none")
+	}
+	if !teacher.CanSeeSection("c1", "s1") || teacher.CanSeeSection("c1", "s2") || teacher.CanSeeSection("", "s1") {
+		t.Error("CanSeeSection must hold only the sections the teacher teaches in")
+	}
+}

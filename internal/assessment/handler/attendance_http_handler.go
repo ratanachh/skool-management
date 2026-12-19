@@ -151,7 +151,9 @@ func (h *AttendanceHTTPHandler) GetRoster(c *fiber.Ctx) error {
 
 // ListAttendanceRecords godoc
 // @Summary      Query attendance roster records
-// @Description  Retrieve logged attendance records by class, section, date, or period
+// @Description  Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records
+// @Description  of sections they teach in or head (a PERIOD record also needs its subject, unless they head the
+// @Description  section); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.
 // @Tags         attendance
 // @Produce      json
 // @Param        class_id query string false "Class ID filter"
@@ -161,9 +163,10 @@ func (h *AttendanceHTTPHandler) GetRoster(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance [get]
 func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	date := c.Query("date")
@@ -172,16 +175,18 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	records, err := h.svc.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
+	records, err := h.svc.ListAttendanceRecords(ctx, callerOf(c), classID, sectionID, date, periodID)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, records)
 }
 
 // GetStudentAttendanceStats godoc
 // @Summary      Get student attendance rate and history statistics
-// @Description  Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student
+// @Description  Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.
+// @Description  A TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the
+// @Description  teacher's scope cannot be checked.
 // @Tags         attendance
 // @Produce      json
 // @Param        studentId path string true "Student ID"
@@ -191,9 +196,10 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance/students/{studentId}/stats [get]
 func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	studentID := c.Params("studentId")
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
@@ -201,9 +207,12 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	stats, err := h.svc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
-	if err != nil {
+	stats, err := h.svc.GetStudentAttendanceStats(ctx, callerOf(c), studentID, startDate, endDate)
+	if errors.Is(err, domain.ErrInvalidStudentID) {
 		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, stats)
 }
@@ -211,6 +220,8 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 // GetSchoolAttendanceSummary godoc
 // @Summary      Get school-wide attendance for a day
 // @Description  Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.
+// @Description  A TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's
+// @Description  scope cannot be checked.
 // @Tags         attendance
 // @Produce      json
 // @Param        date query string true "Date (YYYY-MM-DD), in the school's timezone"
@@ -220,26 +231,28 @@ func (h *AttendanceHTTPHandler) GetStudentAttendanceStats(c *fiber.Ctx) error {
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance/summary [get]
 func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	summary, err := h.svc.GetSchoolAttendanceSummary(ctx, schoolID, c.Query("date"))
+	summary, err := h.svc.GetSchoolAttendanceSummary(ctx, callerOf(c), c.Query("date"))
 	if errors.Is(err, domain.ErrInvalidAttendanceDate) {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, summary)
 }
 
 // GetSectionAttendanceSummary godoc
 // @Summary      Get class section daily attendance summary
-// @Description  Aggregate counts for present, absent, late, excused, and section percentage for a given date
+// @Description  Aggregate counts for present, absent, late, excused, and section percentage for a given date.
+// @Description  A TEACHER must teach in or head the class section (class_id required), else 404. 503 when the
+// @Description  teacher's scope cannot be checked.
 // @Tags         attendance
 // @Produce      json
 // @Param        sectionId path string true "Section ID"
@@ -248,9 +261,10 @@ func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance/sections/{sectionId}/summary [get]
 func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	sectionID := c.Params("sectionId")
 	classID := c.Query("class_id")
 	date := c.Query("date")
@@ -258,16 +272,18 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	summary, err := h.svc.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
+	summary, err := h.svc.GetSectionAttendanceSummary(ctx, callerOf(c), classID, sectionID, date)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, summary)
 }
 
 // GetLowAttendanceAlerts godoc
 // @Summary      List high-risk low attendance students
-// @Description  Detect students with attendance rates below risk threshold (default < 75%)
+// @Description  Detect students with attendance rates below risk threshold (default < 75%).
+// @Description  A TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.
+// @Description  503 when the teacher's scope cannot be checked.
 // @Tags         attendance
 // @Produce      json
 // @Param        class_id query string false "Class ID filter"
@@ -276,9 +292,10 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
 // @Router       /attendance/alerts/low-attendance [get]
 func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
-	schoolID := middleware.TenantID(c)
 	classID := c.Query("class_id")
 	sectionID := c.Query("section_id")
 	thresholdStr := c.Query("threshold")
@@ -293,9 +310,9 @@ func (h *AttendanceHTTPHandler) GetLowAttendanceAlerts(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	alerts, err := h.svc.GetLowAttendanceAlerts(ctx, schoolID, classID, sectionID, threshold)
+	alerts, err := h.svc.GetLowAttendanceAlerts(ctx, callerOf(c), classID, sectionID, threshold)
 	if err != nil {
-		return response.FromError(c, fiber.StatusInternalServerError, err)
+		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
 	return response.Success(c, alerts)
 }
