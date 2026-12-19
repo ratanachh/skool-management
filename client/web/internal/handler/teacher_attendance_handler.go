@@ -130,6 +130,7 @@ func (h *PageHandler) TeacherSaveAttendance(c *fiber.Ctx) error {
 		// The register cannot be loaded (refused or unavailable): nothing to save; the page says why
 		// and keeps the taps for the next grid of the register (a fixed date).
 		props.PendingTaps = pendingTaps(props, posted)
+		props.PendingRegister = postedRegister(query)
 		return renderAttendance(c, props)
 	}
 	lang := props.Lang
@@ -192,6 +193,14 @@ func pendingTaps(props teacher.AttendanceProps, posted map[string]string) string
 		return ""
 	}
 	return string(out)
+}
+
+// postedRegister names the register of a posted grid, from the form itself: the page may have fallen
+// back to another period, and the taps must only go back on the register they were tapped on.
+func postedRegister(q attendanceQuery) string {
+	classID, sectionID, _ := strings.Cut(q.target, "|")
+	periodID, subjectID, _ := strings.Cut(q.period, "|")
+	return teacher.AttendanceRegister(classID, sectionID, strings.ToUpper(q.mode), periodID, subjectID)
 }
 
 // attendanceQuery is what the page was asked for, from the URL or the posted form.

@@ -464,6 +464,29 @@ func TestTeacherAttendanceDateOutsideTheWindow(t *testing.T) {
 	assertNotContains(t, body, `data-testid="attendance-form"`)
 }
 
+// The pickers keep working while the date input holds a refused date outside min and max: the form is
+// not validated by the browser before htmx sends it (the server checks the date and says why).
+func TestTeacherAttendancePickersStillSendAfterARefusedDate(t *testing.T) {
+	t.Parallel()
+	gateway := newFakeAttendanceGateway()
+	gateway.rosterFail = func(q url.Values) (int, string, string) {
+		if q.Get("date") == "2026-12-01" {
+			return http.StatusBadRequest, "Attendance older than 7 days can only be changed by your school admin.", "older_than_window"
+		}
+		return 0, "", ""
+	}
+	app := payrollApp(t, gateway)
+	_, body := examRequest(t, app, "teacher", http.MethodGet, "/teacher/attendance?target=c7%7Cs7a&date=2026-12-01", nil, true)
+	pickers := regexp.MustCompile(`<form[^>]*data-testid="attendance-pickers"[^>]*>`).FindString(body)
+	if pickers == "" {
+		t.Fatalf("no pickers form: %s", body)
+	}
+	if !regexp.MustCompile(`\snovalidate[\s>]`).MatchString(pickers) {
+		t.Errorf("pickers form is validated before htmx sends it, so a refused date blocks every picker: %s", pickers)
+	}
+	assertContains(t, body, `value="2026-12-01"`, `min="2026-12-08"`)
+}
+
 // A save the server refuses for its date (the register of that date cannot be shown) keeps the
 // teacher's taps on the page, tied to the register, nothing is sent; the grid of the fixed date
 // names the same register, so the page puts the taps back there.
@@ -488,7 +511,7 @@ func TestTeacherAttendanceRefusedDateKeepsTheTapsForTheFixedDate(t *testing.T) {
 	assertContains(t, body,
 		"Attendance older than 7 days can only be changed by your school admin.",
 		`data-attendance-pending="{&#34;st-1&#34;:&#34;ABSENT&#34;,&#34;st-2&#34;:&#34;LATE&#34;}"`,
-		`data-attendance-register="c7|s7a|DAILY"`,
+		`data-attendance-register="c7|s7a|DAILY||"`,
 		`data-testid="attendance-pickers"`)
 	assertNotContains(t, body, "BOGUS", "data-attendance-saved", "Attendance saved")
 	gateway.mu.Lock()
@@ -500,8 +523,50 @@ func TestTeacherAttendanceRefusedDateKeepsTheTapsForTheFixedDate(t *testing.T) {
 
 	// The fixed date's grid is the same register: the page script puts the taps back on it.
 	_, body = examRequest(t, app, "teacher", http.MethodGet, "/teacher/attendance?target=c7%7Cs7a&date=2026-12-15", nil, true)
-	assertContains(t, body, `data-attendance-grid data-attendance-register="c7|s7a|DAILY"`)
+	assertContains(t, body, `data-attendance-grid data-attendance-register="c7|s7a|DAILY||"`)
 	assertNotContains(t, body, "data-attendance-pending")
+}
+
+// Taps of a lesson whose date was refused belong to that lesson only: the kept taps name the posted
+// period and subject even when the refused date's page falls back to another lesson, and the grids of
+// other lessons name a different register, so the page never puts them back there.
+func TestTeacherAttendanceRefusedPeriodTapsBelongToTheirLessonOnly(t *testing.T) {
+	t.Parallel()
+	gateway := newFakeAttendanceGateway()
+	app := payrollApp(t, gateway)
+	form := attendanceSaveForm(t, app, "/teacher/attendance?target=c7%7Cs7a&mode=PERIOD&period=p2%7Cmath&date=2026-12-14")
+	if form.Get("period") != "p2|math" {
+		t.Fatalf("posted period %q", form.Get("period"))
+	}
+	form.Set("status_st-1", "ABSENT")
+	form.Set("date", "2026-12-01")
+	gateway.mu.Lock()
+	// The refused date has only the first lesson, so the page falls back to it.
+	firstOnly := []domain.TimetableSlot{gateway.slots[1]}
+	gateway.datedSlots = &firstOnly
+	gateway.rosterFail = func(q url.Values) (int, string, string) {
+		if q.Get("date") == "2026-12-01" {
+			return http.StatusBadRequest, "Attendance older than 7 days can only be changed by your school admin.", "older_than_window"
+		}
+		return 0, "", ""
+	}
+	gateway.mu.Unlock()
+
+	_, body := examRequest(t, app, "teacher", http.MethodPost, "/teacher/attendance", form, true)
+	assertContains(t, body, `data-attendance-pending="{&#34;st-1&#34;:&#34;ABSENT&#34;,&#34;st-2&#34;:&#34;PRESENT&#34;}"`,
+		`data-attendance-register="c7|s7a|PERIOD|p2|math"`)
+
+	// The fixed date's grid of the other lesson is another register: the taps are dropped there.
+	_, body = examRequest(t, app, "teacher", http.MethodGet, "/teacher/attendance?target=c7%7Cs7a&mode=PERIOD&period=p1%7Cmath&date=2026-12-15", nil, true)
+	assertContains(t, body, `data-attendance-grid data-attendance-register="c7|s7a|PERIOD|p1|math"`)
+	assertNotContains(t, body, `data-attendance-register="c7|s7a|PERIOD|p2|math"`)
+
+	// The same lesson on the fixed date is the same register: they go back there.
+	gateway.mu.Lock()
+	gateway.datedSlots = nil
+	gateway.mu.Unlock()
+	_, body = examRequest(t, app, "teacher", http.MethodGet, "/teacher/attendance?target=c7%7Cs7a&mode=PERIOD&period=p2%7Cmath&date=2026-12-15", nil, true)
+	assertContains(t, body, `data-attendance-grid data-attendance-register="c7|s7a|PERIOD|p2|math"`)
 }
 
 func TestTeacherAttendanceScopeStates(t *testing.T) {
