@@ -193,7 +193,7 @@ func TestAttendanceService_BatchAttendanceFlow(t *testing.T) {
 		t.Errorf("Expected 1 parent absence alert queued, got %d", result.ParentAlertsQueued)
 	}
 
-	summary, err := svc.GetSectionAttendanceSummary(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31")
+	summary, err := svc.GetSectionAttendanceSummary(ctx, adminCaller(schoolID), "cls-10", "sec-10a", "2026-08-31")
 	if err != nil {
 		t.Fatalf("GetSectionAttendanceSummary() failed: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestAttendanceService_PeriodWiseAttendance(t *testing.T) {
 		t.Errorf("Expected 100%% attendance rate for period 2, got %f", result.AttendanceRate)
 	}
 
-	records, err := svc.ListAttendanceRecords(ctx, schoolID, "cls-10", "sec-10a", "2026-08-31", "period-02")
+	records, err := svc.ListAttendanceRecords(ctx, adminCaller(schoolID), "cls-10", "sec-10a", "2026-08-31", "period-02")
 	if err != nil || len(records) != 2 {
 		t.Fatalf("Expected 2 records for period 2, got %d (err: %v)", len(records), err)
 	}
@@ -260,7 +260,7 @@ func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 		})
 	}
 
-	stats, err := svc.GetStudentAttendanceStats(ctx, schoolID, "std-chronic-absent", "2026-08-01", "2026-08-31")
+	stats, err := svc.GetStudentAttendanceStats(ctx, adminCaller(schoolID), "std-chronic-absent", "2026-08-01", "2026-08-31")
 	if err != nil {
 		t.Fatalf("GetStudentAttendanceStats() failed: %v", err)
 	}
@@ -281,10 +281,10 @@ func TestAttendanceService_SummaryAndAlerts(t *testing.T) {
 	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, &mockOutboxAppender{})
 	const school = "school-att-1"
 
-	if sum, err := svc.GetSchoolAttendanceSummary(ctx, school, "2026-06-01"); err != nil || sum == nil {
+	if sum, err := svc.GetSchoolAttendanceSummary(ctx, adminCaller(school), "2026-06-01"); err != nil || sum == nil {
 		t.Errorf("GetSchoolAttendanceSummary = (%+v, %v)", sum, err)
 	}
-	if alerts, err := svc.GetLowAttendanceAlerts(ctx, school, "c1", "sec1", 75.0); err != nil || len(alerts) != 0 {
+	if alerts, err := svc.GetLowAttendanceAlerts(ctx, adminCaller(school), "c1", "sec1", 75.0); err != nil || len(alerts) != 0 {
 		t.Errorf("GetLowAttendanceAlerts = (%+v, %v)", alerts, err)
 	}
 }

@@ -73,9 +73,9 @@ func (s *PortalService) subjectNames(ctx context.Context, schoolID string, ids [
 }
 
 // ListStudentExamResults returns the student's results for an exam (AssessmentService.
-// ListExamResults) with subject names filled from academic-service.
+// listExamResults) with subject names filled from academic-service.
 func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*domain.ExamResult, error) {
-	results, err := s.assessmentSvc.ListExamResults(ctx, schoolID, examID, "", studentID)
+	results, err := s.assessmentSvc.listExamResults(ctx, schoolID, examID, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,9 @@ func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID str
 }
 
 // GetStudentReportCard returns the student's report card for an exam (AssessmentService.
-// GenerateStudentReportCard) with subject codes and names filled from academic-service.
+// generateStudentReportCard) with subject codes and names filled from academic-service.
 func (s *PortalService) GetStudentReportCard(ctx context.Context, schoolID string, examID string, studentID string) (*domain.StudentReportCard, error) {
-	card, err := s.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	card, err := s.assessmentSvc.generateStudentReportCard(ctx, schoolID, examID, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func (s *PortalService) GetStudentAttendanceView(ctx context.Context, schoolID s
 		startDate = time.Now().AddDate(0, -3, 0).Format("2006-01-02")
 	}
 
-	stats, err := s.attendanceSvc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
+	stats, err := s.attendanceSvc.studentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}

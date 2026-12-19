@@ -19,6 +19,8 @@ var (
 	ErrSectionRequired = apperr.New("this class has sections: choose one of its sections")
 	// ErrClassNotFound: the class or section has no pupils in this school (another school's, or unknown).
 	ErrClassNotFound = apperr.New("class or section not found")
+	// ErrStudentNotFound: the pupil is unknown, of another school, or not one the teacher may read.
+	ErrStudentNotFound = apperr.New("student not found")
 
 	// Attendance date window: every role, no future date; a TEACHER today and the 7 days
 	// before it; a SCHOOL_ADMIN any date of the current academic year up to today.

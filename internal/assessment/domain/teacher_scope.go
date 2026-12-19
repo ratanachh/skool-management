@@ -207,6 +207,49 @@ func (s Scope) CanTakeAttendance(classID string, sectionID string, mode Attendan
 	}
 }
 
+// CanSeeSection reports whether the caller may read the attendance of a class section as a whole
+// (its records, summary and alerts): the same people who may take its DAILY attendance.
+func (s Scope) CanSeeSection(classID string, sectionID string) bool {
+	return s.CanTakeAttendance(classID, sectionID, ModeDaily, "")
+}
+
+// CanSeeClass reports whether the caller holds any grant in the class (any section or subject).
+func (s Scope) CanSeeClass(classID string) bool {
+	if s.admin {
+		return true
+	}
+	if classID == "" {
+		return false
+	}
+	for _, g := range s.grants {
+		if g.ClassID == classID {
+			return true
+		}
+	}
+	return false
+}
+
+// CanReadAttendance reports whether the caller may read one attendance record. A DAILY record
+// follows CanSeeSection. A PERIOD record needs its subject in that section, or the section's head
+// teacher.
+func (s Scope) CanReadAttendance(classID string, sectionID string, mode AttendanceMode, subjectID string) bool {
+	if s.admin {
+		return true
+	}
+	if mode != ModePeriod {
+		return s.CanSeeSection(classID, sectionID)
+	}
+	if subjectID != "" && s.CanTeach(classID, sectionID, subjectID) {
+		return true
+	}
+	for _, g := range s.grants {
+		if g.Source == GrantSourceHeadTeacher && g.ClassID == classID && sectionID != "" && g.SectionID == sectionID {
+			return true
+		}
+	}
+	return false
+}
+
 // CanTakePeriod reports whether the caller may take attendance for a period whose slots in the
 // class section on that date are held by slotTeacherIDs ("" = a slot with nobody assigned): the
 // period is free (no slot), or one of its slots is the caller's. It narrows CanTakeAttendance and
