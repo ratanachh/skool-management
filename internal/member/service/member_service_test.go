@@ -419,6 +419,32 @@ func (m *mockMemberRepository) ListGuardiansOfStudents(ctx context.Context, scho
 	return list, nil
 }
 
+func (m *mockMemberRepository) ListStudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]domain.StudentUserLinks, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	links := []domain.StudentUserLinks{}
+	for _, id := range studentIDs {
+		st, ok := m.students[id]
+		if !ok || st.SchoolID != schoolID {
+			continue
+		}
+		link := domain.StudentUserLinks{StudentID: st.ID, StudentUserID: st.UserID, GuardianUserIDs: []string{}}
+		for _, sg := range m.links {
+			if sg.SchoolID != schoolID || sg.StudentID != id {
+				continue
+			}
+			if g, ok := m.guardians[sg.GuardianID]; ok && g.SchoolID == schoolID && g.UserID != "" {
+				link.GuardianUserIDs = append(link.GuardianUserIDs, g.UserID)
+			}
+		}
+		if link.StudentUserID == "" && len(link.GuardianUserIDs) == 0 {
+			continue
+		}
+		links = append(links, link)
+	}
+	return links, nil
+}
+
 func (m *mockMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

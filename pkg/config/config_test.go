@@ -1036,6 +1036,13 @@ func TestWebPushConfigLoadsAndRedactsSecrets(t *testing.T) {
 	if cfg.WebPush.Subject != subj {
 		t.Errorf("Subject = %q, want %q", cfg.WebPush.Subject, subj)
 	}
+	if cfg.WebPush.Workers != 8 {
+		t.Errorf("Workers = %d, want the default 8", cfg.WebPush.Workers)
+	}
+	t.Setenv("WEBPUSH_WORKERS", "3")
+	if again, err := config.LoadConfig("notification-service"); err != nil || again.WebPush.Workers != 3 {
+		t.Errorf("WEBPUSH_WORKERS=3 loaded %d (%v)", again.WebPush.Workers, err)
+	}
 
 	for _, formatted := range []string{
 		fmt.Sprintf("%v", cfg),

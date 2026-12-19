@@ -2,10 +2,12 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
+	"github.com/ratanachh/skool-management/internal/member/service"
 )
 
 // signUpRaceRepository loses the first guardian insert to a parallel sign-up of the same account:
@@ -56,5 +58,38 @@ func TestLinkGuardianUser_LosingAParallelSignUpLinksTheWinnersRecord(t *testing.
 	}
 	if len(guardians) != 1 || guardians[0].ID != "grd-winner" || guardians[0].UserID != "idp-sam" {
 		t.Errorf("guardians = %+v, want only the winner's record linked to idp-sam", guardians)
+	}
+}
+
+// The student user lookup takes 1 to 500 IDs, ignores blanks and repeats, and answers for the school only.
+func TestStudentUserLinks_LimitsAndSchool(t *testing.T) {
+	repo := newMockMemberRepository()
+	repo.students["st-1"] = &domain.Student{ID: "st-1", SchoolID: "school-a", UserID: "u-st-1"}
+	repo.students["st-b"] = &domain.Student{ID: "st-b", SchoolID: "school-b", UserID: "u-st-b"}
+	svc := newMemberServiceForTest(repo)
+	ctx := context.Background()
+
+	tooMany := make([]string, service.MaxStudentUserLinkIDs+1)
+	for i := range tooMany {
+		tooMany[i] = "st-1"
+	}
+	for _, tt := range []struct {
+		name    string
+		ids     []string
+		wantErr error
+		want    int
+	}{
+		{"none", nil, service.ErrStudentUserLinkIDs, 0},
+		{"too many", tooMany, service.ErrStudentUserLinkIDs, 0},
+		{"exactly the cap", tooMany[:service.MaxStudentUserLinkIDs], nil, 1},
+		{"blanks and repeats", []string{"", "st-1", "st-1"}, nil, 1},
+		{"another school's student", []string{"st-b"}, nil, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			links, err := svc.StudentUserLinks(ctx, "school-a", tt.ids)
+			if !errors.Is(err, tt.wantErr) || len(links) != tt.want {
+				t.Errorf("StudentUserLinks = %+v, %v; want %d links, error %v", links, err, tt.want, tt.wantErr)
+			}
+		})
 	}
 }

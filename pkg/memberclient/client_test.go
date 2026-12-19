@@ -431,3 +431,53 @@ func TestListStudentsReadsTheRollNumber(t *testing.T) {
 		t.Fatalf("students = %+v, err = %v", students, err)
 	}
 }
+
+// A long student list is sent in calls of at most 500 IDs, for the caller's school, and the answers
+// are joined; a failed call fails the whole lookup.
+func TestGuardianUsersByStudents_SplitsLongLists(t *testing.T) {
+	var calls atomic.Int32
+	var failOn atomic.Int32
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if r.URL.Path != "/guardians/by-students" || r.Method != http.MethodPost || memberclienttest.TenantID(r) != tenant {
+			http.Error(w, "unexpected call", http.StatusBadRequest)
+			return
+		}
+		if failOn.Load() == n {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		var body struct {
+			StudentIDs []string `json:"student_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.StudentIDs) == 0 || len(body.StudentIDs) > memberclient.MaxStudentsPerLinkLookup {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		students := []memberclient.StudentUsers{}
+		for _, id := range body.StudentIDs {
+			students = append(students, memberclient.StudentUsers{StudentID: id, GuardianUserIDs: []string{"g-" + id}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"students": students}})
+	})
+	client := memberclienttest.NewClient(srv.URL)
+	ids := make([]string, 1201)
+	for i := range ids {
+		ids[i] = "st-" + strings.Repeat("x", i%3) + string(rune('a'+i%26))
+	}
+
+	got, err := client.GuardianUsersByStudents(context.Background(), tenant, ids)
+	if err != nil {
+		t.Fatalf("GuardianUsersByStudents: %v", err)
+	}
+	if calls.Load() != 3 || len(got) != len(ids) || got[0].GuardianUserIDs[0] != "g-"+ids[0] {
+		t.Fatalf("calls = %d, students = %d; want 3 calls and %d students", calls.Load(), len(got), len(ids))
+	}
+
+	calls.Store(0)
+	failOn.Store(2)
+	if _, err := client.GuardianUsersByStudents(context.Background(), tenant, ids); err == nil {
+		t.Error("a failed second call did not fail the lookup")
+	}
+}

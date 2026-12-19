@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"log"
 	"time"
 
 	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/handler"
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
 	"github.com/ratanachh/skool-management/internal/notification/service"
@@ -77,7 +80,8 @@ func main() {
 	// A suspended or deactivated school gets no notifications: its events are skipped (logged and
 	// acknowledged), and held back for retry while tenant-service can't tell its status. The status
 	// is read before the inbox opens its transaction, so no database connection waits on it.
-	schools := tenantclient.NewGate(tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner()), tenantclient.DefaultGateTTL)
+	tenantSvcClient := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
+	schools := tenantclient.NewGate(tenantSvcClient, tenantclient.DefaultGateTTL)
 	if err := rt.Bus.Subscribe(rt.Ctx, "MEMBER_EVENTS", "skool.member.>", "notification-service-member-events", schools.Events("notification-service-member-events", inbox.Idempotent("notification-service-member-events", memberEventHandler))); err != nil {
 		log.Fatalf("Failed to subscribe to MEMBER_EVENTS: %v", err)
 	}
@@ -130,7 +134,46 @@ func main() {
 	pushHandler := handler.NewPushHTTPHandler(pushSvc)
 	pushHandler.RegisterRoutes(api)
 
+	// Web Push sending (ADR-002): attendance, results and invoice events become pushes to the
+	// guardians and students they concern. With push disabled the consumers still run and ack every
+	// event without sending.
+	pushDispatcher, topicKey := newPushDispatcher(pushSvc, pushRepo, cfg.WebPush)
+	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, tenantSvcClient, topicKey)
+	if pushDispatcher.Enabled() {
+		rt.Go(func(ctx context.Context) { pushDispatcher.RunSweep(ctx, memberSvcClient) })
+	}
+	for _, stream := range []struct{ name, subject, durable string }{
+		{"ASSESSMENT_EVENTS", "skool.assessment.>", "notification-service-assessment-events"},
+		{"FINANCE_EVENTS", "skool.finance.>", "notification-service-finance-events"},
+	} {
+		if err := rt.Bus.EnsureStream(ctx, stream.name, []string{stream.subject}); err != nil {
+			log.Fatalf("Failed to ensure %s stream: %v", stream.name, err)
+		}
+		if err := rt.Bus.Subscribe(rt.Ctx, stream.name, stream.subject, stream.durable, schools.Events(stream.durable, inbox.Idempotent(stream.durable, pushNotifier.HandleEvent))); err != nil {
+			log.Fatalf("Failed to subscribe to %s: %v", stream.name, err)
+		}
+	}
+
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("notification-service stopped: %v", err)
 	}
+}
+
+// newPushDispatcher builds the push sender when push is enabled. A sender that cannot be built (keys
+// that do not match) leaves sending off with one warning that names no value.
+func newPushDispatcher(pushSvc *service.PushService, repo *infrastructure.PostgresPushRepository, cfg config.WebPushConfig) (*service.PushDispatcher, []byte) {
+	if !pushSvc.Enabled() {
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	sender, err := infrastructure.NewWebPushSender(cfg)
+	if err != nil {
+		log.Printf("web push sending disabled: %v", err)
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	topicKey, err := domain.DeriveTopicKey(cfg.VAPIDPrivateKey)
+	if err != nil {
+		log.Printf("web push sending disabled: %v", err)
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	return service.NewPushDispatcher(repo, sender, cfg.Workers), topicKey
 }

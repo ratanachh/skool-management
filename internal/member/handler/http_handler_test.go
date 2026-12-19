@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -432,6 +433,32 @@ func (m *mockMemberRepository) ListGuardiansOfStudents(ctx context.Context, scho
 	return list, nil
 }
 
+func (m *mockMemberRepository) ListStudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]domain.StudentUserLinks, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	links := []domain.StudentUserLinks{}
+	for _, id := range studentIDs {
+		st, ok := m.students[id]
+		if !ok || st.SchoolID != schoolID {
+			continue
+		}
+		link := domain.StudentUserLinks{StudentID: st.ID, StudentUserID: st.UserID, GuardianUserIDs: []string{}}
+		for _, sg := range m.links {
+			if sg.SchoolID != schoolID || sg.StudentID != id {
+				continue
+			}
+			if g, ok := m.guardians[sg.GuardianID]; ok && g.SchoolID == schoolID && g.UserID != "" {
+				link.GuardianUserIDs = append(link.GuardianUserIDs, g.UserID)
+			}
+		}
+		if link.StudentUserID == "" && len(link.GuardianUserIDs) == 0 {
+			continue
+		}
+		links = append(links, link)
+	}
+	return links, nil
+}
+
 func (m *mockMemberRepository) ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*domain.Guardian, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -732,7 +759,7 @@ func setupMemberServiceApp(t *testing.T, repo *mockMemberRepository) *fiber.App 
 	portalHandler := handler.NewPortalHTTPHandler(svc)
 
 	api := app.Group("/api/v1")
-	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "finance-service", "auth-service")))
+	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("member-service", "finance-service", "auth-service", "notification-service")))
 	portalHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterInternalRoutes(internal)
 	httpHandler.RegisterRoutes(api)
@@ -1217,5 +1244,62 @@ func assertGenericFailure(t *testing.T, status int, body []byte) {
 	}
 	if msg := errorMessage(t, body); msg != "Something went wrong on our side, please try again" {
 		t.Fatalf("error = %q, want the generic message", msg)
+	}
+}
+
+// The users linked to students are answered only to notification-service, only for the token's school,
+// and with IDs only.
+func TestGuardiansByStudents_OnlyNotificationServiceAndTheTokensSchool(t *testing.T) {
+	repo := newMockMemberRepository()
+	repo.students["st-own"] = &domain.Student{ID: "st-own", SchoolID: "school-own", UserID: "u-student", FirstName: "Dara"}
+	repo.students["st-nouser"] = &domain.Student{ID: "st-nouser", SchoolID: "school-own"}
+	repo.students["st-other"] = &domain.Student{ID: "st-other", SchoolID: "school-other", UserID: "u-other"}
+	repo.guardians["g-own"] = &domain.Guardian{ID: "g-own", SchoolID: "school-own", UserID: "u-parent", Email: "parent@example.test"}
+	repo.guardians["g-other"] = &domain.Guardian{ID: "g-other", SchoolID: "school-other", UserID: "u-parent-other"}
+	repo.links["st-own:g-own"] = &domain.StudentGuardian{ID: "l1", SchoolID: "school-own", StudentID: "st-own", GuardianID: "g-own"}
+	repo.links["st-other:g-other"] = &domain.StudentGuardian{ID: "l2", SchoolID: "school-other", StudentID: "st-other", GuardianID: "g-other"}
+	app := setupMemberServiceApp(t, repo)
+
+	tooMany := make([]string, 501)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("st-%d", i)
+	}
+	tooManyBody, err := json.Marshal(map[string][]string{"student_ids": tooMany})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name   string
+		caller string
+		body   string
+		status int
+		answer string
+	}{
+		{"own school only, no names", "notification-service", `{"student_ids":["st-own","st-other","st-nouser","missing"]}`, 200,
+			`{"success":true,"data":{"students":[{"student_id":"st-own","student_user_id":"u-student","guardian_user_ids":["u-parent"]}]}}`},
+		{"another service is refused", "finance-service", `{"student_ids":["st-own"]}`, 403, ""},
+		{"empty list", "notification-service", `{"student_ids":[]}`, 400, `{"success":false,"error":"between 1 and 500 student ids are required"}`},
+		{"over 500 ids", "notification-service", string(tooManyBody), 400, `{"success":false,"error":"between 1 and 500 student ids are required"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			token, err := servicetokentest.ServiceSigner(tt.caller).Sign("member-service", "school-own")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := httptest.NewRequest("POST", "/api/v1/internal/guardians/by-students", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set(servicetoken.Header, token)
+			req.Header.Set("X-Tenant-ID", "school-other")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			answer, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tt.status || (tt.answer != "" && string(answer) != tt.answer) {
+				t.Errorf("answer = %d %s (%v), want %d %s", resp.StatusCode, answer, err, tt.status, tt.answer)
+			}
+		})
 	}
 }

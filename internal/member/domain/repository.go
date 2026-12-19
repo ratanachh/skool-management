@@ -48,6 +48,9 @@ type MemberRepository interface {
 	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
 	// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
 	ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*Guardian, error)
+	// ListStudentUserLinks returns, for each of studentIDs that is a student of schoolID, the user IDs
+	// linked to it (its own user and its guardians' users). A student with no linked user is omitted.
+	ListStudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]StudentUserLinks, error)
 
 	// Student Progression & Promotions
 	// RecordProgression stores a progression of a student of progression.SchoolID; a student of

@@ -3,6 +3,7 @@ module github.com/ratanachh/skool-management
 go 1.26.0
 
 require (
+	github.com/ergochat/webpush-go/v2 v2.0.0
 	github.com/gofiber/fiber/v2 v2.52.15
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/golang-migrate/migrate/v4 v4.19.1
