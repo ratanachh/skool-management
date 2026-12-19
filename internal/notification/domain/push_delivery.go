@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/ratanachh/skool-management/pkg/rbac"
 )
 
 // Web Push send settings (ADR-002).
@@ -127,6 +129,14 @@ func ChildTuitionURL(studentID string) string {
 	return "/parent/children/" + url.PathEscape(studentID) + "/tuition"
 }
 
+// NoticesURL is the noticeboard page of a push role ("/parent/notices", "/student/notices").
+func NoticesURL(role rbac.Role) string {
+	if role == rbac.RoleStudent {
+		return "/student/notices"
+	}
+	return "/parent/notices"
+}
+
 // StudentGradesURL is a student's own results page.
 const StudentGradesURL = "/student/grades"
 
@@ -183,6 +193,8 @@ type PushSender interface {
 type PushDeliveryRepository interface {
 	// ListSubscriptionsForUsers returns the push subscriptions of userIDs in schoolID.
 	ListSubscriptionsForUsers(ctx context.Context, schoolID string, userIDs []string) ([]PushSubscription, error)
+	// ListSubscriptionsForRoles returns the push subscriptions in schoolID stored with one of roles.
+	ListSubscriptionsForRoles(ctx context.Context, schoolID string, roles []rbac.Role) ([]PushSubscription, error)
 	// PreferenceOverrides returns the stored on/off choice for event of those userIDs that saved one.
 	PreferenceOverrides(ctx context.Context, schoolID string, event NotificationEvent, userIDs []string) (map[string]bool, error)
 	// ClaimDelivery records dedupKey and reports whether this call recorded it (false: already sent).

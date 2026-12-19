@@ -444,6 +444,9 @@ func TestGateway_CommunicationRoutesReachNotificationService(t *testing.T) {
 	for _, rt := range []struct{ method, path string }{
 		{"GET", "/api/v1/announcements"},
 		{"GET", "/api/v1/announcements/ann-1"},
+		{"POST", "/api/v1/announcements"},
+		{"PUT", "/api/v1/announcements/ann-1"},
+		{"DELETE", "/api/v1/announcements/ann-1"},
 		{"GET", "/api/v1/events"},
 		{"GET", "/api/v1/events/calendar.ics"},
 		{"GET", "/api/v1/events/ev-1"},

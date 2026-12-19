@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -311,6 +312,105 @@ func TestCommunicationService_AnnouncementsFlow(t *testing.T) {
 	list, err := svc.ListAnnouncements(ctx, schoolID, "", "", "URGENT")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("Expected 1 urgent announcement, got %d (err: %v)", len(list), err)
+	}
+}
+
+func TestCommunicationService_NoticeWithNotifyQueuesOnePushEventWithoutItsText(t *testing.T) {
+	t.Parallel()
+	repo := newMockCommunicationRepository()
+	outboxMock := &mockOutboxAppender{}
+	svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, outboxMock)
+	ctx := context.Background()
+
+	ann, err := svc.CreateAnnouncement(ctx, "s1", service.CreateAnnouncementDTO{
+		Title: "Sports day", Content: "Secret body text", PublishedByUserID: "admin-1",
+		Audiences: []domain.TargetAudience{domain.AudienceStudents, domain.AudienceParents, domain.AudienceParents},
+		Notify:    true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAnnouncement() = %v", err)
+	}
+	if !ann.Notify || ann.TargetAudience != domain.AudienceGroups ||
+		!slices.Equal(ann.Audiences, []domain.TargetAudience{domain.AudienceParents, domain.AudienceStudents}) {
+		t.Fatalf("notice = notify %v, target %q, audiences %v", ann.Notify, ann.TargetAudience, ann.Audiences)
+	}
+	events := outboxMock.events()
+	if len(events) != 2 || events[0].Type != domain.EventAnnouncementCreated || events[1].Type != domain.EventNoticePublished {
+		t.Fatalf("appended events = %+v, want created then notice posted", events)
+	}
+	if strings.Contains(string(events[1].Payload), "Secret") || strings.Contains(string(events[1].Payload), "Sports") {
+		t.Errorf("notice event carries notice text: %s", events[1].Payload)
+	}
+	var payload domain.NoticePostedPayload
+	if err := json.Unmarshal(events[1].Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.AnnouncementID != ann.ID || payload.SchoolID != "s1" || strings.Join(payload.Audiences, ",") != "PARENTS,STUDENTS" {
+		t.Errorf("notice payload = %+v", payload)
+	}
+
+	// Editing the notice, audience included, queues no second push.
+	outboxMock.appended = nil
+	if _, err := svc.UpdateAnnouncement(ctx, "s1", ann.ID, service.UpdateAnnouncementDTO{
+		Title: "Sports day moved", Audiences: []domain.TargetAudience{domain.AudienceTeachers},
+	}); err != nil {
+		t.Fatalf("UpdateAnnouncement() = %v", err)
+	}
+	assertSingleEvent(t, outboxMock, domain.EventAnnouncementUpdated, func(p domain.AnnouncementChangedPayload) {
+		if p.TargetAudience != string(domain.AudienceTeachers) {
+			t.Errorf("updated payload = %+v", p)
+		}
+	})
+	got, err := repo.GetAnnouncement(ctx, "s1", ann.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Notify || !slices.Equal(got.Audiences, []domain.TargetAudience{domain.AudienceTeachers}) {
+		t.Errorf("after edit: notify %v, audiences %v", got.Notify, got.Audiences)
+	}
+}
+
+func TestCommunicationService_NoticeWithoutNotifyQueuesNoPush(t *testing.T) {
+	t.Parallel()
+	repo := newMockCommunicationRepository()
+	outboxMock := &mockOutboxAppender{}
+	svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, outboxMock)
+	if _, err := svc.CreateAnnouncement(context.Background(), "s1", service.CreateAnnouncementDTO{
+		Title: "t", Content: "c", Audiences: []domain.TargetAudience{domain.AudienceParents},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	assertSingleEvent(t, outboxMock, domain.EventAnnouncementCreated, func(domain.AnnouncementChangedPayload) {})
+}
+
+func TestCommunicationService_NoticeAudienceValidation(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("ក", domain.MaxAnnouncementContentLength+1)
+	tests := []struct {
+		name string
+		dto  service.CreateAnnouncementDTO
+		want error
+	}{
+		{"unknown group", service.CreateAnnouncementDTO{Title: "t", Content: "c", Audiences: []domain.TargetAudience{"ADMINS"}}, domain.ErrInvalidAudience},
+		{"all as a group", service.CreateAnnouncementDTO{Title: "t", Content: "c", Audiences: []domain.TargetAudience{domain.AudienceAll}}, domain.ErrInvalidAudience},
+		{"groups without audiences", service.CreateAnnouncementDTO{Title: "t", Content: "c", TargetAudience: domain.AudienceGroups}, domain.ErrInvalidAudience},
+		{"notify for classes", service.CreateAnnouncementDTO{Title: "t", Content: "c", TargetAudience: domain.AudienceSpecificClasses, ClassIDs: []string{"c1"}, Notify: true}, domain.ErrNotifyNeedsGroups},
+		{"body too long", service.CreateAnnouncementDTO{Title: "t", Content: long, Audiences: []domain.TargetAudience{domain.AudienceParents}}, domain.ErrAnnouncementTooLong},
+		{"title too long", service.CreateAnnouncementDTO{Title: strings.Repeat("a", domain.MaxAnnouncementTitleLength+1), Content: "c"}, domain.ErrAnnouncementTooLong},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockCommunicationRepository()
+			outboxMock := &mockOutboxAppender{}
+			svc := service.NewCommunicationService(repo, &mockTxRunner{repo: repo}, outboxMock)
+			if _, err := svc.CreateAnnouncement(context.Background(), "s1", tt.dto); !errors.Is(err, tt.want) {
+				t.Fatalf("CreateAnnouncement() = %v, want %v", err, tt.want)
+			}
+			if n := len(outboxMock.events()); n != 0 {
+				t.Errorf("a refused notice appended %d events", n)
+			}
+		})
 	}
 }
 

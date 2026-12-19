@@ -154,6 +154,21 @@
       "name": "student notification settings",
       "role": "student",
       "path": "/student/notifications"
+    },
+    {
+      "name": "parent notices",
+      "role": "parent",
+      "path": "/parent/notices"
+    },
+    {
+      "name": "student notices",
+      "role": "student",
+      "path": "/student/notices"
+    },
+    {
+      "name": "teacher notices",
+      "role": "teacher",
+      "path": "/teacher/notices"
     }
   ]
 }

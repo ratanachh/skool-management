@@ -2,8 +2,10 @@ package domain
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
@@ -18,8 +20,16 @@ var (
 	ErrInvalidDirectMessage  = apperr.New("message recipient and content are required")
 	ErrInvalidStreamPost     = apperr.New("class, title and content are required")
 	ErrInvalidPriority       = apperr.New("priority must be NORMAL, IMPORTANT or URGENT")
-	ErrInvalidAudience       = apperr.New("target_audience must be ALL, TEACHERS, PARENTS, STUDENTS or SPECIFIC_CLASSES")
+	ErrInvalidAudience       = apperr.New("target_audience must be ALL, TEACHERS, PARENTS, STUDENTS or SPECIFIC_CLASSES, and audiences only PARENTS, STUDENTS or TEACHERS")
+	ErrAnnouncementTooLong   = apperr.New("announcement title is at most 255 characters and content at most 5000")
+	ErrNotifyNeedsGroups     = apperr.New("a notification can be sent only for parents, students or teachers")
 	ErrInvalidEventType      = apperr.New("event_type must be HOLIDAY, ACADEMIC, SPORTS, MEETING, EXAM or ACTIVITY")
+)
+
+// Announcement text limits (the title column is VARCHAR(255)).
+const (
+	MaxAnnouncementTitleLength   = 255
+	MaxAnnouncementContentLength = 5000
 )
 
 type Priority string
@@ -47,15 +57,75 @@ const (
 	AudienceParents         TargetAudience = "PARENTS"
 	AudienceStudents        TargetAudience = "STUDENTS"
 	AudienceSpecificClasses TargetAudience = "SPECIFIC_CLASSES"
+	// AudienceGroups is a notice for two of the three reader groups; its Audiences name them.
+	AudienceGroups TargetAudience = "GROUPS"
 )
+
+// readerGroups are the groups a notice can name, in their stored order.
+var readerGroups = []TargetAudience{AudienceParents, AudienceStudents, AudienceTeachers}
 
 // Valid reports whether a is one of the defined audiences.
 func (a TargetAudience) Valid() bool {
 	switch a {
-	case AudienceAll, AudienceTeachers, AudienceParents, AudienceStudents, AudienceSpecificClasses:
+	case AudienceAll, AudienceTeachers, AudienceParents, AudienceStudents, AudienceSpecificClasses, AudienceGroups:
 		return true
 	}
 	return false
+}
+
+// IsReaderGroup reports whether a is PARENTS, STUDENTS or TEACHERS.
+func (a TargetAudience) IsReaderGroup() bool {
+	return a == AudienceParents || a == AudienceStudents || a == AudienceTeachers
+}
+
+// normalizeAudiences makes Audiences and TargetAudience agree. Given Audiences win: they are checked,
+// deduplicated and put in PARENTS, STUDENTS, TEACHERS order, and TargetAudience follows from them
+// (ALL, the one group, or GROUPS). Without Audiences they follow from TargetAudience; a
+// SPECIFIC_CLASSES announcement has none.
+func (a *Announcement) normalizeAudiences() error {
+	if len(a.Audiences) > 0 {
+		chosen := map[TargetAudience]bool{}
+		for _, g := range a.Audiences {
+			if !g.IsReaderGroup() {
+				return ErrInvalidAudience
+			}
+			chosen[g] = true
+		}
+		groups := make([]TargetAudience, 0, len(chosen))
+		for _, g := range readerGroups {
+			if chosen[g] {
+				groups = append(groups, g)
+			}
+		}
+		a.Audiences = groups
+		a.ClassIDs = []string{}
+		switch len(groups) {
+		case len(readerGroups):
+			a.TargetAudience = AudienceAll
+		case 1:
+			a.TargetAudience = groups[0]
+		default:
+			a.TargetAudience = AudienceGroups
+		}
+		return nil
+	}
+	switch {
+	case a.TargetAudience == AudienceAll:
+		a.Audiences = append([]TargetAudience{}, readerGroups...)
+	case a.TargetAudience.IsReaderGroup():
+		a.Audiences = []TargetAudience{a.TargetAudience}
+	case a.TargetAudience == AudienceSpecificClasses:
+		a.Audiences = []TargetAudience{}
+	default:
+		// GROUPS without its groups, or an unknown value.
+		return ErrInvalidAudience
+	}
+	return nil
+}
+
+// IsFor reports whether the notice names group among its readers.
+func (a *Announcement) IsFor(group TargetAudience) bool {
+	return slices.Contains(a.Audiences, group)
 }
 
 type EventType string
@@ -80,21 +150,26 @@ func (t EventType) Valid() bool {
 
 // Announcement represents a school-wide or targeted bulletin announcement
 type Announcement struct {
-	ID                string         `json:"id"`
-	SchoolID          string         `json:"school_id"`
-	Title             string         `json:"title"`
-	Content           string         `json:"content"`
-	Priority          Priority       `json:"priority"`
-	TargetAudience    TargetAudience `json:"target_audience"`
-	ClassIDs          []string       `json:"class_ids"`
-	AttachmentURLs    []string       `json:"attachment_urls"`
-	PublishedByUserID string         `json:"published_by_user_id"`
-	PublisherName     string         `json:"publisher_name,omitempty"`
-	IsPinned          bool           `json:"is_pinned"`
-	ExpiresAt         *time.Time     `json:"expires_at,omitempty"`
-	PublishedAt       time.Time      `json:"published_at"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	ID             string         `json:"id"`
+	SchoolID       string         `json:"school_id"`
+	Title          string         `json:"title"`
+	Content        string         `json:"content"`
+	Priority       Priority       `json:"priority"`
+	TargetAudience TargetAudience `json:"target_audience"`
+	ClassIDs       []string       `json:"class_ids"`
+	AttachmentURLs []string       `json:"attachment_urls"`
+	// Audiences are the reader groups (PARENTS, STUDENTS, TEACHERS) a notice is for, in that order.
+	// Empty only for a SPECIFIC_CLASSES announcement.
+	Audiences         []TargetAudience `json:"audiences"`
+	PublishedByUserID string           `json:"published_by_user_id"`
+	PublisherName     string           `json:"publisher_name,omitempty"`
+	// Notify records that posting the notice sent a push to its audience.
+	Notify      bool       `json:"notify"`
+	IsPinned    bool       `json:"is_pinned"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	PublishedAt time.Time  `json:"published_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 func (a *Announcement) Validate() error {
@@ -104,17 +179,20 @@ func (a *Announcement) Validate() error {
 	if strings.TrimSpace(a.Title) == "" || strings.TrimSpace(a.Content) == "" {
 		return ErrInvalidAnnouncement
 	}
+	if utf8.RuneCountInString(a.Title) > MaxAnnouncementTitleLength || utf8.RuneCountInString(a.Content) > MaxAnnouncementContentLength {
+		return ErrAnnouncementTooLong
+	}
 	if a.Priority == "" {
 		a.Priority = PriorityNormal
 	}
-	if a.TargetAudience == "" {
+	if a.TargetAudience == "" && len(a.Audiences) == 0 {
 		a.TargetAudience = AudienceAll
 	}
 	if !a.Priority.Valid() {
 		return ErrInvalidPriority
 	}
-	if !a.TargetAudience.Valid() {
-		return ErrInvalidAudience
+	if err := a.normalizeAudiences(); err != nil {
+		return err
 	}
 	if a.ClassIDs == nil {
 		a.ClassIDs = []string{}

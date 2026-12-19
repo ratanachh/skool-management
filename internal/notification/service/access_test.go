@@ -189,6 +189,8 @@ func TestCommunicationAccess_ReadersSeeOnlyTheirAudience(t *testing.T) {
 		"students": {TargetAudience: domain.AudienceStudents},
 		"c1":       {TargetAudience: domain.AudienceSpecificClasses, ClassIDs: []string{"c1"}},
 		"c2":       {TargetAudience: domain.AudienceSpecificClasses, ClassIDs: []string{"c2"}},
+		"pt":       {TargetAudience: domain.AudienceGroups, Audiences: []domain.TargetAudience{domain.AudienceParents, domain.AudienceTeachers}},
+		"st":       {TargetAudience: domain.AudienceGroups, Audiences: []domain.TargetAudience{domain.AudienceStudents, domain.AudienceTeachers}},
 	} {
 		a.ID, a.SchoolID, a.Title, a.Content, a.Priority = id, "s1", id, "c", domain.PriorityNormal
 		f.repo.announcements[id] = a
@@ -199,7 +201,7 @@ func TestCommunicationAccess_ReadersSeeOnlyTheirAudience(t *testing.T) {
 	} {
 		f.repo.events[id] = &domain.CalendarEvent{ID: id, SchoolID: "s1", Title: id, EventType: domain.EventTypeExam, TargetAudience: aud}
 	}
-	staffAnns := []string{"all", "c1", "c2", "parents", "students", "teachers"}
+	staffAnns := []string{"all", "c1", "c2", "parents", "pt", "st", "students", "teachers"}
 	staffEvents := []string{"all", "classes", "parents", "students", "teachers"}
 	tests := []struct {
 		who    service.Caller
@@ -207,12 +209,14 @@ func TestCommunicationAccess_ReadersSeeOnlyTheirAudience(t *testing.T) {
 		events []string
 	}{
 		{callAdmin, staffAnns, staffEvents},
-		{callT1, staffAnns, staffEvents},
-		{callSt1, []string{"all", "c1", "students"}, []string{"all", "students"}},
-		{callSt2, []string{"all", "c2", "students"}, []string{"all", "students"}},
-		{callP1, []string{"all", "c1", "parents"}, []string{"all", "parents"}},
-		{callP2, []string{"all", "c2", "parents"}, []string{"all", "parents"}},
-		{callFakeSt, []string{"all", "students"}, []string{"all", "students"}},
+		// A teacher reads what is meant for teachers or a class they teach (t1 teaches c1), while
+		// every calendar event stays visible to staff.
+		{callT1, []string{"all", "c1", "pt", "st", "teachers"}, staffEvents},
+		{callSt1, []string{"all", "c1", "st", "students"}, []string{"all", "students"}},
+		{callSt2, []string{"all", "c2", "st", "students"}, []string{"all", "students"}},
+		{callP1, []string{"all", "c1", "parents", "pt"}, []string{"all", "parents"}},
+		{callP2, []string{"all", "c2", "parents", "pt"}, []string{"all", "parents"}},
+		{callFakeSt, []string{"all", "st", "students"}, []string{"all", "students"}},
 		{callNoRole, nil, nil},
 		{callOtherSc, nil, nil},
 	}

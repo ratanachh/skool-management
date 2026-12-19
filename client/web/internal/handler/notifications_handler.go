@@ -16,10 +16,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/notifications"
 )
 
-// noticeboardSwitchShown shows the "New school notice" switch. It stays off until the noticeboard
-// ships: until then the switch would change nothing. The noticeboard story sets it to true.
-const noticeboardSwitchShown = false
-
 // maxPushEndpointLength is the longest endpoint the notification service stores.
 const maxPushEndpointLength = 1024
 
@@ -45,11 +41,11 @@ var notificationEvents = map[string]eventKeys{
 
 // notificationRows turns the API's events into the page's switches, in the API's order. An event the
 // page has no text for is left out, as is the noticeboard while showNoticeboard is off.
-func notificationRows(role string, prefs []domain.NotificationPreference, showNoticeboard bool) []notifications.EventRow {
+func notificationRows(role string, prefs []domain.NotificationPreference) []notifications.EventRow {
 	rows := make([]notifications.EventRow, 0, len(prefs))
 	for _, pref := range prefs {
 		keys, ok := notificationEvents[pref.Event]
-		if !ok || pref.Event == "notice.posted" && !showNoticeboard {
+		if !ok {
 			continue
 		}
 		label := keys.label
@@ -163,7 +159,7 @@ func (h *PageHandler) NotificationSettings(c *fiber.Ctx, role string) error {
 		props.Failed = true
 		return Render(c, notifications.Settings(props))
 	}
-	props.Events = notificationRows(role, prefs, noticeboardSwitchShown)
+	props.Events = notificationRows(role, prefs)
 	return Render(c, notifications.Settings(props))
 }
 

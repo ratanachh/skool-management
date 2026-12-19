@@ -146,10 +146,10 @@ func TestNotificationSettings_ParentSeesTheirEventsWithChoices(t *testing.T) {
 	if strings.Contains(body, `data-notif-pref="attendance.late" checked`) {
 		t.Error("late is off for this parent; its switch must not be checked")
 	}
-	// The noticeboard switch stays hidden until the noticeboard ships.
-	assertNotContains(t, body, `data-notif-pref="notice.posted"`, "New school notice")
-	if n := strings.Count(body, `data-testid="notif-event"`); n != 5 {
-		t.Errorf("expected 5 switches, got %d", n)
+	// The noticeboard has shipped: its switch is shown with the others.
+	assertContains(t, body, `data-notif-pref="notice.posted" checked`, "New school notice")
+	if n := strings.Count(body, `data-testid="notif-event"`); n != 6 {
+		t.Errorf("expected 6 switches, got %d", n)
 	}
 	// Nothing asks for permission on page load: the script only acts on a tap.
 	assertNotContains(t, body, "requestPermission", "pushManager")
@@ -167,9 +167,10 @@ func TestNotificationSettings_StudentSeesOnlyTheirEvents(t *testing.T) {
 		t.Fatalf("expected 200, got %d", status)
 	}
 	assertContains(t, body, "My exam results are published", `data-notif-base="/student/notifications"`)
-	assertNotContains(t, body, "My child is marked absent", "Exam results are published<", `data-notif-pref="notice.posted"`)
-	if n := strings.Count(body, `data-testid="notif-event"`); n != 1 {
-		t.Errorf("expected 1 switch, got %d", n)
+	assertContains(t, body, `data-notif-pref="notice.posted"`)
+	assertNotContains(t, body, "My child is marked absent", "Exam results are published<")
+	if n := strings.Count(body, `data-testid="notif-event"`); n != 2 {
+		t.Errorf("expected 2 switches, got %d", n)
 	}
 }
 
@@ -222,25 +223,23 @@ func TestNotificationSettings_BackendError(t *testing.T) {
 	}
 }
 
-func TestNotificationRows_NoticeboardSwitchFollowsItsFlag(t *testing.T) {
+func TestNotificationRows_ShowKnownEventsWithTheRoleLabel(t *testing.T) {
 	prefs := []domain.NotificationPreference{
 		{Event: "exam.published", Enabled: true},
 		{Event: "notice.posted", Enabled: false},
 		{Event: "some.future.event", Enabled: true},
 	}
 	tests := []struct {
-		name            string
-		role            string
-		showNoticeboard bool
-		want            []string
+		name string
+		role string
+		want []string
 	}{
-		{name: "parent, noticeboard not shipped", role: "parent", want: []string{"exam.published=notif.event.results.label"}},
-		{name: "parent, noticeboard shipped", role: "parent", showNoticeboard: true, want: []string{"exam.published=notif.event.results.label", "notice.posted=notif.event.notice.label"}},
-		{name: "student label", role: "student", want: []string{"exam.published=notif.event.results.labelStudent"}},
+		{name: "parent", role: "parent", want: []string{"exam.published=notif.event.results.label", "notice.posted=notif.event.notice.label"}},
+		{name: "student label", role: "student", want: []string{"exam.published=notif.event.results.labelStudent", "notice.posted=notif.event.notice.label"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rows := handler.NotificationRows(tt.role, prefs, tt.showNoticeboard)
+			rows := handler.NotificationRows(tt.role, prefs)
 			got := make([]string, 0, len(rows))
 			for _, row := range rows {
 				got = append(got, row.Event+"="+row.LabelKey)

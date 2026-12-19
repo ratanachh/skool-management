@@ -51,6 +51,19 @@ func (r *memoryDeliveryRepo) ListSubscriptionsForUsers(_ context.Context, school
 	return out, nil
 }
 
+func (r *memoryDeliveryRepo) ListSubscriptionsForRoles(_ context.Context, schoolID string, roles []rbac.Role) ([]domain.PushSubscription, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.PushSubscription
+	for _, sub := range r.subs {
+		if sub.SchoolID == schoolID && slices.Contains(roles, sub.Role) {
+			out = append(out, sub)
+		}
+	}
+	slices.SortFunc(out, func(a, b domain.PushSubscription) int { return compareStrings(a.ID, b.ID) })
+	return out, nil
+}
+
 func compareStrings(a string, b string) int {
 	switch {
 	case a < b:

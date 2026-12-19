@@ -30,8 +30,14 @@ type CreateAnnouncementDTO struct {
 	Content        string                `json:"content"`
 	Priority       domain.Priority       `json:"priority"`
 	TargetAudience domain.TargetAudience `json:"target_audience"`
-	ClassIDs       []string              `json:"class_ids,omitempty"`
-	AttachmentURLs []string              `json:"attachment_urls,omitempty"`
+	// Audiences names the reader groups (PARENTS, STUDENTS, TEACHERS, any mix); given, it replaces
+	// target_audience.
+	Audiences      []domain.TargetAudience `json:"audiences,omitempty"`
+	ClassIDs       []string                `json:"class_ids,omitempty"`
+	AttachmentURLs []string                `json:"attachment_urls,omitempty"`
+	// Notify sends one generic push to the subscribed readers of the audience when the notice is
+	// posted. Editing a notice never sends one.
+	Notify bool `json:"notify"`
 	// PublishedByUserID and PublisherName are set by the server (the caller, or the system for
 	// event-driven notices), never read from a request body.
 	PublishedByUserID string     `json:"-"`
@@ -45,8 +51,10 @@ type UpdateAnnouncementDTO struct {
 	Content        string                `json:"content,omitempty"`
 	Priority       domain.Priority       `json:"priority,omitempty"`
 	TargetAudience domain.TargetAudience `json:"target_audience,omitempty"`
-	ClassIDs       []string              `json:"class_ids,omitempty"`
-	AttachmentURLs []string              `json:"attachment_urls,omitempty"`
+	// Audiences, when given, replaces the reader groups (and target_audience).
+	Audiences      []domain.TargetAudience `json:"audiences,omitempty"`
+	ClassIDs       []string                `json:"class_ids,omitempty"`
+	AttachmentURLs []string                `json:"attachment_urls,omitempty"`
 	// IsPinned is a pointer so an update that leaves it out keeps the current value.
 	IsPinned  *bool      `json:"is_pinned,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
@@ -141,10 +149,12 @@ func (s *CommunicationService) CreateAnnouncement(ctx context.Context, schoolID 
 		Content:           dto.Content,
 		Priority:          dto.Priority,
 		TargetAudience:    dto.TargetAudience,
+		Audiences:         dto.Audiences,
 		ClassIDs:          dto.ClassIDs,
 		AttachmentURLs:    dto.AttachmentURLs,
 		PublishedByUserID: dto.PublishedByUserID,
 		PublisherName:     dto.PublisherName,
+		Notify:            dto.Notify,
 		IsPinned:          dto.IsPinned,
 		ExpiresAt:         dto.ExpiresAt,
 		PublishedAt:       now,
@@ -155,13 +165,30 @@ func (s *CommunicationService) CreateAnnouncement(ctx context.Context, schoolID 
 	if err := ann.Validate(); err != nil {
 		return nil, err
 	}
+	if ann.Notify && len(ann.Audiences) == 0 {
+		return nil, domain.ErrNotifyNeedsGroups
+	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.CommunicationRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateAnnouncement(ctx, ann); err != nil {
 			return err
 		}
-		return s.publish(ctx, tx, domain.EventAnnouncementCreated, schoolID, domain.AnnouncementChangedPayload{
+		if err := s.publish(ctx, tx, domain.EventAnnouncementCreated, schoolID, domain.AnnouncementChangedPayload{
 			AnnouncementID: ann.ID, SchoolID: schoolID, Title: ann.Title, TargetAudience: string(ann.TargetAudience),
+		}); err != nil {
+			return err
+		}
+		if !ann.Notify {
+			return nil
+		}
+		// The push goes out from the outbox, so it is sent only if the notice is saved, and the
+		// sender's delivery claims keep a redelivered event from sending twice.
+		groups := make([]string, 0, len(ann.Audiences))
+		for _, g := range ann.Audiences {
+			groups = append(groups, string(g))
+		}
+		return s.publish(ctx, tx, domain.EventNoticePublished, schoolID, domain.NoticePostedPayload{
+			AnnouncementID: ann.ID, SchoolID: schoolID, Audiences: groups,
 		})
 	})
 	if err != nil {
@@ -193,8 +220,12 @@ func (s *CommunicationService) UpdateAnnouncement(ctx context.Context, schoolID 
 	if dto.Priority != "" {
 		existing.Priority = dto.Priority
 	}
-	if dto.TargetAudience != "" {
+	switch {
+	case dto.Audiences != nil:
+		existing.Audiences = dto.Audiences
+	case dto.TargetAudience != "":
 		existing.TargetAudience = dto.TargetAudience
+		existing.Audiences = nil
 	}
 	if dto.ClassIDs != nil {
 		existing.ClassIDs = dto.ClassIDs

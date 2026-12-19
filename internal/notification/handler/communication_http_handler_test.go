@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1252,6 +1253,8 @@ func newAudienceWorld(t *testing.T) *audienceWorld {
 		"STUDENTS": `{"title":"For STUDENTS","content":"c","target_audience":"STUDENTS"}`,
 		"C1":       `{"title":"For C1","content":"c","target_audience":"SPECIFIC_CLASSES","class_ids":["c1"]}`,
 		"C2":       `{"title":"For C2","content":"c","target_audience":"SPECIFIC_CLASSES","class_ids":["c2"]}`,
+		"PT":       `{"title":"For PT","content":"c","audiences":["TEACHERS","PARENTS"]}`,
+		"PS":       `{"title":"For PS","content":"c","audiences":["PARENTS","STUDENTS"]}`,
 	} {
 		r := call(t, w.app, schoolAdmin, "POST", "/api/v1/announcements", body)
 		if r.status != 201 {
@@ -1294,7 +1297,7 @@ func (r apiResult) titles(t *testing.T) []string {
 func TestCommunicationHTTPHandler_EachRoleReadsOnlyItsAudience(t *testing.T) {
 	t.Parallel()
 	w := newAudienceWorld(t)
-	all := []string{"For ALL", "For C1", "For C2", "For PARENTS", "For STUDENTS", "For TEACHERS"}
+	all := []string{"For ALL", "For C1", "For C2", "For PARENTS", "For PS", "For PT", "For STUDENTS", "For TEACHERS"}
 	allEvents := []string{"Event ALL", "Event PARENTS", "Event STUDENTS", "Event TEACHERS"}
 	tests := []struct {
 		who           caller
@@ -1304,12 +1307,13 @@ func TestCommunicationHTTPHandler_EachRoleReadsOnlyItsAudience(t *testing.T) {
 		readsC2aPost  bool
 	}{
 		{schoolAdmin, all, allEvents, 1, true},
-		{teacherA, all, allEvents, 1, false},
-		{teacherA2, all, allEvents, 0, true},
-		{studentA, []string{"For ALL", "For C1", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 1, false},
-		{parentA, []string{"For ALL", "For C1", "For PARENTS"}, []string{"Event ALL", "Event PARENTS"}, 1, false},
-		{studentA2, []string{"For ALL", "For C2", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 0, false},
-		{parentA2, []string{"For ALL", "For C2", "For PARENTS"}, []string{"Event ALL", "Event PARENTS"}, 0, false},
+		// Teachers read notices for teachers and for the classes they teach; staff still see every event.
+		{teacherA, []string{"For ALL", "For C1", "For PT", "For TEACHERS"}, allEvents, 1, false},
+		{teacherA2, []string{"For ALL", "For C2", "For PT", "For TEACHERS"}, allEvents, 0, true},
+		{studentA, []string{"For ALL", "For C1", "For PS", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 1, false},
+		{parentA, []string{"For ALL", "For C1", "For PARENTS", "For PS", "For PT"}, []string{"Event ALL", "Event PARENTS"}, 1, false},
+		{studentA2, []string{"For ALL", "For C2", "For PS", "For STUDENTS"}, []string{"Event ALL", "Event STUDENTS"}, 0, false},
+		{parentA2, []string{"For ALL", "For C2", "For PARENTS", "For PS", "For PT"}, []string{"Event ALL", "Event PARENTS"}, 0, false},
 		{adminB, nil, nil, 0, false},
 	}
 	for _, tt := range tests {
@@ -1561,5 +1565,69 @@ func TestCommunicationHTTPHandler_RouteGuardRefusesBeforeTheBodyIsRead(t *testin
 				t.Fatalf("got %d: %s", r.status, r.raw)
 			}
 		})
+	}
+}
+
+// An admin posts a notice to any mix of groups with "notify", edits it and deletes it; nobody else
+// may, and a notice without a group or with an unknown group is refused.
+func TestCommunicationHTTPHandler_AdminPostsEditsAndDeletesANotice(t *testing.T) {
+	t.Parallel()
+	w := newAudienceWorld(t)
+
+	r := call(t, w.app, schoolAdmin, "POST", "/api/v1/announcements",
+		`{"title":"Sports day","content":"<script>alert(1)</script>","audiences":["STUDENTS","PARENTS"],"notify":true,"published_by_user_id":"teacher-a"}`)
+	if r.status != 201 {
+		t.Fatalf("create = %d %s", r.status, r.raw)
+	}
+	id := r.dataField(t, "id").(string)
+	if r.dataField(t, "notify") != true || r.dataField(t, "published_by_user_id") != "admin-a" ||
+		r.dataField(t, "target_audience") != "GROUPS" || r.dataField(t, "content") != "<script>alert(1)</script>" {
+		t.Errorf("created notice = %s", r.raw)
+	}
+	if got := fmt.Sprint(r.dataField(t, "audiences")); got != "[PARENTS STUDENTS]" {
+		t.Errorf("audiences = %s", got)
+	}
+
+	for _, who := range []caller{teacherA, parentA, studentA} {
+		if r := call(t, w.app, who, "POST", "/api/v1/announcements", `{"title":"t","content":"c","audiences":["PARENTS"],"notify":true}`); r.status != 403 {
+			t.Errorf("%s create = %d, want 403", who.role, r.status)
+		}
+		if r := call(t, w.app, who, "PUT", "/api/v1/announcements/"+id, `{"title":"x"}`); r.status != 403 {
+			t.Errorf("%s edit = %d, want 403", who.role, r.status)
+		}
+		if r := call(t, w.app, who, "DELETE", "/api/v1/announcements/"+id, ""); r.status != 403 {
+			t.Errorf("%s delete = %d, want 403", who.role, r.status)
+		}
+	}
+	for _, body := range []string{
+		`{"title":"t","content":"c","audiences":["ADMINS"]}`,
+		`{"title":"t","content":"c","target_audience":"GROUPS"}`,
+		`{"title":"t","content":"c","target_audience":"SPECIFIC_CLASSES","class_ids":["c1"],"notify":true}`,
+	} {
+		if r := call(t, w.app, schoolAdmin, "POST", "/api/v1/announcements", body); r.status != 400 {
+			t.Errorf("create %s = %d, want 400", body, r.status)
+		}
+	}
+
+	// Moving the notice to teachers only hides it from the parent; another school never sees it.
+	r = call(t, w.app, schoolAdmin, "PUT", "/api/v1/announcements/"+id, `{"title":"Sports day moved","audiences":["TEACHERS"]}`)
+	if r.status != 200 || r.dataField(t, "notify") != true || fmt.Sprint(r.dataField(t, "audiences")) != "[TEACHERS]" {
+		t.Fatalf("edit = %d %s", r.status, r.raw)
+	}
+	if r := call(t, w.app, parentA, "GET", "/api/v1/announcements/"+id, ""); r.status != 404 {
+		t.Errorf("parent reads a teachers-only notice: %d", r.status)
+	}
+	if r := call(t, w.app, teacherA, "GET", "/api/v1/announcements/"+id, ""); r.status != 200 {
+		t.Errorf("teacher GET = %d, want 200", r.status)
+	}
+	if r := call(t, w.app, adminB, "DELETE", "/api/v1/announcements/"+id, ""); r.status != 404 {
+		t.Errorf("another school's admin delete = %d, want 404", r.status)
+	}
+
+	if r := call(t, w.app, schoolAdmin, "DELETE", "/api/v1/announcements/"+id, ""); r.status != 200 {
+		t.Fatalf("delete = %d", r.status)
+	}
+	if r := call(t, w.app, teacherA, "GET", "/api/v1/announcements/"+id, ""); r.status != 404 {
+		t.Errorf("GET after delete = %d, want 404", r.status)
 	}
 }

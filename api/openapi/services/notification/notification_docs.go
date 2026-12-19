@@ -1313,6 +1313,351 @@ const docTemplatenotification = `{
                     }
                 }
             }
+        },
+        "/notification/preferences": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns Q5 notification preferences for the caller's role with defaults applied",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "preferences"
+                ],
+                "summary": "Get notification preferences",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves Q5 notification preference toggles for the caller's role",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "preferences"
+                ],
+                "summary": "Update notification preferences",
+                "parameters": [
+                    {
+                        "description": "Preference toggles",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdatePreferencesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification/push/public-key": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the environment's VAPID public key and key_id for Web Push subscription",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Get VAPID public key",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification/push/subscriptions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the caller's registered push devices in their school without exposing endpoints or keys",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "List own push subscriptions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Stores or updates a browser Web Push subscription for the caller's school, user, and role",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Register push subscription",
+                "parameters": [
+                    {
+                        "description": "Push subscription payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.SubscribePushRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Idempotently removes the caller's push subscription for the given endpoint in their school",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Delete push subscription",
+                "parameters": [
+                    {
+                        "description": "Push endpoint to remove",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UnsubscribePushRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -1335,6 +1680,25 @@ const docTemplatenotification = `{
                 "EventTypeActivity"
             ]
         },
+        "domain.NotificationEvent": {
+            "type": "string",
+            "enum": [
+                "attendance.absent",
+                "attendance.late",
+                "exam.published",
+                "invoice.issued",
+                "invoice.overdue",
+                "notice.posted"
+            ],
+            "x-enum-varnames": [
+                "EventAttendanceAbsent",
+                "EventAttendanceLate",
+                "EventExamPublished",
+                "EventInvoiceIssued",
+                "EventInvoiceOverdue",
+                "EventNoticePosted"
+            ]
+        },
         "domain.Priority": {
             "type": "string",
             "enum": [
@@ -1355,14 +1719,16 @@ const docTemplatenotification = `{
                 "TEACHERS",
                 "PARENTS",
                 "STUDENTS",
-                "SPECIFIC_CLASSES"
+                "SPECIFIC_CLASSES",
+                "GROUPS"
             ],
             "x-enum-varnames": [
                 "AudienceAll",
                 "AudienceTeachers",
                 "AudienceParents",
                 "AudienceStudents",
-                "AudienceSpecificClasses"
+                "AudienceSpecificClasses",
+                "AudienceGroups"
             ]
         },
         "response.APIResponse": {
@@ -1387,6 +1753,13 @@ const docTemplatenotification = `{
                         "type": "string"
                     }
                 },
+                "audiences": {
+                    "description": "Audiences names the reader groups (PARENTS, STUDENTS, TEACHERS, any mix); given, it replaces\ntarget_audience.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TargetAudience"
+                    }
+                },
                 "class_ids": {
                     "type": "array",
                     "items": {
@@ -1400,6 +1773,10 @@ const docTemplatenotification = `{
                     "type": "string"
                 },
                 "is_pinned": {
+                    "type": "boolean"
+                },
+                "notify": {
+                    "description": "Notify sends one generic push to the subscribed readers of the audience when the notice is\nposted. Editing a notice never sends one.",
                     "type": "boolean"
                 },
                 "priority": {
@@ -1468,6 +1845,28 @@ const docTemplatenotification = `{
                 }
             }
         },
+        "service.PreferenceUpdate": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "event": {
+                    "$ref": "#/definitions/domain.NotificationEvent"
+                }
+            }
+        },
+        "service.PushKeys": {
+            "type": "object",
+            "properties": {
+                "auth": {
+                    "type": "string"
+                },
+                "p256dh": {
+                    "type": "string"
+                }
+            }
+        },
         "service.SendDirectMessageDTO": {
             "type": "object",
             "properties": {
@@ -1485,6 +1884,31 @@ const docTemplatenotification = `{
                 }
             }
         },
+        "service.SubscribePushRequest": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string"
+                },
+                "keys": {
+                    "$ref": "#/definitions/service.PushKeys"
+                },
+                "locale": {
+                    "type": "string"
+                },
+                "user_agent_label": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.UnsubscribePushRequest": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string"
+                }
+            }
+        },
         "service.UpdateAnnouncementDTO": {
             "type": "object",
             "properties": {
@@ -1492,6 +1916,13 @@ const docTemplatenotification = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "audiences": {
+                    "description": "Audiences, when given, replaces the reader groups (and target_audience).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TargetAudience"
                     }
                 },
                 "class_ids": {
@@ -1548,6 +1979,17 @@ const docTemplatenotification = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "service.UpdatePreferencesRequest": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.PreferenceUpdate"
+                    }
                 }
             }
         }

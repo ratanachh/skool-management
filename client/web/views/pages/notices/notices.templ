@@ -1,0 +1,109 @@
+package notices
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Noticeboard pages (ui-spec S-NOTICES). The message is plain text: templ escapes it, so a notice
+// containing markup shows that markup as text. No inline script.
+
+// ReaderProps is what /parent/notices, /student/notices and /teacher/notices render: the notices
+// the notification service lets the signed-in user read, newest first.
+type ReaderProps struct {
+	Role       string
+	Lang       string
+	UserName   string
+	SchoolName string
+	Notices    []domain.Notice
+	Failed     bool
+	Location   *time.Location
+}
+
+// Path is the reader page of the role.
+func (p ReaderProps) Path() string {
+	return "/" + p.Role + "/notices"
+}
+
+// Date shows when a notice was posted as "28 Nov 2026" / "28 វិច្ឆិកា 2026" in loc.
+func Date(lang string, at time.Time, loc *time.Location) string {
+	if at.IsZero() {
+		return ""
+	}
+	if loc != nil {
+		at = at.In(loc)
+	}
+	if lang == "km" {
+		return fmt.Sprintf("%d %s %d", at.Day(), i18n.T(lang, "payroll.runs.monthName."+strconv.Itoa(int(at.Month()))), at.Year())
+	}
+	return at.Format("2 Jan 2006")
+}
+
+// AudienceKey is the i18n key of a reader group's chip.
+func AudienceKey(group string) string {
+	switch group {
+	case domain.NoticeAudienceParents:
+		return "notices.audience.parents"
+	case domain.NoticeAudienceStudents:
+		return "notices.audience.students"
+	case domain.NoticeAudienceTeachers:
+		return "notices.audience.teachers"
+	}
+	return ""
+}
+
+templ Reader(props ReaderProps) {
+	switch props.Role {
+		case "student":
+			@layouts.StudentLayout(i18n.T(props.Lang, "nav.notices"), "notices", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+		case "teacher":
+			@layouts.TeacherLayout(i18n.T(props.Lang, "nav.notices"), "notices", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+		default:
+			@layouts.ParentLayout(i18n.T(props.Lang, "nav.notices"), "notices", props.Lang, props.UserName, props.SchoolName) {
+				@readerBody(props)
+			}
+	}
+}
+
+templ readerBody(props ReaderProps) {
+	@ui.PageHeader(i18n.T(props.Lang, "nav.notices"), "")
+	<section aria-label={ i18n.T(props.Lang, "notices.listLabel") } data-testid="notices">
+		if props.Failed {
+			@ui.ListError(props.Lang, props.Path())
+		} else if len(props.Notices) == 0 {
+			@ui.ListEmpty(props.Lang, "notices.empty", nil)
+		} else {
+			<ul class="space-y-3 sm:space-y-4">
+				for _, notice := range props.Notices {
+					<li>
+						@Card(props.Lang, notice, props.Location) {
+						}
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
+// Card is one notice: title, date, the message as escaped text, and whatever the page adds below
+// it (the admin's chips and actions).
+templ Card(lang string, notice domain.Notice, loc *time.Location) {
+	<article class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 sm:p-6 space-y-2" data-testid="notice">
+		<h2 class="text-base font-bold text-white break-words">{ notice.Title }</h2>
+		<p class="text-xs text-zinc-400">
+			<time datetime={ notice.PublishedAt.UTC().Format(time.RFC3339) }>{ fmt.Sprintf(i18n.T(lang, "notices.postedOn"), Date(lang, notice.PublishedAt, loc)) }</time>
+		</p>
+		<p class="text-sm text-zinc-200 whitespace-pre-line break-words" data-testid="notice-body">{ notice.Content }</p>
+		{ children... }
+	</article>
+}

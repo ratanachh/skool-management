@@ -60,8 +60,8 @@ func TestMigration000005UpAndDown(t *testing.T) {
 		t.Fatalf("migrate.NewWithInstance: %v", err)
 	}
 
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("down step 000005: %v", err)
+	if err := m.Migrate(4); err != nil {
+		t.Fatalf("down to 000004: %v", err)
 	}
 	for _, table := range []string{"push_subscriptions", "notification_preferences", "push_deliveries"} {
 		var exists bool
@@ -73,8 +73,8 @@ func TestMigration000005UpAndDown(t *testing.T) {
 		}
 	}
 
-	if err := m.Steps(1); err != nil {
-		t.Fatalf("up step 000005: %v", err)
+	if err := m.Migrate(5); err != nil {
+		t.Fatalf("up to 000005: %v", err)
 	}
 	for _, table := range []string{"push_subscriptions", "notification_preferences", "push_deliveries"} {
 		var exists bool

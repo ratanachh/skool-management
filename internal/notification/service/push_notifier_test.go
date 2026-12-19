@@ -391,3 +391,81 @@ func TestPushNotifier_DisabledAndLookupFailure(t *testing.T) {
 		t.Errorf("lookup failure: err %v, sent %v; want the error and nothing sent", err, f.sentTo())
 	}
 }
+
+func noticeEvent(t *testing.T, school string, id string, audiences ...string) eventbus.Event {
+	t.Helper()
+	return pushEvent(t, domain.EventNoticePublished, school, domain.NoticePostedPayload{AnnouncementID: id, SchoolID: school, Audiences: audiences})
+}
+
+// A notice posted with "notify" on sends one generic push to each subscribed user of its audience in
+// its school whose notice preference is on; the payload has no notice text.
+func TestPushNotifier_NoticePushesOnceToSubscribedAudience(t *testing.T) {
+	t.Parallel()
+	repo := newMemoryDeliveryRepo(
+		pushSub("ps-mum-phone", "school-a", "u-mum", "PARENT"),
+		pushSub("ps-mum-laptop", "school-a", "u-mum", "PARENT"),
+		pushSub("ps-off", "school-a", "u-off", "PARENT"),
+		pushSub("ps-kid", "school-a", "u-kid", "STUDENT"),
+		pushSub("ps-other-school", "school-b", "u-b", "PARENT"),
+	)
+	repo.overrides["school-a|u-off|notice.posted"] = false
+	f := newNotifierFixture(t, repo, nil)
+
+	f.handle(t, noticeEvent(t, "school-a", "ann-1", "PARENTS", "TEACHERS"))
+	if got := f.sentTo(); !slices.Equal(got, []string{"ps-mum-laptop", "ps-mum-phone"}) {
+		t.Fatalf("pushed to %v, want only the subscribed parent with notices on, on both devices", got)
+	}
+	for _, p := range f.sender.all() {
+		keys := decodedPayload(t, p)
+		if len(keys) != 4 || keys["type"] != "notice.posted" || keys["url"] != "/parent/notices" || keys["title"] != "New school notice" {
+			t.Errorf("payload = %v", keys)
+		}
+		if !topicPattern.MatchString(p.msg.Topic) || strings.Contains(p.msg.Topic, "ann-1") {
+			t.Errorf("topic %q is not opaque", p.msg.Topic)
+		}
+	}
+
+	// The same event delivered again (a replay) sends nothing: the deliveries are already claimed.
+	f.handle(t, noticeEvent(t, "school-a", "ann-1", "PARENTS", "TEACHERS"))
+	if got := len(f.sender.all()); got != 2 {
+		t.Errorf("after a replay %d pushes were sent, want still 2", got)
+	}
+}
+
+func TestPushNotifier_NoticeAudienceDecidesWhoIsPushed(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name      string
+		school    string
+		tenant    string
+		audiences []string
+		want      []string
+	}{
+		{"students only", "school-a", "school-a", []string{"STUDENTS"}, []string{"ps-kid"}},
+		{"parents and students", "school-a", "school-a", []string{"PARENTS", "STUDENTS"}, []string{"ps-kid", "ps-mum"}},
+		{"teachers have no push", "school-a", "school-a", []string{"TEACHERS"}, nil},
+		{"no audience", "school-a", "school-a", nil, nil},
+		{"payload of another school", "school-b", "school-a", []string{"PARENTS"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMemoryDeliveryRepo(
+				pushSub("ps-mum", "school-a", "u-mum", "PARENT"),
+				pushSub("ps-kid", "school-a", "u-kid", "STUDENT"),
+				pushSub("ps-b", "school-b", "u-b", "PARENT"),
+			)
+			f := newNotifierFixture(t, repo, nil)
+			evt := noticeEvent(t, tt.school, "ann-1", tt.audiences...)
+			evt.TenantID = tt.tenant
+			f.handle(t, evt)
+			if got := f.sentTo(); !slices.Equal(got, tt.want) {
+				t.Errorf("pushed to %v, want %v", got, tt.want)
+			}
+			for _, p := range f.sender.all() {
+				if p.sub.Role == "STUDENT" && decodedPayload(t, p)["url"] != "/student/notices" {
+					t.Errorf("student url = %q", decodedPayload(t, p)["url"])
+				}
+			}
+		})
+	}
+}
