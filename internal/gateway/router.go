@@ -237,6 +237,9 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(fiberLogger.New(fiberLogger.Config{
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
+	// Before any routing: a path with dot-segments, "//" or an encoded separator is refused, so
+	// what the routes below match on is exactly what the proxy forwards.
+	s.app.Use(handler.NewPathGuard())
 	s.app.Use(cors.New(cors.Config{
 		AllowOriginsFunc: allowedOrigins(s.web),
 		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
