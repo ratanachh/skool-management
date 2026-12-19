@@ -23,7 +23,8 @@ const (
 )
 
 // fakeCurrencyRepo serves FindByID only; any other repository call panics through the nil
-// embedded interface.
+// embedded interface. Like the Postgres repository it returns each tenant as read back from its
+// stored fields, so an empty regional value is one the school never saved.
 type fakeCurrencyRepo struct {
 	domain.TenantRepository
 	tenants map[string]*domain.SchoolTenant
@@ -34,10 +35,19 @@ func (r *fakeCurrencyRepo) FindByID(_ context.Context, id string) (*domain.Schoo
 	if r.err != nil {
 		return nil, r.err
 	}
-	if tenant, ok := r.tenants[id]; ok {
-		return tenant, nil
+	tenant, ok := r.tenants[id]
+	if !ok {
+		return nil, domain.ErrTenantNotFound
 	}
-	return nil, domain.ErrTenantNotFound
+	fields, err := tenant.ConfigFields()
+	if err != nil {
+		return nil, err
+	}
+	stored := *tenant
+	if err := stored.ApplyConfigFields(fields); err != nil {
+		return nil, err
+	}
+	return &stored, nil
 }
 
 func newCurrencyApp(repo domain.TenantRepository) *fiber.App {
@@ -64,6 +74,8 @@ func TestGetMyCurrency(t *testing.T) {
 			currencySchoolB:   {ID: currencySchoolB, Regional: domain.TenantRegional{Country: "KH", Timezone: "Asia/Bangkok", DefaultLanguage: "en"}},
 			"school-bad-zone": {ID: "school-bad-zone", Regional: domain.TenantRegional{Currency: "USD", Timezone: "Mars/Olympus"}},
 			"school-local":    {ID: "school-local", Regional: domain.TenantRegional{Currency: "USD", Timezone: "Local"}},
+			"school-no-zone":  {ID: "school-no-zone", Regional: domain.TenantRegional{Currency: "KHR"}},
+			"school-utc":      {ID: "school-utc", Regional: domain.TenantRegional{Currency: "KHR", Timezone: "UTC"}},
 		}}
 	}
 	tests := []struct {
@@ -84,6 +96,8 @@ func TestGetMyCurrency(t *testing.T) {
 		{name: "unset currency defaults to USD", role: "STUDENT", tenant: currencySchoolB, wantStatus: 200, wantCurrency: "USD", wantTimezone: "Asia/Bangkok"},
 		{name: "invalid stored zone is returned empty", role: "PARENT", tenant: "school-bad-zone", wantStatus: 200, wantCurrency: "USD", wantTimezone: ""},
 		{name: "server-local zone is returned empty", role: "TEACHER", tenant: "school-local", wantStatus: 200, wantCurrency: "USD", wantTimezone: ""},
+		{name: "school that never saved a zone gets empty, not the UTC default", role: "PARENT", tenant: "school-no-zone", wantStatus: 200, wantCurrency: "KHR", wantTimezone: ""},
+		{name: "school that saved UTC gets UTC", role: "PARENT", tenant: "school-utc", wantStatus: 200, wantCurrency: "KHR", wantTimezone: "UTC"},
 		{name: "super admin is forbidden", role: "SUPER_ADMIN", tenant: currencySchoolA, wantStatus: 403},
 		{name: "super admin without tenant is forbidden", role: "SUPER_ADMIN", wantStatus: 403},
 		{name: "unknown role is forbidden", role: "JANITOR", tenant: currencySchoolA, wantStatus: 403},

@@ -99,10 +99,14 @@ func (t *SchoolTenant) ApplySettings(update TenantSettingsUpdate) error {
 	setTrimmed(&t.Branding.PrimaryColor, update.PrimaryColor)
 	setTrimmed(&t.Branding.AccentColor, update.AccentColor)
 	setTrimmed(&t.Branding.SchoolMotto, update.SchoolMotto)
-	setTrimmed(&t.Regional.Country, update.Country)
-	setTrimmed(&t.Regional.Currency, update.Currency)
-	setTrimmed(&t.Regional.Timezone, update.Timezone)
-	setTrimmed(&t.Regional.DefaultLanguage, update.DefaultLanguage)
+	regional, defaulted := t.Regional.fields(), t.defaultedRegional.fields()
+	for i, sent := range [4]*string{update.Country, update.Currency, update.Timezone, update.DefaultLanguage} {
+		if sent != nil {
+			// A value the school sends is its own, even when it equals the default.
+			setTrimmed(regional[i], sent)
+			*defaulted[i] = ""
+		}
+	}
 	if update.RequireStaff2FA != nil {
 		t.Policies.RequireStaff2FA = *update.RequireStaff2FA
 	}
@@ -194,10 +198,11 @@ func isSafeLogoURL(raw string) bool {
 	return err == nil && parsed.Scheme == "https" && parsed.Host != ""
 }
 
-// TimezoneOrEmpty returns the school's IANA time zone, or "" when the stored value is not a named
-// IANA zone, so a caller can apply its own fallback instead of trusting a bad value.
+// TimezoneOrEmpty returns the IANA time zone the school saved, or "" when it saved none or the saved
+// value is not a named IANA zone, so a caller can apply its own fallback instead of the code default
+// or a bad value. A school that saved UTC gets UTC.
 func (t *SchoolTenant) TimezoneOrEmpty() string {
-	if zone := strings.TrimSpace(t.Regional.Timezone); isIANATimezone(zone) {
+	if zone := strings.TrimSpace(t.SavedTimezone()); isIANATimezone(zone) {
 		return zone
 	}
 	return ""
