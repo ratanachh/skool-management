@@ -277,6 +277,9 @@ func TestRosterStatusesAndReasons(t *testing.T) {
 		{name: "admin before the academic year", role: "SCHOOL_ADMIN", user: "usr-admin", path: "/api/v1/attendance/roster?class_id=c1&section_id=s2&date=2026-08-31", want: 400, wantReason: "outside_academic_year"},
 		{name: "admin any section of the year", role: "SCHOOL_ADMIN", user: "usr-admin", path: "/api/v1/attendance/roster?class_id=c1&section_id=s2&date=2026-10-01", want: 200},
 		{name: "scope unavailable", src: &rosterScopeSource{err: errors.New("down")}, path: base, want: 503, wantReason: "scope_unavailable"},
+		{name: "academic answers 502 for the scope", src: &rosterScopeSource{err: errors.New("academic-service teacher-scope endpoint returned status 502")}, path: base, want: 503, wantReason: "scope_unavailable"},
+		{name: "academic not reachable for the scope", src: &rosterScopeSource{err: &url.Error{Op: "Get", URL: "http://academic", Err: errors.New("connection refused")}}, path: base, want: 503, wantReason: "scope_unavailable"},
+		{name: "academic answers 502 for the period slots", src: &rosterScopeSource{slotsErr: errors.New("academic-service period-slots endpoint returned status 502")}, path: period, want: 503, wantReason: "scope_unavailable"},
 		{name: "another teacher's period", src: &rosterScopeSource{slots: &academicclient.PeriodSlots{PeriodExists: true, Slots: []academicclient.PeriodSlot{{TeacherID: "stf-2"}}}}, path: period, want: 403, wantReason: "out_of_scope"},
 		{name: "no current year", src: undecided("no_current_year"), path: period, want: 503, wantReason: "no_current_year"},
 		{name: "date outside terms", src: undecided("date_outside_terms"), path: period, want: 503, wantReason: "date_outside_terms"},
@@ -319,6 +322,12 @@ func TestBatchRefusalCarriesTheReason(t *testing.T) {
 	}
 	if len(repo.records) != 0 {
 		t.Errorf("%d records written", len(repo.records))
+	}
+	// A teacher's PERIOD save with no period_id cannot be slot-checked: 400, nothing written.
+	noPeriod := strings.Replace(body, `"period_id":"p1",`, "", 1)
+	status, out = rosterCall(t, app, rosterSchoolA, "usr-t1", "TEACHER", "POST", "/api/v1/attendance/batch", noPeriod)
+	if status != 400 || !strings.Contains(out["error"].(string), "period_id is required") || len(repo.records) != 0 {
+		t.Fatalf("PERIOD without period_id: status %d: %v (%d records)", status, out, len(repo.records))
 	}
 	// A teacher's save of today - 8 is refused with the reason, nothing written.
 	old := strings.Replace(body, rosterToday, "2026-12-07", 1)

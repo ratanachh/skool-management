@@ -45,6 +45,7 @@ func statusFor(err error, fallback int) int {
 		return fiber.StatusNotFound
 	case errors.Is(err, domain.ErrStudentNotInClass),
 		errors.Is(err, domain.ErrPeriodSubjectRequired),
+		errors.Is(err, domain.ErrPeriodIDRequired),
 		errors.Is(err, domain.ErrDailyWithPeriod),
 		errors.Is(err, domain.ErrMarksOutOfRange),
 		errors.Is(err, domain.ErrExamNoSchedules),

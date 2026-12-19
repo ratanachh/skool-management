@@ -16,6 +16,9 @@ var (
 	ErrStudentNotInClass = apperr.New("a student in this request is not in the class or section")
 	// ErrPeriodSubjectRequired means PERIOD attendance was sent without its subject.
 	ErrPeriodSubjectRequired = apperr.New("subject_id is required for period attendance")
+	// ErrPeriodIDRequired means a teacher saved PERIOD attendance without its period_id. The slot
+	// check is keyed by the period, so without one it could not run (400, never a skipped check).
+	ErrPeriodIDRequired = apperr.New("period_id is required for period attendance")
 	// ErrDailyWithPeriod means a teacher sent DAILY attendance with a period_id. The period is part
 	// of a record's key, so it would overwrite a period record without the slot check.
 	ErrDailyWithPeriod = apperr.New("period_id is only for period attendance")

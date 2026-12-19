@@ -12,8 +12,8 @@ templ Attendance(page layouts.AdminContext, data AttendanceData) {
 		@ui.PageHeader(i18n.T(lang, "admin.attendance.title"), i18n.T(lang, "admin.attendance.subtitle")) {
 			<form method="GET" action="/admin/attendance" class="flex items-center gap-2">
 				<label for="attendance-date" class="sr-only">{ i18n.T(lang, "common.date") }</label>
-				<input id="attendance-date" type="date" name="date" value={ data.Date } class={ inputClass + " w-44" }/>
-				<button type="submit" class="px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">{ i18n.T(lang, "admin.attendance.show") }</button>
+				<input id="attendance-date" type="date" name="date" value={ data.Date } class={ inputClass + " w-44 min-h-11" }/>
+				<button type="submit" class="min-h-11 px-4 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-xl text-sm font-semibold transition-colors">{ i18n.T(lang, "admin.attendance.show") }</button>
 			</form>
 		}
 		<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -39,7 +39,7 @@ templ Attendance(page layouts.AdminContext, data AttendanceData) {
 			} else if len(data.Sections) == 0 {
 				@emptyNotice(i18n.T(lang, "admin.classes.empty"))
 			} else {
-				<div class="overflow-x-auto">
+				<div class="hidden md:block overflow-x-auto">
 					<table class="w-full text-left text-sm text-zinc-300">
 						<thead class="bg-zinc-900/60 text-xs font-semibold text-zinc-400 uppercase tracking-wider border-b border-white/5">
 							<tr>
@@ -55,7 +55,7 @@ templ Attendance(page layouts.AdminContext, data AttendanceData) {
 						<tbody class="divide-y divide-white/5">
 							for _, row := range attendanceRows(data) {
 								<tr class="hover:bg-white/[0.02] transition-colors">
-									<td class="px-6 py-4 font-semibold text-white">{ row.ClassName } - { row.SectionName }</td>
+									<td class="px-6 py-4 font-semibold text-white whitespace-nowrap">{ row.ClassName } - { row.SectionName }</td>
 									if data.Stats != nil {
 										<td class="px-6 py-4">{ formatCount(row.Enrolled) }</td>
 									} else {
@@ -75,7 +75,46 @@ templ Attendance(page layouts.AdminContext, data AttendanceData) {
 						</tbody>
 					</table>
 				</div>
+				// Phones: one card per section, the same figures stacked (the invoices pattern).
+				<div class="md:hidden divide-y divide-white/5">
+					for _, row := range attendanceRows(data) {
+						<div class="p-4 space-y-3" data-testid="attendance-section-card">
+							<div class="flex items-center justify-between gap-3">
+								<span class="text-sm font-semibold text-white">{ row.ClassName } - { row.SectionName }</span>
+								if row.Summary != nil {
+									<span class="text-sm font-bold text-white whitespace-nowrap">{ formatPercent(row.Summary.AttendancePercentage) }</span>
+								}
+							</div>
+							<div class="text-xs text-zinc-500">
+								{ i18n.T(lang, "admin.classes.enrolled") }:
+								if data.Stats != nil {
+									{ formatCount(row.Enrolled) }
+								} else {
+									—
+								}
+							</div>
+							if row.Summary != nil {
+								<div class="grid gap-2 text-xs" style="grid-template-columns: repeat(4, minmax(0, 1fr));">
+									@attendanceFigure(i18n.T(lang, "common.present"), formatCount(row.Summary.PresentCount), "text-emerald-400")
+									@attendanceFigure(i18n.T(lang, "common.late"), formatCount(row.Summary.LateCount), "text-amber-400")
+									@attendanceFigure(i18n.T(lang, "common.absent"), formatCount(row.Summary.AbsentCount), "text-rose-400")
+									@attendanceFigure(i18n.T(lang, "common.excused"), formatCount(row.Summary.ExcusedCount), "text-purple-400")
+								</div>
+							} else {
+								<div class="text-xs text-zinc-500">{ i18n.T(lang, "admin.attendance.notRecorded") }</div>
+							}
+						</div>
+					}
+				</div>
 			}
 		</div>
 	}
+}
+
+// attendanceFigure is one labelled count of a section card on a phone.
+templ attendanceFigure(label string, value string, tone string) {
+	<div class="min-w-0">
+		<div class="text-zinc-500 truncate">{ label }</div>
+		<div class={ "font-medium", tone }>{ value }</div>
+	</div>
 }

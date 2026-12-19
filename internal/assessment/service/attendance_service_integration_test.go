@@ -669,11 +669,12 @@ func TestAttendanceModeKeySeparation(t *testing.T) {
 		t.Errorf("ListAttendanceRecords(DAILY) = %+v, want 1 DAILY PRESENT row", listed)
 	}
 
-	// 4. PERIOD save without a period never changes the DAILY row (for TEACHER and SCHOOL_ADMIN).
+	// 4. PERIOD save without a period never changes the DAILY row: a TEACHER's is refused (400, the
+	// slot check needs the period), a SCHOOL_ADMIN's is kept apart from the DAILY row.
 	t2PeriodNoP := periodBody(slotMonday, "", tsSt2)
 	t2PeriodNoP["subject_id"] = tsM2
 	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUser2, "TEACHER", t2PeriodNoP)
-	expect(t, "teacher 2 PERIOD without period", status, out, http.StatusOK)
+	expect(t, "teacher 2 PERIOD without period", status, out, http.StatusBadRequest)
 	// First record DAILY for tsSt2, then admin PERIOD without period for tsSt2.
 	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", dailyBody(tsSt2))
 	expect(t, "admin DAILY for tsSt2", status, out, http.StatusOK)
@@ -806,7 +807,7 @@ func TestAttendanceModeCaseNormalization(t *testing.T) {
 	}
 }
 
-// A PERIOD save without a period, by a teacher or an admin, leaves the pupil's DAILY row as it was,
+// A PERIOD save without a period (refused for a teacher, kept apart for an admin) leaves the pupil's DAILY row as it was,
 // and a DAILY row stored in lower case before the fix is updated in place, not duplicated.
 func TestPeriodSaveWithoutPeriodLeavesDailyRowUnchanged(t *testing.T) {
 	st := newTeacherScopeStack(t)
@@ -831,7 +832,7 @@ func TestPeriodSaveWithoutPeriodLeavesDailyRowUnchanged(t *testing.T) {
 
 	teacherPeriod := withStatus(periodBody(slotMonday, "", tsSt1), "PRESENT")
 	status, out = call(t, a.app, http.MethodPost, periodBatchPath, tsSchoolA, tsUserA, "TEACHER", teacherPeriod)
-	expect(t, "teacher A PERIOD without period", status, out, http.StatusOK)
+	expect(t, "teacher A PERIOD without period is refused", status, out, http.StatusBadRequest)
 	expectDaily("after teacher PERIOD without period")
 
 	adminPeriod := withStatus(periodBody(slotMonday, "", tsSt1), "LATE")
