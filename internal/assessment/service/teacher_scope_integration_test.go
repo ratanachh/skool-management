@@ -474,6 +474,31 @@ func TestMarksheetForUntaughtSubjectIsForbidden(t *testing.T) {
 	}
 }
 
+// A teacher reads exam results only for the classes, sections and subjects they teach: the
+// admin's M2 marks stay hidden from the M1 teacher on the results, report-card and class
+// report-card reads (refused or left out).
+func TestTeacherReadsOfResultsAndReportCardsAreScoped(t *testing.T) {
+	t.Skip("known bug: teacher reads of exam results and report cards check only role and school (FU-I2-10, open)")
+	st := newTeacherScopeStack(t)
+	a := st.newAssessment(t, st.academicURL, st.memberURL)
+	status, body := call(t, a.app, http.MethodPost, "/api/v1/exams/"+st.examID+"/marksheet", tsSchoolA, tsUserAdmin, "SCHOOL_ADMIN", marksBody(st.schedM2, map[string]float64{tsSt1: 40}))
+	expect(t, "admin M2 marks", status, body, http.StatusOK)
+
+	for _, path := range []string{
+		"/api/v1/exams/" + st.examID + "/results",
+		"/api/v1/exams/" + st.examID + "/students/" + tsSt1 + "/report-card",
+		"/api/v1/exams/" + st.examID + "/classes/" + tsC1 + "/report-cards",
+	} {
+		status, body = call(t, a.app, http.MethodGet, path, tsSchoolA, tsUserA, "TEACHER", nil)
+		if status == http.StatusForbidden || status == http.StatusNotFound {
+			continue
+		}
+		if strings.Contains(string(body), tsM2) || strings.Contains(string(body), st.schedM2) {
+			t.Errorf("GET %s: status %d shows the untaught subject's marks", path, status)
+		}
+	}
+}
+
 // Homework of C1/S1/M1 lists and grades; C1/S2/M1 and C2 are out of scope (single-record
 // read 404, write 403). A class-wide assignment shows only the teacher's sections' pupils.
 // The grader is the caller, whatever the body says.
