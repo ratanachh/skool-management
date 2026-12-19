@@ -116,6 +116,7 @@ func GetAdminNav(activeID string, lang string) []NavItem {
 	items = append(items, getFinanceDefaultersNav(activeID, lang)...)
 	items = append(items, getPayrollSalaryNav(activeID, lang)...)
 	items = append(items, getPayrollRunsNav(activeID, lang)...)
+	items = append(items, getNoticesNav("admin", activeID, lang)...)
 	return items
 }
 
@@ -159,12 +160,13 @@ func GetTeacherNav(activeID string, lang string) []NavItem {
 		},
 	}
 	items = append(items, getTeacherPayslipsNav(activeID, lang)...)
+	items = append(items, getNoticesNav("teacher", activeID, lang)...)
 	return items
 }
 
 // GetStudentNav constructs the navigation items for the Student role.
 func GetStudentNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "dashboard",
 			Label:    i18n.T(lang, "nav.dashboard"),
@@ -201,11 +203,12 @@ func GetStudentNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "schedule",
 		},
 	}
+	return append(items, getNoticesNav("student", activeID, lang)...)
 }
 
 // GetParentNav constructs the navigation items for the Parent role.
 func GetParentNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "dashboard",
 			Label:    i18n.T(lang, "nav.dashboard"),
@@ -242,6 +245,7 @@ func GetParentNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "attendance",
 		},
 	}
+	return append(items, getNoticesNav("parent", activeID, lang)...)
 }
 
 // GetSuperAdminNav constructs the navigation items for the Super Admin role.

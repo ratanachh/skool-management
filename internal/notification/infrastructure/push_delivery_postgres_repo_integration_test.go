@@ -156,3 +156,44 @@ func TestPushDeliveryRepository_SweepQueries(t *testing.T) {
 		t.Errorf("DeleteUserPushSubscriptions = %d, %v", n, err)
 	}
 }
+
+// A noticeboard audience reads the subscriptions of its roles in one school only.
+func TestPushDeliveryRepository_ListSubscriptionsForRolesStaysInItsSchool(t *testing.T) {
+	repo, _ := newPushRepo(t)
+	ctx := context.Background()
+	addDeliverySub(t, repo, "r-a-parent", "roles-a", "u-1")
+	addDeliverySub(t, repo, "r-b-parent", "roles-b", "u-2")
+	if _, err := repo.UpsertPushSubscription(ctx, &domain.PushSubscription{
+		ID: "r-a-student", SchoolID: "roles-a", UserID: "u-3", Endpoint: "https://fcm.googleapis.com/fcm/send/r-a-student",
+		P256dh: "p", Auth: "a", Locale: "en", VAPIDKeyID: "key-id-key-id-12", Role: rbac.RoleStudent,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		roles []rbac.Role
+		want  []string
+	}{
+		{[]rbac.Role{rbac.RoleParent}, []string{"r-a-parent"}},
+		{[]rbac.Role{rbac.RoleStudent}, []string{"r-a-student"}},
+		{[]rbac.Role{rbac.RoleParent, rbac.RoleStudent}, []string{"r-a-parent", "r-a-student"}},
+		{[]rbac.Role{rbac.RoleTeacher}, nil},
+		{nil, nil},
+	} {
+		subs, err := repo.ListSubscriptionsForRoles(ctx, "roles-a", tt.roles)
+		if err != nil {
+			t.Fatalf("ListSubscriptionsForRoles(%v) = %v", tt.roles, err)
+		}
+		var got []string
+		for _, sub := range subs {
+			if sub.SchoolID != "roles-a" || sub.P256dh != "p" {
+				t.Errorf("sub %+v", sub)
+			}
+			got = append(got, sub.ID)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("ListSubscriptionsForRoles(%v) = %v, want %v", tt.roles, got, tt.want)
+		}
+	}
+}

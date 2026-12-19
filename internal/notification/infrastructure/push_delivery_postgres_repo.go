@@ -19,7 +19,7 @@ func (r *PostgresPushRepository) ListSubscriptionsForUsers(ctx context.Context, 
 	if len(userIDs) == 0 {
 		return []domain.PushSubscription{}, nil
 	}
-	rows, err := r.pool.Query(ctx, `
+	return r.querySubscriptions(ctx, "list push subscriptions for users", `
 		SELECT id, school_id, user_id, endpoint, p256dh, auth, locale, vapid_key_id, role,
 			created_at, last_success_at, failure_count
 		FROM push_subscriptions
@@ -27,8 +27,33 @@ func (r *PostgresPushRepository) ListSubscriptionsForUsers(ctx context.Context, 
 		ORDER BY user_id ASC, created_at ASC, id ASC`,
 		schoolID, userIDs,
 	)
+}
+
+// ListSubscriptionsForRoles returns the push subscriptions in schoolID stored with one of roles (a
+// noticeboard audience), keys included, for sending.
+func (r *PostgresPushRepository) ListSubscriptionsForRoles(ctx context.Context, schoolID string, roles []rbac.Role) ([]domain.PushSubscription, error) {
+	if len(roles) == 0 {
+		return []domain.PushSubscription{}, nil
+	}
+	names := make([]string, 0, len(roles))
+	for _, role := range roles {
+		names = append(names, string(role))
+	}
+	return r.querySubscriptions(ctx, "list push subscriptions for roles", `
+		SELECT id, school_id, user_id, endpoint, p256dh, auth, locale, vapid_key_id, role,
+			created_at, last_success_at, failure_count
+		FROM push_subscriptions
+		WHERE school_id = $1 AND role = ANY($2)
+		ORDER BY user_id ASC, created_at ASC, id ASC`,
+		schoolID, names,
+	)
+}
+
+// querySubscriptions runs a subscription query whose columns are those of the two lists above.
+func (r *PostgresPushRepository) querySubscriptions(ctx context.Context, what string, query string, args ...any) ([]domain.PushSubscription, error) {
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list push subscriptions for users: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	defer rows.Close()
 
@@ -38,13 +63,13 @@ func (r *PostgresPushRepository) ListSubscriptionsForUsers(ctx context.Context, 
 		var role string
 		if err := rows.Scan(&sub.ID, &sub.SchoolID, &sub.UserID, &sub.Endpoint, &sub.P256dh, &sub.Auth,
 			&sub.Locale, &sub.VAPIDKeyID, &role, &sub.CreatedAt, &sub.LastSuccessAt, &sub.FailureCount); err != nil {
-			return nil, fmt.Errorf("scan push subscription for sending: %w", err)
+			return nil, fmt.Errorf("%s: scan: %w", what, err)
 		}
 		sub.Role = rbac.Role(role)
 		subs = append(subs, sub)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate push subscriptions for sending: %w", err)
+		return nil, fmt.Errorf("%s: iterate: %w", what, err)
 	}
 	return subs, nil
 }

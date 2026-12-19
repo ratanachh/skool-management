@@ -2,14 +2,19 @@ package infrastructure_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/database/postgres"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
 	notificationMigrations "github.com/ratanachh/skool-management/migrations/notification"
@@ -273,6 +278,98 @@ func TestPostgresCommunicationRepository_ListAnnouncements(t *testing.T) {
 		must(t, err)
 		assertIDs(t, ids(list, annID), "other-school")
 	})
+}
+
+// A notice keeps its reader groups and "notify" flag, an edit replaces the groups and keeps the flag,
+// and the noticeboard lists newest first within one school.
+func TestPostgresCommunicationRepository_NoticeAudiencesNotifyAndNewestFirst(t *testing.T) {
+	t.Parallel()
+	repo, _ := newRepo(t)
+	ctx := context.Background()
+
+	older := announcement("notice-old", schoolA, base)
+	older.TargetAudience, older.Audiences, older.Notify = domain.AudienceGroups,
+		[]domain.TargetAudience{domain.AudienceParents, domain.AudienceTeachers}, true
+	must(t, repo.CreateAnnouncement(ctx, older))
+	newer := announcement("notice-new", schoolA, base.Add(time.Hour))
+	newer.Audiences = []domain.TargetAudience{domain.AudienceParents, domain.AudienceStudents, domain.AudienceTeachers}
+	newer.Content = `<script>alert(1)</script>`
+	must(t, repo.CreateAnnouncement(ctx, newer))
+	must(t, repo.CreateAnnouncement(ctx, announcement("notice-b", schoolB, base.Add(2*time.Hour))))
+
+	got, err := repo.GetAnnouncement(ctx, schoolA, "notice-old")
+	must(t, err)
+	if !got.Notify || got.TargetAudience != domain.AudienceGroups ||
+		fmt.Sprint(got.Audiences) != "[PARENTS TEACHERS]" {
+		t.Fatalf("stored notice = notify %v, target %q, audiences %v", got.Notify, got.TargetAudience, got.Audiences)
+	}
+	if _, err := repo.GetAnnouncement(ctx, schoolB, "notice-old"); !errors.Is(err, domain.ErrAnnouncementNotFound) {
+		t.Errorf("another school reads the notice: %v", err)
+	}
+
+	got.Audiences, got.TargetAudience = []domain.TargetAudience{domain.AudienceStudents}, domain.AudienceStudents
+	must(t, repo.UpdateAnnouncement(ctx, got))
+	got, err = repo.GetAnnouncement(ctx, schoolA, "notice-old")
+	must(t, err)
+	if !got.Notify || fmt.Sprint(got.Audiences) != "[STUDENTS]" {
+		t.Errorf("after edit: notify %v, audiences %v", got.Notify, got.Audiences)
+	}
+
+	list, err := repo.ListAnnouncements(ctx, schoolA, "", "", "")
+	must(t, err)
+	assertIDs(t, ids(list, annID), "notice-new", "notice-old")
+	if list[0].Content != `<script>alert(1)</script>` {
+		t.Errorf("body stored as %q, want the text unchanged", list[0].Content)
+	}
+	// The audience filter matches a group named in the notice's audiences.
+	list, err = repo.ListAnnouncements(ctx, schoolA, "STUDENTS", "", "")
+	must(t, err)
+	assertIDs(t, ids(list, annID), "notice-new", "notice-old")
+}
+
+// The audiences migration fills the groups of older rows from target_audience, refuses an unknown
+// group, and rolls back.
+func TestAnnouncementAudiencesMigration_BackfillsAndRollsBack(t *testing.T) {
+	t.Parallel()
+	_, pool := newRepo(t)
+	ctx := context.Background()
+
+	src, err := iofs.New(notificationMigrations.MigrationFiles, ".")
+	must(t, err)
+	sqlDB, err := sql.Open("pgx", pool.Config().ConnString())
+	must(t, err)
+	defer func() { _ = sqlDB.Close() }()
+	drv, err := postgres.WithInstance(sqlDB, &postgres.Config{})
+	must(t, err)
+	m, err := migrate.NewWithInstance("iofs", src, "postgres", drv)
+	must(t, err)
+
+	must(t, m.Migrate(5))
+	for id, audience := range map[string]string{"m-all": "ALL", "m-parents": "PARENTS", "m-classes": "SPECIFIC_CLASSES"} {
+		_, err := pool.Exec(ctx, `INSERT INTO announcements (id, school_id, title, content, target_audience, published_by_user_id)
+			VALUES ($1, $2, 't', 'c', $3, 'admin')`, id, schoolA, audience)
+		must(t, err)
+	}
+	must(t, m.Migrate(6))
+	for id, want := range map[string]string{"m-all": "{PARENTS,STUDENTS,TEACHERS}", "m-parents": "{PARENTS}", "m-classes": "{}"} {
+		var got string
+		must(t, pool.QueryRow(ctx, `SELECT audiences::text FROM announcements WHERE school_id = $1 AND id = $2`, schoolA, id).Scan(&got))
+		if got != want {
+			t.Errorf("%s audiences = %s, want %s", id, got, want)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE announcements SET audiences = '{ADMINS}' WHERE school_id = $1 AND id = 'm-all'`, schoolA); err == nil {
+		t.Error("an unknown group was stored")
+	}
+
+	must(t, m.Migrate(5))
+	var exists bool
+	must(t, pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_name = 'announcements' AND column_name IN ('audiences', 'notify'))`).Scan(&exists))
+	if exists {
+		t.Error("audiences or notify still exists after down")
+	}
+	must(t, m.Up())
 }
 
 func TestPostgresCommunicationRepository_CalendarEvents(t *testing.T) {

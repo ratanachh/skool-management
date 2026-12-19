@@ -6,7 +6,9 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
@@ -208,5 +210,61 @@ func TestPushNotifier_OverdueReminderEverySevenDays(t *testing.T) {
 	overdue()
 	if n := len(f.sender.all()); n != 2 {
 		t.Errorf("a refresh after 7 days pushed %d in all, want 2", n)
+	}
+}
+
+// Against the stored noticeboard, a notice event pushes only for a notice still in its school with
+// notify on, not expired and younger than the delivery claims are kept, and only to its stored
+// reader groups, whatever groups the event names.
+func TestPushNotifier_NoticePushFollowsTheStoredNotice(t *testing.T) {
+	repo, pool := newPushDB(t)
+	notices, err := infrastructure.NewPostgresCommunicationRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storeSub(t, repo, "nb-mum", "notice-school", "u-mum", rbac.RoleParent)
+	storeSub(t, repo, "nb-kid", "notice-school", "u-kid", rbac.RoleStudent)
+	f := newNotifierFixture(t, repo, nil)
+	f.rebuild(notices)
+	ctx := context.Background()
+	expired := pushNow.Add(-time.Minute)
+
+	for _, tt := range []struct {
+		name   string
+		notice func(ann *domain.Announcement)
+		delete bool
+		want   []string
+	}{
+		{"deleted before the event is consumed", nil, true, nil},
+		{"notify off", func(ann *domain.Announcement) { ann.Notify = false }, false, nil},
+		{"expired", func(ann *domain.Announcement) { ann.ExpiresAt = &expired }, false, nil},
+		{"older than the delivery claims are kept", func(ann *domain.Announcement) {
+			ann.PublishedAt = pushNow.Add(-9 * 24 * time.Hour)
+		}, false, nil},
+		{"stored groups decide", nil, false, []string{"nb-kid"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ann := storedNotice("notice-school", uuid.NewString(), "STUDENTS")
+			if tt.notice != nil {
+				tt.notice(&ann)
+			}
+			if err := notices.CreateAnnouncement(ctx, &ann); err != nil {
+				t.Fatal(err)
+			}
+			if tt.delete {
+				if err := notices.DeleteAnnouncement(ctx, "notice-school", ann.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := len(f.sender.all())
+			f.handle(t, noticeEvent(t, "notice-school", ann.ID, "PARENTS", "STUDENTS"))
+			var got []string
+			for _, p := range f.sender.all()[before:] {
+				got = append(got, p.sub.ID)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("pushed to %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -5,6 +5,9 @@ const (
 	EventAnnouncementCreated = "notification.announcement.created.v1"
 	EventAnnouncementUpdated = "notification.announcement.updated.v1"
 	EventAnnouncementDeleted = "notification.announcement.deleted.v1"
+	// EventNoticePublished asks the push sender to notify a new notice's readers (only when the admin
+	// turned "notify" on). It carries no title or body.
+	EventNoticePublished = "notification.notice.posted.v1"
 
 	EventCalendarEventCreated = "notification.calendar_event.created.v1"
 	EventCalendarEventUpdated = "notification.calendar_event.updated.v1"
@@ -23,6 +26,13 @@ type AnnouncementChangedPayload struct {
 	SchoolID       string `json:"school_id"`
 	Title          string `json:"title,omitempty"`
 	TargetAudience string `json:"target_audience,omitempty"`
+}
+
+// NoticePostedPayload backs EventNoticePublished: which notice and which reader groups.
+type NoticePostedPayload struct {
+	AnnouncementID string   `json:"announcement_id"`
+	SchoolID       string   `json:"school_id"`
+	Audiences      []string `json:"audiences"`
 }
 
 // CalendarEventChangedPayload backs EventCalendarEventCreated/Updated/Deleted.

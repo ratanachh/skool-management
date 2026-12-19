@@ -158,7 +158,7 @@ type Audience struct {
 	classes ClassScope
 }
 
-// StaffAudience sees every announcement and event of the school (admins and teachers).
+// StaffAudience sees every announcement and event of the school (admins; teachers for events).
 func StaffAudience() Audience { return Audience{staff: true} }
 
 // StudentAudience sees what is meant for everyone, for students, or for one of their classes.
@@ -171,7 +171,15 @@ func ParentAudience(classes ClassScope) Audience {
 	return Audience{role: AudienceParents, classes: classes}
 }
 
-// SeesAnnouncement reports whether the audience may read a.
+// TeacherAudience reads announcements as a teacher: what is meant for teachers, or for one of the
+// classes they teach. It is for announcements only; calendar events use StaffAudience for teachers.
+func TeacherAudience(classes ClassScope) Audience {
+	return Audience{role: AudienceTeachers, classes: classes}
+}
+
+// SeesAnnouncement reports whether the audience may read a: staff see every one; a reader group sees
+// those whose Audiences name it (older rows without Audiences: ALL or its own group), and those for
+// one of its classes.
 func (v Audience) SeesAnnouncement(a *Announcement) bool {
 	if a == nil {
 		return false
@@ -182,11 +190,13 @@ func (v Audience) SeesAnnouncement(a *Announcement) bool {
 	if v.role == "" {
 		return false
 	}
-	switch a.TargetAudience {
-	case AudienceAll:
-		return true
-	case AudienceSpecificClasses:
+	switch {
+	case a.TargetAudience == AudienceSpecificClasses:
 		return v.classes.InAnyClass(a.ClassIDs)
+	case len(a.Audiences) > 0:
+		return a.IsFor(v.role)
+	case a.TargetAudience == AudienceAll:
+		return true
 	default:
 		return a.TargetAudience == v.role
 	}

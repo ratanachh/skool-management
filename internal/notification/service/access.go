@@ -160,6 +160,19 @@ func (a *CommunicationAccess) audience(ctx context.Context, caller Caller) (doma
 	}
 }
 
+// announcementAudience resolves who the caller is for announcements. Unlike events, a teacher reads
+// only what is meant for teachers or for a class they teach; admins read every announcement.
+func (a *CommunicationAccess) announcementAudience(ctx context.Context, caller Caller) (domain.Audience, error) {
+	if caller.Role != rbac.RoleTeacher {
+		return a.audience(ctx, caller)
+	}
+	scope, err := a.teacherScope(ctx, caller.SchoolID, caller.UserID)
+	if err != nil {
+		return domain.Audience{}, err
+	}
+	return domain.TeacherAudience(scope), nil
+}
+
 // streamScope resolves which class streams the caller may read: admins every class, teachers the
 // classes they teach, students their own class, parents their children's classes.
 func (a *CommunicationAccess) streamScope(ctx context.Context, caller Caller) (domain.ClassScope, error) {
@@ -202,7 +215,7 @@ func (a *CommunicationAccess) GetAnnouncement(ctx context.Context, caller Caller
 	if ann.ExpiresAt != nil && !caller.isAdmin() && !ann.ExpiresAt.After(time.Now()) {
 		return nil, domain.ErrAnnouncementNotFound
 	}
-	who, err := a.audience(ctx, caller)
+	who, err := a.announcementAudience(ctx, caller)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +228,7 @@ func (a *CommunicationAccess) GetAnnouncement(ctx context.Context, caller Caller
 // ListAnnouncements lists the announcements the caller's audience may read. The filters only
 // narrow that list: an audience filter never shows what the caller's own audience does not.
 func (a *CommunicationAccess) ListAnnouncements(ctx context.Context, caller Caller, audience string, classID string, priority string) ([]*domain.Announcement, error) {
-	who, err := a.audience(ctx, caller)
+	who, err := a.announcementAudience(ctx, caller)
 	if err != nil {
 		return nil, err
 	}

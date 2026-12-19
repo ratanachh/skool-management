@@ -138,7 +138,7 @@ func main() {
 	// guardians and students they concern. With push disabled the consumers still run and ack every
 	// event without sending.
 	pushDispatcher, topicKey := newPushDispatcher(pushSvc, pushRepo, cfg.WebPush)
-	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, tenantSvcClient, topicKey)
+	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, commRepo, tenantSvcClient, topicKey)
 	if pushDispatcher.Enabled() {
 		rt.Go(func(ctx context.Context) { pushDispatcher.RunSweep(ctx, memberSvcClient) })
 	}
@@ -152,6 +152,12 @@ func main() {
 		if err := rt.Bus.Subscribe(rt.Ctx, stream.name, stream.subject, stream.durable, schools.Events(stream.durable, inbox.Idempotent(stream.durable, pushNotifier.HandleEvent))); err != nil {
 			log.Fatalf("Failed to subscribe to %s: %v", stream.name, err)
 		}
+	}
+	// Notices posted with "notify" on: this service's own outbox event, on the NOTIFICATION_EVENTS
+	// stream started above, through the same school gate and inbox.
+	const noticeDurable = "notification-service-notice-events"
+	if err := rt.Bus.Subscribe(rt.Ctx, "NOTIFICATION_EVENTS", "skool."+domain.EventNoticePublished, noticeDurable, schools.Events(noticeDurable, inbox.Idempotent(noticeDurable, pushNotifier.HandleEvent))); err != nil {
+		log.Fatalf("Failed to subscribe to notice events: %v", err)
 	}
 
 	if err := rt.Serve(app); err != nil {

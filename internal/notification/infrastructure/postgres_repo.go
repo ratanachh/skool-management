@@ -72,14 +72,16 @@ func (r *PostgresCommunicationRepository) CreateAnnouncement(ctx context.Context
 		INSERT INTO announcements (
 			id, school_id, title, content, priority, target_audience,
 			class_ids, attachment_urls, published_by_user_id, publisher_name,
-			is_pinned, expires_at, published_at, created_at, updated_at
+			is_pinned, expires_at, published_at, created_at, updated_at,
+			audiences, notify
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 	`
 	_, err = r.db.Exec(ctx, query,
 		ann.ID, ann.SchoolID, ann.Title, ann.Content, string(ann.Priority), string(ann.TargetAudience),
 		classIDsJSON, attachmentURLsJSON, ann.PublishedByUserID, ann.PublisherName,
 		ann.IsPinned, ann.ExpiresAt, ann.PublishedAt, ann.CreatedAt, ann.UpdatedAt,
+		audienceStrings(ann.Audiences), ann.Notify,
 	)
 	if err != nil {
 		return fmt.Errorf("failed inserting announcement: %w", err)
@@ -92,18 +94,21 @@ func (r *PostgresCommunicationRepository) GetAnnouncement(ctx context.Context, s
 		SELECT 
 			id, school_id, title, content, priority, target_audience,
 			class_ids, attachment_urls, published_by_user_id, COALESCE(publisher_name, ''),
-			is_pinned, expires_at, published_at, created_at, updated_at
+			is_pinned, expires_at, published_at, created_at, updated_at,
+			audiences, notify
 		FROM announcements
 		WHERE id = $1 AND school_id = $2
 	`
 	var a domain.Announcement
 	var prioStr, audStr string
 	var classIDsJSON, attachmentsJSON []byte
+	var audiences []string
 
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
 		&a.ID, &a.SchoolID, &a.Title, &a.Content, &prioStr, &audStr,
 		&classIDsJSON, &attachmentsJSON, &a.PublishedByUserID, &a.PublisherName,
 		&a.IsPinned, &a.ExpiresAt, &a.PublishedAt, &a.CreatedAt, &a.UpdatedAt,
+		&audiences, &a.Notify,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -113,6 +118,7 @@ func (r *PostgresCommunicationRepository) GetAnnouncement(ctx context.Context, s
 	}
 	a.Priority = domain.Priority(prioStr)
 	a.TargetAudience = domain.TargetAudience(audStr)
+	a.Audiences = audienceGroups(audiences)
 	_ = json.Unmarshal(classIDsJSON, &a.ClassIDs)
 	_ = json.Unmarshal(attachmentsJSON, &a.AttachmentURLs)
 	return &a, nil
@@ -123,14 +129,15 @@ func (r *PostgresCommunicationRepository) ListAnnouncements(ctx context.Context,
 		SELECT 
 			id, school_id, title, content, priority, target_audience,
 			class_ids, attachment_urls, published_by_user_id, COALESCE(publisher_name, ''),
-			is_pinned, expires_at, published_at, created_at, updated_at
+			is_pinned, expires_at, published_at, created_at, updated_at,
+			audiences, notify
 		FROM announcements
 		WHERE school_id = $1
-		  AND ($2 = '' OR target_audience = 'ALL' OR target_audience = $2)
+		  AND ($2 = '' OR target_audience = 'ALL' OR target_audience = $2 OR $2 = ANY(audiences))
 		  AND ($3 = '' OR target_audience = 'ALL' OR class_ids @> to_jsonb($3::text))
 		  AND ($4 = '' OR priority = $4)
 		  AND (expires_at IS NULL OR expires_at > NOW())
-		ORDER BY is_pinned DESC, published_at DESC
+		ORDER BY is_pinned DESC, published_at DESC, id DESC
 	`
 	rows, err := r.db.Query(ctx, query, schoolID, audience, classID, priority)
 	if err != nil {
@@ -143,15 +150,18 @@ func (r *PostgresCommunicationRepository) ListAnnouncements(ctx context.Context,
 		var a domain.Announcement
 		var prioStr, audStr string
 		var classIDsJSON, attachmentsJSON []byte
+		var audiences []string
 		if err := rows.Scan(
 			&a.ID, &a.SchoolID, &a.Title, &a.Content, &prioStr, &audStr,
 			&classIDsJSON, &attachmentsJSON, &a.PublishedByUserID, &a.PublisherName,
 			&a.IsPinned, &a.ExpiresAt, &a.PublishedAt, &a.CreatedAt, &a.UpdatedAt,
+			&audiences, &a.Notify,
 		); err != nil {
 			return nil, err
 		}
 		a.Priority = domain.Priority(prioStr)
 		a.TargetAudience = domain.TargetAudience(audStr)
+		a.Audiences = audienceGroups(audiences)
 		_ = json.Unmarshal(classIDsJSON, &a.ClassIDs)
 		_ = json.Unmarshal(attachmentsJSON, &a.AttachmentURLs)
 		list = append(list, &a)
@@ -170,12 +180,13 @@ func (r *PostgresCommunicationRepository) UpdateAnnouncement(ctx context.Context
 		UPDATE announcements
 		SET title = $2, content = $3, priority = $4, target_audience = $5,
 		    class_ids = $6, attachment_urls = $7, is_pinned = $8, expires_at = $9,
-		    updated_at = NOW()
+		    audiences = $11, updated_at = NOW()
 		WHERE id = $1 AND school_id = $10
 	`
 	tag, err := r.db.Exec(ctx, query,
 		ann.ID, ann.Title, ann.Content, string(ann.Priority), string(ann.TargetAudience),
 		classIDsJSON, attachmentURLsJSON, ann.IsPinned, ann.ExpiresAt, ann.SchoolID,
+		audienceStrings(ann.Audiences),
 	)
 	if err != nil {
 		return fmt.Errorf("failed updating announcement: %w", err)
@@ -184,6 +195,24 @@ func (r *PostgresCommunicationRepository) UpdateAnnouncement(ctx context.Context
 		return domain.ErrAnnouncementNotFound
 	}
 	return nil
+}
+
+// audienceStrings stores reader groups as text[]; nil becomes an empty array.
+func audienceStrings(groups []domain.TargetAudience) []string {
+	out := make([]string, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, string(g))
+	}
+	return out
+}
+
+// audienceGroups reads a text[] column back into reader groups.
+func audienceGroups(values []string) []domain.TargetAudience {
+	out := make([]domain.TargetAudience, 0, len(values))
+	for _, v := range values {
+		out = append(out, domain.TargetAudience(v))
+	}
+	return out
 }
 
 func (r *PostgresCommunicationRepository) DeleteAnnouncement(ctx context.Context, schoolID string, id string) error {

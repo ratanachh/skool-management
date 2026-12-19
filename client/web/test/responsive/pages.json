@@ -160,6 +160,21 @@
       "path": "/student/notifications"
     },
     {
+      "name": "parent notices",
+      "role": "parent",
+      "path": "/parent/notices"
+    },
+    {
+      "name": "student notices",
+      "role": "student",
+      "path": "/student/notices"
+    },
+    {
+      "name": "teacher notices",
+      "role": "teacher",
+      "path": "/teacher/notices"
+    },
+    {
       "name": "admin attendance",
       "role": "school_admin",
       "path": "/admin/attendance"

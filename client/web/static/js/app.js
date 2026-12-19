@@ -275,3 +275,21 @@ if (typeof window.Alpine !== 'undefined') {
 } else {
     document.addEventListener('alpine:init', registerExamSetup);
 }
+
+// noticeBoard opens and closes the admin's new-notice modal (ui-spec S-NOTICES).
+function registerNoticeBoard() {
+    if (typeof Alpine === 'undefined') return;
+    Alpine.data('noticeBoard', function() {
+        return {
+            newOpen: false,
+            openNew() { this.newOpen = true; },
+            closeModals() { this.newOpen = false; },
+        };
+    });
+}
+
+if (typeof window.Alpine !== 'undefined') {
+    registerNoticeBoard();
+} else {
+    document.addEventListener('alpine:init', registerNoticeBoard);
+}
