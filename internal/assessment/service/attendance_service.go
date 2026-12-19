@@ -189,7 +189,11 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
 			return nil, domain.ErrOutOfScope
 		}
-		if dto.PeriodID != "" {
+		if dto.AttendanceMode == domain.ModePeriod {
+			// A teacher's period record is always checked against the slot, so it needs its period.
+			if dto.PeriodID == "" {
+				return nil, domain.ErrPeriodIDRequired
+			}
 			if err := s.checkPeriodSlot(ctx, scope, schoolID, dto); err != nil {
 				return nil, err
 			}
@@ -748,6 +752,8 @@ func (s *AttendanceService) GetRoster(ctx context.Context, caller Caller, q Rost
 		if !scope.CanTakeAttendance(q.ClassID, q.SectionID, q.Mode, q.SubjectID) {
 			return nil, domain.ErrOutOfScope
 		}
+		// A PERIOD roster with no period_id is allowed: the web asks it only to learn the date and
+		// window before it lists the day's lessons, and a teacher can no longer save that register.
 		if q.PeriodID != "" {
 			dto := RecordBatchAttendanceDTO{ClassID: q.ClassID, SectionID: q.SectionID, Date: q.Date, PeriodID: q.PeriodID}
 			if err := s.checkPeriodSlot(ctx, scope, schoolID, dto); err != nil {

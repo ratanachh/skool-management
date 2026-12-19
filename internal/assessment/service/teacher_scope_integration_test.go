@@ -328,6 +328,12 @@ func batchBody(class string, section string, mode string, subject string, studen
 	}
 }
 
+// withPeriod names the period of a PERIOD body: a teacher's period save always needs one.
+func withPeriod(body map[string]any, period string) map[string]any {
+	body["period_id"] = period
+	return body
+}
+
 func marksBody(schedule string, marks map[string]float64) map[string]any {
 	entries := make([]map[string]any, 0, len(marks))
 	for student, m := range marks {
@@ -348,11 +354,12 @@ func (st *tsStack) resultRows(t *testing.T, student string) int {
 // staff ID even when the body names another teacher.
 func TestAttendanceInScopeRecordsCallerAsTaker(t *testing.T) {
 	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
 	status, body := call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserA, "TEACHER", batchBody(tsC1, tsS1, "DAILY", "", tsSt1, tsSt2))
 	expect(t, "DAILY C1/S1", status, body, http.StatusOK)
-	status, body = call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserA, "TEACHER", batchBody(tsC1, tsS1, "PERIOD", tsM1, tsSt1))
+	status, body = call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserA, "TEACHER", withPeriod(batchBody(tsC1, tsS1, "PERIOD", tsM1, tsSt1), "ts-p-free"))
 	expect(t, "PERIOD M1 C1/S1", status, body, http.StatusOK)
 
 	rows, err := st.assessmentPool.Query(context.Background(), `SELECT DISTINCT COALESCE(taken_by_teacher_id, '') FROM attendance_records WHERE school_id = $1`, tsSchoolA)
@@ -733,11 +740,12 @@ func TestUnassignmentAppliesToNextRequest(t *testing.T) {
 // A timetable slot of a past academic year grants nothing; one of the current year does.
 func TestPastYearTimetableSlotGrantsNothing(t *testing.T) {
 	st := newTeacherScopeStack(t)
+	st.seedPeriodSlots(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
 
-	status, body := call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserT, "TEACHER", batchBody(tsC2, tsS4, "PERIOD", tsM1, tsSt5))
+	status, body := call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserT, "TEACHER", withPeriod(batchBody(tsC2, tsS4, "PERIOD", tsM1, tsSt5), "ts-p-free"))
 	expect(t, "current-year slot", status, body, http.StatusOK)
-	status, body = call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserT, "TEACHER", batchBody(tsC2, tsS3, "PERIOD", tsM2, tsSt4))
+	status, body = call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserT, "TEACHER", withPeriod(batchBody(tsC2, tsS3, "PERIOD", tsM2, tsSt4), "ts-p-free"))
 	expect(t, "past-year slot PERIOD", status, body, http.StatusForbidden)
 	status, body = call(t, a.app, http.MethodPost, "/api/v1/attendance/batch", tsSchoolA, tsUserT, "TEACHER", batchBody(tsC2, tsS3, "DAILY", "", tsSt4))
 	expect(t, "past-year slot DAILY", status, body, http.StatusForbidden)

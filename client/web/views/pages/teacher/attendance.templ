@@ -64,6 +64,27 @@ type AttendanceProps struct {
 	Notice               string
 	Alert                AttendanceAlert
 	SaveToken            string
+	// PendingTaps are the statuses of a refused save whose register could not be shown again (the
+	// date was refused): the page keeps them, JSON, and puts them back on the next grid of the
+	// same register, so the teacher can fix the date and save again.
+	PendingTaps          string
+	// PendingRegister is the register the pending taps were tapped on (AttendanceRegister of the
+	// posted form), which may not be the one the page fell back to.
+	PendingRegister      string
+}
+
+// AttendanceRegister names a register without its date: class, section, mode and, for PERIOD, the
+// lesson's period and subject. A teacher's taps move with it when the date changes, and only to a grid
+// whose name matches in every part.
+func AttendanceRegister(classID string, sectionID string, mode string, periodID string, subjectID string) string {
+	if mode != "PERIOD" {
+		periodID, subjectID = "", ""
+	}
+	return strings.Join([]string{classID, sectionID, mode, periodID, subjectID}, "|")
+}
+
+func attendanceRegister(p AttendanceProps) string {
+	return AttendanceRegister(p.ClassID, p.SectionID, p.Mode, p.PeriodID, p.SubjectID)
 }
 
 // Attendance is the full page.
@@ -76,7 +97,18 @@ templ Attendance(p AttendanceProps) {
 
 // AttendanceContent is the part HTMX swaps: pickers, messages, grid and save bar.
 templ AttendanceContent(p AttendanceProps) {
-	<div id="attendance-root" class="space-y-4 pb-28" data-testid="attendance-root">
+	<div
+		id="attendance-root"
+		class="space-y-4 pb-28"
+		data-testid="attendance-root"
+		if p.PendingTaps != "" {
+			data-attendance-pending={ p.PendingTaps }
+			data-attendance-register={ p.PendingRegister }
+		}
+		if p.Notice != "" {
+			data-attendance-saved
+		}
+	>
 		@ui.PageHeader(i18n.T(p.Lang, "teacher.attendance.title"), attendanceSubtitle(p))
 		if p.Unavailable {
 			@attendanceAlert(AttendanceAlert{Tone: "warning", Message: i18n.T(p.Lang, "teacher.scope.unavailable")})
@@ -139,6 +171,9 @@ func alertClass(tone string) string {
 	}
 }
 
+// attendancePickers reload the page on any change. novalidate: a refused date stays in the date input
+// (outside min/max) so the teacher sees what was refused, and htmx would otherwise send nothing for any
+// picker until the date is fixed; the server checks the date and explains a refusal.
 templ attendancePickers(p AttendanceProps) {
 	<form
 		method="get"
@@ -148,6 +183,7 @@ templ attendancePickers(p AttendanceProps) {
 		hx-target="#attendance-root"
 		hx-swap="outerHTML"
 		hx-push-url="true"
+		novalidate
 		class="rounded-2xl border border-white/10 bg-zinc-900/60 p-4 grid grid-cols-1 md:grid-cols-4 gap-3"
 		data-testid="attendance-pickers"
 		data-attendance-pickers
@@ -231,6 +267,7 @@ templ attendanceGrid(p AttendanceProps) {
 			hx-disabled-elt="find button[type=submit]"
 			data-testid="attendance-form"
 			data-attendance-grid
+			data-attendance-register={ attendanceRegister(p) }
 			data-label-present={ i18n.T(p.Lang, "common.present") }
 			data-label-absent={ i18n.T(p.Lang, "common.absent") }
 			data-label-late={ i18n.T(p.Lang, "common.late") }

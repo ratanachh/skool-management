@@ -586,6 +586,19 @@ func TestAdminAttendance_DateHandling(t *testing.T) {
 	assertContains(t, body, time.Now().In(location).Format("2006-01-02"))
 }
 
+// On a phone the attendance table gives way to one card per section with the same figures; the
+// table is kept for wider screens.
+func TestAdminAttendanceShowsSectionCardsOnPhones(t *testing.T) {
+	_, body := adminRequest(t, adminApp(t, &fakeSchoolGateway{}), http.MethodGet, "/admin/attendance?date=2030-09-01", nil)
+	assertContains(t, body, `class="hidden md:block overflow-x-auto"`, `class="md:hidden divide-y divide-white/5"`)
+	cards := strings.Split(body, `data-testid="attendance-section-card"`)
+	if len(cards) != 3 {
+		t.Fatalf("section cards = %d, want 2", len(cards)-1)
+	}
+	assertContains(t, cards[1], "Year Nine - Blue", "85.2%", "Present")
+	assertContains(t, cards[2], "Year Nine - Red", "Not recorded")
+}
+
 func TestAdminPages_SchoolNameFromAPIBeatsStaleToken(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("school_admin", "a", "A", "Name Before Rename")})
