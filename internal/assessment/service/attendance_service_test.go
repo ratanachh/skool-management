@@ -965,3 +965,99 @@ func TestRosterDefaultsToTheSchoolsTodayAndNamesTheWindow(t *testing.T) {
 		t.Errorf("a date after the year's end: %v, want ErrAttendanceOutsideYear", err)
 	}
 }
+
+// A teacher's section summary, school summary and low-attendance alerts count only the records
+// the teacher may read: DAILY records of the section and PERIOD records of the subjects they teach
+// there. A head teacher of the section counts every record of it.
+func TestTeacherAttendanceAggregatesCountOnlyReadableRecords(t *testing.T) {
+	t.Parallel()
+	const school, day = "school-agg", "2026-12-01"
+	base := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	rec := func(id string, student string, class string, mode domain.AttendanceMode, period string, subject string, status domain.AttendanceStatus, minute int) *domain.AttendanceRecord {
+		return &domain.AttendanceRecord{
+			ID: id, SchoolID: school, StudentID: student, ClassID: class, SectionID: "s1", Date: day,
+			AttendanceMode: mode, PeriodID: period, SubjectID: subject, Status: status,
+			CreatedAt: base.Add(time.Duration(minute) * time.Minute),
+		}
+	}
+	seed := []*domain.AttendanceRecord{
+		rec("r1", "st1", "c1", domain.ModePeriod, "p2", "m2", domain.StatusPresent, 0),
+		rec("r2", "st1", "c1", domain.ModeDaily, "", "", domain.StatusAbsent, 5),
+		rec("r3", "st2", "c1", domain.ModePeriod, "p2", "m2", domain.StatusPresent, 0),
+		rec("r4", "st3", "c1", domain.ModePeriod, "p1", "m1", domain.StatusLate, 1),
+		rec("r5", "st4", "c2", domain.ModeDaily, "", "", domain.StatusAbsent, 0),
+	}
+	subjectTeacher := []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}
+	headTeacher := []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", Source: "head_teacher"}}
+	tests := []struct {
+		name        string
+		grants      []academicclient.TeacherGrant
+		wantSection domain.AttendanceSummary
+		wantSchool  domain.AttendanceSummary
+		wantAlerts  map[string]int
+	}{
+		{
+			name:        "subject teacher counts DAILY and their own subject's PERIOD records",
+			grants:      subjectTeacher,
+			wantSection: domain.AttendanceSummary{TotalStudents: 2, AbsentCount: 1, LateCount: 1},
+			wantSchool:  domain.AttendanceSummary{TotalStudents: 2, AbsentCount: 1, LateCount: 1},
+			wantAlerts:  map[string]int{"st1": 1},
+		},
+		{
+			name:        "head teacher counts every record of the section",
+			grants:      headTeacher,
+			wantSection: domain.AttendanceSummary{TotalStudents: 4, PresentCount: 2, AbsentCount: 1, LateCount: 1},
+			wantSchool:  domain.AttendanceSummary{TotalStudents: 3, PresentCount: 1, AbsentCount: 1, LateCount: 1},
+			wantAlerts:  map[string]int{"st1": 2},
+		},
+	}
+	counts := func(s domain.AttendanceSummary) [6]int {
+		return [6]int{s.TotalStudents, s.PresentCount, s.AbsentCount, s.LateCount, s.ExcusedCount, s.HalfDayCount}
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAttendanceRepository()
+			for _, r := range seed {
+				copyR := *r
+				repo.records[r.ID] = &copyR
+			}
+			source := &fakeScopeSource{scope: &academicclient.TeacherScope{StaffID: "stf-1", Grants: tt.grants}}
+			resolver := service.NewTeacherScopeResolver(source, fakeStudents{})
+			svc := newAttendanceServiceForTest(repo).UseTeacherScope(resolver)
+			caller := service.Caller{SchoolID: school, UserID: "usr-1", Role: rbac.RoleTeacher}
+			ctx := context.Background()
+
+			section, err := svc.GetSectionAttendanceSummary(ctx, caller, "c1", "s1", day)
+			if err != nil {
+				t.Fatalf("section summary: %v", err)
+			}
+			if counts(*section) != counts(tt.wantSection) {
+				t.Errorf("section summary = %+v, want counts %+v", *section, tt.wantSection)
+			}
+
+			school, err := svc.GetSchoolAttendanceSummary(ctx, caller, day)
+			if err != nil {
+				t.Fatalf("school summary: %v", err)
+			}
+			if len(school.Sections) != 1 || school.Sections[0].ClassID != "c1" || school.Sections[0].SectionID != "s1" {
+				t.Fatalf("school summary sections = %+v, want c1/s1 only", school.Sections)
+			}
+			if counts(*school.Sections[0]) != counts(tt.wantSchool) || counts(school.Total) != counts(tt.wantSchool) {
+				t.Errorf("school summary = %+v (total %+v), want counts %+v", *school.Sections[0], school.Total, tt.wantSchool)
+			}
+
+			alerts, err := svc.GetLowAttendanceAlerts(ctx, caller, "", "", 75)
+			if err != nil {
+				t.Fatalf("alerts: %v", err)
+			}
+			got := map[string]int{}
+			for _, a := range alerts {
+				got[a.StudentID] = a.TotalDays
+			}
+			if fmt.Sprint(got) != fmt.Sprint(tt.wantAlerts) {
+				t.Errorf("alerts total days per pupil = %v, want %v", got, tt.wantAlerts)
+			}
+		})
+	}
+}

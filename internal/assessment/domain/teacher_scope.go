@@ -229,6 +229,24 @@ func (s Scope) CanSeeClass(classID string) bool {
 	return false
 }
 
+// ClassIDs lists the classes the caller holds any grant in, once each, in grant order. An admin's
+// scope lists none: it is not bounded by grants.
+func (s Scope) ClassIDs() []string {
+	seen := make(map[string]struct{})
+	var out []string
+	for _, g := range s.grants {
+		if g.ClassID == "" {
+			continue
+		}
+		if _, dup := seen[g.ClassID]; dup {
+			continue
+		}
+		seen[g.ClassID] = struct{}{}
+		out = append(out, g.ClassID)
+	}
+	return out
+}
+
 // CanReadAttendance reports whether the caller may read one attendance record. A DAILY record
 // follows CanSeeSection. A PERIOD record needs its subject in that section, or the section's head
 // teacher.

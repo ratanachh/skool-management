@@ -695,7 +695,6 @@ func TestTeacherAttendanceReadsAreScoped(t *testing.T) {
 // teacher A (C1/S1/M1) may not read st1's PERIOD record of M2, so neither may count it, and the
 // alert for st1 agrees with st1's stats (one DAILY ABSENT, 0%).
 func TestTeacherAttendanceSummariesCountOnlyReadableRecords(t *testing.T) {
-	t.Skip("known bug: section summary and low-attendance alerts count PERIOD records of subjects the teacher does not teach")
 	st := newTeacherScopeStack(t)
 	st.seedAttendanceReads(t)
 	a := st.newAssessment(t, st.academicURL, st.memberURL)
