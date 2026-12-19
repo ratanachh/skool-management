@@ -2,6 +2,8 @@ package service_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -187,17 +189,6 @@ func (m *mockIdentityClient) RevokeToken(_ context.Context, token string) error 
 	defer m.mu.Unlock()
 	m.revokedTokens = append(m.revokedTokens, token)
 	return nil
-}
-
-func (m *mockIdentityClient) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	if refreshToken == "" {
-		return "", false, nil
-	}
-	username := "sarah.teacher"
-	if strings.Contains(refreshToken, "student") {
-		username = "alex.student"
-	}
-	return "kc-" + username, true, nil
 }
 
 func (m *mockIdentityClient) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
@@ -713,10 +704,6 @@ func (f *fakeListUsersClient) RefreshToken(ctx context.Context, refreshToken str
 
 func (f *fakeListUsersClient) RevokeToken(context.Context, string) error {
 	return errors.New("not implemented")
-}
-
-func (f *fakeListUsersClient) IntrospectToken(context.Context, string) (string, bool, error) {
-	return "", false, errors.New("not implemented")
 }
 
 func (f *fakeListUsersClient) EnsureUser(ctx context.Context, username, email, firstName, lastName, password, role string, attributes map[string]any) (string, error) {
@@ -1472,14 +1459,6 @@ func (z *zitadelLikeIdP) RevokeToken(context.Context, string) error {
 	return nil
 }
 
-func (z *zitadelLikeIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	var id string
-	if _, err := fmt.Sscanf(refreshToken, "refresh-%s", &id); err != nil {
-		return "", false, nil
-	}
-	return id, true, nil
-}
-
 // RefreshToken expects tokens of the form "refresh-<userId>".
 func (z *zitadelLikeIdP) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
 	var id string
@@ -1926,11 +1905,9 @@ func TestRefreshToken_SchoolOutOfServiceIsRefused(t *testing.T) {
 
 type logoutMockIdP struct {
 	*mockIdentityClient
-	mu            sync.Mutex
-	subByToken    map[string]string
-	revoked       []string
-	revokeErr     error
-	introspectErr error
+	mu        sync.Mutex
+	revoked   []string
+	revokeErr error
 }
 
 func (l *logoutMockIdP) RevokeToken(_ context.Context, refreshToken string) error {
@@ -1943,14 +1920,52 @@ func (l *logoutMockIdP) RevokeToken(_ context.Context, refreshToken string) erro
 	return nil
 }
 
-func (l *logoutMockIdP) IntrospectToken(_ context.Context, refreshToken string) (string, bool, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.introspectErr != nil {
-		return "", false, l.introspectErr
+// IntrospectToken answers as Zitadel does for this public client: introspection needs an
+// authenticated API client, so it is refused.
+func (l *logoutMockIdP) IntrospectToken(context.Context, string) (string, bool, error) {
+	return "", false, errors.New(`zitadel introspect request failed (status 400): {"error":"invalid_client","error_description":"client must be authenticated"}`)
+}
+
+// memoryTokenOwners is an in-memory domain.RefreshTokenOwnerRepository.
+type memoryTokenOwners struct {
+	mu      sync.Mutex
+	byHash  map[string]string
+	findErr error
+}
+
+func newMemoryTokenOwners(ownerByToken map[string]string) *memoryTokenOwners {
+	o := &memoryTokenOwners{byHash: map[string]string{}}
+	for token, owner := range ownerByToken {
+		o.byHash[sha256Hex(token)] = owner
 	}
-	sub, ok := l.subByToken[refreshToken]
-	return sub, ok, nil
+	return o
+}
+
+func sha256Hex(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func (o *memoryTokenOwners) Record(_ context.Context, tokenHash string, externalID string, _ time.Time, _ time.Time) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if _, known := o.byHash[tokenHash]; !known {
+		o.byHash[tokenHash] = externalID
+	}
+	return nil
+}
+
+func (o *memoryTokenOwners) FindOwner(_ context.Context, tokenHash string) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.findErr != nil {
+		return "", o.findErr
+	}
+	owner, ok := o.byHash[tokenHash]
+	if !ok {
+		return "", domain.ErrRefreshTokenOwnerUnknown
+	}
+	return owner, nil
 }
 
 func signTestAccessToken(t *testing.T, userID string) string {
@@ -1972,9 +1987,10 @@ func TestAuthService_Logout(t *testing.T) {
 		refreshToken string
 		bearerToken  string
 		authUserID   string
-		subByToken   map[string]string
+		ownerByToken map[string]string
+		noOwnerStore bool
+		findErr      error
 		revokeErr    error
-		introErr     error
 		wantErr      error
 		wantRevoked  int
 	}{
@@ -1984,46 +2000,70 @@ func TestAuthService_Logout(t *testing.T) {
 			wantErr:      domain.ErrInvalidInput,
 		},
 		{
-			name:         "valid refresh token without bearer revokes",
+			name:         "without a bearer the refresh token alone revokes it",
 			refreshToken: "rt-user-a",
-			subByToken:   map[string]string{"rt-user-a": "user-a"},
 			wantRevoked:  1,
 		},
 		{
-			name:         "matching bearer token revokes",
+			name:         "without a bearer it revokes even with no owner store",
+			refreshToken: "rt-user-a",
+			noOwnerStore: true,
+			wantRevoked:  1,
+		},
+		{
+			name:         "the owner's bearer revokes without asking the IdP who owns the token",
 			refreshToken: "rt-user-a",
 			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
-			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
 			wantRevoked:  1,
 		},
 		{
-			name:         "mismatched bearer token returns ErrPermissionDenied and does not revoke",
+			name:         "the owner's verified user id revokes",
+			refreshToken: "rt-user-a",
+			authUserID:   "user-a",
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
+			wantRevoked:  1,
+		},
+		{
+			name:         "another user's bearer is refused and nothing is revoked",
 			refreshToken: "rt-user-a",
 			bearerToken:  "Bearer " + signTestAccessToken(t, "user-b"),
-			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
 			wantErr:      domain.ErrPermissionDenied,
-			wantRevoked:  0,
 		},
 		{
-			name:         "mismatched authenticatedUserID returns ErrPermissionDenied and does not revoke",
+			name:         "another user's verified user id is refused and nothing is revoked",
 			refreshToken: "rt-user-a",
 			authUserID:   "user-b",
-			subByToken:   map[string]string{"rt-user-a": "user-a"},
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
 			wantErr:      domain.ErrPermissionDenied,
-			wantRevoked:  0,
 		},
 		{
-			name:         "inactive refresh token with bearer is idempotent no-op",
+			name:         "a bearer with a token of unknown owner is refused and nothing is revoked",
 			refreshToken: "rt-unknown",
 			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
-			subByToken:   map[string]string{},
-			wantRevoked:  0,
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
+			wantErr:      domain.ErrRefreshTokenOwnerUnknown,
+		},
+		{
+			name:         "a bearer with no owner store is refused and nothing is revoked",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
+			noOwnerStore: true,
+			wantErr:      domain.ErrRefreshTokenOwnerUnknown,
+		},
+		{
+			name:         "an unreadable owner store fails without revoking",
+			refreshToken: "rt-user-a",
+			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
+			ownerByToken: map[string]string{"rt-user-a": "user-a"},
+			findErr:      errors.New("db down"),
+			wantErr:      errAny,
 		},
 		{
 			name:         "invalid bearer token falls back to refresh token credential",
 			refreshToken: "rt-user-a",
 			bearerToken:  "Bearer not-a-valid-jwt",
-			subByToken:   map[string]string{"rt-user-a": "user-a"},
 			wantRevoked:  1,
 		},
 		{
@@ -2032,27 +2072,25 @@ func TestAuthService_Logout(t *testing.T) {
 			revokeErr:    errors.New("idp down"),
 			wantErr:      domain.ErrIdentityProvider,
 		},
-		{
-			name:         "introspect failure returns ErrIdentityProvider",
-			refreshToken: "rt-user-a",
-			bearerToken:  "Bearer " + signTestAccessToken(t, "user-a"),
-			introErr:     errors.New("idp down"),
-			wantErr:      domain.ErrIdentityProvider,
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			idp := &logoutMockIdP{
-				mockIdentityClient: newMockIdentityClient(),
-				subByToken:         tt.subByToken,
-				revokeErr:          tt.revokeErr,
-				introspectErr:      tt.introErr,
-			}
+			idp := &logoutMockIdP{mockIdentityClient: newMockIdentityClient(), revokeErr: tt.revokeErr}
 			svc := newAuthServiceForTest(&config.Config{}, idp, newMockUserRepository(), newMockAuditLogRepository())
+			if !tt.noOwnerStore {
+				owners := newMemoryTokenOwners(tt.ownerByToken)
+				owners.findErr = tt.findErr
+				svc.UseRefreshTokenOwners(owners)
+			}
 			err := svc.Logout(context.Background(), tt.refreshToken, tt.bearerToken, tt.authUserID)
-			if !errors.Is(err, tt.wantErr) {
+			switch {
+			case tt.wantErr == errAny:
+				if err == nil || errors.Is(err, domain.ErrPermissionDenied) {
+					t.Fatalf("Logout() err = %v, want a failure that is not a permission refusal", err)
+				}
+			case !errors.Is(err, tt.wantErr):
 				t.Fatalf("Logout() err = %v, want %v", err, tt.wantErr)
 			}
 			if len(idp.revoked) != tt.wantRevoked {
@@ -2060,4 +2098,93 @@ func TestAuthService_Logout(t *testing.T) {
 			}
 		})
 	}
+}
+
+// errAny marks a case that must fail, whatever the error.
+var errAny = errors.New("any error")
+
+// A token handed out at sign-in or on refresh is the signed-in user's: they can sign it out with
+// their own bearer, a refresh with it afterwards is refused, and another user can't sign it out.
+func TestLogout_WithBearer_RevokesTokensIssuedAtLoginAndRefresh(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	idp := &revokingIdP{mockIdentityClient: newMockIdentityClient(), dead: map[string]bool{}}
+	repo := newMockUserRepository()
+	svc := newAuthServiceForTest(&config.Config{}, idp, repo, newMockAuditLogRepository())
+	owners := newMemoryTokenOwners(nil)
+	svc.UseRefreshTokenOwners(owners)
+
+	login, err := svc.LoginWithDirectGrant(ctx, service.LoginRequestDTO{Username: "sarah.teacher", Password: "Secret123!"}, "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	for hash := range owners.byHash {
+		if hash == login.RefreshToken {
+			t.Fatal("the refresh token itself was stored, want only its hash")
+		}
+	}
+
+	refreshed, err := svc.RefreshToken(ctx, login.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if refreshed.RefreshToken == login.RefreshToken {
+		t.Fatal("test IdP must rotate the refresh token")
+	}
+
+	other := "Bearer " + signTestAccessToken(t, "kc-someone-else")
+	for _, token := range []string{login.RefreshToken, refreshed.RefreshToken} {
+		if err := svc.Logout(ctx, token, other, ""); !errors.Is(err, domain.ErrPermissionDenied) {
+			t.Fatalf("logout of %s by another user = %v, want ErrPermissionDenied", token, err)
+		}
+	}
+	if len(idp.revoked) != 0 {
+		t.Fatalf("revoked %v after refused logouts, want none", idp.revoked)
+	}
+
+	if err := svc.Logout(ctx, refreshed.RefreshToken, "Bearer "+refreshed.AccessToken, ""); err != nil {
+		t.Fatalf("logout with the owner's bearer: %v", err)
+	}
+	if _, err := svc.RefreshToken(ctx, refreshed.RefreshToken); !errors.Is(err, domain.ErrInvalidRefreshToken) {
+		t.Fatalf("refresh after logout = %v, want ErrInvalidRefreshToken", err)
+	}
+}
+
+// revokingIdP rotates refresh tokens, refuses revoked ones and refuses introspection like Zitadel.
+type revokingIdP struct {
+	*mockIdentityClient
+	mu      sync.Mutex
+	dead    map[string]bool
+	revoked []string
+	issued  int
+}
+
+func (r *revokingIdP) RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error) {
+	r.mu.Lock()
+	if r.dead[refreshToken] {
+		r.mu.Unlock()
+		return nil, iamclaims.ErrInvalidRefreshToken
+	}
+	r.dead[refreshToken] = true // rotation: the old token is spent
+	r.issued++
+	next := fmt.Sprintf("%s-rotated-%d", refreshToken, r.issued)
+	r.mu.Unlock()
+	resp, err := r.mockIdentityClient.RefreshToken(ctx, refreshToken)
+	if err != nil {
+		return nil, err
+	}
+	resp.RefreshToken = next
+	return resp, nil
+}
+
+func (r *revokingIdP) RevokeToken(_ context.Context, refreshToken string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.dead[refreshToken] = true
+	r.revoked = append(r.revoked, refreshToken)
+	return nil
+}
+
+func (r *revokingIdP) IntrospectToken(context.Context, string) (string, bool, error) {
+	return "", false, errors.New(`zitadel introspect request failed (status 400): {"error":"invalid_client"}`)
 }

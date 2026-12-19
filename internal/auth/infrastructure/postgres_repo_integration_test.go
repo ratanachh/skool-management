@@ -2,6 +2,7 @@ package infrastructure_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/ratanachh/skool-management/internal/auth/domain"
 	"github.com/ratanachh/skool-management/internal/auth/infrastructure"
 	authMigrations "github.com/ratanachh/skool-management/migrations/auth"
 	"github.com/ratanachh/skool-management/pkg/testutil"
@@ -84,4 +86,44 @@ func authMigrator(t *testing.T, pool *pgxpool.Pool) *migrate.Migrate {
 		t.Fatal(fmt.Errorf("migrator: %w", err))
 	}
 	return m
+}
+
+// The owner recorded for a refresh token never changes, an unknown token has no owner, and records
+// issued before the retention cutoff are dropped.
+func TestRefreshTokenOwnerRepository_RecordFindAndPrune(t *testing.T) {
+	pool, cleanup := testutil.SetupTestPostgres(t, authMigrations.MigrationFiles)
+	defer cleanup()
+	ctx := context.Background()
+	repo := infrastructure.NewPostgresRefreshTokenOwnerRepository(pool)
+	now := time.Now()
+	longAgo := now.Add(-100 * 24 * time.Hour)
+
+	if err := repo.Record(ctx, "hash-old", "ext-old", longAgo, longAgo.Add(-time.Hour)); err != nil {
+		t.Fatalf("record old: %v", err)
+	}
+	if err := repo.Record(ctx, "hash-alice", "ext-alice", now, now.Add(-90*24*time.Hour)); err != nil {
+		t.Fatalf("record alice: %v", err)
+	}
+	if err := repo.Record(ctx, "hash-alice", "ext-mallory", now, now.Add(-90*24*time.Hour)); err != nil {
+		t.Fatalf("record alice's hash for another user: %v", err)
+	}
+
+	tests := []struct {
+		name      string
+		hash      string
+		wantOwner string
+		wantErr   error
+	}{
+		{name: "owner stays the first recorded user", hash: "hash-alice", wantOwner: "ext-alice"},
+		{name: "unknown token has no owner", hash: "hash-nobody", wantErr: domain.ErrRefreshTokenOwnerUnknown},
+		{name: "a record past retention is pruned", hash: "hash-old", wantErr: domain.ErrRefreshTokenOwnerUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			owner, err := repo.FindOwner(ctx, tt.hash)
+			if !errors.Is(err, tt.wantErr) || owner != tt.wantOwner {
+				t.Fatalf("FindOwner(%s) = (%q, %v), want (%q, %v)", tt.hash, owner, err, tt.wantOwner, tt.wantErr)
+			}
+		})
+	}
 }

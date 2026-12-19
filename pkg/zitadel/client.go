@@ -377,54 +377,6 @@ func (c *Client) RevokeToken(ctx context.Context, refreshToken string) error {
 	return fmt.Errorf("zitadel revoke request failed (status %d): %s", resp.StatusCode, body)
 }
 
-// IntrospectToken queries Zitadel's /oauth/v2/introspect endpoint (RFC 7662) to determine whether
-// a refresh token is active and which subject (`sub`) owns it.
-func (c *Client) IntrospectToken(ctx context.Context, refreshToken string) (string, bool, error) {
-	form := url.Values{}
-	form.Set("client_id", c.clientID)
-	form.Set("token", refreshToken)
-	form.Set("token_type_hint", "refresh_token")
-
-	introspectURL := fmt.Sprintf("%s/oauth/v2/introspect", c.baseURL)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, introspectURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if c.tokens != nil {
-		if bearer, err := c.tokens.Token(ctx); err == nil && bearer != "" {
-			req.Header.Set("Authorization", "Bearer "+bearer)
-		}
-	}
-
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", false, fmt.Errorf("failed to call zitadel introspect endpoint: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, err := ReadErrorBody(resp.Body)
-		if err != nil {
-			return "", false, fmt.Errorf("zitadel introspect request failed (status %d): %w", resp.StatusCode, err)
-		}
-		return "", false, fmt.Errorf("zitadel introspect request failed (status %d): %s", resp.StatusCode, body)
-	}
-
-	bodyBytes, err := ReadResponseBody(resp.Body, MaxTokenResponseBytes)
-	if err != nil {
-		return "", false, fmt.Errorf("failed to read zitadel introspect response: %w", err)
-	}
-	var introspectResp struct {
-		Active bool   `json:"active"`
-		Sub    string `json:"sub"`
-	}
-	if err := json.Unmarshal(bodyBytes, &introspectResp); err != nil {
-		return "", false, fmt.Errorf("failed to decode zitadel introspect response: %w", err)
-	}
-	return introspectResp.Sub, introspectResp.Active, nil
-}
-
 // tokenEndpointError is an error answer from the OAuth token endpoint.
 type tokenEndpointError struct {
 	statusCode  int
