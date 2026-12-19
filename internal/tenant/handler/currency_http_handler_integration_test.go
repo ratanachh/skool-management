@@ -66,7 +66,7 @@ func TestSchoolCurrency_WithTestcontainers(t *testing.T) {
 		raw, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, raw
 	}
-	readCurrency := func(t *testing.T, role string, tenantID string) string {
+	readSettings := func(t *testing.T, role string, tenantID string) map[string]string {
 		t.Helper()
 		status, raw := call(t, "GET", "/api/v1/tenants/me/currency", role, tenantID, "")
 		if status != 200 {
@@ -78,10 +78,14 @@ func TestSchoolCurrency_WithTestcontainers(t *testing.T) {
 		if err := json.Unmarshal(raw, &env); err != nil {
 			t.Fatalf("decode %s: %v", raw, err)
 		}
-		if len(env.Data) != 1 {
-			t.Fatalf("data = %v, want only currency", env.Data)
+		if len(env.Data) != 2 {
+			t.Fatalf("data = %v, want only currency and timezone", env.Data)
 		}
-		return env.Data["currency"]
+		return env.Data
+	}
+	readCurrency := func(t *testing.T, role string, tenantID string) string {
+		t.Helper()
+		return readSettings(t, role, tenantID)["currency"]
 	}
 
 	// School A's admin sets KHR through PATCH /tenants/me; school B sets THB so the two differ.
@@ -122,6 +126,28 @@ func TestSchoolCurrency_WithTestcontainers(t *testing.T) {
 		}
 		if got := readCurrency(t, "PARENT", schoolA.ID); got != "KHR" {
 			t.Errorf("clearing B changed A: read %q, want KHR", got)
+		}
+	})
+
+	t.Run("a school that never saved a zone reads empty, one that saved UTC reads UTC", func(t *testing.T) {
+		var rows int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM platform_settings WHERE tenant_id = $1 AND section = 'regional' AND field_name = 'timezone'`, schoolA.ID).Scan(&rows); err != nil {
+			t.Fatalf("count A's timezone rows: %v", err)
+		}
+		if rows != 0 {
+			t.Fatalf("a new school has %d timezone rows, want 0", rows)
+		}
+		if got := readSettings(t, "PARENT", schoolA.ID)["timezone"]; got != "" {
+			t.Errorf("never-saved zone read %q, want empty (not the UTC default)", got)
+		}
+		if status, raw := call(t, "PATCH", "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolB.ID, `{"timezone":"UTC"}`); status != 200 {
+			t.Fatalf("PATCH /tenants/me (UTC): status %d (%s)", status, raw)
+		}
+		if got := readSettings(t, "PARENT", schoolB.ID)["timezone"]; got != "UTC" {
+			t.Errorf("saved UTC read %q, want UTC", got)
+		}
+		if got := readSettings(t, "PARENT", schoolA.ID)["timezone"]; got != "" {
+			t.Errorf("saving B's zone changed A: read %q, want empty", got)
 		}
 	})
 

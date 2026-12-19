@@ -264,6 +264,84 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 		}
 	})
 
+	t.Run("a currency-only PATCH stores no regional defaults and readers still get them", func(t *testing.T) {
+		// School B was registered with no regional values and then PATCHed with currency THB only.
+		storedRegional := func(t *testing.T, schoolID string) map[string]string {
+			t.Helper()
+			rows, err := pool.Query(ctx, `SELECT field_name, field_value FROM platform_settings WHERE tenant_id = $1 AND section = 'regional'`, schoolID)
+			if err != nil {
+				t.Fatalf("read regional rows: %v", err)
+			}
+			defer rows.Close()
+			stored := map[string]string{}
+			for rows.Next() {
+				var name, value string
+				if err := rows.Scan(&name, &value); err != nil {
+					t.Fatalf("scan regional row: %v", err)
+				}
+				stored[name] = value
+			}
+			return stored
+		}
+		if got := storedRegional(t, schoolB); len(got) != 1 || got["currency"] != "THB" {
+			t.Fatalf("stored regional = %v, want only currency=THB (no country, timezone or default_language)", got)
+		}
+
+		readData := func(t *testing.T, app *fiber.App, path string, role string, out any) {
+			t.Helper()
+			status, raw := tenantCall(t, app, http.MethodGet, path, role, schoolB, "")
+			if status != http.StatusOK {
+				t.Fatalf("GET %s: %d (%s)", path, status, raw)
+			}
+			env := struct {
+				Data any `json:"data"`
+			}{Data: out}
+			if err := json.Unmarshal(raw, &env); err != nil {
+				t.Fatalf("decode %s: %v", raw, err)
+			}
+		}
+		var settings struct {
+			Regional domain.TenantRegional `json:"regional"`
+		}
+		readData(t, app, "/api/v1/tenants/me", "SCHOOL_ADMIN", &settings)
+		if want := (domain.TenantRegional{Country: "US", Currency: "THB", Timezone: "UTC", DefaultLanguage: "en"}); settings.Regional != want {
+			t.Errorf("admin settings regional = %+v, want defaults around the saved currency %+v", settings.Regional, want)
+		}
+		var portal map[string]string
+		readData(t, app, "/api/v1/tenants/me/currency", "PARENT", &portal)
+		if portal["currency"] != "THB" || portal["timezone"] != "" {
+			t.Errorf("portal settings (currency, invoices, reader pages) = %v, want THB and an empty zone", portal)
+		}
+		internalApp := fiber.New()
+		internalApp.Use(func(c *fiber.Ctx) error {
+			c.Locals(middleware.LocalTenantID, c.Get("X-Test-Tenant"))
+			return c.Next()
+		})
+		handler.NewTenantHandler(svc).RegisterInternalRoutes(internalApp)
+		var pushRegional map[string]string
+		readData(t, internalApp, "/tenant/regional", "", &pushRegional)
+		if pushRegional["timezone"] != "" {
+			t.Errorf("push regional timezone = %q, want empty so push uses its fallback zone", pushRegional["timezone"])
+		}
+
+		// A value the admin sends is saved even when it equals the default.
+		if status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolB, `{"timezone":"UTC","country":"US"}`); status != http.StatusOK {
+			t.Fatalf("PATCH B timezone UTC: %d (%s)", status, raw)
+		}
+		if got := storedRegional(t, schoolB); len(got) != 3 || got["timezone"] != "UTC" || got["country"] != "US" || got["currency"] != "THB" {
+			t.Errorf("stored regional = %v, want currency=THB, country=US, timezone=UTC and no default_language", got)
+		}
+		readData(t, internalApp, "/tenant/regional", "", &pushRegional)
+		readData(t, app, "/api/v1/tenants/me/currency", "PARENT", &portal)
+		if pushRegional["timezone"] != "UTC" || portal["timezone"] != "UTC" {
+			t.Errorf("saved UTC read as push %q, portal %q; want UTC for both", pushRegional["timezone"], portal["timezone"])
+		}
+		beforeB, err = repo.FindByID(ctx, schoolB)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("settings validation answers 400 and stores nothing", func(t *testing.T) {
 		for _, body := range []string{`{"currency":"usd"}`, `{"timezone":"Mars/Base"}`, `{"logo_url":"javascript:alert(1)"}`, `{"name":"  "}`, `{"require_staff_2fa":"yes"}`, `not json`} {
 			status, raw := tenantCall(t, app, http.MethodPatch, "/api/v1/tenants/me", "SCHOOL_ADMIN", schoolA, body)

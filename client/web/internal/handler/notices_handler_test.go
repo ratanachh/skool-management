@@ -21,6 +21,7 @@ type fakeNoticeGateway struct {
 	calls   []string
 	bodies  map[string]map[string]any
 	fail    map[string]int
+	zone    string // the school's time zone the currency endpoint answers with
 }
 
 func newFakeNoticeGateway(notices ...domain.Notice) *fakeNoticeGateway {
@@ -36,6 +37,7 @@ func (g *fakeNoticeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.bodies[call] = body
 	status := g.fail[call]
 	notices := append([]domain.Notice{}, g.notices...)
+	zone := g.zone
 	g.mu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -54,6 +56,8 @@ func (g *fakeNoticeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				data = n
 			}
 		}
+	case call == "GET /api/v1/tenants/me/currency":
+		data = map[string]string{"currency": "USD", "timezone": zone}
 	case call == "POST /api/v1/announcements":
 		w.WriteHeader(http.StatusCreated)
 		data = domain.Notice{ID: "n-new"}
@@ -117,6 +121,40 @@ func TestNoticeReader_ShowsNoticesAsEscapedText(t *testing.T) {
 	}
 }
 
+// Reader pages date a notice in the school's own time zone. 02:00 UTC on 18 Dec is still 17 Dec in
+// New York; a missing, invalid or unreadable zone falls back to Asia/Phnom_Penh (18 Dec).
+func TestNoticeReader_DatesNoticesInSchoolTimeZone(t *testing.T) {
+	tests := []struct {
+		name     string
+		zone     string
+		zoneFail bool
+		want     string
+		notWant  string
+	}{
+		{name: "school outside Cambodia", zone: "America/New_York", want: "Posted 17 Dec 2026", notWant: "Posted 18 Dec 2026"},
+		{name: "Phnom Penh school", zone: "Asia/Phnom_Penh", want: "Posted 18 Dec 2026", notWant: "Posted 17 Dec 2026"},
+		{name: "no zone falls back to Phnom Penh", zone: "", want: "Posted 18 Dec 2026", notWant: "Posted 17 Dec 2026"},
+		{name: "invalid zone falls back to Phnom Penh", zone: "Mars/Olympus", want: "Posted 18 Dec 2026", notWant: "Posted 17 Dec 2026"},
+		{name: "server-local zone falls back to Phnom Penh", zone: "Local", want: "Posted 18 Dec 2026", notWant: "Posted 17 Dec 2026"},
+		{name: "unreadable zone falls back to Phnom Penh", zone: "America/New_York", zoneFail: true, want: "Posted 18 Dec 2026", notWant: "Posted 17 Dec 2026"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw := newFakeNoticeGateway(sampleNotices()[0])
+			gw.zone = tt.zone
+			if tt.zoneFail {
+				gw.fail["GET /api/v1/tenants/me/currency"] = http.StatusInternalServerError
+			}
+			status, body := getAs(t, parentApp(t, gw), "teacher", "/teacher/notices")
+			if status != http.StatusOK {
+				t.Fatalf("status = %d", status)
+			}
+			assertContains(t, body, "Sports day", tt.want)
+			assertNotContains(t, body, tt.notWant)
+		})
+	}
+}
+
 func TestNoticeReader_EmptyErrorAndKhmer(t *testing.T) {
 	_, body := getAs(t, parentApp(t, newFakeNoticeGateway()), "student", "/student/notices")
 	assertContains(t, body, "No notices yet")
@@ -151,18 +189,27 @@ func TestNoticeReader_OtherRolesGetNotFound(t *testing.T) {
 	}
 }
 
-func TestAdminNotices_ListShowsAudienceSentBadgeAndActions(t *testing.T) {
+// The badge says a notification was requested, not sent: the page cannot know whether anyone was
+// subscribed to receive it.
+func TestAdminNotices_ListShowsAudienceNotifyRequestedBadgeAndActions(t *testing.T) {
 	app := adminApp(t, newFakeNoticeGateway(sampleNotices()...))
 	resp, body := adminRequest(t, app, http.MethodGet, "/admin/notices", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)
 	}
-	assertContains(t, body, "New notice", "Parents", "Students", "Teachers", "Notification sent",
+	assertContains(t, body, "New notice", "Parents", "Students", "Teachers", "Notification requested",
 		`href="/admin/notices/n-2"`, `hx-post="/admin/notices/n-2/delete"`, `hx-confirm="Delete this notice?`,
 		`data-testid="notice-notify"`, "&lt;script&gt;")
-	if n := strings.Count(body, "Notification sent"); n != 1 {
-		t.Errorf("Notification sent shown %d times, want only on the notice that sent one", n)
+	assertNotContains(t, body, "Notification sent")
+	if n := strings.Count(body, "Notification requested"); n != 1 {
+		t.Errorf("Notification requested shown %d times, want only on the notice that asked for one", n)
 	}
+
+	_, body = getAs(t, app, "school_admin", "/admin/notices", "km")
+	if n := strings.Count(body, "បានស្នើសុំផ្ញើការជូនដំណឹង"); n != 1 {
+		t.Errorf("Khmer notification-requested badge shown %d times, want 1", n)
+	}
+	assertNotContains(t, body, "បានផ្ញើការជូនដំណឹង")
 
 	_, body = adminRequest(t, app, http.MethodGet, "/admin/notices?notice=posted", nil)
 	assertContains(t, body, "Notice posted")

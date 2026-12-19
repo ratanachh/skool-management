@@ -11,7 +11,7 @@
   "notices.audience.required": "Choose at least one group.",
   "notices.notify": "Send a notification",
   "notices.notify.help": "People who turned on notice alerts get \"New school notice\". The message itself is not shown on the lock screen.",
-  "notices.sent": "Notification sent",
+  "notices.notifyRequested": "Notification requested",
   "notices.posted": "Notice posted",
   "notices.saved": "Notice saved",
   "notices.deleted": "Notice deleted",

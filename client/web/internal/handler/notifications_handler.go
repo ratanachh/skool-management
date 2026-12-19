@@ -40,7 +40,7 @@ var notificationEvents = map[string]eventKeys{
 }
 
 // notificationRows turns the API's events into the page's switches, in the API's order. An event the
-// page has no text for is left out, as is the noticeboard while showNoticeboard is off.
+// page has no text for is left out.
 func notificationRows(role string, prefs []domain.NotificationPreference) []notifications.EventRow {
 	rows := make([]notifications.EventRow, 0, len(prefs))
 	for _, pref := range prefs {

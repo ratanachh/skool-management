@@ -175,7 +175,10 @@ func servePortal(w http.ResponseWriter, r *http.Request) bool {
 		}
 		writeMockNotFound(w)
 	case path == "/tenants/me/currency":
-		writeMockData(w, http.StatusOK, map[string]string{"currency": "USD"}, nil)
+		mockSchoolMu.Lock()
+		zone := mockSchool.Regional.Timezone
+		mockSchoolMu.Unlock()
+		writeMockData(w, http.StatusOK, map[string]string{"currency": "USD", "timezone": zone}, nil)
 	case path == "/parent/children":
 		writeMockData(w, http.StatusOK, mockPortalChildren, nil)
 	case len(parts) >= 3 && parts[0] == "parent" && parts[1] == "children":

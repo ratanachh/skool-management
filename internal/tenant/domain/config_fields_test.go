@@ -147,3 +147,96 @@ func TestApplyConfigFields_IgnoresFieldsOfOtherSections(t *testing.T) {
 		t.Errorf("a field outside the school's settings leaked into the tenant: %+v", tenant)
 	}
 }
+
+// A school read back with no regional values shows the defaults but stores none of them on its next
+// save; a value the school sends is stored even when it equals the default.
+func TestConfigFields_StoresOnlyRegionalValuesTheSchoolSavedOrSent(t *testing.T) {
+	regionalFields := func(t *testing.T, tenant *domain.SchoolTenant) map[string]string {
+		t.Helper()
+		fields, err := tenant.ConfigFields()
+		if err != nil {
+			t.Fatalf("ConfigFields: %v", err)
+		}
+		got := map[string]string{}
+		for _, field := range fields {
+			if field.Section == domain.SectionRegional {
+				got[field.Name] = field.Value
+			}
+		}
+		return got
+	}
+	load := func(t *testing.T, fields ...settingsfields.Field) *domain.SchoolTenant {
+		t.Helper()
+		tenant := &domain.SchoolTenant{ID: "school-1", Name: "Alpha", Email: "office@alpha.edu", Subdomain: "alpha"}
+		if err := tenant.ApplyConfigFields(fields); err != nil {
+			t.Fatalf("ApplyConfigFields: %v", err)
+		}
+		return tenant
+	}
+	str := func(v string) *string { return &v }
+	currencyKHR := settingsfields.Field{Section: domain.SectionRegional, Name: "currency", Value: "KHR", Type: settingsfields.TypeString}
+
+	tests := []struct {
+		name         string
+		stored       []settingsfields.Field
+		update       *domain.TenantSettingsUpdate
+		wantFields   map[string]string
+		wantRegional domain.TenantRegional
+		wantSavedTZ  string
+	}{
+		{
+			name:         "nothing saved stores nothing",
+			wantFields:   map[string]string{},
+			wantRegional: domain.TenantRegional{Country: "US", Currency: "USD", Timezone: "UTC", DefaultLanguage: "en"},
+		},
+		{
+			name:         "a currency-only update stores only the currency",
+			update:       &domain.TenantSettingsUpdate{Currency: str("THB")},
+			wantFields:   map[string]string{"currency": "THB"},
+			wantRegional: domain.TenantRegional{Country: "US", Currency: "THB", Timezone: "UTC", DefaultLanguage: "en"},
+		},
+		{
+			name:         "an update of another setting keeps the saved currency and stores no defaults",
+			stored:       []settingsfields.Field{currencyKHR},
+			update:       &domain.TenantSettingsUpdate{Name: str("Alpha School")},
+			wantFields:   map[string]string{"currency": "KHR"},
+			wantRegional: domain.TenantRegional{Country: "US", Currency: "KHR", Timezone: "UTC", DefaultLanguage: "en"},
+		},
+		{
+			name:         "sending the default zone and country stores them",
+			update:       &domain.TenantSettingsUpdate{Timezone: str("UTC"), Country: str("US")},
+			wantFields:   map[string]string{"timezone": "UTC", "country": "US"},
+			wantRegional: domain.TenantRegional{Country: "US", Currency: "USD", Timezone: "UTC", DefaultLanguage: "en"},
+			wantSavedTZ:  "UTC",
+		},
+		{
+			name:         "a saved UTC zone stays saved",
+			stored:       []settingsfields.Field{{Section: domain.SectionRegional, Name: "timezone", Value: "UTC", Type: settingsfields.TypeString}},
+			wantFields:   map[string]string{"timezone": "UTC"},
+			wantRegional: domain.TenantRegional{Country: "US", Currency: "USD", Timezone: "UTC", DefaultLanguage: "en"},
+			wantSavedTZ:  "UTC",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tenant := load(t, tt.stored...)
+			if tt.update != nil {
+				if err := tenant.ApplySettings(*tt.update); err != nil {
+					t.Fatalf("ApplySettings: %v", err)
+				}
+			}
+			if got := regionalFields(t, tenant); fmt.Sprint(got) != fmt.Sprint(tt.wantFields) {
+				t.Errorf("stored regional fields = %v, want %v", got, tt.wantFields)
+			}
+			if tenant.Regional != tt.wantRegional {
+				t.Errorf("Regional = %+v, want %+v", tenant.Regional, tt.wantRegional)
+			}
+			if got := tenant.SavedTimezone(); got != tt.wantSavedTZ {
+				t.Errorf("SavedTimezone() = %q, want %q", got, tt.wantSavedTZ)
+			}
+			if got := tenant.TimezoneOrEmpty(); got != tt.wantSavedTZ {
+				t.Errorf("TimezoneOrEmpty() = %q, want %q", got, tt.wantSavedTZ)
+			}
+		})
+	}
+}

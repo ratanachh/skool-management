@@ -27,9 +27,9 @@ const (
 
 	noticesPath = "/admin/notices"
 
-	// noticeReaderZone is the zone reader pages show dates in; the reader pages do not load the
-	// school, and Cambodian schools run on this zone.
-	noticeReaderZone = "Asia/Phnom_Penh"
+	// noticeFallbackZone is the zone reader pages show dates in when the school's own zone cannot be
+	// read or is not a valid IANA zone. Cambodian schools run on this zone.
+	noticeFallbackZone = "Asia/Phnom_Penh"
 )
 
 // noticeToasts are the result messages a redirect may ask the admin list to show.
@@ -237,8 +237,22 @@ func (h *PageHandler) NoticeReader(c *fiber.Ctx, role string) error {
 
 	lang, userName, schoolName := h.getLangAndUser(c)
 	token, _ := c.Locals("token").(string)
-	props := notices.ReaderProps{Role: role, Lang: lang, UserName: userName, SchoolName: schoolName, Location: noticeLocation()}
-	list, err := h.client.ListNotices(ctx, token)
+	props := notices.ReaderProps{Role: role, Lang: lang, UserName: userName, SchoolName: schoolName}
+	var (
+		list []domain.Notice
+		err  error
+		zone string
+	)
+	fetchAll(
+		func() { list, err = h.client.ListNotices(ctx, token) },
+		func() {
+			var zoneErr error
+			if zone, zoneErr = h.client.GetSchoolTimezone(ctx, token); zoneErr != nil {
+				log.Printf("[%s] fetch school time zone: %v", role, zoneErr)
+			}
+		},
+	)
+	props.Location = noticeLocation(zone)
 	if err != nil {
 		log.Printf("[%s] fetch notices: %v", role, err)
 		props.Failed = true
@@ -248,11 +262,18 @@ func (h *PageHandler) NoticeReader(c *fiber.Ctx, role string) error {
 	return Render(c, notices.Reader(props))
 }
 
-func noticeLocation() *time.Location {
-	if loc, err := time.LoadLocation(noticeReaderZone); err == nil {
+// noticeLocation is the school's zone, or Asia/Phnom_Penh when zone is empty, "Local" or not an
+// IANA zone, so a reader's dates never depend on the server's own clock.
+func noticeLocation(zone string) *time.Location {
+	if zone != "" && zone != "Local" {
+		if loc, err := time.LoadLocation(zone); err == nil {
+			return loc
+		}
+	}
+	if loc, err := time.LoadLocation(noticeFallbackZone); err == nil {
 		return loc
 	}
-	return time.FixedZone(noticeReaderZone, 7*60*60)
+	return time.FixedZone(noticeFallbackZone, 7*60*60)
 }
 
 // parseNoticeForm reads and checks a notice form. invalid is the i18n key of the first problem.

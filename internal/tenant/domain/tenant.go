@@ -159,14 +159,15 @@ type SchoolTenant struct {
 	CreatedAt      time.Time      `json:"created_at"`
 	UpdatedAt      time.Time      `json:"updated_at"`
 
-	// savedTimezone is the zone the school saved, "" when it saved none (Regional.Timezone then
-	// holds the code default). Set by ApplyConfigFields.
-	savedTimezone string
+	// defaultedRegional holds the code defaults ApplyConfigFields filled into Regional because the
+	// school saved no value; a field is "" when the school saved its own. ApplySettings clears a field
+	// the school sends, so a save stores only what the school saved or sent, never a default.
+	defaultedRegional TenantRegional
 }
 
 // SavedTimezone returns the time zone the school saved in its regional settings, or "" when it saved
 // none. Unlike Regional.Timezone it is never the code default.
-func (t *SchoolTenant) SavedTimezone() string { return t.savedTimezone }
+func (t *SchoolTenant) SavedTimezone() string { return t.savedRegional().Timezone }
 
 // PublicTenant is the subset of a tenant safe to expose without authentication: what the login page
 // and the gateway's tenant resolver need. Contact details, plan and quotas stay out of it.

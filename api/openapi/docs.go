@@ -16093,14 +16093,14 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the ISO 4217 currency of the school the caller belongs to, taken from their verified identity. USD when the school has not set one. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.",
+                "description": "Returns the ISO 4217 currency and the IANA time zone of the school the caller belongs to, taken from their verified identity. Currency is USD when the school has not set one; timezone is empty when the stored zone is not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Tenants"
                 ],
-                "summary": "Get the caller's school currency",
+                "summary": "Get the caller's school currency and time zone",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -18845,6 +18845,10 @@ const docTemplate = `{
                 "currency": {
                     "type": "string",
                     "example": "KHR"
+                },
+                "timezone": {
+                    "type": "string",
+                    "example": "Asia/Phnom_Penh"
                 }
             }
         },
