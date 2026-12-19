@@ -42,14 +42,15 @@ var accessLoggedSegments = map[string]struct{}{
 
 // IsAccessLogged reports whether a request path is one whose every access is logged.
 // It matches whole segments, so "/api/v1/students" and "/api/v1/students/x" are covered but
-// "/api/v1/studentsx" or "/api/v1/tenants/me" are not.
+// "/api/v1/studentsx" or "/api/v1/tenants/me" are not. It ignores case: the proxy forwards only
+// the exact-case prefix, but an attempt with any other case ("/api/v1/EXAMS/x") is logged too.
 func IsAccessLogged(path string) bool {
-	rest, ok := strings.CutPrefix(path, accessLogAPIPrefix+"/")
-	if !ok {
+	prefix := accessLogAPIPrefix + "/"
+	if len(path) < len(prefix) || !strings.EqualFold(path[:len(prefix)], prefix) {
 		return false
 	}
-	segment, _, _ := strings.Cut(rest, "/")
-	_, covered := accessLoggedSegments[segment]
+	segment, _, _ := strings.Cut(path[len(prefix):], "/")
+	_, covered := accessLoggedSegments[strings.ToLower(segment)]
 	return covered
 }
 
