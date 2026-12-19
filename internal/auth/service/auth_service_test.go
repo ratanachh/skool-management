@@ -1928,9 +1928,10 @@ func (l *logoutMockIdP) IntrospectToken(context.Context, string) (string, bool, 
 
 // memoryTokenOwners is an in-memory domain.RefreshTokenOwnerRepository.
 type memoryTokenOwners struct {
-	mu      sync.Mutex
-	byHash  map[string]string
-	findErr error
+	mu        sync.Mutex
+	byHash    map[string]string
+	findErr   error
+	recordErr error
 }
 
 func newMemoryTokenOwners(ownerByToken map[string]string) *memoryTokenOwners {
@@ -1949,6 +1950,9 @@ func sha256Hex(token string) string {
 func (o *memoryTokenOwners) Record(_ context.Context, tokenHash string, externalID string, _ time.Time, _ time.Time) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.recordErr != nil {
+		return o.recordErr
+	}
 	if _, known := o.byHash[tokenHash]; !known {
 		o.byHash[tokenHash] = externalID
 	}
@@ -2147,6 +2151,38 @@ func TestLogout_WithBearer_RevokesTokensIssuedAtLoginAndRefresh(t *testing.T) {
 	}
 	if _, err := svc.RefreshToken(ctx, refreshed.RefreshToken); !errors.Is(err, domain.ErrInvalidRefreshToken) {
 		t.Fatalf("refresh after logout = %v, want ErrInvalidRefreshToken", err)
+	}
+}
+
+func TestLoginAndRefresh_SucceedWhenTheTokenOwnerCannotBeRecorded(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	idp := &revokingIdP{mockIdentityClient: newMockIdentityClient(), dead: map[string]bool{}}
+	svc := newAuthServiceForTest(&config.Config{}, idp, newMockUserRepository(), newMockAuditLogRepository())
+	owners := newMemoryTokenOwners(nil)
+	owners.recordErr = errors.New("database is down")
+	svc.UseRefreshTokenOwners(owners)
+
+	login, err := svc.LoginWithDirectGrant(ctx, service.LoginRequestDTO{Username: "sarah.teacher", Password: "Secret123!"}, "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("login with an unwritable owner store = %v, want success", err)
+	}
+	refreshed, err := svc.RefreshToken(ctx, login.RefreshToken)
+	if err != nil {
+		t.Fatalf("refresh with an unwritable owner store = %v, want success", err)
+	}
+
+	if err := svc.Logout(ctx, refreshed.RefreshToken, "Bearer "+refreshed.AccessToken, ""); !errors.Is(err, domain.ErrRefreshTokenOwnerUnknown) {
+		t.Fatalf("logout with a bearer of an unrecorded token = %v, want ErrRefreshTokenOwnerUnknown", err)
+	}
+	if len(idp.revoked) != 0 {
+		t.Fatalf("revoked %v, want none while the owner is unknown", idp.revoked)
+	}
+	if err := svc.Logout(ctx, refreshed.RefreshToken, "", ""); err != nil {
+		t.Fatalf("logout without a bearer = %v, want the token revoked", err)
+	}
+	if len(idp.revoked) != 1 || idp.revoked[0] != refreshed.RefreshToken {
+		t.Fatalf("revoked %v, want only the refreshed token", idp.revoked)
 	}
 }
 
