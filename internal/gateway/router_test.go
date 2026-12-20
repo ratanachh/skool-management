@@ -973,6 +973,104 @@ func TestGatewayForwardsRequestIDAndSkipsUncoveredPaths(t *testing.T) {
 	}
 }
 
+// Through the real router, a path that could resolve elsewhere downstream is refused with 400
+// before routing, also behind a public route (which needs no token), and reaches no service; a
+// case variant of a covered segment is not routed but is access-logged; public routes, query
+// strings and a trailing slash are forwarded as sent.
+func TestGateway_PathVariantsAreRefusedBeforeRouting(t *testing.T) {
+	var mu sync.Mutex
+	var reached []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		reached = append(reached, r.RequestURI)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+	// Answers the gateway policy read, so its background refresh never logs after the test.
+	tenants := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"success":true,"data":{}}`)
+	}))
+	t.Cleanup(tenants.Close)
+	cfg := &config.Config{Port: 8000}
+	cfg.Services.TenantService.URL = tenants.URL
+	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
+	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
+	for _, ep := range []*config.ServiceEndpoint{
+		&cfg.Services.AuthService, &cfg.Services.AcademicService, &cfg.Services.MemberService,
+		&cfg.Services.AssessmentService, &cfg.Services.NotificationService, &cfg.Services.FinanceService,
+	} {
+		ep.URL = backend.URL
+	}
+	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	send := func(method string, target string) int {
+		t.Helper()
+		req := httptest.NewRequest(method, target, strings.NewReader(`{}`))
+		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, target, err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	take := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		out := reached
+		reached = nil
+		return out
+	}
+
+	refused := []string{
+		"/api/v1/auth/login/../../internal/staff/exists",
+		"/api/v1/auth/login/%2e%2e/%2e%2e/internal/staff/exists",
+		"/api/v1/auth/login/..%2f..%2finternal/staff/exists",
+		"/api/v1/auth/login/%252e%252e/%252e%252e/internal/staff/exists",
+		"/api/v1/tenants/public/../../students",
+		"/api/v1/admissions/public/..%5c..%5cstudents",
+		"/api/v1/health/../../api/v1/students",
+		"/api/v1//students",
+		"/api/v1/%65xams/ex-1/marksheet",
+	}
+	for _, target := range refused {
+		if status := send(http.MethodPost, target); status != http.StatusBadRequest {
+			t.Errorf("POST %s = %d, want 400", target, status)
+		}
+	}
+	if got := take(); len(got) != 0 {
+		t.Fatalf("refused paths reached a service: %v", got)
+	}
+
+	// Refused by auth before any policy read, so the swapped logger has no background reader.
+	logged, logs := newLoggedGateway(t, cfg)
+	resp, err := logged.Test(httptest.NewRequest(http.MethodGet, "/api/v1/EXAMS/ex-1/marksheet", nil), 5000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("GET /api/v1/EXAMS/ex-1/marksheet = %d, want 401", resp.StatusCode)
+	}
+	if lines := accessLines(logs); len(lines) != 1 || lines[0].ContextMap()["path"] != "/api/v1/EXAMS/ex-1/marksheet" {
+		t.Errorf("access log for a case variant = %v, want one line", lines)
+	}
+
+	// "a%3Fb" pins UnescapePath off: the guard reads the raw path while routing and the proxy read
+	// c.Path(), so with it on the service would get "/api/v1/auth/login/a" and "b" as the query.
+	for _, target := range []string{"/api/v1/auth/login", "/api/v1/auth/login?next=%2Fhome", "/api/v1/auth/refresh/", "/api/v1/admissions/public/apply?school=school-a", "/api/v1/auth/login/a%3Fb?x=1"} {
+		if status := send(http.MethodPost, target); status != http.StatusOK {
+			t.Errorf("POST %s = %d, want 200", target, status)
+		}
+		if got := take(); len(got) != 1 || got[0] != target {
+			t.Errorf("POST %s reached a service as %v, want %s", target, got, target)
+		}
+	}
+	if status := send(http.MethodGet, "/health"); status != http.StatusOK {
+		t.Errorf("GET /health = %d, want 200", status)
+	}
+}
+
 // loginGateway runs the real gateway routes in front of a fake auth-service answering status.
 func loginGateway(t *testing.T, trusted string, status *atomic.Int32) *fiber.App {
 	t.Helper()

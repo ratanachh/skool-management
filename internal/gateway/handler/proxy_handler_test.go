@@ -565,10 +565,11 @@ func TestGateway_ExamAndAssignmentPrefixesReachAssessment(t *testing.T) {
 }
 
 // TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog runs the new /exams and /assignments
-// prefixes through the gateway chain in production order (access log, auth, proxy): without a
-// token they answer 401 and reach no service; with one they reach assessment only; a look-alike
-// segment ("/examsx", "/assignments-x") is not forwarded to assessment; and every covered request,
-// refused or forwarded, writes an access-log line with the caller's verified identity.
+// prefixes through the gateway chain in production order (path guard, access log, auth, proxy):
+// without a token they answer 401 and reach no service; with one they reach assessment only; a
+// case variant ("/EXAMS", "/Assignments") or a look-alike segment ("/examsx", "/assignments-x") is
+// not routed (404) and reaches no service; and every covered request, refused or forwarded,
+// writes an access-log line with the caller's verified identity.
 func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 	var mu sync.Mutex
 	hits := map[string][]string{}
@@ -594,6 +595,7 @@ func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 	core, logs := observer.New(zap.InfoLevel)
 	auth := service.NewAuthService(validator{claims: &iamclaims.TokenClaims{UserID: "usr-t1", TenantID: "school-a", Roles: []string{"TEACHER"}}})
 	app := fiber.New()
+	app.Use(handler.NewPathGuard())
 	api := app.Group("/api/v1")
 	api.Use(handler.NewAccessLogMiddleware(zap.New(core)))
 	api.Use(handler.NewAuthMiddleware(auth))
@@ -659,39 +661,124 @@ func TestGateway_ExamAndAssignmentPrefixesAuthAndAccessLog(t *testing.T) {
 		})
 	}
 
-	// Fiber's Use matches a raw prefix, so a look-alike segment is forwarded too:
-	// it must at least still need a token and go to assessment only, never to another service.
-	for _, p := range []string{"/api/v1/examsx", "/api/v1/assignments-x", "/api/v1/assignmentsfoo/1"} {
-		t.Run("look-alike "+p, func(t *testing.T) {
+	// Fiber's Use matches a raw prefix and ignores case, so the proxy itself must refuse a case
+	// variant or a look-alike: it still needs a token, reaches no service, and a case variant of a
+	// covered segment is still access-logged.
+	variants := []struct {
+		path   string
+		logged bool
+	}{
+		{"/api/v1/EXAMS/ex-1/marksheet", true},
+		{"/api/v1/Exams", true},
+		{"/api/v1/Assignments/as-1/submissions", true},
+		{"/api/v1/ASSIGNMENTS/submissions/sb-1/grade", true},
+		{"/API/V1/exams/ex-1/marksheet", true},
+		{"/api/v1/examsx", false},
+		{"/api/v1/assignments-x", false},
+		{"/api/v1/assignmentsfoo/1", false},
+		{"/api/v1/EXAMSX/1", false},
+	}
+	for _, v := range variants {
+		t.Run("not routed "+v.path, func(t *testing.T) {
 			reset()
-			if code := do(http.MethodGet, p, false); code != http.StatusUnauthorized {
-				t.Errorf("look-alike %s without a token = %d, want 401", p, code)
+			if code := do(http.MethodGet, v.path, false); code != http.StatusUnauthorized {
+				t.Errorf("%s without a token = %d, want 401", v.path, code)
 			}
-			_ = do(http.MethodGet, p, true)
+			if code := do(http.MethodGet, v.path, true); code != http.StatusNotFound {
+				t.Errorf("%s with a token = %d, want 404 (not routed)", v.path, code)
+			}
 			mu.Lock()
-			defer mu.Unlock()
-			for name, got := range hits {
-				if name != "assessment" {
-					t.Errorf("look-alike %s reached %s: %v", p, name, got)
+			if len(hits) != 0 {
+				t.Errorf("%s reached %v, want no service", v.path, hits)
+			}
+			mu.Unlock()
+			lines := accessLines()
+			if !v.logged {
+				if len(lines) != 0 {
+					t.Errorf("access log for %s = %v, want none", v.path, lines)
 				}
+				return
+			}
+			if len(lines) != 2 || lines[0]["path"] != v.path || lines[0]["status"] != int64(http.StatusUnauthorized) ||
+				lines[1]["status"] != int64(http.StatusNotFound) || lines[1]["user_id"] != "usr-t1" {
+				t.Errorf("access log for %s = %v, want a 401 line and a 404 line with the verified identity", v.path, lines)
 			}
 		})
+	}
+
+	// A trailing slash is the same route, forwarded and logged as such.
+	t.Run("trailing slash", func(t *testing.T) {
+		reset()
+		if code := do(http.MethodGet, "/api/v1/exams/", true); code != http.StatusOK {
+			t.Errorf("GET /api/v1/exams/ = %d, want 200 from assessment", code)
+		}
+		mu.Lock()
+		if len(hits["assessment"]) != 1 {
+			t.Errorf("GET /api/v1/exams/ reached %v, want assessment", hits)
+		}
+		mu.Unlock()
+		if lines := accessLines(); len(lines) != 1 {
+			t.Errorf("access log for /api/v1/exams/ = %v, want one line", lines)
+		}
+	})
+}
+
+// The proxy forwards exactly the path it routed on, with the query string as sent.
+func TestProxyForwardsThePathAndQueryItRoutedOn(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.RequestURI)
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(backend.Close)
+	cfg := &config.Config{}
+	cfg.Services.MemberService.URL = backend.URL
+	cfg.Services.AssessmentService.URL = backend.URL
+	routing := service.NewRoutingService(cfg)
+	app := fiber.New()
+	app.Use(handler.NewPathGuard())
+	handler.RegisterProxyRoutes(app.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+	addr := listen(t, app)
+
+	for _, uri := range []string{
+		"/api/v1/students",
+		"/api/v1/students/STD-1/guardians",
+		"/api/v1/students?page=2&page_size=20",
+		"/api/v1/exams/ex-1/marksheet?term=t%2F1&q=a+b",
+		"/api/v1/people/search/Jane%20Doe",
+		"/api/v1/exams/",
+	} {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+		if status := rawGet(t, addr, uri); status != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", uri, status)
+			continue
+		}
+		mu.Lock()
+		if len(got) != 1 || got[0] != uri {
+			t.Errorf("GET %s reached the service as %v, want %s", uri, got, uri)
+		}
+		mu.Unlock()
 	}
 }
 
 // TestInternalRoutesAreNotReachableThroughPathVariants sends raw request lines (so no client
-// normalises the path) for the teacher-scope internal routes through the real gateway proxy to a
-// Fiber backend mounted like academic- and member-service (/api/v1/internal behind
-// RequireServiceToken). Case variants, look-alike prefixes, a double slash, and dot-segment or
-// percent-encoded traversals behind a routed prefix must never run an internal handler.
-//
-// Note: the gateway forwards dot-segment paths raw (it routes on Fiber's raw path and proxies
-// c.OriginalURL()); the internal handlers stay unreachable because the downstream Fiber service
-// also routes on the raw path, and the internal router requires a service token the gateway never
-// forwards. See docs/security/review-50.md.
+// normalises the path) for the teacher-scope internal routes through the gateway's path guard and
+// proxy to a Fiber backend mounted like academic- and member-service (/api/v1/internal behind
+// RequireServiceToken). Case variants, look-alike prefixes and unrouted paths get 404; a double
+// slash, a backslash, and dot-segment, percent-encoded or double-encoded traversals behind a routed
+// prefix get 400. None of them reaches the backend at all, so no internal handler can run.
 func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
-	var internalHits atomic.Int32
+	var internalHits, backendHits atomic.Int32
 	backend := fiber.New()
+	backend.Use(func(c *fiber.Ctx) error {
+		backendHits.Add(1)
+		return c.Next()
+	})
 	api := backend.Group("/api/v1")
 	internal := api.Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("academic-service", "assessment-service")))
 	internal.Get("/teachers/by-user/:userId/assignments", func(c *fiber.Ctx) error {
@@ -713,6 +800,7 @@ func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 	}
 	routing := service.NewRoutingService(cfg)
 	gateway := fiber.New()
+	gateway.Use(handler.NewPathGuard())
 	handler.RegisterProxyRoutes(gateway.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
 	gatewayLn := listen(t, gateway)
 
@@ -723,16 +811,37 @@ func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 		"/API/V1/internal/staff/by-user/usr-1",
 		"/api/v1/internalx/teachers/by-user/usr-1/assignments",
 		"/api/v1/internal-x/staff/by-user/usr-1",
-		"/api/v1//internal/staff/by-user/usr-1",
+		"/api/v1/ACADEMIC/teachers/by-user/usr-1/assignments",
+		"/api/v1/Staff/by-user/usr-1",
+		"/api/v1/academicx/teachers/by-user/usr-1/assignments",
+		"/api/v1/staff-x/by-user/usr-1",
 	}
 	for _, path := range notRouted {
 		if status := rawGet(t, gatewayLn, path); status != http.StatusNotFound {
 			t.Errorf("GET %s at the gateway = %d, want 404 (not routed)", path, status)
 		}
 	}
+	if n := backendHits.Load(); n != 0 {
+		t.Fatalf("unrouted paths reached the backend %d times, want 0", n)
+	}
 
-	// Routed by prefix, but must not resolve to the internal router downstream.
+	// Routed to the owning service, which has no such public route and answers 404 itself.
+	routedUnknown := []string{
+		"/api/v1/staff/by-user/usr-1",
+		"/api/v1/academic/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/internal/teachers/by-user/usr-1/assignments",
+	}
+	for _, path := range routedUnknown {
+		if status := rawGet(t, gatewayLn, path); status != http.StatusNotFound {
+			t.Errorf("GET %s through the gateway = %d, want the service's 404", path, status)
+		}
+	}
+	backendHits.Store(0)
+
+	// Each would resolve elsewhere once a client or service normalised it: refused before routing.
 	traversals := []string{
+		"/api/v1//internal/staff/by-user/usr-1",
+		"/api/v1/academic//internal/teachers/by-user/usr-1/assignments",
 		"/api/v1/academic/../internal/teachers/by-user/usr-1/assignments",
 		"/api/v1/ACADEMIC/../internal/teachers/by-user/usr-1/assignments",
 		"/api/v1/academic/%2e%2e/internal/teachers/by-user/usr-1/assignments",
@@ -743,17 +852,28 @@ func TestInternalRoutesAreNotReachableThroughPathVariants(t *testing.T) {
 		"/api/v1/staff/../internal/staff/by-user/usr-1",
 		"/api/v1/students/../internal/staff/by-user/usr-1",
 		"/api/v1/exams/../internal/teachers/by-user/usr-1/assignments",
-		"/api/v1/staff/by-user/usr-1",
-		"/api/v1/academic/teachers/by-user/usr-1/assignments",
-		"/api/v1/academic/internal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/.%2e/internal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/%2e%2e%2finternal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/..%2Finternal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/..%5cinternal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/..\\internal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/%252e%252e/internal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/..%252finternal/teachers/by-user/usr-1/assignments",
+		"/api/v1/academic/%2e%2e/%2e%2e/api/v1/internal/teachers/by-user/usr-1/assignments",
+		"/api/v1/%69nternal/teachers/by-user/usr-1/assignments",
+		"/api/v1/staff/..",
+		"/api/v1/staff/.",
 	}
 	for _, path := range traversals {
-		if status := rawGet(t, gatewayLn, path); status == http.StatusOK {
-			t.Errorf("GET %s through the gateway = 200, want it refused", path)
+		if status := rawGet(t, gatewayLn, path); status != http.StatusBadRequest {
+			t.Errorf("GET %s through the gateway = %d, want 400", path, status)
 		}
 	}
 	if n := internalHits.Load(); n != 0 {
 		t.Errorf("an internal handler ran %d times for a request from outside", n)
+	}
+	if n := backendHits.Load(); n != 0 {
+		t.Errorf("refused paths reached the backend %d times, want 0", n)
 	}
 }
 
@@ -816,6 +936,19 @@ func rawGet(t *testing.T, addr string, path string) int {
 // rawRequest is rawGet with a method and extra header lines, each ending in CRLF.
 func rawRequest(t *testing.T, addr string, method string, path string, header string) int {
 	t.Helper()
+	status, _ := rawRequestBody(t, addr, method, path, header)
+	return status
+}
+
+// rawGetBody is rawGet that also returns the answer's body.
+func rawGetBody(t *testing.T, addr string, path string) (int, string) {
+	t.Helper()
+	return rawRequestBody(t, addr, "GET", path, "")
+}
+
+// rawRequestBody is rawRequest that also returns the answer's body.
+func rawRequestBody(t *testing.T, addr string, method string, path string, header string) (int, string) {
+	t.Helper()
 	conn, err := net.DialTimeout("tcp", addr, 3*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -829,8 +962,9 @@ func rawRequest(t *testing.T, addr string, method string, path string, header st
 	if err != nil {
 		t.Fatalf("%s: %v", path, err)
 	}
+	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	return resp.StatusCode
+	return resp.StatusCode, string(body)
 }
 
 // TestInternalTeacherScopeRoutesAreNotRouted verifies that the teacher-scope internal routes
