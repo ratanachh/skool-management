@@ -31,5 +31,20 @@
   "admin.academic.error.yearOverlap": "These dates overlap another academic year.",
   "admin.academic.error.termOutsideYear": "The term dates must be inside the academic year.",
   "admin.academic.error.termOverlap": "These dates overlap another term of this academic year.",
-  "admin.academic.error.currentConflict": "Another current year or term was set at the same time. Please try again."
+  "admin.academic.error.currentConflict": "Another current year or term was set at the same time. Please try again.",
+  "admin.academic.edit": "Edit",
+  "admin.academic.actions": "Actions",
+  "admin.academic.editYear": "Edit academic year",
+  "admin.academic.editTerm": "Edit term",
+  "admin.academic.editSubject": "Edit subject",
+  "admin.academic.editYear.terms": "Terms of this year",
+  "admin.academic.editYear.termsHint": "Terms are saved with the year, so you can move the year and its terms together.",
+  "admin.academic.yearSaved": "Academic year saved",
+  "admin.academic.termSaved": "Term saved",
+  "admin.academic.subjectSaved": "Subject saved",
+  "admin.academic.invalid.terms": "The terms of this form could not be read. Reload the page and try again.",
+  "admin.academic.error.yearExcludesTerms": "The year's dates must still contain all of its terms. Change the terms below too.",
+  "admin.academic.error.termListed": "Each term may be listed only once. Reload the page and try again.",
+  "admin.academic.error.termNotFound": "This term was not found. Reload the page and try again.",
+  "admin.academic.error.subjectNotFound": "This subject was not found. Reload the page and try again."
 }

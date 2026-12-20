@@ -295,6 +295,7 @@ if (typeof window.Alpine !== 'undefined') {
 }
 
 // academicSetup runs the academic setup page's dialogs (ui-spec S-AD-ACADEMIC): one open at a time.
+// An edit dialog's fields start from the saved values (their value attributes).
 // Focus starts on the first field (Cancel in a confirm), stays inside the dialog and returns to the
 // button that opened it.
 function registerAcademicSetup() {
@@ -315,6 +316,14 @@ function registerAcademicSetup() {
             },
             close() {
                 if (this.modal === '') return;
+                // Closing is Cancel: the next opening starts again from the saved values, without the
+                // last refusal (the slot's fresh form token stays).
+                const dialog = this.$root.querySelector('[data-dialog="' + this.modal + '"]');
+                const form = dialog && dialog.querySelector('form');
+                if (form) {
+                    form.reset();
+                    form.querySelectorAll('[data-form-error] > :not(input[type=hidden])').forEach((el) => el.remove());
+                }
                 this.modal = '';
                 if (this.trigger) this.trigger.focus();
             },
