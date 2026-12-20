@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -68,8 +69,25 @@ type jwtClaims struct {
 	CustomClaims    map[string]interface{}       `json:"-"`
 }
 
-// ParseToken decodes an unverified JWT access token string and extracts user identity and tenant metadata.
+// ErrUnsignedToken is returned for a token that carries no signature: its header names the
+// "none" algorithm (or none at all), or its signature segment is empty or missing. Such a token
+// is never a session outside mock mode.
+var ErrUnsignedToken = errors.New("unsigned jwt")
+
+// ParseToken decodes a signed JWT access token string and extracts user identity and tenant
+// metadata. It does not verify the signature (the gateway does, on every call), but it refuses an
+// unsigned token, which nothing issues and only a forger would send.
 func ParseToken(tokenString string) (*UserSession, error) {
+	return parseToken(tokenString, false)
+}
+
+// ParseDemoToken is ParseToken that also accepts an unsigned token. Only the mock gateway, which
+// serves demo data in development and test, may use it.
+func ParseDemoToken(tokenString string) (*UserSession, error) {
+	return parseToken(tokenString, true)
+}
+
+func parseToken(tokenString string, allowUnsigned bool) (*UserSession, error) {
 	tokenString = strings.TrimSpace(tokenString)
 	tokenString = strings.TrimPrefix(tokenString, "Bearer ")
 	tokenString = strings.TrimSpace(tokenString)
@@ -81,19 +99,13 @@ func ParseToken(tokenString string) (*UserSession, error) {
 	if len(parts) < 2 {
 		return nil, fmt.Errorf("malformed jwt: expected at least 2 parts, got %d", len(parts))
 	}
+	if !allowUnsigned && !isSigned(parts) {
+		return nil, ErrUnsignedToken
+	}
 
-	payloadSegment := parts[1]
-	// Handle unpadded base64 URL encoding
-	decodedBytes, err := base64.RawURLEncoding.DecodeString(payloadSegment)
+	decodedBytes, err := decodeSegment(parts[1])
 	if err != nil {
-		// Try standard URLEncoding with padding fallback
-		if pad := len(payloadSegment) % 4; pad != 0 {
-			payloadSegment += strings.Repeat("=", 4-pad)
-		}
-		decodedBytes, err = base64.URLEncoding.DecodeString(payloadSegment)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decode jwt payload base64: %w", err)
-		}
+		return nil, fmt.Errorf("failed to decode jwt payload base64: %w", err)
 	}
 
 	var claims jwtClaims
@@ -151,6 +163,38 @@ func ParseToken(tokenString string) (*UserSession, error) {
 	}
 
 	return sess, nil
+}
+
+// isSigned reports whether a split JWT has a signature segment and a header naming a signing
+// algorithm other than "none".
+func isSigned(parts []string) bool {
+	if len(parts) != 3 || strings.TrimSpace(parts[2]) == "" {
+		return false
+	}
+	headerBytes, err := decodeSegment(parts[0])
+	if err != nil {
+		return false
+	}
+	var header struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerBytes, &header); err != nil {
+		return false
+	}
+	alg := strings.TrimSpace(header.Alg)
+	return alg != "" && !strings.EqualFold(alg, "none")
+}
+
+// decodeSegment decodes a base64url JWT segment, padded or not.
+func decodeSegment(segment string) ([]byte, error) {
+	decoded, err := base64.RawURLEncoding.DecodeString(segment)
+	if err == nil {
+		return decoded, nil
+	}
+	if pad := len(segment) % 4; pad != 0 {
+		segment += strings.Repeat("=", 4-pad)
+	}
+	return base64.URLEncoding.DecodeString(segment)
 }
 
 // resolveRole finds the most appropriate normalized role from claims, or "" when there is none.
@@ -214,15 +258,29 @@ func FormatSchoolName(subdomain string) string {
 	}
 }
 
+// demoTokensKey marks a request on which an unsigned demo token may be a session.
+const demoTokensKey = "session_demo_tokens"
+
+// AllowDemoTokens lets FromContext accept unsigned demo tokens on the requests it handles. The web
+// client installs it only in mock mode, which config.Validate refuses outside development and test.
+func AllowDemoTokens() fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		c.Locals(demoTokensKey, true)
+		return c.Next()
+	}
+}
+
 // FromContext extracts the UserSession from the request by decoding the JWT access_token cookie.
-// It never relies on unverified plaintext role, name, or tenant cookies.
+// It never relies on unverified plaintext role, name, or tenant cookies, and it refuses an unsigned
+// token unless AllowDemoTokens runs on the request.
 func FromContext(c *fiber.Ctx) *UserSession {
 	token := c.Cookies("access_token")
 	if token == "" {
 		return nil
 	}
 
-	sess, err := ParseToken(token)
+	allowUnsigned, _ := c.Locals(demoTokensKey).(bool)
+	sess, err := parseToken(token, allowUnsigned)
 	if err != nil || sess == nil {
 		return nil
 	}

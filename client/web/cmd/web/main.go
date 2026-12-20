@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/internal/mock"
 	"github.com/ratanachh/skool-management/client/web/internal/platforminfo"
+	"github.com/ratanachh/skool-management/client/web/internal/session"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 	"github.com/valyala/fasthttp"
 )
@@ -31,9 +33,9 @@ const debugWarning = "WARNING: debug mode is on - every gateway call is logged, 
 
 func mockWarnings(cfg *config.Config) []string {
 	switch {
-	case cfg.MockMode:
+	case cfg.ServesMockData():
 		return []string{"WARNING: MOCK_API=true - all gateway calls return mock data; never enable in production"}
-	case cfg.MockFallback:
+	case cfg.FallsBackToMockData():
 		return []string{"WARNING: MOCK_FALLBACK=true - reads fall back to mock data when the gateway is down; never enable in production"}
 	default:
 		return nil
@@ -121,7 +123,7 @@ func keepFailureBody(res *fasthttp.Response) {
 // its own client; a failure after its first byte cuts the connection and never falls back.
 func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler, assets *assetClients) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		if cfg.MockMode && mockFiberHandler != nil {
+		if cfg.ServesMockData() && mockFiberHandler != nil {
 			return mockFiberHandler(c)
 		}
 		// Overwrites whatever the client sent: the gateway trusts this header from this server.
@@ -143,7 +145,7 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler, assets *as
 		} else {
 			err = proxy.Do(c, cfg.GatewayURL+c.OriginalURL())
 		}
-		if err != nil && cfg.MockFallback && mockFiberHandler != nil && client.MockFallbackAllowed(c.Method()) {
+		if err != nil && cfg.FallsBackToMockData() && mockFiberHandler != nil && client.MockFallbackAllowed(c.Method()) {
 			return mockFiberHandler(c)
 		}
 		return err
@@ -196,8 +198,12 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	// Middleware. SecurityHeaders comes first, so that every refusal below still carries the headers.
 	app.Use(middleware.SecurityHeaders(cfg))
 	app.Use(recover.New())
+	if cfg.ServesMockData() {
+		// Demo sessions carry unsigned tokens; only the mock gateway, never a real one, answers them.
+		app.Use(session.AllowDemoTokens())
+	}
 	app.Use(middleware.RefuseContentEncoding)
-	app.Use(middleware.CheckForm(cfg.MockMode))
+	app.Use(middleware.CheckForm(cfg.ServesMockData()))
 	app.Use(logger.New())
 	app.Use(middleware.I18n())
 	app.Use(middleware.ClientIP())
@@ -212,10 +218,16 @@ func setupApp(app *fiber.App, cfg *config.Config) *client.GatewayClient {
 	app.Static("/static", "./static", fiber.Static{ModifyResponse: revalidateStaticAsset})
 
 	// Initialize unified Gateway API client with GatewayTransport middleware
-	mockHandler := mock.NewHandler(cfg)
-	mockFiberHandler := adaptor.HTTPHandler(mockHandler)
+	// The mock gateway exists only when demo data may be served: in development or test, with
+	// MOCK_API or MOCK_FALLBACK on. Anywhere else no handler is built, so no request can reach it.
+	var mockHandler http.Handler
+	var mockFiberHandler fiber.Handler
+	if cfg.ServesMockData() || cfg.FallsBackToMockData() {
+		mockHandler = mock.NewHandler(cfg)
+		mockFiberHandler = adaptor.HTTPHandler(mockHandler)
+	}
 	gatewayClient := client.NewGatewayClient(cfg, mockHandler)
-	app.Server().HeaderReceived = middleware.NewBodyLimit(gatewayClient, cfg.MockMode || cfg.MockFallback)
+	app.Server().HeaderReceived = middleware.NewBodyLimit(gatewayClient, mockHandler != nil)
 
 	app.Use(handler.GatewayNoticeMiddleware())
 	handler.SetupGatewayNoticeRoutes(app, gatewayClient)

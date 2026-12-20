@@ -130,6 +130,7 @@ func TestGatewayProxyFallsBackToMockWhenOffline(t *testing.T) {
 		DefaultTenant: "skool.app",
 		DefaultLogo:   "/api/v1/assets/public/school-logo.png",
 		DefaultColor:  "#16c589",
+		Environment:   "test",
 		MockFallback:  true,
 	}
 	mockHandler := mock.NewHandler(cfg)
@@ -213,9 +214,9 @@ func TestMockWarnings(t *testing.T) {
 		wantLine string // "" = no warning
 	}{
 		{name: "default", cfg: config.Config{}},
-		{name: "MOCK_API", cfg: config.Config{MockMode: true}, wantLine: "WARNING: MOCK_API=true"},
-		{name: "MOCK_FALLBACK", cfg: config.Config{MockFallback: true}, wantLine: "WARNING: MOCK_FALLBACK=true"},
-		{name: "both", cfg: config.Config{MockMode: true, MockFallback: true}, wantLine: "WARNING: MOCK_API=true"},
+		{name: "MOCK_API", cfg: config.Config{Environment: "test", MockMode: true}, wantLine: "WARNING: MOCK_API=true"},
+		{name: "MOCK_FALLBACK", cfg: config.Config{Environment: "test", MockFallback: true}, wantLine: "WARNING: MOCK_FALLBACK=true"},
+		{name: "both", cfg: config.Config{Environment: "test", MockMode: true, MockFallback: true}, wantLine: "WARNING: MOCK_API=true"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -324,7 +325,7 @@ type limitedWeb struct {
 
 func webToken(role string, signature string) string {
 	encode := base64.RawURLEncoding.EncodeToString
-	return encode([]byte(`{"alg":"none"}`)) + "." + encode(fmt.Appendf(nil, `{"sub":"u","role":%q,"tenant_id":"t-1","exp":%d,"iat":%d}`, role, time.Now().Add(time.Hour).Unix(), time.Now().Unix())) + "." + signature
+	return encode([]byte(`{"alg":"RS256"}`)) + "." + encode(fmt.Appendf(nil, `{"sub":"u","role":%q,"tenant_id":"t-1","exp":%d,"iat":%d}`, role, time.Now().Add(time.Hour).Unix(), time.Now().Unix())) + "." + signature
 }
 
 // startWeb runs the web server. The gateway accepts every token that ends in ".accepted".
@@ -1302,5 +1303,62 @@ func TestGatewayProxy_SlowReadersOfARefusalHoldNoConnection(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if resp, body := getStatus(t, "http://"+addr+"/api/v1/assets/private/school-1/docs/a.pdf"); resp.StatusCode != http.StatusOK || body != "ok" {
 		t.Errorf("private after slow readers of a 401: %d %q, want 200", resp.StatusCode, body)
+	}
+}
+
+// Outside development and test, mock settings that reach setupApp (as when Validate is skipped)
+// change nothing: every API call goes to the gateway, and an unsigned cookie is no session.
+// In test the same settings answer from the demo data and accept the demo session.
+func TestSetupApp_MockDataOnlyInDevelopmentAndTest(t *testing.T) {
+	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	demoToken := enc(`{"alg":"none","typ":"JWT"}`) + "." +
+		enc(fmt.Sprintf(`{"sub":"usr-parent.mary","preferred_username":"parent.mary","role":"PARENT","exp":%d}`, time.Now().Add(time.Hour).Unix())) + "."
+
+	tests := []struct {
+		env        string
+		wantMocked bool
+	}{
+		{env: "production"},
+		{env: "prod"},
+		{env: "staging"},
+		{env: ""},
+		{env: "test", wantMocked: true},
+		{env: "development", wantMocked: true},
+	}
+	for _, tt := range tests {
+		t.Run("APP_ENV="+tt.env, func(t *testing.T) {
+			var gatewayCalls atomic.Int32
+			gateway := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				gatewayCalls.Add(1)
+				rw.WriteHeader(http.StatusUnauthorized)
+			}))
+			defer gateway.Close()
+
+			app := newApp()
+			setupApp(app, &config.Config{GatewayURL: gateway.URL, Environment: tt.env, MockMode: true, MockFallback: true})
+
+			apiReq := httptest.NewRequest(http.MethodGet, "/api/v1/auth/me", nil)
+			apiReq.Header.Set("Authorization", "Bearer "+demoToken)
+			resp, err := app.Test(apiReq, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			if mocked := gatewayCalls.Load() == 0 && resp.StatusCode == http.StatusOK; mocked != tt.wantMocked {
+				t.Errorf("GET /api/v1/auth/me = %d with %d gateway calls; mocked %v, want %v", resp.StatusCode, gatewayCalls.Load(), mocked, tt.wantMocked)
+			}
+
+			pageReq := httptest.NewRequest(http.MethodGet, "/parent/", nil)
+			pageReq.AddCookie(&http.Cookie{Name: "access_token", Value: demoToken})
+			resp, err = app.Test(pageReq, 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = resp.Body.Close()
+			toSignIn := resp.StatusCode == http.StatusFound && strings.Contains(resp.Header.Get("Location"), "login")
+			if toSignIn == tt.wantMocked {
+				t.Errorf("GET /parent/ with an unsigned cookie = %d to %q; want sign-in %v", resp.StatusCode, resp.Header.Get("Location"), !tt.wantMocked)
+			}
+		})
 	}
 }

@@ -106,7 +106,7 @@ func mockNotices(role string) []domain.Notice {
 }
 
 func mockRole(r *http.Request) string {
-	if sess, err := session.ParseToken(r.Header.Get("Authorization")); err == nil && sess != nil {
+	if sess, err := session.ParseDemoToken(r.Header.Get("Authorization")); err == nil && sess != nil {
 		return sess.Role
 	}
 	return ""

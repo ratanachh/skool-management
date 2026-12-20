@@ -149,10 +149,38 @@ func (c *Config) IsProduction() bool {
 	return isProduction(strings.ToLower(strings.TrimSpace(c.Environment)))
 }
 
+// ErrMockOutsideDevelopment stops the web client starting with demo data (MOCK_API, MOCK_MODE or
+// MOCK_FALLBACK) anywhere but a development or test environment.
+var ErrMockOutsideDevelopment = errors.New("mock mode (MOCK_API, MOCK_MODE or MOCK_FALLBACK) needs APP_ENV development, dev, local or test")
+
+// mockEnvironments are the only APP_ENV values mock data may be served in. An unset APP_ENV is not
+// one: a deployment that forgot to name its environment must not serve demo data.
+var mockEnvironments = map[string]bool{"development": true, "dev": true, "local": true, "test": true}
+
+// MockAllowed reports whether the environment may serve mock data.
+func (c *Config) MockAllowed() bool {
+	return mockEnvironments[strings.ToLower(strings.TrimSpace(c.Environment))]
+}
+
+// ServesMockData reports whether every gateway call is answered with demo data: MOCK_API (or
+// MOCK_MODE) is on and the environment allows it. Outside development and test it is always false.
+func (c *Config) ServesMockData() bool {
+	return c.MockMode && c.MockAllowed()
+}
+
+// FallsBackToMockData reports whether a failed gateway read may be answered with demo data:
+// MOCK_FALLBACK is on and the environment allows it. Outside development and test it is always false.
+func (c *Config) FallsBackToMockData() bool {
+	return c.MockFallback && c.MockAllowed()
+}
+
 // Validate refuses settings the web client must not start with.
 func (c *Config) Validate() error {
 	if c.DebugMode && c.IsProduction() {
 		return ErrDebugInProduction
+	}
+	if (c.MockMode || c.MockFallback) && !c.MockAllowed() {
+		return ErrMockOutsideDevelopment
 	}
 	return nil
 }

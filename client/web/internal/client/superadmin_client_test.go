@@ -277,7 +277,7 @@ func TestGatewayClient_ToggleMaintenance(t *testing.T) {
 	})
 
 	t.Run("GetClusterHealth with MockMode returns all healthy services", func(t *testing.T) {
-		gc := client.NewGatewayClient(&config.Config{MockMode: true}, nil)
+		gc := client.NewGatewayClient(&config.Config{Environment: "test", MockMode: true}, nil)
 		health, err := gc.GetClusterHealth(context.Background())
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -288,6 +288,23 @@ func TestGatewayClient_ToggleMaintenance(t *testing.T) {
 		for _, svc := range health {
 			if svc.Status != "Healthy" {
 				t.Errorf("expected service %s to be Healthy in mock mode, got %s", svc.Name, svc.Status)
+			}
+		}
+	})
+
+	t.Run("GetClusterHealth with MockMode in production probes the real services", func(t *testing.T) {
+		for _, key := range []string{"AUTH_SERVICE_URL", "GATEWAY_URL", "TENANT_SERVICE_URL", "ACADEMIC_SERVICE_URL",
+			"MEMBER_SERVICE_URL", "ASSESSMENT_SERVICE_URL", "NOTIFICATION_SERVICE_URL", "FINANCE_SERVICE_URL"} {
+			t.Setenv(key, "http://127.0.0.1:59991") // non-listening port -> offline
+		}
+		gc := client.NewGatewayClient(&config.Config{Environment: "production", MockMode: true}, nil)
+		health, err := gc.GetClusterHealth(context.Background())
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		for _, svc := range health {
+			if svc.Status == "Healthy" {
+				t.Fatalf("service %s is Healthy with nothing listening: production answered from demo data", svc.Name)
 			}
 		}
 	})

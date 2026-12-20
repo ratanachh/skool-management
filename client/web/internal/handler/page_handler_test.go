@@ -1016,7 +1016,7 @@ func TestRequireAuth_LimitedRefreshKeepsALivingSession(t *testing.T) {
 	}{"living": {now + 60, http.StatusOK}, "ended": {now - 60, http.StatusFound}} {
 		payload := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"sub":"u","role":"teacher","iat":%d,"exp":%d}`, now-3600, tt.expires))
 		req := httptest.NewRequest(http.MethodGet, "/teacher", nil)
-		req.AddCookie(&http.Cookie{Name: "access_token", Value: "e30." + payload + ".x"})
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: signedHeader + "." + payload + ".x"})
 		req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "refresh"})
 		before := refreshes
 		resp, err := app.Test(req, 5000)

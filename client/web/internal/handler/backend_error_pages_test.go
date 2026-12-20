@@ -18,8 +18,10 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
-func unsignedJWT(role, userID string) string {
-	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+// forgedJWT is a token that names a signing algorithm but whose signature nobody made: the web
+// client decodes it for display, and the gateway refuses it.
+func forgedJWT(role, userID string) string {
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
 	payBytes, _ := json.Marshal(map[string]any{
 		"sub":              userID,
 		"role":             role,
@@ -104,7 +106,7 @@ func TestPortalAndAdminPages_Backend500And503ShowNoErrorText(t *testing.T) {
 		for _, p := range pages {
 			t.Run(fmt.Sprintf("%d/%s", status, p.name), func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, p.path, nil)
-				req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(p.role, "usr-isolation")})
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(p.role, "usr-isolation")})
 				resp, err := app.Test(req, 5000)
 				if err != nil {
 					t.Fatalf("GET %s: %v", p.path, err)
@@ -176,7 +178,7 @@ func TestPortalAndAdminPages_RenderAndReachFailingBackend(t *testing.T) {
 			t.Run(fmt.Sprintf("%d%s", status, p.path), func(t *testing.T) {
 				hits.Store(0)
 				req := httptest.NewRequest(http.MethodGet, p.path, nil)
-				req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(p.role, "usr-probe")})
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(p.role, "usr-probe")})
 				resp, err := app.Test(req, 5000)
 				if err != nil {
 					t.Fatalf("GET %s: %v", p.path, err)

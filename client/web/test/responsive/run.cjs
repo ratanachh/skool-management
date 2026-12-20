@@ -3,10 +3,12 @@
 // 390 px phone check: opens every page in pages.json in English and Khmer at 390 x 844 and fails
 // when a page scrolls sideways or shows a tap target under 44 x 44 px.
 //
-//   BASE_URL     web client to test (default http://localhost:3000, started with MOCK_API=true)
+//   BASE_URL     web client to test (default http://localhost:3000, started with MOCK_API=true
+//                and APP_ENV=development or test)
 //   CHROME_PATH  Chrome or Chromium binary (default: the usual install path for this OS)
 //   SHOT_DIR     if set, a screenshot of every page is written there
-//   WEB_BIN      if set, this web client binary is started with MOCK_API=true (demo data) for the
+//   WEB_BIN      if set, this web client binary is started with MOCK_API=true and APP_ENV=test
+//                (demo data) for the
 //                run and stopped after it; otherwise BASE_URL must already be serving
 //
 // Exit code 0 when every page passes, 1 when any page fails, 2 when the check could not run.
@@ -90,7 +92,8 @@ async function checkPage(page, baseURL, entry, user, lang, shotDir) {
 async function startDemoServer(bin, baseURL) {
   const server = spawn(bin, [], {
     cwd: path.join(__dirname, '..', '..'),
-    env: { ...process.env, MOCK_API: 'true' },
+    // Demo data starts only in a development or test environment (config.Validate).
+    env: { ...process.env, MOCK_API: 'true', APP_ENV: 'test' },
     stdio: ['ignore', 'ignore', 'pipe'],
   });
   // The server logs every gateway call; keep only the tail, shown if it fails to start.

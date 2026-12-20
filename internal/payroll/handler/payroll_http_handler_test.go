@@ -768,7 +768,7 @@ func TestPayrollRunHTTPHandler_RejectsNonAdmin(t *testing.T) {
 // mirrors the run's, as it does for generated payslips.
 func seedPayslip(repo *runRepo, id string, runID string, schoolID string) {
 	p := &domain.Payslip{ID: id, SchoolID: schoolID, PayrollRunID: runID, StaffID: "staff-" + id, StaffName: "Staff " + id,
-		BaseSalary: 1000, LineItems: []domain.PayslipLineItem{}, BankAccountNumber: "111", BankName: "ABA"}
+		BaseSalary: 1000, LineItems: []domain.PayslipLineItem{}, BankAccountNumber: "111", BankName: "Demo Bank"}
 	if run, ok := repo.runs[runID]; ok {
 		p.Status = run.Status
 	}
@@ -954,7 +954,7 @@ func TestDisbursementReport_ShowsDeductionShortfall(t *testing.T) {
 	short := &domain.Payslip{ID: "slip-short", SchoolID: runTenantA, PayrollRunID: "approved", StaffID: "staff-short",
 		StaffName: "Staff short", BaseSalary: 1000, Status: domain.PayrollRunStatusApproved,
 		LineItems:         []domain.PayslipLineItem{{Category: domain.LineItemUnpaidLeave, Name: "Unpaid leave (31 day(s))", Amount: -1250.5}},
-		BankAccountNumber: "222", BankName: "ABA"}
+		BankAccountNumber: "222", BankName: "Demo Bank"}
 	short.RecalculateTotals()
 	repo.payslips[short.ID] = short
 	app := setupRunApp(repo)

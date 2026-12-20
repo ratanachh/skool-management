@@ -27,6 +27,7 @@ func superAdminApp(t *testing.T, gateway http.HandlerFunc, fallback bool) *fiber
 	t.Cleanup(srv.Close)
 
 	cfg := newTestConfig(srv.URL)
+	cfg.Environment = "test"
 	cfg.MockFallback = fallback
 	app := fiber.New()
 	app.Use(middleware.I18n())

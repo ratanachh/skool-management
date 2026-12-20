@@ -379,3 +379,56 @@ func TestParseToken_ZitadelRoleAssertion(t *testing.T) {
 		})
 	}
 }
+
+// A token with no signature is never a session: nothing issues one, so only a forger sends it.
+// The mock gateway alone reads such demo tokens, through ParseDemoToken.
+func TestParseToken_RefusesUnsignedTokens(t *testing.T) {
+	t.Parallel()
+
+	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	payload := enc(`{"sub":"usr-1","role":"PARENT"}`)
+	tests := []struct {
+		name       string
+		token      string
+		wantSigned bool
+	}{
+		{name: "alg none with empty signature", token: enc(`{"alg":"none"}`) + "." + payload + "."},
+		{name: "alg none with a signature", token: enc(`{"alg":"none"}`) + "." + payload + ".x"},
+		{name: "alg NONE in capitals", token: enc(`{"alg":"NONE"}`) + "." + payload + ".x"},
+		{name: "header without alg", token: enc(`{}`) + "." + payload + ".x"},
+		{name: "header that is not JSON", token: "h." + payload + ".x"},
+		{name: "two segments only", token: enc(`{"alg":"RS256"}`) + "." + payload},
+		{name: "empty signature", token: enc(`{"alg":"RS256"}`) + "." + payload + "."},
+		{name: "four segments", token: enc(`{"alg":"RS256"}`) + "." + payload + ".x.y"},
+		{name: "signed token", token: enc(`{"alg":"RS256"}`) + "." + payload + ".x", wantSigned: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			sess, err := session.ParseToken(tt.token)
+			if tt.wantSigned {
+				if err != nil || sess == nil || sess.UserID != "usr-1" {
+					t.Fatalf("ParseToken = %+v, %v; want the session", sess, err)
+				}
+				return
+			}
+			if sess != nil || err == nil {
+				t.Fatalf("ParseToken = %+v, %v; want refused", sess, err)
+			}
+		})
+	}
+}
+
+func TestParseDemoToken_ReadsUnsignedTokens(t *testing.T) {
+	t.Parallel()
+
+	enc := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	token := enc(`{"alg":"none"}`) + "." + enc(`{"sub":"usr-demo","role":"TEACHER"}`) + "."
+	sess, err := session.ParseDemoToken(token)
+	if err != nil || sess == nil {
+		t.Fatalf("ParseDemoToken = %v, %v; want the demo session", sess, err)
+	}
+	if sess.UserID != "usr-demo" || sess.Role != "teacher" {
+		t.Errorf("demo session = %q/%q, want usr-demo/teacher", sess.UserID, sess.Role)
+	}
+}

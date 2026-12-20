@@ -617,6 +617,7 @@ func TestAdminWrites_GatewayOutageIsNotFakedByMockFallback(t *testing.T) {
 	srv := httptest.NewServer(failingGateway(http.StatusServiceUnavailable))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
+	cfg.Environment = "test"
 	cfg.MockFallback = true
 	app := fiber.New()
 	app.Use(middleware.I18n())

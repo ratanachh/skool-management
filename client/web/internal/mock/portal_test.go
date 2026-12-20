@@ -116,6 +116,10 @@ func TestPortalDemoData_ReadsReturnFilledData(t *testing.T) {
 			if v.ID != "ps-2026-10" {
 				t.Errorf("want the payslip, got %+v", v)
 			}
+			// Demo data names no real bank, so a screenshot of it cannot pass for a real payslip.
+			if v.BankName != "Demo Bank" {
+				t.Errorf("demo payslip bank = %q, want the neutral Demo Bank", v.BankName)
+			}
 		}},
 		{"school currency", "/api/v1/tenants/me/currency", func(t *testing.T, d json.RawMessage) {
 			var v struct {

@@ -198,7 +198,7 @@ func newFakeRunDetailGateway() *fakeRunDetailGateway {
 					StaffID:               "st-4",
 					StaffName:             "Dara Approved",
 					EmployeeCode:          "EMP-004",
-					BankName:              "ABA Bank",
+					BankName:              "Demo Bank",
 					BankAccountNumber:     "000111222",
 					BankAccountHolderName: "Dara Approved",
 					NetAmount:             1600.10,
@@ -746,7 +746,7 @@ func TestRunDetail_DisbursementReport(t *testing.T) {
 			`data-testid="disbursement-report"`,
 			`data-testid="print-disbursement"`,
 			"@media print",
-			"Dara Approved", "ABA Bank · 000111222 · Dara Approved", "$1,600.10",
+			"Dara Approved", "Demo Bank · 000111222 · Dara Approved", "$1,600.10",
 			"Fanny NoBank", "Missing bank details", "$1,199.90",
 			`data-testid="disbursement-total"`, "$2,800.00",
 		)
@@ -1291,8 +1291,8 @@ func TestRunDetail_MinorUnitMathAndKHRDisbursement(t *testing.T) {
 	t.Run("disbursement total sums in integer minor units without float drift", func(t *testing.T) {
 		gw := newFakeRunDetailGateway()
 		gw.disbursement["run-approved"] = []domain.DisbursementEntry{
-			{StaffID: "st-1", StaffName: "One", NetAmount: 100.10, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "111"},
-			{StaffID: "st-2", StaffName: "Two", NetAmount: 200.20, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "222"},
+			{StaffID: "st-1", StaffName: "One", NetAmount: 100.10, HasBankDetails: true, BankName: "Demo Bank", BankAccountNumber: "111"},
+			{StaffID: "st-2", StaffName: "Two", NetAmount: 200.20, HasBankDetails: true, BankName: "Demo Bank", BankAccountNumber: "222"},
 		}
 		app := runDetailApp(t, gw)
 		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-approved", nil, false, "en")

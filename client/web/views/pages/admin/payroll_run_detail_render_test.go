@@ -32,7 +32,7 @@ func TestPayrollRunDetailContent_RendersInKhmer(t *testing.T) {
 			{ID: "ps-1", StaffName: "Dara", EmployeeCode: "EMP-01", GrossAmount: 2000, TotalDeductions: 200, NetAmount: 1800},
 		},
 		Disbursement: []domain.DisbursementEntry{
-			{StaffID: "st-1", StaffName: "Dara", BankName: "ABA", BankAccountNumber: "001234", NetAmount: 1800, HasBankDetails: true},
+			{StaffID: "st-1", StaffName: "Dara", BankName: "Demo Bank", BankAccountNumber: "001234", NetAmount: 1800, HasBankDetails: true},
 		},
 		DisbursementTotal: 1800,
 	}
@@ -42,7 +42,7 @@ func TestPayrollRunDetailContent_RendersInKhmer(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 	html := buf.String()
-	for _, want := range []string{"វិច្ឆិកា 2026", "ត្រឡប់ទៅបញ្ជីការបើកប្រាក់ខែ", "ការបើកប្រាក់", "បោះពុម្ព", "៛3,600", "៛1,800", "ABA · 001234"} {
+	for _, want := range []string{"វិច្ឆិកា 2026", "ត្រឡប់ទៅបញ្ជីការបើកប្រាក់ខែ", "ការបើកប្រាក់", "បោះពុម្ព", "៛3,600", "៛1,800", "Demo Bank · 001234"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q in Khmer run detail", want)
 		}
@@ -81,7 +81,7 @@ func TestPayrollRunDetailContent_DeductionShortfallAndLateLeaveHint(t *testing.T
 				Currency: "USD",
 				Payslips: []domain.Payslip{{ID: "ps-1", StaffName: "Dara", NetAmount: 0}},
 				Disbursement: []domain.DisbursementEntry{
-					{StaffID: "st-1", StaffName: "Dara", BankName: "ABA", BankAccountNumber: "001", HasBankDetails: true, DeductionShortfall: tt.shortfall},
+					{StaffID: "st-1", StaffName: "Dara", BankName: "Demo Bank", BankAccountNumber: "001", HasBankDetails: true, DeductionShortfall: tt.shortfall},
 				},
 			}
 			var buf bytes.Buffer

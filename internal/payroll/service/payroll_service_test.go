@@ -273,7 +273,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	repo := newFakePayrollRepo()
 	members := &fakeMemberRepo{staff: []*memberDomain.StaffMember{
-		{ID: "st-1", SchoolID: school, UserID: "u-1", FirstName: "Ann", LastName: "Lee", Status: memberDomain.StaffStatusActive, BankAccountNumber: "111", BankName: "ABA"},
+		{ID: "st-1", SchoolID: school, UserID: "u-1", FirstName: "Ann", LastName: "Lee", Status: memberDomain.StaffStatusActive, BankAccountNumber: "111", BankName: "Demo Bank"},
 		{ID: "st-2", SchoolID: school, UserID: "u-2", FirstName: "Bob", LastName: "Ray", Status: memberDomain.StaffStatusActive},
 		{ID: "st-3", SchoolID: school, UserID: "u-3", FirstName: "Cy", LastName: "Old", Status: memberDomain.StaffStatusTerminated},
 		{ID: "st-x", SchoolID: "other", UserID: "u-x", FirstName: "Out", LastName: "Sider", Status: memberDomain.StaffStatusActive},
