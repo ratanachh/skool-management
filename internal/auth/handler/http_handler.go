@@ -137,7 +137,6 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 // @Summary      Logout and Revoke Refresh Token
 // @Description  Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, the refresh token must have been issued to that user, or nothing is revoked (403).
 // @Tags         Authentication (Public)
-// @Security     BearerAuth
 // @Accept       json
 // @Produce      json
 // @Param        payload body service.LogoutRequestDTO true "Refresh Token Payload"

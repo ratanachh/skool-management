@@ -566,7 +566,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve logged attendance records by class, section, date, or period",
+                "description": "Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records\nof sections they teach in or head (a PERIOD record also needs its subject, unless they head the\nsection); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -607,8 +607,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -623,7 +635,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%)",
+                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%).\nA TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.\n503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -658,8 +670,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -742,6 +766,119 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "/attendance/roster": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The section's active pupils (roll number, then name) with the saved status of the register named by\ndate (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved\nfalse), and the caller's date window (min_date, max_date). Same rules as the batch:\ndate window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future\ndate), and for a TEACHER the section and mode they may take and a period not of another teacher.\nsection_id must be present; \"\" only for a class with no sections. 400 bad request or date outside\nthe window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,\npupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "attendance"
+                ],
+                "summary": "Read a section's attendance register",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Class ID",
+                        "name": "class_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID (empty for a class with no sections)",
+                        "name": "section_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD); default the school's today",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "DAILY (default) or PERIOD",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timetable period ID (PERIOD)",
+                        "name": "period_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subject ID (PERIOD, required for a TEACHER)",
+                        "name": "subject_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.Roster"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/attendance/sections/{sectionId}/summary": {
             "get": {
                 "security": [
@@ -749,7 +886,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date",
+                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date.\nA TEACHER must teach in or head the class section (class_id required), else 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -785,8 +922,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -801,7 +950,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student",
+                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.\nA TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -843,8 +992,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -859,7 +1020,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.",
+                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.\nA TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -915,6 +1076,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1328,7 +1495,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate marks, grades, and class rank across all students in a grade class",
+                "description": "Calculate marks, grades, and class rank across all students in a grade class.\nA TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;\na class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1367,6 +1534,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1583,6 +1756,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the\npupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's\nexam is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1618,8 +1792,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1818,7 +2004,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage",
+                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.\nA TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no\nreadable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1857,6 +2043,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3273,6 +3465,59 @@ const docTemplateassessment = `{
                 },
                 "taken_by_teacher_id": {
                     "description": "Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field\nstays one increment for old clients, then goes.",
+                    "type": "string"
+                }
+            }
+        },
+        "service.Roster": {
+            "type": "object",
+            "properties": {
+                "already_saved": {
+                    "type": "boolean"
+                },
+                "class_id": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "max_date": {
+                    "type": "string"
+                },
+                "min_date": {
+                    "description": "MinDate and MaxDate are the caller's date window, for the page's date picker.",
+                    "type": "string"
+                },
+                "mode": {
+                    "$ref": "#/definitions/domain.AttendanceMode"
+                },
+                "period_id": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "students": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.RosterStudent"
+                    }
+                }
+            }
+        },
+        "service.RosterStudent": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AttendanceStatus"
+                },
+                "student_id": {
                     "type": "string"
                 }
             }
