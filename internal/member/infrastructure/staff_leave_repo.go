@@ -14,6 +14,21 @@ import (
 // Staff Leaves
 // -------------------------------------------------------------
 
+// LockStaffLeaves takes a transaction-scoped advisory lock on (school, staff member). Every
+// transaction filing a leave for the same staff member waits for the one holding it, so the
+// overlap check and the insert that follows it run one request at a time. Without it, two
+// concurrent inserts can wait on each other in the ex_staff_leave_active_dates exclusion
+// constraint and PostgreSQL aborts one with a deadlock.
+func (r *PostgresMemberRepository) LockStaffLeaves(ctx context.Context, schoolID string, staffID string) error {
+	if _, ok := r.db.(pgx.Tx); !ok {
+		return errors.New("lock staff leaves: must run inside a transaction")
+	}
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('member.staff_leave:' || $1 || ':' || $2, 0))`, schoolID, staffID); err != nil {
+		return fmt.Errorf("failed to lock staff leaves: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresMemberRepository) CreateLeave(ctx context.Context, leave *domain.StaffLeave) error {
 	query := `
 		INSERT INTO staff_leaves (

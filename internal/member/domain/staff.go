@@ -16,9 +16,12 @@ var (
 	ErrLeaveDatesRequired    = apperr.New("leave start_date and end_date are required")
 	ErrInvalidLeaveType      = apperr.New("leave_type must be CASUAL, SICK, ANNUAL, MATERNITY or UNPAID")
 	ErrLeaveOverlap          = apperr.New("this staff member already has a pending or approved leave on these dates")
-	ErrInvalidReviewRating   = apperr.New("performance rating must be between 1 and 5")
-	ErrStudentNotFound       = apperr.New("student not found")
-	ErrInvalidStudentName    = apperr.New("student first name, last name, and admission number are required")
+	// ErrConcurrentRequest marks a transaction the database aborted because it clashed with a
+	// concurrent one (a deadlock or a serialization failure). Retrying it may succeed.
+	ErrConcurrentRequest   = apperr.New("another request changed the same records at the same time; please try again")
+	ErrInvalidReviewRating = apperr.New("performance rating must be between 1 and 5")
+	ErrStudentNotFound     = apperr.New("student not found")
+	ErrInvalidStudentName  = apperr.New("student first name, last name, and admission number are required")
 )
 
 type StaffStatus string

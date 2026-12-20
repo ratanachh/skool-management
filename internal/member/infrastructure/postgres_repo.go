@@ -35,7 +35,8 @@ func NewPostgresMemberRepository(pool *pgxpool.Pool) (*PostgresMemberRepository,
 // RunInTx begins a transaction, hands fn a repository bound to that transaction (so every
 // existing method call inside fn is transactional) plus the raw pgx.Tx, so an outbox.Store can
 // append an event row in the SAME transaction as the business write. Commits on success, rolls
-// back on any error returned by fn.
+// back on any error returned by fn. A deadlock or serialization failure, in fn or at commit, is
+// returned wrapped in domain.ErrConcurrentRequest so the caller can retry the transaction.
 func (r *PostgresMemberRepository) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -46,10 +47,20 @@ func (r *PostgresMemberRepository) RunInTx(ctx context.Context, fn func(ctx cont
 		if rbErr := tx.Rollback(ctx); rbErr != nil {
 			return fmt.Errorf("failed to roll back after error %q: %w", err, rbErr)
 		}
-		return err
+		return markConcurrentConflict(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+		return markConcurrentConflict(fmt.Errorf("failed to commit transaction: %w", err))
 	}
 	return nil
+}
+
+// markConcurrentConflict wraps err in domain.ErrConcurrentRequest when PostgreSQL aborted the
+// transaction for a deadlock (40P01) or a serialization failure (40001); other errors pass as is.
+func markConcurrentConflict(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001") {
+		return fmt.Errorf("%w: %w", domain.ErrConcurrentRequest, err)
+	}
+	return err
 }

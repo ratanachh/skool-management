@@ -211,6 +211,10 @@ func (m *mockMemberRepository) DeleteStaff(ctx context.Context, schoolID string,
 	return nil
 }
 
+func (m *mockMemberRepository) LockStaffLeaves(_ context.Context, _ string, _ string) error {
+	return nil
+}
+
 func (m *mockMemberRepository) CreateLeave(ctx context.Context, leave *domain.StaffLeave) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
