@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -169,5 +171,30 @@ func TestStaffRoutes_UnknownAndForeignStaff(t *testing.T) {
 	}
 	if s, _ := repo.GetStaff(context.Background(), otherSchoolID, foreign); s == nil || s.FirstName == "Hijack" {
 		t.Errorf("another school's staff member was changed or removed: %+v", s)
+	}
+}
+
+// deadlockingStaffRepo fails DeleteStaff the way the repository does when PostgreSQL aborts the
+// transaction as a deadlock: the pg error wrapped in domain.ErrConcurrentRequest.
+type deadlockingStaffRepo struct{ *mockMemberRepository }
+
+func (deadlockingStaffRepo) DeleteStaff(ctx context.Context, schoolID string, id string) error {
+	return fmt.Errorf("%w: %w", domain.ErrConcurrentRequest, errors.New("deadlock detected (SQLSTATE 40P01)"))
+}
+
+func TestDeleteStaff_ConcurrentConflictAnswers409(t *testing.T) {
+	repo := newMockMemberRepository()
+	own, _, _ := seedLeaveStaff(t, repo)
+	app := setupTestMemberApp(deadlockingStaffRepo{repo})
+
+	status, body := doMemberCall(t, app, memberRequest{method: "DELETE", path: "/api/v1/staff/" + own})
+	if status != 409 {
+		t.Fatalf("status = %d (%s), want 409 so the client retries", status, body)
+	}
+	if !strings.Contains(string(body), "please try again") || strings.Contains(string(body), "40P01") {
+		t.Errorf("body = %s, want the client-safe retry message only", body)
+	}
+	if s, _ := repo.GetStaff(context.Background(), testSchoolID, own); s == nil {
+		t.Error("staff member was removed although the delete failed")
 	}
 }

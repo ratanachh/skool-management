@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,7 @@ type portalFakeRepo struct {
 	leaves   map[string]*domain.StudentLeaveRequest
 	ptms     map[string]*domain.PTMAppointment
 	writes   int
+	txErr    error                                   // when set, RunInTx fails with it before running anything
 	children map[string]map[string][]*domain.Student // school -> guardian ID -> children
 }
 
@@ -183,6 +185,9 @@ func (r *portalFakeRepo) writeCount() int {
 type portalFakeTx struct{ repo *portalFakeRepo }
 
 func (f portalFakeTx) RunInTx(ctx context.Context, fn func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error) error {
+	if f.repo.txErr != nil {
+		return f.repo.txErr
+	}
 	return fn(ctx, f.repo, nil)
 }
 
@@ -230,6 +235,7 @@ func TestPortalHTTPHandler_WriteFailureStatus(t *testing.T) {
 		user       string
 		role       string
 		body       string
+		conflict   bool // the database aborts the write as a concurrent conflict (deadlock)
 		wantStatus int
 		wantWrite  bool
 	}{
@@ -260,12 +266,21 @@ func TestPortalHTTPHandler_WriteFailureStatus(t *testing.T) {
 		{name: "ptm response/own school", method: http.MethodPatch, path: "/api/v1/ptm-appointments/" + portalPTMA1 + "/status", school: portalSchoolA, user: "usr-teacher-a", role: "TEACHER", body: ptmResponse, wantStatus: http.StatusOK, wantWrite: true},
 		{name: "ptm response/other school's appointment", method: http.MethodPatch, path: "/api/v1/ptm-appointments/" + portalPTMA1 + "/status", school: portalSchoolB, user: "usr-teacher-b", role: "TEACHER", body: ptmResponse, wantStatus: http.StatusNotFound},
 		{name: "ptm response/invalid status", method: http.MethodPatch, path: "/api/v1/ptm-appointments/" + portalPTMA1 + "/status", school: portalSchoolA, user: "usr-teacher-a", role: "TEACHER", body: badPTMResponse, wantStatus: http.StatusBadRequest},
+
+		// A write the database aborts as a concurrent conflict answers 409, so the client retries.
+		{name: "leave/concurrent conflict", method: http.MethodPost, path: leavePath(portalChildA1), school: portalSchoolA, user: portalParentA1, role: "PARENT", body: leaveBody, conflict: true, wantStatus: http.StatusConflict},
+		{name: "ptm/concurrent conflict", method: http.MethodPost, path: ptmPath(portalChildA1), school: portalSchoolA, user: portalParentA1, role: "PARENT", body: ptmBody, conflict: true, wantStatus: http.StatusConflict},
+		{name: "leave review/concurrent conflict", method: http.MethodPatch, path: "/api/v1/leave-requests/" + portalLeaveA1 + "/status", school: portalSchoolA, user: "usr-teacher-a", role: "TEACHER", body: leaveReview, conflict: true, wantStatus: http.StatusConflict},
+		{name: "ptm response/concurrent conflict", method: http.MethodPatch, path: "/api/v1/ptm-appointments/" + portalPTMA1 + "/status", school: portalSchoolA, user: "usr-teacher-a", role: "TEACHER", body: ptmResponse, conflict: true, wantStatus: http.StatusConflict},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			repo := newPortalFakeRepo()
+			if tc.conflict {
+				repo.txErr = fmt.Errorf("%w: %w", domain.ErrConcurrentRequest, errors.New("deadlock detected (SQLSTATE 40P01)"))
+			}
 			app := newPortalApp(repo)
 
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
