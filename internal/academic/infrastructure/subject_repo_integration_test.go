@@ -93,13 +93,11 @@ func TestSubjectRepo_ScopedToSchool(t *testing.T) {
 		ids = append(ids, sub.ID)
 	}
 	assertOnlySchool(t, "subjects", "b", ids)
-	subject, err := s.repo.GetSubject(ctx, "a", "a-subject")
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject.SchoolID, subject.Name = "b", "Taken over"
-	if err := s.repo.UpdateSubject(ctx, subject); !errors.Is(err, domain.ErrSubjectNotFound) {
+	if err := s.repo.UpdateSubjectCodeName(ctx, "b", "a-subject", "TAKEN", "Taken over"); !errors.Is(err, domain.ErrSubjectNotFound) {
 		t.Errorf("update another school's subject: %v, want not found", err)
+	}
+	if subject, err := s.repo.GetSubject(ctx, "a", "a-subject"); err != nil || subject.Name == "Taken over" {
+		t.Errorf("another school's edit changed the subject: %+v, %v", subject, err)
 	}
 
 	mappings, err := s.repo.ListClassSubjectMappings(ctx, "b", "", "")
@@ -149,5 +147,48 @@ func TestCreateSubject_DuplicateCodeIsAConflict(t *testing.T) {
 	}
 	if status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/subjects", body); status >= 300 {
 		t.Errorf("same code in another school = %d %s, want it accepted", status, answer)
+	}
+}
+
+// A subject edit replaces only its code and name and stamps updated_at. A code another subject of the
+// school has is a 409 without database text that changes nothing; the same code in another school is
+// no conflict, and keeping the subject's own code is none either.
+func TestUpdateSubject_DuplicateCodeIsAConflictAndOnlyCodeAndNameChange(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	s.addSchool(t, "b")
+	s.exec(t, `UPDATE subjects SET type = 'LANGUAGE', credit_hours = 2.5, weekly_periods = 6, pass_marks = 45, max_marks = 90,
+		description = 'kept', updated_at = '2020-01-02 03:04:05+00' WHERE school_id = 'a'`)
+	const kept = `SELECT id, school_id, type, credit_hours, weekly_periods, pass_marks, max_marks, description, created_at FROM subjects`
+	const named = `SELECT id, code, name, updated_at FROM subjects`
+	before, names, events := s.rowText(t, kept), s.rowText(t, named), s.count(t, `SELECT count(*) FROM outbox_events`)
+
+	status, answer := s.put(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject2", map[string]any{"code": "a-subject", "name": "Clash"})
+	if status != http.StatusConflict || !strings.Contains(answer, "subject code already exists for this school") {
+		t.Errorf("code of another subject = %d %s, want 409 with the duplicate code message", status, answer)
+	}
+	for _, leak := range []string{"SQLSTATE", "uq_subjects", "duplicate key", "violates"} {
+		if strings.Contains(answer, leak) {
+			t.Errorf("answer leaks %q: %s", leak, answer)
+		}
+	}
+	if s.rowText(t, named) != names || s.count(t, `SELECT count(*) FROM outbox_events`) != events {
+		t.Error("the refused edit changed a subject or stored an event")
+	}
+
+	if status, answer := s.put(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject", map[string]any{"code": "a-subject", "name": " Renamed "}); status != http.StatusOK {
+		t.Errorf("rename keeping the code = %d %s, want 200", status, answer)
+	}
+	if status, answer := s.put(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject2", map[string]any{"code": "b-subject", "name": "Same code as school b"}); status != http.StatusOK {
+		t.Errorf("school b's code in school a = %d %s, want 200", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM subjects WHERE id = 'a-subject' AND name = 'Renamed' AND updated_at > '2020-01-03'`); n != 1 {
+		t.Error("the rename was not saved trimmed with a new updated_at")
+	}
+	if after := s.rowText(t, kept); after != before {
+		t.Errorf("an edit changed other columns:\nbefore %s\nafter  %s", before, after)
+	}
+	if n := s.count(t, `SELECT count(*) FROM outbox_events WHERE event_type = 'academic.subject.updated.v1'`); n != 2 {
+		t.Errorf("%d subject update events, want 2", n)
 	}
 }

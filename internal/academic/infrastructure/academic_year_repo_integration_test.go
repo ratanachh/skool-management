@@ -517,3 +517,124 @@ func TestSetActiveYear_GuardsItselfWithoutTheCallersLock(t *testing.T) {
 		t.Error("a-year2 is not the only current year")
 	}
 }
+
+// rowText is every row of query as text, sorted, in one string: two calls compare byte for byte.
+func (s *parentStack) rowText(t *testing.T, query string, args ...any) string {
+	t.Helper()
+	var text string
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT coalesce(string_agg(x::text, E'\n' ORDER BY x::text), '') FROM (`+query+`) x`, args...).Scan(&text); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return text
+}
+
+// editableCalendar gives school a (added with addSchool) a calendar the edits can change: a-year is
+// current with its current term a-term, a-year2 and its term move to the year before, and every row is
+// stamped with a past updated_at, so a write that stamped it would show.
+func (s *parentStack) editableCalendar(t *testing.T) {
+	t.Helper()
+	s.exec(t, `UPDATE academic_years SET start_date = '2025-09-01', end_date = '2026-08-31' WHERE id = 'a-year2'`)
+	s.exec(t, `UPDATE academic_terms SET start_date = '2025-09-01', end_date = '2025-12-31' WHERE id = 'a-term2'`)
+	s.exec(t, `UPDATE academic_years SET is_current = (id = 'a-year') WHERE school_id = 'a'`)
+	s.exec(t, `UPDATE academic_terms SET is_current = (id = 'a-term'), exam_start_date = '2026-12-01', exam_end_date = '2026-12-10' WHERE school_id = 'a'`)
+	s.exec(t, `UPDATE academic_years SET updated_at = '2020-01-02 03:04:05.123456+00' WHERE school_id = 'a'`)
+	s.exec(t, `UPDATE academic_terms SET updated_at = '2020-01-02 03:04:05.123456+00' WHERE school_id = 'a'`)
+}
+
+// Every edit, the onboarding retry's year edit included, leaves is_current, updated_at, created_at,
+// the school and a term's year (and its exam dates) byte-identical; a body that sends those fields
+// changes nothing.
+func TestCalendarEdits_NeverChangeCurrentSchoolYearOrUpdatedAt(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	s.addSchool(t, "b")
+	s.editableCalendar(t)
+	const protected = `SELECT 'y', id, school_id, '', is_current, created_at, updated_at, NULL::date, NULL::date FROM academic_years
+		UNION ALL SELECT 't', id, school_id, academic_year_id, is_current, created_at, updated_at, exam_start_date, exam_end_date FROM academic_terms`
+	before := s.rowText(t, protected)
+	smuggled := map[string]any{"is_current": false, "school_id": "b", "academic_year_id": "a-year2",
+		"updated_at": "2030-01-01T00:00:00Z", "created_at": "2030-01-01T00:00:00Z",
+		"exam_start_date": "2026-09-02T00:00:00Z", "exam_end_date": "2026-09-03T00:00:00Z"}
+	with := func(body map[string]any) map[string]any {
+		for k, v := range smuggled {
+			body[k] = v
+		}
+		return body
+	}
+	edits := []struct {
+		name, path string
+		body       map[string]any
+		check      string
+	}{
+		{"onboarding retry: year name and dates only", "/years/a-year",
+			map[string]any{"name": "a-year", "start_date": "2026-08-25T00:00:00Z", "end_date": "2027-08-31T00:00:00Z"},
+			`SELECT count(*) FROM academic_years WHERE id = 'a-year' AND start_date = '2026-08-25'`},
+		{"year with smuggled fields", "/years/a-year",
+			with(map[string]any{"name": "Renamed", "start_date": "2026-09-01T00:00:00Z", "end_date": "2027-08-31T00:00:00Z"}),
+			`SELECT count(*) FROM academic_years WHERE id = 'a-year' AND name = 'Renamed' AND start_date = '2026-09-01'`},
+		{"year with a listed term carrying smuggled fields", "/years/a-year",
+			map[string]any{"name": "Renamed", "start_date": "2026-09-01T00:00:00Z", "end_date": "2027-08-31T00:00:00Z",
+				"terms": []map[string]any{with(map[string]any{"id": "a-term", "name": "Listed", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-20T00:00:00Z"})}},
+			`SELECT count(*) FROM academic_terms WHERE id = 'a-term' AND name = 'Listed' AND end_date = '2026-12-20'`},
+		{"term with smuggled fields", "/terms/a-term",
+			with(map[string]any{"name": "Edited", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z"}),
+			`SELECT count(*) FROM academic_terms WHERE id = 'a-term' AND name = 'Edited' AND end_date = '2026-12-31'`},
+	}
+	for _, e := range edits {
+		if status, answer := s.put(t, "a", "SCHOOL_ADMIN", e.path, e.body); status != http.StatusOK {
+			t.Fatalf("%s = %d %s, want 200", e.name, status, answer)
+		}
+		if n := s.count(t, e.check); n != 1 {
+			t.Errorf("%s: the edit was not saved", e.name)
+		}
+		if after := s.rowText(t, protected); after != before {
+			t.Errorf("%s changed protected columns:\nbefore %s\nafter  %s", e.name, before, after)
+		}
+	}
+	if n := s.count(t, `SELECT count(*) FROM outbox_events WHERE event_type IN ('academic.academic_year.updated.v1', 'academic.academic_term.updated.v1')`); n != 5 {
+		t.Errorf("%d update events, want one per edited row (5)", n)
+	}
+}
+
+// An edit naming another school's year, term or subject answers exactly like an unknown ID, changes
+// nothing and stores no event; a year edit listing another school's term answers like an unknown term.
+func TestCalendarEdits_AnotherSchoolsIDIsNotFoundAndChangesNothing(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	s.addSchool(t, "b")
+	s.editableCalendar(t)
+	const all = `SELECT id, school_id, name, start_date::text, end_date::text, is_current::text, updated_at::text FROM academic_years
+		UNION ALL SELECT id, school_id, name, start_date::text, end_date::text, is_current::text, updated_at::text FROM academic_terms
+		UNION ALL SELECT id, school_id, name, code, '', '', updated_at::text FROM subjects`
+	before, events := s.rowText(t, all), s.count(t, `SELECT count(*) FROM outbox_events`)
+	year := map[string]any{"name": "Taken", "start_date": "2026-09-01T00:00:00Z", "end_date": "2027-08-31T00:00:00Z"}
+	term := map[string]any{"name": "Taken", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z"}
+	subject := map[string]any{"code": "TAKEN", "name": "Taken"}
+	for _, c := range []struct {
+		path, unknown string
+		body          map[string]any
+		message       string
+	}{
+		{"/years/a-year", "/years/none", year, "academic year not found"},
+		{"/terms/a-term", "/terms/none", term, "academic term not found"},
+		{"/subjects/a-subject", "/subjects/none", subject, "subject not found"},
+	} {
+		status, foreign := s.put(t, "b", "SCHOOL_ADMIN", c.path, c.body)
+		_, unknown := s.put(t, "b", "SCHOOL_ADMIN", c.unknown, c.body)
+		if status != http.StatusNotFound || !strings.Contains(foreign, c.message) || foreign != unknown {
+			t.Errorf("PUT %s from school b = %d %s, want 404 exactly like an unknown ID (%s)", c.path, status, foreign, unknown)
+		}
+	}
+	listed := map[string]any{"name": "b-year", "start_date": "2026-09-01T00:00:00Z", "end_date": "2027-08-31T00:00:00Z",
+		"terms": []map[string]any{{"id": "a-term", "name": "Taken", "start_date": "2026-09-01T00:00:00Z", "end_date": "2026-12-31T00:00:00Z"}}}
+	if status, answer := s.put(t, "b", "SCHOOL_ADMIN", "/years/b-year", listed); status != http.StatusBadRequest || !strings.Contains(answer, "academic term not found") {
+		t.Errorf("school b's year listing school a's term = %d %s, want 400 academic term not found", status, answer)
+	}
+	if after := s.rowText(t, all); after != before {
+		t.Errorf("a refused edit changed rows:\nbefore %s\nafter  %s", before, after)
+	}
+	if n := s.count(t, `SELECT count(*) FROM outbox_events`); n != events {
+		t.Errorf("refused edits stored %d events", n-events)
+	}
+}

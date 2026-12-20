@@ -275,3 +275,49 @@ func TestTeacherScopeRepo_LookupPeriodSlotsFollowsTheCurrentYearAcrossSetActive(
 		}
 	})
 }
+
+// A term date edit moves which dates a term's slot applies on, with no slot write: the lookup reads the
+// term's new dates at once.
+func TestTeacherScopeRepo_LookupPeriodSlotsFollowsAnEditedTermsDates(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	// a-year is current with a-term (2026-09-01..12-31); a-p-t1 has a Monday slot bound to a-term.
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time)
+		VALUES ('a-p-t1', 'a', 'a-p-t1', 2, '09:00', '09:50')`)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, academic_term_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week)
+		VALUES ('a-p-t1-slot', 'a', 'a-year', 'a-term', 'a-class', 'a-section', 'a-subject', 'a-other', 'a-p-t1', 'MONDAY')`)
+
+	lookup := func(date string) *domain.PeriodSlots {
+		t.Helper()
+		d, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.repo.LookupPeriodSlots(ctx, "a", "a-p-t1", "a-class", "a-section", d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	const early, late = "2026-09-07", "2027-01-04" // Mondays: inside the old dates only, inside the new ones only
+	if got := lookup(early); len(got.Slots) != 1 || got.Undecided != "" {
+		t.Fatalf("before the edit, %s = %+v, want the term's slot", early, got)
+	}
+	if got := lookup(late); got.Undecided != domain.PeriodDateOutsideTerms {
+		t.Fatalf("before the edit, %s = %+v, want outside every term", late, got)
+	}
+
+	start, end := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	if err := s.repo.UpdateAcademicTermDates(ctx, "a", "a-term", "T", start, end); err != nil {
+		t.Fatal(err)
+	}
+	if got := lookup(late); len(got.Slots) != 1 || got.Slots[0].TeacherID != "a-other" || got.Undecided != "" {
+		t.Errorf("after the edit, %s = %+v, want the term's slot", late, got)
+	}
+	if got := lookup(early); got.Undecided != domain.PeriodDateOutsideTerms {
+		t.Errorf("after the edit, %s = %+v, want outside every term", early, got)
+	}
+	if n := s.count(t, `SELECT COUNT(*) FROM timetable_slots WHERE id = 'a-p-t1-slot' AND academic_term_id = 'a-term'`); n != 1 {
+		t.Errorf("the slot changed: %d rows as stored", n)
+	}
+}

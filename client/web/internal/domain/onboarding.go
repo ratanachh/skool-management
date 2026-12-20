@@ -21,6 +21,14 @@ type CreateAcademicYearRequest struct {
 	Terms []CreateYearTermRequest `json:"terms,omitempty"`
 }
 
+// UpdateAcademicYearRequest is the payload of PUT /api/v1/academic/years/:id: the year's name and
+// dates. The year's terms and current flag are not part of it.
+type UpdateAcademicYearRequest struct {
+	Name      string    `json:"name"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+}
+
 // CreateYearTermRequest is one term sent with a new academic year.
 type CreateYearTermRequest struct {
 	Name      string    `json:"name"`

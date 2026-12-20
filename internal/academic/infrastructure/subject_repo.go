@@ -83,6 +83,9 @@ func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID 
 		s.Type = domain.SubjectType(subType)
 		list = append(list, &s)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list subjects: %w", err)
+	}
 	return list, nil
 }
 
@@ -118,17 +121,15 @@ func (r *PostgresAcademicRepository) ListSubjectsByIDs(ctx context.Context, scho
 	return list, nil
 }
 
-func (r *PostgresAcademicRepository) UpdateSubject(ctx context.Context, subject *domain.Subject) error {
-	query := `
-		UPDATE subjects
-		SET name = $2, code = $3, type = $4, credit_hours = $5, weekly_periods = $6, pass_marks = $7, max_marks = $8, description = $9, updated_at = NOW()
-		WHERE id = $1 AND school_id = $10
-	`
-	tag, err := r.db.Exec(ctx, query,
-		subject.ID, subject.Name, subject.Code, string(subject.Type),
-		subject.CreditHours, subject.WeeklyPeriods, subject.PassMarks, subject.MaxMarks, subject.Description, subject.SchoolID,
-	)
+// UpdateSubjectCodeName sets the subject's code and name and stamps updated_at; no other column.
+func (r *PostgresAcademicRepository) UpdateSubjectCodeName(ctx context.Context, schoolID string, id string, code string, name string) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE subjects SET code = $3, name = $4, updated_at = NOW() WHERE id = $1 AND school_id = $2`,
+		id, schoolID, code, name)
 	if err != nil {
+		if constraint, ok := uniqueViolation(err); ok && constraint == subjectCodeUnique {
+			return domain.ErrDuplicateSubjectCode
+		}
 		return fmt.Errorf("failed to update subject: %w", err)
 	}
 	if tag.RowsAffected() == 0 {

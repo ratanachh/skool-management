@@ -18,6 +18,16 @@ func (c *GatewayClient) CreateAcademicYear(ctx context.Context, token string, re
 	return &year, nil
 }
 
+// UpdateAcademicYear replaces a year's name and dates via PUT /api/v1/academic/years/:id.
+func (c *GatewayClient) UpdateAcademicYear(ctx context.Context, token string, yearID string, req domain.UpdateAcademicYearRequest) (*domain.AcademicYear, error) {
+	var year domain.AcademicYear
+	path := "/api/v1/academic/years/" + url.PathEscape(yearID)
+	if err := c.callJSON(ctx, token, http.MethodPut, path, req, &year, nil); err != nil {
+		return nil, err
+	}
+	return &year, nil
+}
+
 // SetActiveAcademicYear activates an academic year via POST /api/v1/academic/years/:id/set-active.
 func (c *GatewayClient) SetActiveAcademicYear(ctx context.Context, token string, yearID string) error {
 	path := "/api/v1/academic/years/" + url.PathEscape(yearID) + "/set-active"

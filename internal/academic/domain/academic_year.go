@@ -20,6 +20,9 @@ var (
 	ErrYearOverlap           = apperr.New("academic year dates overlap another academic year")
 	ErrTooManyTerms          = apperr.New("too many terms")
 	ErrOneCurrentTerm        = apperr.New("only one term can be current")
+	ErrYearExcludesTerms     = apperr.New("academic year dates must contain its terms")
+	ErrTermListed            = apperr.New("each term may be listed once")
+	ErrDatesRequired         = apperr.New("start and end dates are required")
 	// ErrCurrentCalendarConflict is a write refused by the one-current rule of the database (a
 	// second current year in a school, or a second current term in a year). Writers that hold the
 	// calendar lock never meet it; it is the backstop for any that do not.
@@ -36,7 +39,7 @@ type AcademicYear struct {
 	IsCurrent bool      `json:"is_current"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// Terms is filled only in the answer to a create that sent terms with the year.
+	// Terms is filled only in the answer to a create or an edit that sent terms with the year.
 	Terms []*AcademicTerm `json:"terms,omitempty"`
 }
 
@@ -100,7 +103,7 @@ func (t *AcademicTerm) Validate() error {
 }
 
 // CalendarKey is the LockSchoolKey key of a school's calendar. Every writer of academic years and
-// terms (create year, create term, set-active, the demo seed) takes it first in its transaction, so
+// terms (create and edit of a year or term, set-active, the demo seed) takes it first in its transaction, so
 // they run one at a time per school: a check, the clearing of the current flag and the insert that
 // follow it see what the previous writer committed. Take it before any LockParents call.
 const CalendarKey = "calendar"
@@ -124,4 +127,35 @@ func (y *AcademicYear) Overlaps(other *AcademicYear) bool {
 // school's unique year name index compares them.
 func (y *AcademicYear) SameName(other *AcademicYear) bool {
 	return strings.EqualFold(strings.TrimSpace(y.Name), strings.TrimSpace(other.Name))
+}
+
+// SameDates reports whether the two years start and end on the same days.
+func (y *AcademicYear) SameDates(other *AcademicYear) bool {
+	return y.StartDate.Equal(other.StartDate) && y.EndDate.Equal(other.EndDate)
+}
+
+// SameDates reports whether the two terms start and end on the same days.
+func (t *AcademicTerm) SameDates(other *AcademicTerm) bool {
+	return t.StartDate.Equal(other.StartDate) && t.EndDate.Equal(other.EndDate)
+}
+
+// ValidateEdit checks the fields an edit replaces on a term: a name and an end after the start.
+// Exam dates are not part of an edit and are not judged.
+func (t *AcademicTerm) ValidateEdit() error {
+	if strings.TrimSpace(t.Name) == "" {
+		return apperr.New("term name is required")
+	}
+	if err := checkLengths(field{"name", t.Name, maxNameLen}); err != nil {
+		return err
+	}
+	if !t.EndDate.After(t.StartDate) {
+		return ErrInvalidDateRange
+	}
+	return nil
+}
+
+// CalendarDate reduces t to its calendar date, at midnight UTC, the form a DATE column is read back
+// in, so that an edited date compares equal to the stored one.
+func CalendarDate(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
