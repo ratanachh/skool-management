@@ -75,7 +75,7 @@ func TestAdminSettings_SMTPCard(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gateway, _ := smtpGateway(t, tt.current, "", 0)
-			resp, body := adminRequest(t, adminApp(t, gateway), http.MethodGet, "/admin/settings", nil)
+			resp, body := adminRequest(t, adminApp(t, acceptsSessions(gateway)), http.MethodGet, "/admin/settings", nil)
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d", resp.StatusCode)
 			}
@@ -102,7 +102,7 @@ func TestAdminSettings_SMTPUnavailableShowsNoForm(t *testing.T) {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": nil})
 	})
-	_, body := adminRequest(t, adminApp(t, mux), http.MethodGet, "/admin/settings", nil)
+	_, body := adminRequest(t, adminApp(t, acceptsSessions(mux)), http.MethodGet, "/admin/settings", nil)
 	if strings.Contains(body, `name="smtp_host"`) {
 		t.Error("an empty form could overwrite settings that couldn't be read")
 	}
@@ -116,7 +116,7 @@ func TestAdminUpdateSMTP(t *testing.T) {
 
 	t.Run("saving sends the form and refreshes the card", func(t *testing.T) {
 		gateway, received := smtpGateway(t, domain.SchoolSMTP{Source: domain.SMTPSourceGlobal}, "", 0)
-		resp, body := adminRequest(t, adminApp(t, gateway), http.MethodPut, "/admin/settings/smtp", form)
+		resp, body := adminRequest(t, adminApp(t, acceptsSessions(gateway)), http.MethodPut, "/admin/settings/smtp", form)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("status = %d", resp.StatusCode)
 		}
@@ -133,7 +133,7 @@ func TestAdminUpdateSMTP(t *testing.T) {
 
 	t.Run("a rejected server shows the reason and keeps the form", func(t *testing.T) {
 		gateway, _ := smtpGateway(t, domain.SchoolSMTP{Source: domain.SMTPSourceGlobal}, "the mail server must be a public host name", http.StatusBadRequest)
-		resp, body := adminRequest(t, adminApp(t, gateway), http.MethodPut, "/admin/settings/smtp", form)
+		resp, body := adminRequest(t, adminApp(t, acceptsSessions(gateway)), http.MethodPut, "/admin/settings/smtp", form)
 		if !strings.Contains(body, "must be a public host name") {
 			t.Errorf("body = %s", body)
 		}
@@ -144,7 +144,7 @@ func TestAdminUpdateSMTP(t *testing.T) {
 
 	t.Run("a server failure hides its details", func(t *testing.T) {
 		gateway, _ := smtpGateway(t, domain.SchoolSMTP{Source: domain.SMTPSourceGlobal}, "pq: connection refused", http.StatusInternalServerError)
-		_, body := adminRequest(t, adminApp(t, gateway), http.MethodPut, "/admin/settings/smtp", form)
+		_, body := adminRequest(t, adminApp(t, acceptsSessions(gateway)), http.MethodPut, "/admin/settings/smtp", form)
 		if strings.Contains(body, "connection refused") || !strings.Contains(body, "couldn&#39;t be saved") && !strings.Contains(body, "couldn't be saved") {
 			t.Errorf("body = %s", body)
 		}
@@ -152,7 +152,7 @@ func TestAdminUpdateSMTP(t *testing.T) {
 
 	t.Run("resetting goes back to the platform's email", func(t *testing.T) {
 		gateway, _ := smtpGateway(t, domain.SchoolSMTP{Source: domain.SMTPSourceSchool, SMTP: &domain.SMTPConfig{Host: "h", Port: 587}}, "", 0)
-		_, body := adminRequest(t, adminApp(t, gateway), http.MethodDelete, "/admin/settings/smtp", url.Values{})
+		_, body := adminRequest(t, adminApp(t, acceptsSessions(gateway)), http.MethodDelete, "/admin/settings/smtp", url.Values{})
 		if !strings.Contains(body, "Using the platform") {
 			t.Errorf("body = %s", body)
 		}
@@ -166,7 +166,7 @@ func TestAdminUpdateSMTP(t *testing.T) {
 				called = true
 			}
 		})
-		app := adminApp(t, srv)
+		app := adminApp(t, acceptsSessions(srv))
 		req := httptest.NewRequest(http.MethodPut, "/admin/settings/smtp", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("teacher", "t.one", "Teacher")})

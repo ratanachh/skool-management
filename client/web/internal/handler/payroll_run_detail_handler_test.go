@@ -362,7 +362,7 @@ func runDetailFailWith(status int, message string) http.HandlerFunc {
 
 func runDetailApp(t *testing.T, gw http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()

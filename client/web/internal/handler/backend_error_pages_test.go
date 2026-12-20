@@ -37,7 +37,7 @@ func forgedJWT(role, userID string) string {
 
 func newGatewayBackedApp(t *testing.T, gwHandler http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gwHandler)
+	srv := httptest.NewServer(acceptsSessions(gwHandler))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()

@@ -41,9 +41,12 @@ type parentAttendanceAuthRecorder struct {
 }
 
 func (a *parentAttendanceAuthRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	a.mu.Lock()
-	a.auth = append(a.auth, r.Header.Get("Authorization"))
-	a.mu.Unlock()
+	// The school lookup is public: it carries no token.
+	if r.URL.Path != "/api/v1/tenants/public/lookup" {
+		a.mu.Lock()
+		a.auth = append(a.auth, r.Header.Get("Authorization"))
+		a.mu.Unlock()
+	}
 	a.next.ServeHTTP(w, r)
 }
 

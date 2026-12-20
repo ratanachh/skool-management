@@ -217,7 +217,7 @@ func (g *fakeFinanceGateway) hasCall(call string) bool {
 
 func testFinanceApp(t *testing.T, gw http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 
 	cfg := newTestConfig(srv.URL)
@@ -807,7 +807,7 @@ func (f *faultyTransport) attemptsOf(key string) int {
 
 func testFinanceAppWithTransport(t *testing.T, gw http.Handler) (*fiber.App, *faultyTransport) {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 
 	transport := &faultyTransport{next: srv.Client().Transport, fail: map[string]error{}, attempts: map[string]int{}}

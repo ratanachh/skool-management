@@ -107,7 +107,7 @@ func (g *fakeParentGateway) callCount(path string) int {
 
 func parentApp(t *testing.T, gateway http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -354,7 +354,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 	var mu sync.Mutex
 	authHeaders := make(map[string]string)
 
-	gwSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gwSrv := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		authHeaders[r.URL.Path] = r.Header.Get("Authorization")
 		mu.Unlock()
@@ -392,7 +392,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
+	})))
 	defer gwSrv.Close()
 
 	cfg := newTestConfig(gwSrv.URL)

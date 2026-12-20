@@ -66,7 +66,7 @@ func (g *fakePasswordGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 func newPasswordTestApp(t *testing.T, status int, errMessage string) (*fiber.App, *fakePasswordGateway) {
 	t.Helper()
 	gw := &fakePasswordGateway{status: status, errMessage: errMessage}
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 	app := fiber.New()
 	handler.NewAuthHandlerWithClient(newTestConfig(srv.URL), srv.Client()).SetupRoutes(app)

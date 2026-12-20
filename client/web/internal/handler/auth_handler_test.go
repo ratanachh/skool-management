@@ -1375,7 +1375,7 @@ func TestUnacceptedSession_SeesAndWritesNothingWhateverTheGatewayAnswers(t *test
 	for name, answer := range answers {
 		for kind, header := range headers {
 			if kind != "plain" && answer.status != 401 && answer.status != 500 {
-				continue // the request kind matters only to the two ways of answering: sign in, or render without data
+				continue // the request kind matters only to the two ways of answering: sign in, or the unavailable page
 			}
 			t.Run(name+" "+kind, func(t *testing.T) {
 				w := newScriptedWeb(t)
@@ -1396,6 +1396,8 @@ func TestUnacceptedSession_SeesAndWritesNothingWhateverTheGatewayAnswers(t *test
 						if !signIn || strings.Contains(body, "<") {
 							t.Errorf("%s %s: refused session got status %d", call.method, call.path, resp.StatusCode)
 						}
+					} else if resp.StatusCode != http.StatusServiceUnavailable {
+						t.Errorf("%s %s: unverified session got status %d, want 503", call.method, call.path, resp.StatusCode)
 					} else if len(resp.Cookies()) > 0 {
 						for _, cookie := range resp.Cookies() {
 							if cookie.Name == "access_token" || cookie.Name == "refresh_token" {
@@ -1407,16 +1409,8 @@ func TestUnacceptedSession_SeesAndWritesNothingWhateverTheGatewayAnswers(t *test
 				if after, _ := json.Marshal(w.gw.schools); !bytes.Equal(before, after) {
 					t.Error("a school changed")
 				}
-				reached := w.gw.callsWith(isWrite)
-				if answer.status == http.StatusUnauthorized && len(reached) > 0 {
-					t.Errorf("refused session reached the gateway: %v", reached)
-				}
-				// Not vacuous: the forms got past the form check and were refused by the gateway itself.
-				if answer.status == http.StatusInternalServerError && len(reached) < 25 {
-					t.Errorf("only %d writes got past the form checks", len(reached))
-				}
-				if answer.status == http.StatusInternalServerError && kind == "plain" {
-					t.Logf("%d routes, %d writes reached the gateway and were refused", len(calls), len(reached))
+				if reached := w.gw.callsWith(isWrite); len(reached) > 0 {
+					t.Errorf("a session the gateway did not accept reached the gateway: %v", reached)
 				}
 				if _, body := w.get("/admin/settings", w.admin); !strings.Contains(body, "KEPTNAME-school-1") {
 					t.Error("the accepted admin lost the school")
@@ -1426,7 +1420,7 @@ func TestUnacceptedSession_SeesAndWritesNothingWhateverTheGatewayAnswers(t *test
 	}
 }
 
-// The profile call fails but the form token is valid: the gateway alone decides, and must be asked.
+// The profile call fails but the form token is valid: a form token never stands in for the gateway accepting the session.
 func TestUnacceptedSession_ValidFormTokenDoesNotHelp(t *testing.T) {
 	for _, status := range []int{401, 403, 500, 503} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {

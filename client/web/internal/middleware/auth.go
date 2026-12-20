@@ -3,6 +3,7 @@ package middleware
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -75,6 +76,20 @@ func redirectToSignIn(c *fiber.Ctx) error {
 		return c.SendStatus(fiber.StatusOK)
 	}
 	return c.Redirect("/login")
+}
+
+// sessionUnverified answers a page whose session the gateway could not verify, as when it is down:
+// 503 with the generic offline page, which shows nothing from the token. The cookies stay, so the
+// page works again once the gateway answers.
+func sessionUnverified(c *fiber.Ctx) error {
+	lang := c.Cookies("skool_lang", "en")
+	if lang != "km" {
+		lang = "en"
+	}
+	c.Status(fiber.StatusServiceUnavailable)
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return errorPages.Offline(lang).Render(c.UserContext(), c.Response().BodyWriter())
 }
 
 // applyProfile overlays the gateway-verified profile onto the token-derived session. The role
@@ -163,8 +178,10 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			case refusedByGateway(err):
 				return redirectToSignIn(c)
 			case err != nil || profile == nil:
-				// Not accepted by the gateway: the cookie's subdomain may not be used to look up a school.
-				sess.TenantSubdomain = ""
+				// The web server can't check the token's signature itself: a session the gateway did not
+				// accept is never shown, so no claim from the cookie reaches a page.
+				log.Printf("[web] session not verified, the gateway did not answer the profile: %v", err)
+				return sessionUnverified(c)
 			default:
 				applyProfile(sess, profile)
 				accepted = true

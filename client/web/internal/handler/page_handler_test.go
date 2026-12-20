@@ -264,7 +264,7 @@ func pageTestGateway(w http.ResponseWriter, r *http.Request) {
 }
 
 func setupTestApp(t ...*testing.T) *fiber.App {
-	srv := httptest.NewServer(http.HandlerFunc(pageTestGateway))
+	srv := httptest.NewServer(acceptsSessions(http.HandlerFunc(pageTestGateway)))
 	if len(t) > 0 && t[0] != nil {
 		t[0].Cleanup(srv.Close)
 	}
@@ -608,7 +608,7 @@ func TestPageHandler_DynamicSchoolNameResolutionFromGatewayAPI(t *testing.T) {
 }
 
 func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
-	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/refresh" && r.Method == http.MethodPost {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -625,7 +625,7 @@ func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	defer gatewayServer.Close()
 
 	cfg := &config.Config{GatewayURL: gatewayServer.URL}
@@ -689,7 +689,7 @@ func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
 }
 
 func TestRequireAuth_AutoRefreshesExpiredToken(t *testing.T) {
-	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/refresh" && r.Method == http.MethodPost {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -705,7 +705,7 @@ func TestRequireAuth_AutoRefreshesExpiredToken(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	defer gatewayServer.Close()
 
 	cfg := &config.Config{GatewayURL: gatewayServer.URL}
@@ -996,14 +996,14 @@ func TestSuperAdmin_SettingsLifecycle(t *testing.T) {
 // A renewal answered "too many requests" signs nobody out: the session is used while it lives.
 func TestRequireAuth_LimitedRefreshKeepsALivingSession(t *testing.T) {
 	refreshes := 0
-	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/refresh" {
 			refreshes++
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	defer gatewayServer.Close()
 	cfg := &config.Config{GatewayURL: gatewayServer.URL}
 	app := fiber.New()

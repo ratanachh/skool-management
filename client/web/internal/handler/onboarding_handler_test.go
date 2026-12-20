@@ -289,7 +289,7 @@ func (g *onboardingFakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 func setupOnboardingTestApp(t *testing.T, gw http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 
 	cfg := newTestConfig(srv.URL)
