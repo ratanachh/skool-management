@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -14,9 +15,23 @@ import (
 )
 
 const (
-	yearBody = `{"name":"2027-2028","start_date":"2027-09-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}`
+	yearBody = `{"name":"2027-2028","start_date":"2028-01-01T00:00:00Z","end_date":"2028-12-31T00:00:00Z"}`
 	termBody = `{"academic_year_id":"y-a","name":"Term 1","start_date":"2026-09-01T00:00:00Z","end_date":"2026-12-20T00:00:00Z"}`
 )
+
+// yearWithTerms is a year body starting on start and ending on 2028-12-31, with the given term
+// objects (joined JSON) as terms when not empty.
+func yearWithTerms(start string, terms string) string {
+	body := `{"name":"2028","start_date":"` + start + `T00:00:00Z","end_date":"2028-12-31T00:00:00Z"`
+	if terms != "" {
+		body += `,"terms":[` + terms + `]`
+	}
+	return body + "}"
+}
+
+func yearTerm(name string, start string, end string, current bool) string {
+	return fmt.Sprintf(`{"name":%q,"start_date":"%sT00:00:00Z","end_date":"%sT00:00:00Z","is_current":%t}`, name, start, end, current)
+}
 
 func newYearApp(t *testing.T) (*fiber.App, *mockAcademicRepository) {
 	t.Helper()
@@ -100,6 +115,12 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 		{"a year ending before it starts is refused", adminA, "POST", "/years", `{"name":"Y","start_date":"2027-09-01T00:00:00Z","end_date":"2027-01-01T00:00:00Z"}`, 400, "invalid date range"},
 		{"a term ending before it starts is refused", adminA, "POST", "/terms", strings.Replace(termBody, "2026-12-20", "2026-08-01", 1), 400, "invalid date range"},
 		{"a term without a year is refused", adminA, "POST", "/terms", strings.Replace(termBody, `"y-a"`, `""`, 1), 400, "academic year ID is required"},
+		{"a year overlapping another of the school is a conflict", adminA, "POST", "/years", yearWithTerms("2027-12-31", ""), 409, "academic year dates overlap another academic year"},
+		{"a year name the school has is a conflict", adminA, "POST", "/years", strings.Replace(yearBody, "2027-2028", " 2026 ", 1), 409, "academic year with this name already exists"},
+		{"more than 20 terms are refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", strings.TrimSuffix(strings.Repeat(yearTerm("T", "2028-02-01", "2028-02-02", false)+",", 21), ",")), 400, "too many terms"},
+		{"two current terms are refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2028-01-01", "2028-05-31", true)+","+yearTerm("B", "2028-06-01", "2028-12-31", true)), 400, "only one term can be current"},
+		{"a term outside its new year is refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2027-12-01", "2028-05-31", false)), 400, "term dates must lie within the academic year"},
+		{"terms sharing a day are a conflict", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2028-01-01", "2028-05-31", false)+","+yearTerm("B", "2028-05-31", "2028-12-31", false)), 409, "term dates overlap another term"},
 		{"a missing year is not found", adminA, "GET", "/years/none", "", 404, "academic year not found"},
 		{"another school's year is not found", teachB1, "GET", "/years/y-a", "", 404, "academic year not found"},
 	}
@@ -121,6 +142,35 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 			t.Errorf("status = %d, want 404: %s", status, body)
 		}
 	})
+}
+
+// A year created with terms answers 201 with the terms in start date order; without terms the
+// answer has no terms key.
+func TestAcademicYearRoutes_CreateWithTerms(t *testing.T) {
+	t.Parallel()
+	app, repo := newYearApp(t)
+	status, body := send(t, app, adminA, "POST", "/years", yearWithTerms("2028-01-01",
+		yearTerm("Term 2", "2028-06-01", "2028-12-31", false)+","+yearTerm("Term 1", "2028-01-01", "2028-05-31", true)))
+	if status != fiber.StatusCreated {
+		t.Fatalf("create = %d: %s", status, body)
+	}
+	var created struct {
+		Data domain.AcademicYear `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Data.Terms) != 2 || created.Data.Terms[0].Name != "Term 1" || !created.Data.Terms[0].IsCurrent || created.Data.Terms[1].IsCurrent {
+		t.Errorf("terms = %+v, want Term 1 (current) then Term 2", created.Data.Terms)
+	}
+	for _, term := range created.Data.Terms {
+		if stored, ok := repo.terms[term.ID]; !ok || stored.AcademicYearID != created.Data.ID || stored.SchoolID != fixSchoolA {
+			t.Errorf("term %s not stored in the new year of the caller's school", term.Name)
+		}
+	}
+	if status, body := send(t, app, adminA, "POST", "/years", `{"name":"2029","start_date":"2029-01-01T00:00:00Z","end_date":"2029-12-31T00:00:00Z"}`); status != fiber.StatusCreated || strings.Contains(body, `"terms"`) {
+		t.Errorf("create without terms = %d %s, want 201 with no terms key", status, body)
+	}
 }
 
 func TestAcademicTermRoutes_DatesFitTheYear(t *testing.T) {

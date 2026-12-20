@@ -181,3 +181,36 @@ func TestAcademicTermFitsInAndOverlaps(t *testing.T) {
 		}
 	}
 }
+
+func TestAcademicYearOverlapsAndSameName(t *testing.T) {
+	t.Parallel()
+	year := &domain.AcademicYear{Name: "2026-2027", StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+	tests := []struct {
+		name          string
+		other         *domain.AcademicYear
+		overlap, same bool
+	}{
+		{"shares the last day", &domain.AcademicYear{Name: "Next", StartDate: day("2027-08-31"), EndDate: day("2028-08-31")}, true, false},
+		{"shares the first day", &domain.AcademicYear{Name: "Prev", StartDate: day("2025-09-01"), EndDate: day("2026-09-01")}, true, false},
+		{"inside", &domain.AcademicYear{Name: "x", StartDate: day("2026-10-01"), EndDate: day("2026-10-31")}, true, false},
+		{"next day after", &domain.AcademicYear{Name: "2027-2028", StartDate: day("2027-09-01"), EndDate: day("2028-08-31")}, false, false},
+		{"ends the day before", &domain.AcademicYear{Name: "2025-2026", StartDate: day("2025-09-01"), EndDate: day("2026-08-31")}, false, false},
+		{"same name, other case and spacing", &domain.AcademicYear{Name: "  2026-2027 ", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")}, false, true},
+		{"other name", &domain.AcademicYear{Name: "2030", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := year.Overlaps(tt.other); got != tt.overlap || tt.other.Overlaps(year) != tt.overlap {
+				t.Errorf("Overlaps = %v, want %v both ways", got, tt.overlap)
+			}
+			if got := year.SameName(tt.other); got != tt.same {
+				t.Errorf("SameName = %v, want %v", got, tt.same)
+			}
+		})
+	}
+	upper := &domain.AcademicYear{Name: "2026-2027"}
+	if !(&domain.AcademicYear{Name: "Year A"}).SameName(&domain.AcademicYear{Name: "year a"}) || !upper.SameName(year) {
+		t.Error("names differing only in case are the same name")
+	}
+}

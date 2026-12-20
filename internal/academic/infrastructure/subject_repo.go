@@ -13,6 +13,9 @@ import (
 // Subjects Catalog
 // -------------------------------------------------------------
 
+// subjectCodeUnique keeps a subject code unique in its school (migration 000001).
+const subjectCodeUnique = "uq_subjects_school_code"
+
 func (r *PostgresAcademicRepository) CreateSubject(ctx context.Context, subject *domain.Subject) error {
 	query := `
 		INSERT INTO subjects (id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, description, created_at, updated_at)
@@ -24,6 +27,9 @@ func (r *PostgresAcademicRepository) CreateSubject(ctx context.Context, subject 
 		subject.Description, subject.CreatedAt, subject.UpdatedAt,
 	)
 	if err != nil {
+		if constraint, ok := uniqueViolation(err); ok && constraint == subjectCodeUnique {
+			return domain.ErrDuplicateSubjectCode
+		}
 		return fmt.Errorf("failed to insert subject: %w", err)
 	}
 	return nil

@@ -17,6 +17,9 @@ var (
 	ErrTermOutsideYear       = apperr.New("term dates must lie within the academic year")
 	ErrTermOverlap           = apperr.New("term dates overlap another term of this academic year")
 	ErrExamOutsideTerm       = apperr.New("exam dates must lie within the term")
+	ErrYearOverlap           = apperr.New("academic year dates overlap another academic year")
+	ErrTooManyTerms          = apperr.New("too many terms")
+	ErrOneCurrentTerm        = apperr.New("only one term can be current")
 	// ErrCurrentCalendarConflict is a write refused by the one-current rule of the database (a
 	// second current year in a school, or a second current term in a year). Writers that hold the
 	// calendar lock never meet it; it is the backstop for any that do not.
@@ -33,7 +36,12 @@ type AcademicYear struct {
 	IsCurrent bool      `json:"is_current"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Terms is filled only in the answer to a create that sent terms with the year.
+	Terms []*AcademicTerm `json:"terms,omitempty"`
 }
+
+// MaxTermsPerYear is the most terms a request may send with one academic year.
+const MaxTermsPerYear = 20
 
 // AcademicTerm represents a semester or term within an academic year
 type AcademicTerm struct {
@@ -105,4 +113,15 @@ func (t *AcademicTerm) FitsIn(year *AcademicYear) bool {
 // Overlaps reports whether the two terms share at least one day (both ends inclusive).
 func (t *AcademicTerm) Overlaps(other *AcademicTerm) bool {
 	return !t.StartDate.After(other.EndDate) && !other.StartDate.After(t.EndDate)
+}
+
+// Overlaps reports whether the two years share at least one day (both ends inclusive).
+func (y *AcademicYear) Overlaps(other *AcademicYear) bool {
+	return !y.StartDate.After(other.EndDate) && !other.StartDate.After(y.EndDate)
+}
+
+// SameName reports whether the two years have the same name, trimmed and case-insensitive, as the
+// school's unique year name index compares them.
+func (y *AcademicYear) SameName(other *AcademicYear) bool {
+	return strings.EqualFold(strings.TrimSpace(y.Name), strings.TrimSpace(other.Name))
 }
