@@ -206,7 +206,9 @@ func forgedToken() string {
 }
 
 // A session the gateway could not verify, because it is down or failed, is never shown: no page
-// runs and nothing from the token is sent. The cookies stay, so the page works again later.
+// runs and nothing from the token is sent. The answer is the neutral service-unavailable page in the
+// user's language, never the PWA's lost-connection text: the server is down, not the user's internet.
+// The cookies stay, so the page works again later.
 func TestRequireAuth_AnUnverifiedSessionIsNeverShown(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -220,8 +222,12 @@ func TestRequireAuth_AnUnverifiedSessionIsNeverShown(t *testing.T) {
 		{name: "a profile with an error", refresher: refresherWithProfile{profile: &domain.UserAccount{Username: "x"}, err: errors.New("fault")}},
 	}
 	for _, tt := range tests {
-		for _, htmx := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, htmx %v", tt.name, htmx), func(t *testing.T) {
+		for _, c := range []struct {
+			htmx bool
+			lang string
+		}{{false, "en"}, {true, "en"}, {false, "km"}, {true, "km"}} {
+			htmx, lang := c.htmx, c.lang
+			t.Run(fmt.Sprintf("%s, htmx %v, %s", tt.name, htmx, lang), func(t *testing.T) {
 				reached := false
 				app := fiber.New()
 				app.Get("/admin/", middleware.RequireAuth(tt.refresher), func(c *fiber.Ctx) error {
@@ -231,6 +237,7 @@ func TestRequireAuth_AnUnverifiedSessionIsNeverShown(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, "/admin/", nil)
 				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedToken()})
 				req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "r"})
+				req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})
 				if htmx {
 					req.Header.Set("HX-Request", "true")
 				}
@@ -248,6 +255,16 @@ func TestRequireAuth_AnUnverifiedSessionIsNeverShown(t *testing.T) {
 				for _, claim := range []string{"Forged", "forged", "10.0.0.7"} {
 					if strings.Contains(string(body), claim) {
 						t.Errorf("the answer shows %q", claim)
+					}
+				}
+				for _, key := range []string{"error.serviceUnavailable", "error.serviceUnavailableDesc"} {
+					if want := i18n.T(lang, key); !strings.Contains(string(body), want) {
+						t.Errorf("the answer lacks %s %q", key, want)
+					}
+				}
+				for _, key := range []string{"pwa.offline.title", "pwa.offline.message"} {
+					if offline := i18n.T(lang, key); strings.Contains(string(body), offline) {
+						t.Errorf("the answer blames the user's connection with %s %q", key, offline)
 					}
 				}
 				if got := resp.Header.Get("Cache-Control"); got != "no-store" {
