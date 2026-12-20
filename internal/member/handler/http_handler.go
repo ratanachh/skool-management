@@ -97,7 +97,7 @@ func failureStatus(err error, fallback int) int {
 	case errors.Is(err, domain.ErrSelfDecision):
 		return fiber.StatusForbidden
 	case errors.Is(err, domain.ErrLeaveAlreadyDecided), errors.Is(err, domain.ErrLeaveRequestAlreadyDecided),
-		errors.Is(err, domain.ErrLeaveOverlap), errors.Is(err, domain.ErrStudentNotActive),
+		errors.Is(err, domain.ErrLeaveOverlap), errors.Is(err, domain.ErrConcurrentRequest), errors.Is(err, domain.ErrStudentNotActive),
 		errors.Is(err, domain.ErrAlreadyPromoted), errors.Is(err, domain.ErrGuardianLoginTaken):
 		return fiber.StatusConflict
 	default:

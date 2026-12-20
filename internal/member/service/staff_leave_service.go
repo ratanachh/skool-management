@@ -57,9 +57,14 @@ func (s *MemberService) ApplyLeave(ctx context.Context, caller Caller, staffID s
 		return nil, err
 	}
 
-	// The check below answers an overlap clearly; the ex_staff_leave_active_dates exclusion
-	// constraint is the guarantee when two requests for one staff member race past it.
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+	// The per-staff lock serializes concurrent requests for one staff member, so the check below
+	// sees every leave filed before it and answers an overlap clearly. The
+	// ex_staff_leave_active_dates exclusion constraint stays the guarantee; a deadlock or
+	// serialization failure is retried a bounded number of times.
+	err = s.runInTxRetrying(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+		if err := txRepo.LockStaffLeaves(ctx, schoolID, staff.ID); err != nil {
+			return err
+		}
 		filed, err := txRepo.ListLeaves(ctx, schoolID, staff.ID, "")
 		if err != nil {
 			return err

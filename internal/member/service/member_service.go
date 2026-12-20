@@ -47,6 +47,28 @@ func NewMemberService(repo domain.MemberRepository, txs TxRunner, outboxStore Ou
 	return s
 }
 
+// maxTxAttempts bounds how often runInTxRetrying runs a transaction the database aborted as a
+// concurrent conflict (domain.ErrConcurrentRequest).
+const maxTxAttempts = 3
+
+// runInTxRetrying runs fn in a transaction and runs it again, up to maxTxAttempts in all, while
+// the database aborts it as a concurrent conflict. fn must be safe to run more than once: each run
+// starts from a rolled-back transaction. Once the attempts are spent the error still matches
+// domain.ErrConcurrentRequest, whose message is the only one a client sees.
+func (s *MemberService) runInTxRetrying(ctx context.Context, fn func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error) error {
+	var err error
+	for attempt := 1; attempt <= maxTxAttempts; attempt++ {
+		err = s.txs.RunInTx(ctx, fn)
+		if !errors.Is(err, domain.ErrConcurrentRequest) {
+			return err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("transaction retry stopped: %w", ctxErr)
+		}
+	}
+	return fmt.Errorf("transaction failed after %d attempts: %w", maxTxAttempts, err)
+}
+
 // publish builds an event and appends it to the outbox within tx — the standard tail call for
 // every mutating method below.
 func (s *MemberService) publish(ctx context.Context, tx pgx.Tx, eventType string, schoolID string, payload any) error {

@@ -16,6 +16,9 @@ type MemberRepository interface {
 	DeleteStaff(ctx context.Context, schoolID string, id string) error
 
 	// Staff Leaves
+	// LockStaffLeaves serializes leave filing for one staff member of schoolID until the
+	// transaction it runs in ends. It must run inside RunInTx.
+	LockStaffLeaves(ctx context.Context, schoolID string, staffID string) error
 	CreateLeave(ctx context.Context, leave *StaffLeave) error
 	GetLeave(ctx context.Context, schoolID string, id string) (*StaffLeave, error)
 	ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*StaffLeave, error)
