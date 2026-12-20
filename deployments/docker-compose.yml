@@ -1,5 +1,6 @@
 # For local development only: never use this file on a host that others can reach (decision 012).
-# Every port answers only on this computer (127.0.0.1), except the gateway's 8000.
+# Every published port answers only on this computer (127.0.0.1), except the gateway's 8000; file
+# storage is not published at all.
 services:
   # -----------------------------------------------------------
   # Core Infrastructure: Database & Messaging
@@ -42,12 +43,9 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
-      MINIO_SERVER_URL: "http://localhost:9000"
-      MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
     command: server /data --console-address ":9001"
-    ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+    # Not published: only the gateway reads and writes files, over the compose network, and serves
+    # them itself. Nothing on the host or outside it talks to storage directly.
     volumes:
       - minio_data:/data
     healthcheck:
@@ -231,6 +229,11 @@ services:
       ASSESSMENT_SERVICE_HOST: assessment-service
       NOTIFICATION_SERVICE_HOST: notification-service
       FINANCE_SERVICE_HOST: finance-service
+      # File storage, reached over the compose network with the gateway's own key, which the storage
+      # init limits to the two buckets. Never the root pair.
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
     volumes:
       - ./zitadel-shared:/shared:ro
     # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
@@ -249,6 +252,9 @@ services:
         condition: service_healthy
       tenant-service:
         condition: service_healthy
+      # The gateway's storage key exists only once the init has run.
+      minio-init-buckets:
+        condition: service_completed_successfully
 
   auth-service:
     # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.

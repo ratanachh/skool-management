@@ -34,11 +34,10 @@ var serviceCalls = map[string][]string{
 
 // decidedPorts is every port the compose file may publish, written out by hand. Adding one, or
 // opening one to the network, is the owner's decision. All but the gateway answer only on
-// this computer: the file has known default passwords and keys.
+// this computer: the file has known default passwords and keys. File storage publishes nothing.
 var decidedPorts = map[string][]string{
 	"postgres":    {"127.0.0.1:5432:5432"},
 	"nats":        {"127.0.0.1:4222:4222", "127.0.0.1:8222:8222"},
-	"minio":       {"127.0.0.1:9000:9000", "127.0.0.1:9001:9001"},
 	"zitadel-api": {"127.0.0.1:8090:8080"},
 	"mailpit":     {"127.0.0.1:8025:8025", "127.0.0.1:1025:1025"},
 
@@ -286,6 +285,46 @@ func TestComposeStorageCredentialsHaveNoDefault(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "minioadmin") {
 		t.Error("docker-compose.yml contains MinIO's well-known default credentials")
+	}
+}
+
+func TestComposeDoesNotPublishStorage(t *testing.T) {
+	compose := readCompose(t, "docker-compose.yml")
+	for _, name := range []string{"minio", "minio-init-buckets"} {
+		svc, ok := compose.Services[name]
+		if !ok {
+			t.Fatalf("%s is not in the file", name)
+		}
+		if svc.Ports != nil {
+			t.Errorf("%s publishes %v: only the gateway may reach storage", name, svc.Ports)
+		}
+		if _, ok := decidedPorts[name]; ok {
+			t.Errorf("%s has decided ports %v", name, decidedPorts[name])
+		}
+	}
+}
+
+func TestComposeGivesTheGatewayItsOwnStorageKey(t *testing.T) {
+	gateway := readCompose(t, "docker-compose.yml").Services["api-gateway"]
+	if got := gateway.Environment["MINIO_ENDPOINT"]; got != "minio:9000" {
+		t.Errorf("MINIO_ENDPOINT = %q, want minio:9000 on the compose network", got)
+	}
+	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"} {
+		value := gateway.Environment[name]
+		if match := requiredVariable.FindStringSubmatch(value); match == nil || match[1] != name {
+			t.Errorf("%s = %q, want ${%s:?...}", name, value, name)
+		}
+	}
+	for name, value := range gateway.Environment {
+		if strings.Contains(name, "ROOT") || strings.Contains(value, "MINIO_ROOT") {
+			t.Errorf("the gateway gets the storage root pair through %s", name)
+		}
+	}
+	if _, ok := gateway.Environment["MINIO_PUBLIC_ENDPOINT"]; ok {
+		t.Error("the gateway hands out a public storage address, but storage is not published")
+	}
+	if got := gateway.DependsOn["minio-init-buckets"].Condition; got != "service_completed_successfully" {
+		t.Errorf("depends_on minio-init-buckets = %q, want service_completed_successfully: the key exists only after the init", got)
 	}
 }
 

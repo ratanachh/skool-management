@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -372,9 +373,10 @@ func LoadConfig(serviceName string) (*Config, error) {
 	// MinIO / S3 Storage bindings
 	_ = v.BindEnv("storage.provider", "STORAGE_PROVIDER")
 	_ = v.BindEnv("storage.endpoint", "MINIO_ENDPOINT")
-	_ = v.BindEnv("storage.public_endpoint", "MINIO_PUBLIC_ENDPOINT", "MINIO_SERVER_URL")
-	_ = v.BindEnv("storage.access_key", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER")
-	_ = v.BindEnv("storage.secret_key", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD")
+	_ = v.BindEnv("storage.public_endpoint", "MINIO_PUBLIC_ENDPOINT")
+	// Only the gateway's own key, limited to the two buckets: never the storage's root pair.
+	_ = v.BindEnv("storage.access_key", "MINIO_ACCESS_KEY")
+	_ = v.BindEnv("storage.secret_key", "MINIO_SECRET_KEY")
 	_ = v.BindEnv("storage.use_ssl", "MINIO_USE_SSL")
 	_ = v.BindEnv("storage.public_bucket", "MINIO_PUBLIC_BUCKET")
 	_ = v.BindEnv("storage.private_bucket", "MINIO_PRIVATE_BUCKET")
@@ -432,7 +434,6 @@ func LoadConfig(serviceName string) (*Config, error) {
 
 	v.SetDefault("storage.provider", "minio")
 	v.SetDefault("storage.endpoint", "localhost:9000")
-	v.SetDefault("storage.public_endpoint", "http://localhost:9000")
 	v.SetDefault("storage.use_ssl", false)
 	v.SetDefault("storage.public_bucket", "skool-public")
 	v.SetDefault("storage.private_bucket", "skool-private")
@@ -605,6 +606,10 @@ func (c *Config) Validate(serviceName ...string) error {
 		missing = append(missing, fmt.Sprintf("internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is required and must be at least %d characters", secretbox.MinKeyLength))
 	}
 
+	if sName == "api-gateway" {
+		missing = append(missing, c.storagePublicEndpointProblems()...)
+	}
+
 	if c.AppEnv == "production" {
 		missing = append(missing, c.productionProblems(sName)...)
 	}
@@ -714,6 +719,43 @@ func (c *Config) usesDevServiceTokenKey() bool {
 		}
 	}
 	return false
+}
+
+// storagePublicEndpointProblems refuses a public storage address on the web client's host or a name
+// under it. Storage answers with its own headers and none of the gateway's limits, so on the site's
+// domain it would serve stored files as the site, with the site's cookies.
+func (c *Config) storagePublicEndpointProblems() []string {
+	endpoint := strings.TrimSpace(c.Storage.PublicEndpoint)
+	if endpoint == "" {
+		return nil
+	}
+	const name = "storage.public_endpoint (MINIO_PUBLIC_ENDPOINT)"
+	storageHost := urlHostname(endpoint)
+	if storageHost == "" {
+		return []string{name + " is not a valid address"}
+	}
+	siteHost := urlHostname(c.Web.BaseURL)
+	if siteHost != "" && (storageHost == siteHost || strings.HasSuffix(storageHost, "."+siteHost)) {
+		return []string{name + " must not be on the web client's domain (WEB_BASE_URL)"}
+	}
+	return nil
+}
+
+// urlHostname is the lower-case host name of an address, with or without a scheme, and without its
+// port or a trailing dot; empty when there is none.
+func urlHostname(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 }
 
 // unsafeStorageCredential reports whether a storage key or secret is absent or publicly known.
