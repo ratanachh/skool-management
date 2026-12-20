@@ -1056,7 +1056,9 @@ func TestGateway_PathVariantsAreRefusedBeforeRouting(t *testing.T) {
 		t.Errorf("access log for a case variant = %v, want one line", lines)
 	}
 
-	for _, target := range []string{"/api/v1/auth/login", "/api/v1/auth/login?next=%2Fhome", "/api/v1/auth/refresh/", "/api/v1/admissions/public/apply?school=school-a"} {
+	// "a%3Fb" pins UnescapePath off: the guard reads the raw path while routing and the proxy read
+	// c.Path(), so with it on the service would get "/api/v1/auth/login/a" and "b" as the query.
+	for _, target := range []string{"/api/v1/auth/login", "/api/v1/auth/login?next=%2Fhome", "/api/v1/auth/refresh/", "/api/v1/admissions/public/apply?school=school-a", "/api/v1/auth/login/a%3Fb?x=1"} {
 		if status := send(http.MethodPost, target); status != http.StatusOK {
 			t.Errorf("POST %s = %d, want 200", target, status)
 		}
