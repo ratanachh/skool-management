@@ -28,6 +28,19 @@ type CreateAcademicYearDTO struct {
 	StartDate time.Time `json:"start_date"`
 	EndDate   time.Time `json:"end_date"`
 	IsCurrent bool      `json:"is_current"`
+	// Terms are saved with the year in the same transaction, under every term rule. At most one may
+	// be current. Empty is the same as none.
+	Terms []CreateYearTermDTO `json:"terms,omitempty"`
+}
+
+// CreateYearTermDTO is one term sent with a new academic year.
+type CreateYearTermDTO struct {
+	Name          string     `json:"name"`
+	StartDate     time.Time  `json:"start_date"`
+	EndDate       time.Time  `json:"end_date"`
+	ExamStartDate *time.Time `json:"exam_start_date,omitempty"`
+	ExamEndDate   *time.Time `json:"exam_end_date,omitempty"`
+	IsCurrent     bool       `json:"is_current"`
 }
 
 type CreateTermDTO struct {

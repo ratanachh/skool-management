@@ -131,9 +131,16 @@ func TestCreateSubject_DuplicateCodeIsAConflict(t *testing.T) {
 	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects", body); status >= 300 {
 		t.Fatalf("first = %d %s", status, answer)
 	}
+	events := s.count(t, `SELECT count(*) FROM outbox_events`)
 	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects", body)
-	if status != http.StatusConflict {
-		t.Errorf("repeat = %d %s, want 409", status, answer)
+	if status != http.StatusConflict || !strings.Contains(answer, "subject code already exists for this school") {
+		t.Errorf("repeat = %d %s, want 409 with the duplicate code message", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM subjects WHERE school_id = 'a' AND code = 'MATH'`); n != 1 {
+		t.Errorf("%d MATH subjects in school a, want 1", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM outbox_events`); n != events {
+		t.Errorf("the refused create stored %d events", n-events)
 	}
 	for _, leak := range []string{"SQLSTATE", "uq_subjects", "duplicate key", "violates"} {
 		if strings.Contains(answer, leak) {

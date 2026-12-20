@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/mail"
@@ -332,12 +333,7 @@ func (h *PageHandler) submitStep2(
 		termEnds = values["term_end_date"]
 	}
 
-	type parsedTerm struct {
-		name  string
-		start time.Time
-		end   time.Time
-	}
-	var terms []parsedTerm
+	var terms []onboardingTerm
 	for i := range termNames {
 		tName := strings.TrimSpace(termNames[i])
 		if tName == "" {
@@ -356,7 +352,7 @@ func (h *PageHandler) submitStep2(
 			data.FieldErrors["terms"] = i18n.T(lang, "onboarding.form.termDatesInvalid")
 			break
 		}
-		terms = append(terms, parsedTerm{name: tName, start: tStart, end: tEnd})
+		terms = append(terms, onboardingTerm{name: tName, start: tStart, end: tEnd})
 	}
 
 	if len(terms) == 0 && len(data.FieldErrors) == 0 {
@@ -370,41 +366,18 @@ func (h *PageHandler) submitStep2(
 		return Render(c, admin.Onboarding(req.page, data))
 	}
 
-	// 1. Create Academic Year
-	year, err := h.client.CreateAcademicYear(ctx, req.token, domain.CreateAcademicYearRequest{
-		Name:      yearName,
-		StartDate: startDate,
-		EndDate:   endDate,
-		IsCurrent: true,
-	})
-	if err != nil {
+	// 1. Save the year and its terms, reusing what an earlier try of this step saved.
+	if err := h.saveOnboardingCalendar(ctx, req.token, yearName, startDate, endDate, terms); err != nil {
 		data.FormToken = formtoken.Issue(userID, formName, tenantID)
-		data.Error = formatFormError(lang, err)
+		if errors.Is(err, errSavedYearDatesDiffer) {
+			data.Error = i18n.T(lang, "onboarding.form.savedYearDatesDiffer")
+		} else {
+			data.Error = formatFormError(lang, err)
+		}
 		return Render(c, admin.Onboarding(req.page, data))
 	}
 
-	// 2. Set active year
-	if err := h.client.SetActiveAcademicYear(ctx, req.token, year.ID); err != nil {
-		log.Printf("[admin] set active academic year %s: %v", year.ID, err)
-	}
-
-	// 3. Create terms
-	for i, t := range terms {
-		_, err := h.client.CreateAcademicTerm(ctx, req.token, domain.CreateAcademicTermRequest{
-			AcademicYearID: year.ID,
-			Name:           t.name,
-			StartDate:      t.start,
-			EndDate:        t.end,
-			IsCurrent:      i == 0,
-		})
-		if err != nil {
-			data.FormToken = formtoken.Issue(userID, formName, tenantID)
-			data.Error = formatFormError(lang, err)
-			return Render(c, admin.Onboarding(req.page, data))
-		}
-	}
-
-	// 4. Advance step: CompleteOnboardingStep(2)
+	// 2. Advance step: CompleteOnboardingStep(2)
 	if _, err := h.client.CompleteOnboardingStep(ctx, req.token, tenantID, 2); err != nil {
 		data.FormToken = formtoken.Issue(userID, formName, tenantID)
 		data.Error = formatFormError(lang, err)
@@ -413,6 +386,97 @@ func (h *PageHandler) submitStep2(
 
 	// Advance to Step 3
 	return redirectAfterSave(c, "/admin/onboarding?step=3")
+}
+
+// onboardingTerm is one term typed in step 2.
+type onboardingTerm struct {
+	name  string
+	start time.Time
+	end   time.Time
+}
+
+// errSavedYearDatesDiffer is a step 2 retry whose year name is saved with other dates. Changing the
+// dates of a saved year needs the year edit route; until then the admin types the saved dates.
+var errSavedYearDatesDiffer = errors.New("saved academic year has other dates")
+
+// saveOnboardingCalendar saves the step 2 calendar so that the same submit, sent again after any
+// failure, continues from what was saved. A saved year of the same name (trimmed, case-insensitive)
+// is reused: only the typed terms whose name is missing are added and set-active is called only if
+// the year is not current. Otherwise one create saves the year as current with its terms, the first
+// one current; create-as-current already replaces the school's current year.
+func (h *PageHandler) saveOnboardingCalendar(
+	ctx context.Context,
+	token string,
+	yearName string,
+	startDate time.Time,
+	endDate time.Time,
+	terms []onboardingTerm,
+) error {
+	years, err := h.client.ListAcademicYears(ctx, token)
+	if err != nil {
+		return fmt.Errorf("list academic years: %w", err)
+	}
+	for _, year := range years {
+		if strings.EqualFold(strings.TrimSpace(year.Name), yearName) {
+			return h.reuseOnboardingYear(ctx, token, year, startDate, endDate, terms)
+		}
+	}
+
+	req := domain.CreateAcademicYearRequest{Name: yearName, StartDate: startDate, EndDate: endDate, IsCurrent: true}
+	for i, t := range terms {
+		req.Terms = append(req.Terms, domain.CreateYearTermRequest{Name: t.name, StartDate: t.start, EndDate: t.end, IsCurrent: i == 0})
+	}
+	if _, err := h.client.CreateAcademicYear(ctx, token, req); err != nil {
+		return fmt.Errorf("create academic year: %w", err)
+	}
+	return nil
+}
+
+// reuseOnboardingYear completes a year an earlier try of step 2 saved.
+func (h *PageHandler) reuseOnboardingYear(
+	ctx context.Context,
+	token string,
+	year domain.AcademicYear,
+	startDate time.Time,
+	endDate time.Time,
+	terms []onboardingTerm,
+) error {
+	if !sameDay(year.StartDate, startDate) || !sameDay(year.EndDate, endDate) {
+		return errSavedYearDatesDiffer
+	}
+	saved, err := h.client.ListAcademicTerms(ctx, token, year.ID)
+	if err != nil {
+		return fmt.Errorf("list academic terms: %w", err)
+	}
+	hasCurrent := false
+	names := make(map[string]bool, len(saved))
+	for _, t := range saved {
+		names[strings.ToLower(strings.TrimSpace(t.Name))] = true
+		hasCurrent = hasCurrent || t.IsCurrent
+	}
+	for _, t := range terms {
+		if names[strings.ToLower(t.name)] {
+			continue
+		}
+		if _, err := h.client.CreateAcademicTerm(ctx, token, domain.CreateAcademicTermRequest{
+			AcademicYearID: year.ID, Name: t.name, StartDate: t.start, EndDate: t.end, IsCurrent: !hasCurrent,
+		}); err != nil {
+			return fmt.Errorf("create academic term: %w", err)
+		}
+		names[strings.ToLower(t.name)] = true
+		hasCurrent = true
+	}
+	if !year.IsCurrent {
+		if err := h.client.SetActiveAcademicYear(ctx, token, year.ID); err != nil {
+			return fmt.Errorf("set the active academic year: %w", err)
+		}
+	}
+	return nil
+}
+
+// sameDay reports whether the two times fall on the same calendar date in UTC.
+func sameDay(a time.Time, b time.Time) bool {
+	return a.UTC().Format(time.DateOnly) == b.UTC().Format(time.DateOnly)
 }
 
 // submitStep3 validates and creates classes and sections, then calls CompleteOnboardingStep(3).

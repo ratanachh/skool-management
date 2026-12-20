@@ -153,3 +153,152 @@ func TestSetActiveAcademicYear_UnknownOrForeignIDChangesNothing(t *testing.T) {
 		})
 	}
 }
+
+// newYearRulesService is a service over a mock school "s" that has the year 2026-2027 (Sep to Aug)
+// and another school with a year on the same dates. It returns the outbox so a test can see events.
+func newYearRulesService(t *testing.T) (*service.AcademicService, *mockAcademicRepository, *mockOutboxAppender) {
+	t.Helper()
+	repo := newMockAcademicRepository()
+	for _, y := range []*domain.AcademicYear{
+		{ID: "y1", SchoolID: "s", Name: "2026-2027", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-08-31")},
+		{ID: "other", SchoolID: "other", Name: "2027-2028", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-08-31")},
+	} {
+		repo.years[y.ID] = y
+	}
+	events := &mockOutboxAppender{}
+	return service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(&mockStaffDirectory{})), repo, events
+}
+
+func ymd(s string) time.Time {
+	d, _ := time.Parse(time.DateOnly, s)
+	return d
+}
+
+func ymdPtr(s string) *time.Time {
+	d := ymd(s)
+	return &d
+}
+
+// A year sent with its terms is saved with them, the terms in start date order in the answer, one
+// creation event each; a year that only touches another's neighbouring day, or overlaps only another
+// school's year, is accepted.
+func TestCreateAcademicYear_WithTermsSavesTheYearAndItsTerms(t *testing.T) {
+	t.Parallel()
+	svc, repo, events := newYearRulesService(t)
+	year, err := svc.CreateAcademicYear(context.Background(), "s", service.CreateAcademicYearDTO{
+		Name: " 2027-2028 ", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-08-31"), IsCurrent: true,
+		Terms: []service.CreateYearTermDTO{
+			{Name: "Term 2", StartDate: ymd("2028-02-01"), EndDate: ymd("2028-06-30")},
+			{Name: " Term 1 ", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-01-31"), ExamStartDate: ymdPtr("2028-01-10"), ExamEndDate: ymdPtr("2028-01-20"), IsCurrent: true},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if year.Name != "2027-2028" || len(year.Terms) != 2 || year.Terms[0].Name != "Term 1" || year.Terms[1].Name != "Term 2" {
+		t.Fatalf("answer = %+v, want the year with Term 1 then Term 2", year)
+	}
+	current := 0
+	for _, term := range year.Terms {
+		stored := repo.terms[term.ID]
+		if stored == nil || stored.AcademicYearID != year.ID || stored.SchoolID != "s" {
+			t.Errorf("term %s stored as %+v, want it in the new year of school s", term.Name, stored)
+		}
+		if term.IsCurrent {
+			current++
+		}
+	}
+	if current != 1 || !year.Terms[0].IsCurrent || year.Terms[0].ExamStartDate == nil {
+		t.Errorf("terms = %+v, want only Term 1 current, with its exam dates", year.Terms)
+	}
+	if !repo.years[year.ID].IsCurrent {
+		t.Error("the year is not current")
+	}
+	var types []string
+	for _, evt := range events.events() {
+		types = append(types, evt.Type)
+	}
+	if len(types) != 3 || types[0] != domain.EventAcademicYearCreated || types[1] != domain.EventAcademicTermCreated || types[2] != domain.EventAcademicTermCreated {
+		t.Errorf("events = %v, want the year's then one per term", types)
+	}
+}
+
+// Each refusal of a year create has its own message, follows the check order and writes and emits
+// nothing.
+func TestCreateAcademicYear_RefusalsWriteNothing(t *testing.T) {
+	t.Parallel()
+	term := func(name string, start string, end string) service.CreateYearTermDTO {
+		return service.CreateYearTermDTO{Name: name, StartDate: ymd(start), EndDate: ymd(end)}
+	}
+	free := service.CreateAcademicYearDTO{Name: "2028-2029", StartDate: ymd("2028-09-01"), EndDate: ymd("2029-08-31")}
+	with := func(edit func(dto *service.CreateAcademicYearDTO)) service.CreateAcademicYearDTO {
+		dto := free
+		edit(&dto)
+		return dto
+	}
+	many := make([]service.CreateYearTermDTO, domain.MaxTermsPerYear+1)
+	for i := range many {
+		many[i] = term("T", "2028-09-01", "2028-09-02")
+	}
+	tests := []struct {
+		name string
+		dto  service.CreateAcademicYearDTO
+		want error
+	}{
+		{"year overlaps another of the school", with(func(d *service.CreateAcademicYearDTO) { d.StartDate = ymd("2027-08-31") }), domain.ErrYearOverlap},
+		{"year inside another of the school", with(func(d *service.CreateAcademicYearDTO) {
+			d.StartDate, d.EndDate = ymd("2026-10-01"), ymd("2026-12-31")
+		}), domain.ErrYearOverlap},
+		{"name used, other case and spacing", with(func(d *service.CreateAcademicYearDTO) { d.Name = " 2026-2027 " }), domain.ErrDuplicateAcademicYear},
+		{"name used and dates overlap: the name answers", with(func(d *service.CreateAcademicYearDTO) {
+			d.Name, d.StartDate = "2026-2027", ymd("2027-01-01")
+		}), domain.ErrDuplicateAcademicYear},
+		{"too many terms", with(func(d *service.CreateAcademicYearDTO) { d.Terms = many }), domain.ErrTooManyTerms},
+		{"two current terms", with(func(d *service.CreateAcademicYearDTO) {
+			a, b := term("A", "2028-09-01", "2028-12-31"), term("B", "2029-01-01", "2029-06-30")
+			a.IsCurrent, b.IsCurrent = true, true
+			d.Terms = []service.CreateYearTermDTO{a, b}
+		}), domain.ErrOneCurrentTerm},
+		{"term outside the year", with(func(d *service.CreateAcademicYearDTO) {
+			d.Terms = []service.CreateYearTermDTO{term("A", "2028-08-31", "2028-12-31")}
+		}), domain.ErrTermOutsideYear},
+		{"term end before start", with(func(d *service.CreateAcademicYearDTO) {
+			d.Terms = []service.CreateYearTermDTO{term("A", "2028-12-31", "2028-09-01")}
+		}), domain.ErrInvalidDateRange},
+		{"exam dates outside the term", with(func(d *service.CreateAcademicYearDTO) {
+			a := term("A", "2028-09-01", "2028-12-31")
+			a.ExamStartDate, a.ExamEndDate = ymdPtr("2029-01-02"), ymdPtr("2029-01-05")
+			d.Terms = []service.CreateYearTermDTO{a}
+		}), domain.ErrExamOutsideTerm},
+		{"terms overlap each other", with(func(d *service.CreateAcademicYearDTO) {
+			d.Terms = []service.CreateYearTermDTO{term("A", "2028-09-01", "2028-12-31"), term("B", "2028-12-31", "2029-03-01")}
+		}), domain.ErrTermOverlap},
+		{"year overlap answers before terms overlapping each other", with(func(d *service.CreateAcademicYearDTO) {
+			d.StartDate = ymd("2027-08-01")
+			d.Terms = []service.CreateYearTermDTO{term("A", "2028-09-01", "2028-12-31"), term("B", "2028-12-31", "2029-03-01")}
+		}), domain.ErrYearOverlap},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, repo, events := newYearRulesService(t)
+			if _, err := svc.CreateAcademicYear(context.Background(), "s", tt.dto); !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if len(repo.years) != 2 || len(repo.terms) != 0 || len(events.events()) != 0 {
+				t.Errorf("wrote %d years, %d terms, %d events; want nothing", len(repo.years)-2, len(repo.terms), len(events.events()))
+			}
+		})
+	}
+}
+
+// Overlap is judged only against the school's own years.
+func TestCreateAcademicYear_OverlapIgnoresOtherSchools(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newYearRulesService(t)
+	if _, err := svc.CreateAcademicYear(context.Background(), "s", service.CreateAcademicYearDTO{
+		Name: "2027-2028", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-08-31"),
+	}); err != nil {
+		t.Fatalf("a year on another school's dates and name = %v, want it saved", err)
+	}
+}

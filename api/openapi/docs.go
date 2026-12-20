@@ -1269,7 +1269,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new subject to the school catalog",
+                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2532,7 +2532,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.",
+                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.\nOptional terms are saved with the year in the same transaction (at most 20, at most one current);\nthe answer then includes them. A name or dates shared with another year of the school answer 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -17188,6 +17188,13 @@ const docTemplate = `{
                 "start_date": {
                     "type": "string"
                 },
+                "terms": {
+                    "description": "Terms is filled only in the answer to a create that sent terms with the year.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.AcademicTerm"
+                    }
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -20079,6 +20086,13 @@ const docTemplate = `{
                 },
                 "start_date": {
                     "type": "string"
+                },
+                "terms": {
+                    "description": "Terms are saved with the year in the same transaction, under every term rule. At most one may\nbe current. Empty is the same as none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.CreateYearTermDTO"
+                    }
                 }
             }
         },
@@ -20816,6 +20830,29 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.CreateYearTermDTO": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "type": "string"
+                },
+                "exam_end_date": {
+                    "type": "string"
+                },
+                "exam_start_date": {
+                    "type": "string"
+                },
+                "is_current": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
                     "type": "string"
                 }
             }

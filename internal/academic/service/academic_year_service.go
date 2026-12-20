@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,7 +28,12 @@ func (s *AcademicService) GetActiveAcademicYear(ctx context.Context, schoolID st
 	return s.repo.GetActiveAcademicYear(ctx, schoolID)
 }
 
+// CreateAcademicYear saves a year, and the terms sent with it, in one transaction under the calendar
+// lock. Checks, in order: the year's name and dates, each term's name and dates, at most one current
+// term, terms inside the year, the year name, year overlap, terms overlapping each other. The first
+// failure answers and nothing is written.
 func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID string, dto CreateAcademicYearDTO) (*domain.AcademicYear, error) {
+	now := time.Now()
 	year := &domain.AcademicYear{
 		ID:        uuid.New().String(),
 		SchoolID:  schoolID,
@@ -35,29 +41,140 @@ func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID strin
 		StartDate: dto.StartDate,
 		EndDate:   dto.EndDate,
 		IsCurrent: dto.IsCurrent,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 
 	if err := year.Validate(); err != nil {
 		return nil, err
 	}
+	terms, err := newYearTerms(year, dto.Terms, now)
+	if err != nil {
+		return nil, err
+	}
 
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := lockCalendar(ctx, txRepo, schoolID); err != nil {
+			return err
+		}
+		if err := checkYearFree(ctx, txRepo, year); err != nil {
+			return err
+		}
+		if err := checkTermsApart(terms); err != nil {
 			return err
 		}
 		if err := insertAcademicYear(ctx, txRepo, year); err != nil {
 			return err
 		}
-		return s.publish(ctx, tx, domain.EventAcademicYearCreated, schoolID, domain.AcademicYearChangedPayload{
+		for _, term := range termsByID(terms) {
+			if err := insertAcademicTerm(ctx, txRepo, term); err != nil {
+				return err
+			}
+		}
+		if err := s.publish(ctx, tx, domain.EventAcademicYearCreated, schoolID, domain.AcademicYearChangedPayload{
 			AcademicYearID: year.ID, SchoolID: schoolID, Name: year.Name, IsCurrent: dto.IsCurrent,
-		})
+		}); err != nil {
+			return err
+		}
+		for _, term := range termsByID(terms) {
+			if err := s.publish(ctx, tx, domain.EventAcademicTermCreated, schoolID, domain.AcademicTermCreatedPayload{
+				AcademicTermID: term.ID, SchoolID: schoolID, AcademicYearID: year.ID, Name: term.Name,
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+	if len(terms) > 0 {
+		year.Terms = terms
+	}
 	return year, nil
+}
+
+// newYearTerms builds and checks the terms sent with a new year, in start date order: their count,
+// each term's name and dates, at most one current term, each inside the year. Overlap between them
+// is checked later (checkTermsApart), after the year's own conflicts, to keep the check order.
+func newYearTerms(year *domain.AcademicYear, dtos []CreateYearTermDTO, now time.Time) ([]*domain.AcademicTerm, error) {
+	if len(dtos) > domain.MaxTermsPerYear {
+		return nil, domain.ErrTooManyTerms
+	}
+	terms := make([]*domain.AcademicTerm, 0, len(dtos))
+	current := 0
+	for _, dto := range dtos {
+		term := &domain.AcademicTerm{
+			ID:             uuid.New().String(),
+			SchoolID:       year.SchoolID,
+			AcademicYearID: year.ID,
+			Name:           strings.TrimSpace(dto.Name),
+			StartDate:      dto.StartDate,
+			EndDate:        dto.EndDate,
+			ExamStartDate:  dto.ExamStartDate,
+			ExamEndDate:    dto.ExamEndDate,
+			IsCurrent:      dto.IsCurrent,
+			CreatedAt:      now,
+			UpdatedAt:      now,
+		}
+		if err := term.Validate(); err != nil {
+			return nil, err
+		}
+		if term.IsCurrent {
+			current++
+		}
+		terms = append(terms, term)
+	}
+	if current > 1 {
+		return nil, domain.ErrOneCurrentTerm
+	}
+	for _, term := range terms {
+		if !term.FitsIn(year) {
+			return nil, domain.ErrTermOutsideYear
+		}
+	}
+	sort.SliceStable(terms, func(i, j int) bool { return terms[i].StartDate.Before(terms[j].StartDate) })
+	return terms, nil
+}
+
+// checkYearFree refuses a new year whose name another year of the school has (trimmed,
+// case-insensitive), then one that shares a day with another year of the school. Run it in the
+// transaction, after lockCalendar, so it sees every year the previous calendar writer committed.
+func checkYearFree(ctx context.Context, repo domain.AcademicRepository, year *domain.AcademicYear) error {
+	years, err := repo.ListAcademicYears(ctx, year.SchoolID)
+	if err != nil {
+		return fmt.Errorf("list the school's years: %w", err)
+	}
+	for _, other := range years {
+		if other.ID != year.ID && other.SameName(year) {
+			return domain.ErrDuplicateAcademicYear
+		}
+	}
+	for _, other := range years {
+		if other.ID != year.ID && other.Overlaps(year) {
+			return domain.ErrYearOverlap
+		}
+	}
+	return nil
+}
+
+// checkTermsApart refuses terms sent together that share a day.
+func checkTermsApart(terms []*domain.AcademicTerm) error {
+	for i, term := range terms {
+		for _, other := range terms[i+1:] {
+			if term.Overlaps(other) {
+				return domain.ErrTermOverlap
+			}
+		}
+	}
+	return nil
+}
+
+// termsByID returns the terms in ascending ID order, the order calendar writers write rows in.
+func termsByID(terms []*domain.AcademicTerm) []*domain.AcademicTerm {
+	sorted := append([]*domain.AcademicTerm(nil), terms...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	return sorted
 }
 
 func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
