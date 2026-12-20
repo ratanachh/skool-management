@@ -155,7 +155,7 @@ func TestNotificationSettings_ParentSeesTheirEventsWithChoices(t *testing.T) {
 	assertNotContains(t, body, "requestPermission", "pushManager")
 
 	_, km := getAs(t, app, "parent", "/parent/notifications", "km")
-	assertContains(t, km, "ការកំណត់ការជូនដំណឹង", "កូនរបស់ខ្ញុំត្រូវបានកត់ថាអវត្តមាន", "យ៉ាងច្រើនរំលឹកម្ដងក្នុងមួយសប្ដាហ៍។")
+	assertContains(t, km, "ការកំណត់ការជូនដំណឹង", "កូនរបស់ខ្ញុំត្រូវបានកត់ថាអវត្តមាន", "យ៉ាងច្រើនរំលឹកម្តងក្នុងមួយសប្ដាហ៍។")
 }
 
 func TestNotificationSettings_StudentSeesOnlyTheirEvents(t *testing.T) {
