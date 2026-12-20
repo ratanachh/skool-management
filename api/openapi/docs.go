@@ -1642,7 +1642,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a semester/term window with exam dates",
+                "description": "Define a semester/term window with exam dates. With is_current the year's previous current\nterm is cleared in the same transaction; other years keep theirs.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2337,7 +2337,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With\ndate, only that weekday's slots. A teacher with no staff row gets no slots; 503 when\npermissions cannot be checked.",
+                "description": "Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With\ndate, only the slots held that day: its weekday, the current academic year, and a term covering\nthe date when the slot has one; none when the date is in no term of the current year or the\nschool has no current year. A teacher with no staff row gets no slots; 503 when permissions\ncannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -2348,7 +2348,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Date (YYYY-MM-DD): only the slots of its weekday",
+                        "description": "Date (YYYY-MM-DD): only the slots held that day",
                         "name": "date",
                         "in": "query"
                     }
@@ -2532,7 +2532,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a new school academic year calendar session",
+                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2797,6 +2797,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4592,7 +4598,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve logged attendance records by class, section, date, or period",
+                "description": "Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records\nof sections they teach in or head (a PERIOD record also needs its subject, unless they head the\nsection); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -4633,8 +4639,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4649,7 +4667,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%)",
+                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%).\nA TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.\n503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -4684,8 +4702,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4700,7 +4730,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.\nA TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on\nthe date, unless the section has no slot for it (then the subject grant decides): 403 for another\nteacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked.",
+                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.\nA TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on\nthe date, unless the section has no slot for it (then the subject grant decides): 403 for another\nteacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,\nincluding when the timetable cannot decide the period (no current academic year, a date outside every\nterm, or slots only of another year or term); the message then says what to ask the school admin.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4768,6 +4798,119 @@ const docTemplate = `{
                 }
             }
         },
+        "/attendance/roster": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The section's active pupils (roll number, then name) with the saved status of the register named by\ndate (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved\nfalse), and the caller's date window (min_date, max_date). Same rules as the batch:\ndate window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future\ndate), and for a TEACHER the section and mode they may take and a period not of another teacher.\nsection_id must be present; \"\" only for a class with no sections. 400 bad request or date outside\nthe window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,\npupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "attendance"
+                ],
+                "summary": "Read a section's attendance register",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Class ID",
+                        "name": "class_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID (empty for a class with no sections)",
+                        "name": "section_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD); default the school's today",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "DAILY (default) or PERIOD",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timetable period ID (PERIOD)",
+                        "name": "period_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subject ID (PERIOD, required for a TEACHER)",
+                        "name": "subject_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.Roster"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/attendance/sections/{sectionId}/summary": {
             "get": {
                 "security": [
@@ -4775,7 +4918,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date",
+                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date.\nA TEACHER must teach in or head the class section (class_id required), else 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -4811,8 +4954,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4827,7 +4982,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student",
+                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.\nA TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -4869,8 +5024,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4885,7 +5052,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.",
+                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.\nA TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -4941,6 +5108,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -5346,6 +5519,55 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/logout": {
+            "post": {
+                "description": "Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, the refresh token must have been issued to that user, or nothing is revoked (403).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Authentication (Public)"
+                ],
+                "summary": "Logout and Revoke Refresh Token",
+                "parameters": [
+                    {
+                        "description": "Refresh Token Payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.LogoutRequestDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8128,7 +8350,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate marks, grades, and class rank across all students in a grade class",
+                "description": "Calculate marks, grades, and class rank across all students in a grade class.\nA TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;\na class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -8167,6 +8389,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8383,6 +8611,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the\npupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's\nexam is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -8418,8 +8647,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -8618,7 +8859,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage",
+                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.\nA TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no\nreadable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -8657,6 +8898,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -9127,6 +9374,12 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -10103,6 +10356,351 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification/preferences": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns Q5 notification preferences for the caller's role with defaults applied",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "preferences"
+                ],
+                "summary": "Get notification preferences",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Saves Q5 notification preference toggles for the caller's role",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "preferences"
+                ],
+                "summary": "Update notification preferences",
+                "parameters": [
+                    {
+                        "description": "Preference toggles",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdatePreferencesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification/push/public-key": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the environment's VAPID public key and key_id for Web Push subscription",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Get VAPID public key",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/notification/push/subscriptions": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists the caller's registered push devices in their school without exposing endpoints or keys",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "List own push subscriptions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Stores or updates a browser Web Push subscription for the caller's school, user, and role",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Register push subscription",
+                "parameters": [
+                    {
+                        "description": "Push subscription payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.SubscribePushRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Idempotently removes the caller's push subscription for the given endpoint in their school",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "push"
+                ],
+                "summary": "Delete push subscription",
+                "parameters": [
+                    {
+                        "description": "Push endpoint to remove",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UnsubscribePushRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -13346,6 +13944,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -13765,6 +14369,12 @@ const docTemplate = `{
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -15335,8 +15945,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -15399,8 +16015,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -15515,8 +16137,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Unknown student",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
-                        "description": "Conflict",
+                        "description": "The student has left the school, or is already promoted for that year",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -17261,6 +17889,25 @@ const docTemplate = `{
                 "MaterialTypeExternalLink"
             ]
         },
+        "domain.NotificationEvent": {
+            "type": "string",
+            "enum": [
+                "attendance.absent",
+                "attendance.late",
+                "exam.published",
+                "invoice.issued",
+                "invoice.overdue",
+                "notice.posted"
+            ],
+            "x-enum-varnames": [
+                "EventAttendanceAbsent",
+                "EventAttendanceLate",
+                "EventExamPublished",
+                "EventInvoiceIssued",
+                "EventInvoiceOverdue",
+                "EventNoticePosted"
+            ]
+        },
         "domain.OnboardingStep": {
             "type": "integer",
             "enum": [
@@ -18313,14 +18960,16 @@ const docTemplate = `{
                 "TEACHERS",
                 "PARENTS",
                 "STUDENTS",
-                "SPECIFIC_CLASSES"
+                "SPECIFIC_CLASSES",
+                "GROUPS"
             ],
             "x-enum-varnames": [
                 "AudienceAll",
                 "AudienceTeachers",
                 "AudienceParents",
                 "AudienceStudents",
-                "AudienceSpecificClasses"
+                "AudienceSpecificClasses",
+                "AudienceGroups"
             ]
         },
         "domain.TeacherDashboard": {
@@ -19263,8 +19912,12 @@ const docTemplate = `{
                 "refresh_token": {
                     "type": "string"
                 },
+                "session_expires_at": {
+                    "description": "SessionExpiresAt is the Unix timestamp of the absolute cap, when one applies.",
+                    "type": "integer"
+                },
                 "session_expires_in": {
-                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy sets a limit. Tokens can outlive it, but refreshing them stops working.",
+                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy or role window sets an absolute cap.",
                     "type": "integer"
                 },
                 "token_type": {
@@ -19438,6 +20091,13 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "audiences": {
+                    "description": "Audiences names the reader groups (PARENTS, STUDENTS, TEACHERS, any mix); given, it replaces\ntarget_audience.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TargetAudience"
+                    }
+                },
                 "class_ids": {
                     "type": "array",
                     "items": {
@@ -19451,6 +20111,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "is_pinned": {
+                    "type": "boolean"
+                },
+                "notify": {
+                    "description": "Notify sends one generic push to the subscribed readers of the audience when the notice is\nposted. Editing a notice never sends one.",
                     "type": "boolean"
                 },
                 "priority": {
@@ -20321,6 +20985,14 @@ const docTemplate = `{
                 }
             }
         },
+        "service.LogoutRequestDTO": {
+            "type": "object",
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
         "service.MFAEnrollDTO": {
             "type": "object",
             "properties": {
@@ -20377,6 +21049,17 @@ const docTemplate = `{
                 },
                 "total_activities": {
                     "type": "integer"
+                }
+            }
+        },
+        "service.PreferenceUpdate": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "event": {
+                    "$ref": "#/definitions/domain.NotificationEvent"
                 }
             }
         },
@@ -20500,6 +21183,17 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "notice_message": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.PushKeys": {
+            "type": "object",
+            "properties": {
+                "auth": {
+                    "type": "string"
+                },
+                "p256dh": {
                     "type": "string"
                 }
             }
@@ -20732,6 +21426,59 @@ const docTemplate = `{
                 }
             }
         },
+        "service.Roster": {
+            "type": "object",
+            "properties": {
+                "already_saved": {
+                    "type": "boolean"
+                },
+                "class_id": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "max_date": {
+                    "type": "string"
+                },
+                "min_date": {
+                    "description": "MinDate and MaxDate are the caller's date window, for the page's date picker.",
+                    "type": "string"
+                },
+                "mode": {
+                    "$ref": "#/definitions/domain.AttendanceMode"
+                },
+                "period_id": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "students": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.RosterStudent"
+                    }
+                }
+            }
+        },
+        "service.RosterStudent": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AttendanceStatus"
+                },
+                "student_id": {
+                    "type": "string"
+                }
+            }
+        },
         "service.SchoolEffectiveSettingsDTO": {
             "type": "object",
             "properties": {
@@ -20825,6 +21572,23 @@ const docTemplate = `{
                 }
             }
         },
+        "service.SubscribePushRequest": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string"
+                },
+                "keys": {
+                    "$ref": "#/definitions/service.PushKeys"
+                },
+                "locale": {
+                    "type": "string"
+                },
+                "user_agent_label": {
+                    "type": "string"
+                }
+            }
+        },
         "service.TenantLookupDTO": {
             "type": "object",
             "properties": {
@@ -20888,6 +21652,14 @@ const docTemplate = `{
                 }
             }
         },
+        "service.UnsubscribePushRequest": {
+            "type": "object",
+            "properties": {
+                "endpoint": {
+                    "type": "string"
+                }
+            }
+        },
         "service.UpdateAnnouncementDTO": {
             "type": "object",
             "properties": {
@@ -20895,6 +21667,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "audiences": {
+                    "description": "Audiences, when given, replaces the reader groups (and target_audience).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TargetAudience"
                     }
                 },
                 "class_ids": {
@@ -21176,6 +21955,17 @@ const docTemplate = `{
                 },
                 "subscription": {
                     "$ref": "#/definitions/domain.SubscriptionDefaultsConfig"
+                }
+            }
+        },
+        "service.UpdatePreferencesRequest": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.PreferenceUpdate"
+                    }
                 }
             }
         },

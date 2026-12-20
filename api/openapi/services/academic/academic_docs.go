@@ -1634,7 +1634,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a semester/term window with exam dates",
+                "description": "Define a semester/term window with exam dates. With is_current the year's previous current\nterm is cleared in the same transaction; other years keep theirs.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2329,7 +2329,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With\ndate, only that weekday's slots. A teacher with no staff row gets no slots; 503 when\npermissions cannot be checked.",
+                "description": "Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With\ndate, only the slots held that day: its weekday, the current academic year, and a term covering\nthe date when the slot has one; none when the date is in no term of the current year or the\nschool has no current year. A teacher with no staff row gets no slots; 503 when permissions\ncannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -2340,7 +2340,7 @@ const docTemplateacademic = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Date (YYYY-MM-DD): only the slots of its weekday",
+                        "description": "Date (YYYY-MM-DD): only the slots held that day",
                         "name": "date",
                         "in": "query"
                     }
@@ -2524,7 +2524,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a new school academic year calendar session",
+                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2738,6 +2738,65 @@ const docTemplateacademic = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/academic-years/current": {
+            "get": {
+                "description": "Start and end date of the current academic year of the school named by the service token;\nexists is false when the school has no current academic year. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] The school's current academic year dates",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.InternalCurrentYear"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3786,6 +3845,22 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.InternalCurrentYear": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "description": "YYYY-MM-DD",
+                    "type": "string"
+                },
+                "exists": {
+                    "type": "boolean"
+                },
+                "start_date": {
+                    "description": "YYYY-MM-DD",
                     "type": "string"
                 }
             }

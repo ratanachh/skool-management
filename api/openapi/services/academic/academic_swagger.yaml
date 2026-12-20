@@ -530,6 +530,17 @@ definitions:
       updated_at:
         type: string
     type: object
+  handler.InternalCurrentYear:
+    properties:
+      end_date:
+        description: YYYY-MM-DD
+        type: string
+      exists:
+        type: boolean
+      start_date:
+        description: YYYY-MM-DD
+        type: string
+    type: object
   handler.InternalSubject:
     properties:
       code:
@@ -1817,7 +1828,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a semester/term window with exam dates
+      description: |-
+        Define a semester/term window with exam dates. With is_current the year's previous current
+        term is cleared in the same transaction; other years keep theirs.
       parameters:
       - description: Term details
         in: body
@@ -2282,10 +2295,12 @@ paths:
     get:
       description: |-
         Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With
-        date, only that weekday's slots. A teacher with no staff row gets no slots; 503 when
-        permissions cannot be checked.
+        date, only the slots held that day: its weekday, the current academic year, and a term covering
+        the date when the slot has one; none when the date is in no term of the current year or the
+        school has no current year. A teacher with no staff row gets no slots; 503 when permissions
+        cannot be checked.
       parameters:
-      - description: 'Date (YYYY-MM-DD): only the slots of its weekday'
+      - description: 'Date (YYYY-MM-DD): only the slots held that day'
         in: query
         name: date
         type: string
@@ -2359,7 +2374,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a new school academic year calendar session
+      description: |-
+        Define a new school academic year calendar session. With is_current the school's previous
+        current year is cleared in the same transaction, so the last one created or activated is current.
       parameters:
       - description: Academic year details
         in: body
@@ -2495,6 +2512,44 @@ paths:
       summary: Get current active academic year
       tags:
       - academic
+  /internal/academic-years/current:
+    get:
+      description: |-
+        Start and end date of the current academic year of the school named by the service token;
+        exists is false when the school has no current academic year. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.InternalCurrentYear'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] The school''s current academic year dates'
+      tags:
+      - internal
   /internal/subjects:
     get:
       description: |-

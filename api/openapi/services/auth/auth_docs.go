@@ -420,6 +420,55 @@ const docTemplateauth = `{
                 }
             }
         },
+        "/auth/logout": {
+            "post": {
+                "description": "Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, the refresh token must have been issued to that user, or nothing is revoked (403).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Authentication (Public)"
+                ],
+                "summary": "Logout and Revoke Refresh Token",
+                "parameters": [
+                    {
+                        "description": "Refresh Token Payload",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.LogoutRequestDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/auth/me": {
             "get": {
                 "security": [
@@ -1247,8 +1296,12 @@ const docTemplateauth = `{
                 "refresh_token": {
                     "type": "string"
                 },
+                "session_expires_at": {
+                    "description": "SessionExpiresAt is the Unix timestamp of the absolute cap, when one applies.",
+                    "type": "integer"
+                },
                 "session_expires_in": {
-                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy sets a limit. Tokens can outlive it, but refreshing them stops working.",
+                    "description": "SessionExpiresIn is how many seconds are left before the user must sign in again, when the\nsecurity policy or role window sets an absolute cap.",
                     "type": "integer"
                 },
                 "token_type": {
@@ -1364,6 +1417,14 @@ const docTemplateauth = `{
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.LogoutRequestDTO": {
+            "type": "object",
+            "properties": {
+                "refresh_token": {
                     "type": "string"
                 }
             }

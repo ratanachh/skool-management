@@ -558,6 +558,22 @@ definitions:
     - MaterialTypeWorksheet
     - MaterialTypeVideoLink
     - MaterialTypeExternalLink
+  domain.NotificationEvent:
+    enum:
+    - attendance.absent
+    - attendance.late
+    - exam.published
+    - invoice.issued
+    - invoice.overdue
+    - notice.posted
+    type: string
+    x-enum-varnames:
+    - EventAttendanceAbsent
+    - EventAttendanceLate
+    - EventExamPublished
+    - EventInvoiceIssued
+    - EventInvoiceOverdue
+    - EventNoticePosted
   domain.OnboardingStep:
     enum:
     - 1
@@ -1302,6 +1318,7 @@ definitions:
     - PARENTS
     - STUDENTS
     - SPECIFIC_CLASSES
+    - GROUPS
     type: string
     x-enum-varnames:
     - AudienceAll
@@ -1309,6 +1326,7 @@ definitions:
     - AudienceParents
     - AudienceStudents
     - AudienceSpecificClasses
+    - AudienceGroups
   domain.TeacherDashboard:
     properties:
       current_period:
@@ -1936,10 +1954,14 @@ definitions:
         type: array
       refresh_token:
         type: string
+      session_expires_at:
+        description: SessionExpiresAt is the Unix timestamp of the absolute cap, when
+          one applies.
+        type: integer
       session_expires_in:
         description: |-
           SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-          security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+          security policy or role window sets an absolute cap.
         type: integer
       token_type:
         type: string
@@ -2051,6 +2073,13 @@ definitions:
         items:
           type: string
         type: array
+      audiences:
+        description: |-
+          Audiences names the reader groups (PARENTS, STUDENTS, TEACHERS, any mix); given, it replaces
+          target_audience.
+        items:
+          $ref: '#/definitions/domain.TargetAudience'
+        type: array
       class_ids:
         items:
           type: string
@@ -2060,6 +2089,11 @@ definitions:
       expires_at:
         type: string
       is_pinned:
+        type: boolean
+      notify:
+        description: |-
+          Notify sends one generic push to the subscribed readers of the audience when the notice is
+          posted. Editing a notice never sends one.
         type: boolean
       priority:
         $ref: '#/definitions/domain.Priority'
@@ -2636,6 +2670,11 @@ definitions:
       username:
         type: string
     type: object
+  service.LogoutRequestDTO:
+    properties:
+      refresh_token:
+        type: string
+    type: object
   service.MFAEnrollDTO:
     properties:
       challenge:
@@ -2673,6 +2712,13 @@ definitions:
         type: array
       total_activities:
         type: integer
+    type: object
+  service.PreferenceUpdate:
+    properties:
+      enabled:
+        type: boolean
+      event:
+        $ref: '#/definitions/domain.NotificationEvent'
     type: object
   service.PresignDownloadResult:
     properties:
@@ -2753,6 +2799,13 @@ definitions:
       is_active:
         type: boolean
       notice_message:
+        type: string
+    type: object
+  service.PushKeys:
+    properties:
+      auth:
+        type: string
+      p256dh:
         type: string
     type: object
   service.RecordBatchAttendanceDTO:
@@ -2902,6 +2955,42 @@ definitions:
         - $ref: '#/definitions/domain.LeaveRequestStatus'
         description: APPROVED or REJECTED
     type: object
+  service.Roster:
+    properties:
+      already_saved:
+        type: boolean
+      class_id:
+        type: string
+      date:
+        type: string
+      max_date:
+        type: string
+      min_date:
+        description: MinDate and MaxDate are the caller's date window, for the page's
+          date picker.
+        type: string
+      mode:
+        $ref: '#/definitions/domain.AttendanceMode'
+      period_id:
+        type: string
+      section_id:
+        type: string
+      students:
+        items:
+          $ref: '#/definitions/service.RosterStudent'
+        type: array
+    type: object
+  service.RosterStudent:
+    properties:
+      display_name:
+        type: string
+      roll_number:
+        type: string
+      status:
+        $ref: '#/definitions/domain.AttendanceStatus'
+      student_id:
+        type: string
+    type: object
   service.SchoolEffectiveSettingsDTO:
     properties:
       feature_flags:
@@ -2962,6 +3051,17 @@ definitions:
       submission_text:
         type: string
     type: object
+  service.SubscribePushRequest:
+    properties:
+      endpoint:
+        type: string
+      keys:
+        $ref: '#/definitions/service.PushKeys'
+      locale:
+        type: string
+      user_agent_label:
+        type: string
+    type: object
   service.TenantLookupDTO:
     properties:
       is_cached_in_ram:
@@ -3003,11 +3103,21 @@ definitions:
       notice_message:
         type: string
     type: object
+  service.UnsubscribePushRequest:
+    properties:
+      endpoint:
+        type: string
+    type: object
   service.UpdateAnnouncementDTO:
     properties:
       attachment_urls:
         items:
           type: string
+        type: array
+      audiences:
+        description: Audiences, when given, replaces the reader groups (and target_audience).
+        items:
+          $ref: '#/definitions/domain.TargetAudience'
         type: array
       class_ids:
         items:
@@ -3197,6 +3307,13 @@ definitions:
         $ref: '#/definitions/domain.StorageConfig'
       subscription:
         $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
+    type: object
+  service.UpdatePreferencesRequest:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/service.PreferenceUpdate'
+        type: array
     type: object
   service.UpdateSalaryStructureDTO:
     properties:
@@ -4393,7 +4510,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a semester/term window with exam dates
+      description: |-
+        Define a semester/term window with exam dates. With is_current the year's previous current
+        term is cleared in the same transaction; other years keep theirs.
       parameters:
       - description: Term details
         in: body
@@ -4858,10 +4977,12 @@ paths:
     get:
       description: |-
         Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With
-        date, only that weekday's slots. A teacher with no staff row gets no slots; 503 when
-        permissions cannot be checked.
+        date, only the slots held that day: its weekday, the current academic year, and a term covering
+        the date when the slot has one; none when the date is in no term of the current year or the
+        school has no current year. A teacher with no staff row gets no slots; 503 when permissions
+        cannot be checked.
       parameters:
-      - description: 'Date (YYYY-MM-DD): only the slots of its weekday'
+      - description: 'Date (YYYY-MM-DD): only the slots held that day'
         in: query
         name: date
         type: string
@@ -4935,7 +5056,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a new school academic year calendar session
+      description: |-
+        Define a new school academic year calendar session. With is_current the school's previous
+        current year is cleared in the same transaction, so the last one created or activated is current.
       parameters:
       - description: Academic year details
         in: body
@@ -5092,6 +5215,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -6283,8 +6410,10 @@ paths:
       - assignments
   /attendance:
     get:
-      description: Retrieve logged attendance records by class, section, date, or
-        period
+      description: |-
+        Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records
+        of sections they teach in or head (a PERIOD record also needs its subject, unless they head the
+        section); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.
       parameters:
       - description: Class ID filter
         in: query
@@ -6309,8 +6438,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6320,8 +6457,10 @@ paths:
       - attendance
   /attendance/alerts/low-attendance:
     get:
-      description: Detect students with attendance rates below risk threshold (default
-        < 75%)
+      description: |-
+        Detect students with attendance rates below risk threshold (default < 75%).
+        A TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.
+        503 when the teacher's scope cannot be checked.
       parameters:
       - description: Class ID filter
         in: query
@@ -6342,8 +6481,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6359,7 +6506,9 @@ paths:
         Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.
         A TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on
         the date, unless the section has no slot for it (then the subject grant decides): 403 for another
-        teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked.
+        teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
+        including when the timetable cannot decide the period (no current academic year, a date outside every
+        term, or slots only of another year or term); the message then says what to ask the school admin.
       parameters:
       - description: Batch attendance payload
         in: body
@@ -6403,10 +6552,91 @@ paths:
       summary: Record batch classroom/period attendance
       tags:
       - attendance
+  /attendance/roster:
+    get:
+      description: |-
+        The section's active pupils (roll number, then name) with the saved status of the register named by
+        date (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved
+        false), and the caller's date window (min_date, max_date). Same rules as the batch:
+        date window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future
+        date), and for a TEACHER the section and mode they may take and a period not of another teacher.
+        section_id must be present; "" only for a class with no sections. 400 bad request or date outside
+        the window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,
+        pupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID (empty for a class with no sections)
+        in: query
+        name: section_id
+        required: true
+        type: string
+      - description: Date (YYYY-MM-DD); default the school's today
+        in: query
+        name: date
+        type: string
+      - description: DAILY (default) or PERIOD
+        in: query
+        name: mode
+        type: string
+      - description: Timetable period ID (PERIOD)
+        in: query
+        name: period_id
+        type: string
+      - description: Subject ID (PERIOD, required for a TEACHER)
+        in: query
+        name: subject_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.Roster'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read a section's attendance register
+      tags:
+      - attendance
   /attendance/sections/{sectionId}/summary:
     get:
-      description: Aggregate counts for present, absent, late, excused, and section
-        percentage for a given date
+      description: |-
+        Aggregate counts for present, absent, late, excused, and section percentage for a given date.
+        A TEACHER must teach in or head the class section (class_id required), else 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Section ID
         in: path
@@ -6428,8 +6658,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6439,8 +6677,10 @@ paths:
       - attendance
   /attendance/students/{studentId}/stats:
     get:
-      description: Calculate historical attendance rate, total absences, late marks,
-        and high-risk indicator for a student
+      description: |-
+        Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.
+        A TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Student ID
         in: path
@@ -6466,8 +6706,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6477,9 +6725,10 @@ paths:
       - attendance
   /attendance/summary:
     get:
-      description: Attendance counts per class section and in total for one date.
-        Sections with no records that day are left out. Each student counts once a
-        day.
+      description: |-
+        Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.
+        A TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's
+        scope cannot be checked.
       parameters:
       - description: Date (YYYY-MM-DD), in the school's timezone
         in: query
@@ -6512,6 +6761,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6777,6 +7030,40 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Start adding an authenticator app during sign-in
+      tags:
+      - Authentication (Public)
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes a refresh token at the IdP (RFC 7009). If a Bearer token
+        is also sent, the refresh token must have been issued to that user, or nothing
+        is revoked (403).
+      parameters:
+      - description: Refresh Token Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.LogoutRequestDTO'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Logout and Revoke Refresh Token
       tags:
       - Authentication (Public)
   /auth/me:
@@ -8438,8 +8725,11 @@ paths:
       - exams
   /exams/{id}/classes/{classId}/report-cards:
     get:
-      description: Calculate marks, grades, and class rank across all students in
-        a grade class
+      description: |-
+        Calculate marks, grades, and class rank across all students in a grade class.
+        A TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;
+        a class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's
+        scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -8464,6 +8754,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8608,6 +8902,10 @@ paths:
       - exams
   /exams/{id}/results:
     get:
+      description: |-
+        A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the
+        pupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's
+        exam is 404. 503 when the teacher's scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -8629,8 +8927,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8761,8 +9067,11 @@ paths:
       - exams
   /exams/{id}/students/{studentId}/report-card:
     get:
-      description: Compile student's results across all subjects, overall GPA, letter
-        grade, and attendance percentage
+      description: |-
+        Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.
+        A TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no
+        readable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -8787,6 +9096,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -9205,6 +9518,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -9847,6 +10164,231 @@ paths:
       summary: List user message inbox
       tags:
       - messages
+  /notification/preferences:
+    get:
+      description: Returns Q5 notification preferences for the caller's role with
+        defaults applied
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get notification preferences
+      tags:
+      - preferences
+    put:
+      consumes:
+      - application/json
+      description: Saves Q5 notification preference toggles for the caller's role
+      parameters:
+      - description: Preference toggles
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePreferencesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update notification preferences
+      tags:
+      - preferences
+  /notification/push/public-key:
+    get:
+      description: Returns the environment's VAPID public key and key_id for Web Push
+        subscription
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get VAPID public key
+      tags:
+      - push
+  /notification/push/subscriptions:
+    delete:
+      consumes:
+      - application/json
+      description: Idempotently removes the caller's push subscription for the given
+        endpoint in their school
+      parameters:
+      - description: Push endpoint to remove
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UnsubscribePushRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete push subscription
+      tags:
+      - push
+    get:
+      description: Lists the caller's registered push devices in their school without
+        exposing endpoints or keys
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List own push subscriptions
+      tags:
+      - push
+    post:
+      consumes:
+      - application/json
+      description: Stores or updates a browser Web Push subscription for the caller's
+        school, user, and role
+      parameters:
+      - description: Push subscription payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SubscribePushRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Register push subscription
+      tags:
+      - push
   /parent/children:
     get:
       description: 'Multi-child switcher: lists every student linked to the authenticated
@@ -11901,6 +12443,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -11932,6 +12478,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -13128,8 +13678,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -13169,8 +13724,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -13245,8 +13805,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -13825,10 +14390,10 @@ paths:
       - Tenants
   /tenants/me/currency:
     get:
-      description: 'Returns the ISO 4217 currency and the IANA time zone of the
-        school the caller belongs to, taken from their verified identity. Currency
-        is USD when the school has not set one; timezone is empty when the stored
-        zone is not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN,
+      description: 'Returns the ISO 4217 currency and the IANA time zone of the school
+        the caller belongs to, taken from their verified identity. Currency is USD
+        when the school has not set one; timezone is empty when the stored zone is
+        not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN,
         TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.'
       produces:
       - application/json

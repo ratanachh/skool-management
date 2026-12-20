@@ -1168,6 +1168,77 @@ const docTemplatetenant = `{
                 }
             }
         },
+        "/internal/tenant/regional": {
+            "get": {
+                "description": "The IANA time zone the school named by the service token saved, or \"\" when it saved none. Callers are limited by servicetoken.AllowedCallers.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Get a school's saved time zone",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.TenantRegional"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/internal/tenant/status": {
             "get": {
                 "description": "Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.",
@@ -4025,6 +4096,14 @@ const docTemplatetenant = `{
                 "timezone": {
                     "type": "string",
                     "example": "Asia/Phnom_Penh"
+                }
+            }
+        },
+        "handler.TenantRegional": {
+            "type": "object",
+            "properties": {
+                "timezone": {
+                    "type": "string"
                 }
             }
         },
