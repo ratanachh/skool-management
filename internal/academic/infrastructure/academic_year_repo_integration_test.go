@@ -534,7 +534,7 @@ func (s *parentStack) rowText(t *testing.T, query string, args ...any) string {
 // stamped with a past updated_at, so a write that stamped it would show.
 func (s *parentStack) editableCalendar(t *testing.T) {
 	t.Helper()
-	s.exec(t, `UPDATE academic_years SET start_date = '2025-09-01', end_date = '2026-08-31' WHERE id = 'a-year2'`)
+	s.exec(t, `UPDATE academic_years SET start_date = '2025-09-01', end_date = '2026-08-15' WHERE id = 'a-year2'`)
 	s.exec(t, `UPDATE academic_terms SET start_date = '2025-09-01', end_date = '2025-12-31' WHERE id = 'a-term2'`)
 	s.exec(t, `UPDATE academic_years SET is_current = (id = 'a-year') WHERE school_id = 'a'`)
 	s.exec(t, `UPDATE academic_terms SET is_current = (id = 'a-term'), exam_start_date = '2026-12-01', exam_end_date = '2026-12-10' WHERE school_id = 'a'`)
