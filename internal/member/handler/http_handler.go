@@ -84,8 +84,9 @@ func callerOf(c *fiber.Ctx) service.Caller {
 
 // failureStatus picks the status for a failed member request: a record that does not exist in the
 // caller's school, or that the caller may not see, is 404; deciding on one's own record is 403; a
-// decision on a record already decided is 409; unreadable teacher assignments are 503 (fail
-// closed). Anything else keeps fallback.
+// decision on a record already decided, a duplicate or a concurrent clash is 409; unreadable
+// teacher assignments are 503 (fail closed). Anything else keeps fallback, which
+// response.FromError raises to a generic 500 unless the error is a pkg/apperr message.
 func failureStatus(err error, fallback int) int {
 	switch {
 	case errors.Is(err, domain.ErrTeacherScopeUnavailable):
@@ -98,7 +99,8 @@ func failureStatus(err error, fallback int) int {
 		return fiber.StatusForbidden
 	case errors.Is(err, domain.ErrLeaveAlreadyDecided), errors.Is(err, domain.ErrLeaveRequestAlreadyDecided),
 		errors.Is(err, domain.ErrLeaveOverlap), errors.Is(err, domain.ErrConcurrentRequest), errors.Is(err, domain.ErrStudentNotActive),
-		errors.Is(err, domain.ErrAlreadyPromoted), errors.Is(err, domain.ErrGuardianLoginTaken):
+		errors.Is(err, domain.ErrAlreadyPromoted), errors.Is(err, domain.ErrGuardianLoginTaken),
+		errors.Is(err, domain.ErrDuplicateEmployeeCode):
 		return fiber.StatusConflict
 	default:
 		return fallback

@@ -79,8 +79,9 @@ func redirectToSignIn(c *fiber.Ctx) error {
 }
 
 // sessionUnverified answers a page whose session the gateway could not verify, as when it is down:
-// 503 with the generic offline page, which shows nothing from the token. The cookies stay, so the
-// page works again once the gateway answers.
+// 503 with the neutral service-unavailable page (the server is down, not the user's connection),
+// which shows nothing from the token. The cookies stay, so the page works again once the gateway
+// answers.
 func sessionUnverified(c *fiber.Ctx) error {
 	lang := c.Cookies("skool_lang", "en")
 	if lang != "km" {
@@ -89,7 +90,7 @@ func sessionUnverified(c *fiber.Ctx) error {
 	c.Status(fiber.StatusServiceUnavailable)
 	c.Set(fiber.HeaderCacheControl, "no-store")
 	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
-	return errorPages.Offline(lang).Render(c.UserContext(), c.Response().BodyWriter())
+	return errorPages.ServiceUnavailable(lang).Render(c.UserContext(), c.Response().BodyWriter())
 }
 
 // applyProfile overlays the gateway-verified profile onto the token-derived session. The role

@@ -110,6 +110,7 @@ func (h *MemberHTTPHandler) GetStudentSiblings(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /guardians [post]
@@ -125,7 +126,7 @@ func (h *MemberHTTPHandler) CreateGuardian(c *fiber.Ctx) error {
 
 	guardian, err := h.svc.CreateGuardian(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, guardian)
 }

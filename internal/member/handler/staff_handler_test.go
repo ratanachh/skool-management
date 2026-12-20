@@ -198,3 +198,15 @@ func TestDeleteStaff_ConcurrentConflictAnswers409(t *testing.T) {
 		t.Error("staff member was removed although the delete failed")
 	}
 }
+
+func TestCreateStaff_FailureStatuses(t *testing.T) {
+	t.Parallel()
+	valid := `{"first_name":"Alan","last_name":"Turing","email":"alan@greenwood.edu"}`
+	tests := append([]createFailureCase{
+		{name: "a missing name is 400", body: `{"first_name":"Alan","email":"alan@greenwood.edu"}`,
+			wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidStaffName.Error()},
+		{name: "a duplicate employee code is 409", body: valid, repoErr: domain.ErrDuplicateEmployeeCode,
+			wantStatus: fiber.StatusConflict, wantError: domain.ErrDuplicateEmployeeCode.Error()},
+	}, createFailureCases(valid)...)
+	assertCreateFailures(t, "/api/v1/staff", tests)
+}

@@ -401,3 +401,13 @@ func TestUpdateStudent_AnotherSchoolsStudentIsNotChanged(t *testing.T) {
 		t.Errorf("own student first name = %q, want Renamed", own.FirstName)
 	}
 }
+
+func TestAdmitStudent_FailureStatuses(t *testing.T) {
+	t.Parallel()
+	valid := `{"first_name":"Sok","last_name":"Chan"}`
+	tests := append([]createFailureCase{
+		{name: "a missing name is 400", body: `{"first_name":"Sok"}`,
+			wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidStudentName.Error()},
+	}, createFailureCases(valid)...)
+	assertCreateFailures(t, "/api/v1/admissions", tests)
+}
