@@ -289,4 +289,31 @@ if dc logs --no-color auth-service | grep -q "Could not verify a parent registra
   exit 1
 fi
 
-echo "[$PROJECT] PASS: cold start and all 4 cross-service calls succeeded."
+# 5. gateway -> storage: storage is not published, so a file goes in and comes back out only through
+# the gateway, with its own limited key.
+echo "[$PROJECT] Call 5 (gateway -> storage): POST /api/v1/assets/upload, then GET it back"
+SMOKE_DIR="$(mktemp -d)"
+SMOKE_PNG="${SMOKE_DIR}/smoke.png"
+python3 -c 'import base64,sys; open(sys.argv[1],"wb").write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))' "$SMOKE_PNG"
+UPLOAD_BODY="$(curl -s -w '\n%{http_code}' -X POST "${GATEWAY_URL}/api/v1/assets/upload" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -F "file=@${SMOKE_PNG};type=image/png" -F visibility=public -F category=smoke)"
+rm -rf "$SMOKE_DIR"
+UPLOAD_CODE="$(echo "$UPLOAD_BODY" | tail -n 1)"
+if [[ "$UPLOAD_CODE" != "201" && "$UPLOAD_CODE" != "200" ]]; then
+  echo "FAIL: asset upload returned HTTP $UPLOAD_CODE: $(echo "$UPLOAD_BODY" | sed '$d' | head -c 400)" >&2
+  exit 1
+fi
+ASSET_PATH="$(echo "$UPLOAD_BODY" | sed '$d' | python3 -c 'import json,sys; print(((json.load(sys.stdin).get("data")) or {}).get("url",""))' 2>/dev/null || true)"
+if [[ "$ASSET_PATH" != /api/v1/assets/public/* ]]; then
+  echo "FAIL: asset upload did not return a gateway path: $ASSET_PATH" >&2
+  exit 1
+fi
+READ_CODE="$(curl -s -o /dev/null -w '%{http_code}' "${GATEWAY_URL}${ASSET_PATH}")"
+if [[ "$READ_CODE" != "200" ]]; then
+  echo "FAIL: reading the uploaded asset back returned HTTP $READ_CODE" >&2
+  exit 1
+fi
+echo "[$PROJECT] Call 5 result: uploaded and read back $ASSET_PATH through the gateway."
+
+echo "[$PROJECT] PASS: cold start and all 5 cross-service calls succeeded."

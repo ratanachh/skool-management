@@ -543,6 +543,98 @@ func TestLoadConfig_GatewayStorageKeyWinsOverTheRootPair(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_GatewayNeverUsesTheStorageRootPair(t *testing.T) {
+	isolateGatewayEnv(t)
+	for _, key := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MINIO_ROOT_USER", "root-user")
+	t.Setenv("MINIO_ROOT_PASSWORD", "root-password")
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Storage.AccessKey != "" || cfg.Storage.SecretKey != "" {
+		t.Errorf("gateway storage key = %q, %q, want none: the root pair is not the gateway's", cfg.Storage.AccessKey, cfg.Storage.SecretKey)
+	}
+}
+
+func TestLoadConfig_StoragePublicEndpointHasNoDefault(t *testing.T) {
+	isolateGatewayEnv(t)
+	for _, key := range []string{"MINIO_PUBLIC_ENDPOINT", "MINIO_SERVER_URL"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MINIO_SERVER_URL", "http://localhost:9000")
+	cfg, err := config.LoadConfig("api-gateway")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Storage.PublicEndpoint != "" {
+		t.Errorf("public endpoint = %q, want none unless MINIO_PUBLIC_ENDPOINT sets it", cfg.Storage.PublicEndpoint)
+	}
+
+	t.Setenv("MINIO_PUBLIC_ENDPOINT", "https://files.example.net")
+	if cfg, err = config.LoadConfig("api-gateway"); err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Storage.PublicEndpoint != "https://files.example.net" {
+		t.Errorf("public endpoint = %q, want the one MINIO_PUBLIC_ENDPOINT sets", cfg.Storage.PublicEndpoint)
+	}
+}
+
+func TestValidate_GatewayRefusesStorageOnTheSiteDomain(t *testing.T) {
+	t.Parallel()
+	const refused = "must not be on the web client's domain"
+	tests := []struct {
+		name     string
+		appEnv   string
+		site     string
+		endpoint string
+		want     string // empty: accepted
+	}{
+		{name: "no public endpoint", site: "https://app.example.com"},
+		{name: "own domain", site: "https://app.example.com", endpoint: "https://files.example.net"},
+		{name: "sibling name", site: "https://app.example.com", endpoint: "https://files.example.com"},
+		{name: "same origin", site: "https://app.example.com", endpoint: "https://app.example.com", want: refused},
+		{name: "same host other port", site: "https://app.example.com", endpoint: "https://app.example.com:9000", want: refused},
+		{name: "same host other scheme", site: "https://app.example.com", endpoint: "http://app.example.com", want: refused},
+		{name: "same host without scheme", site: "https://app.example.com", endpoint: "app.example.com:9000", want: refused},
+		{name: "same host other case and trailing dot", site: "https://App.Example.com", endpoint: "https://app.example.COM.", want: refused},
+		{name: "name under the site", site: "https://app.example.com", endpoint: "https://files.app.example.com", want: refused},
+		{name: "path on the site", site: "https://app.example.com", endpoint: "https://app.example.com/storage", want: refused},
+		{name: "local site and storage", appEnv: "development", site: "http://localhost:3000", endpoint: "http://localhost:9000", want: refused},
+		{name: "not an address", site: "https://app.example.com", endpoint: "http://[::1", want: "is not a valid address"},
+		{name: "no site address", appEnv: "development", endpoint: "http://localhost:9000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := productionConfig("api-gateway")
+			if tt.appEnv != "" {
+				cfg.AppEnv = tt.appEnv
+			}
+			cfg.Web.BaseURL = tt.site
+			cfg.Storage.PublicEndpoint = tt.endpoint
+			err := cfg.Validate("api-gateway")
+			if tt.want == "" {
+				if err != nil {
+					t.Errorf("Validate = %v, want it accepted", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "MINIO_PUBLIC_ENDPOINT") || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Validate = %v, want MINIO_PUBLIC_ENDPOINT %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadConfig_DirectUploadSettingDefaultsToTheCeiling(t *testing.T) {
 	isolateGatewayEnv(t)
 	for _, key := range []string{"STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE"} {
