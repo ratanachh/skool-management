@@ -258,15 +258,13 @@ func (s *AcademicService) publish(ctx context.Context, tx pgx.Tx, eventType stri
 	return s.outbox.Append(ctx, tx, evt)
 }
 
-// SyncInitialAcademicStructures populates default classes, sections, and subjects for demo schools
+// SyncInitialAcademicStructures populates the default calendar, classes, sections and subjects of a
+// demo school. The calendar (years and terms) is seeded only into a school with no academic year at
+// all, in one transaction under the calendar lock: any error rolls all of it back and is returned.
+// Classes, sections and subjects are seeded only into a school with no class.
 func (s *AcademicService) SyncInitialAcademicStructures(ctx context.Context, schoolID string) error {
 	if schoolID == "" {
 		schoolID = "tenant-greenwood-uuid-001"
-	}
-
-	existingClasses, err := s.repo.ListClasses(ctx, schoolID)
-	if err == nil && len(existingClasses) > 0 {
-		return nil
 	}
 
 	type SeedStructure struct {
@@ -304,37 +302,63 @@ func (s *AcademicService) SyncInitialAcademicStructures(ctx context.Context, sch
 		return fmt.Errorf("failed to parse academic seed data: %w", err)
 	}
 
-	// 1. Seed Academic Years & Terms
-	for _, y := range seedData.AcademicYears {
-		yearID := uuid.New().String()
-		year := &domain.AcademicYear{
-			ID:        yearID,
-			SchoolID:  schoolID,
-			Name:      y.Name,
-			StartDate: y.StartDate,
-			EndDate:   y.EndDate,
-			IsCurrent: y.IsCurrent,
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
+	// 1. The calendar: all or nothing, and only for a school with no academic year at all.
+	if err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+		if err := lockCalendar(ctx, txRepo, schoolID); err != nil {
+			return err
 		}
-		_ = s.repo.CreateAcademicYear(ctx, year)
-
-		for _, t := range y.Terms {
-			term := &domain.AcademicTerm{
-				ID:             uuid.New().String(),
-				SchoolID:       schoolID,
-				AcademicYearID: yearID,
-				Name:           t.Name,
-				StartDate:      t.StartDate,
-				EndDate:        t.EndDate,
-				ExamStartDate:  t.ExamStartDate,
-				ExamEndDate:    t.ExamEndDate,
-				IsCurrent:      t.IsCurrent,
-				CreatedAt:      time.Now(),
-				UpdatedAt:      time.Now(),
+		existing, err := txRepo.ListAcademicYears(ctx, schoolID)
+		if err != nil {
+			return fmt.Errorf("list the school's academic years: %w", err)
+		}
+		if len(existing) > 0 {
+			// A year an admin made, current or not, is never overruled: a school whose only year is
+			// not current keeps no current year until the admin chooses one.
+			return nil
+		}
+		for _, y := range seedData.AcademicYears {
+			year := &domain.AcademicYear{
+				ID:        uuid.New().String(),
+				SchoolID:  schoolID,
+				Name:      y.Name,
+				StartDate: y.StartDate,
+				EndDate:   y.EndDate,
+				IsCurrent: y.IsCurrent,
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
 			}
-			_ = s.repo.CreateAcademicTerm(ctx, term)
+			if err := insertAcademicYear(ctx, txRepo, year); err != nil {
+				return fmt.Errorf("seed academic year %q: %w", y.Name, err)
+			}
+			for _, t := range y.Terms {
+				term := &domain.AcademicTerm{
+					ID:             uuid.New().String(),
+					SchoolID:       schoolID,
+					AcademicYearID: year.ID,
+					Name:           t.Name,
+					StartDate:      t.StartDate,
+					EndDate:        t.EndDate,
+					ExamStartDate:  t.ExamStartDate,
+					ExamEndDate:    t.ExamEndDate,
+					IsCurrent:      t.IsCurrent,
+					CreatedAt:      time.Now(),
+					UpdatedAt:      time.Now(),
+				}
+				if err := insertAcademicTerm(ctx, txRepo, term); err != nil {
+					return fmt.Errorf("seed academic term %q: %w", t.Name, err)
+				}
+			}
 		}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("failed to seed the academic calendar: %w", err)
+	}
+
+	// Classes, sections and subjects keep their own gate: a run that failed after the calendar was
+	// saved still adds them the next time.
+	existingClasses, err := s.repo.ListClasses(ctx, schoolID)
+	if err == nil && len(existingClasses) > 0 {
+		return nil
 	}
 
 	// 2. Seed Classes & Sections

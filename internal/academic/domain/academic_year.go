@@ -87,10 +87,11 @@ func (t *AcademicTerm) Validate() error {
 	return nil
 }
 
-// AcademicTermsKey is the LockSchoolKey key that serializes the term changes of one academic year.
-func AcademicTermsKey(academicYearID string) string {
-	return "terms:" + academicYearID
-}
+// CalendarKey is the LockSchoolKey key of a school's calendar. Every writer of academic years and
+// terms (create year, create term, set-active, the demo seed) takes it first in its transaction, so
+// they run one at a time per school: a check, the clearing of the current flag and the insert that
+// follow it see what the previous writer committed. Take it before any LockParents call.
+const CalendarKey = "calendar"
 
 // FitsIn reports whether the term lies within the year's dates (both ends inclusive).
 func (t *AcademicTerm) FitsIn(year *AcademicYear) bool {

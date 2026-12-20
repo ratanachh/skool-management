@@ -126,7 +126,8 @@ func (h *AcademicHTTPHandler) GetAcademicYear(c *fiber.Ctx) error {
 
 // CreateAcademicYear godoc
 // @Summary      Create an academic year
-// @Description  Define a new school academic year calendar session
+// @Description  Define a new school academic year calendar session. With is_current the school's previous
+// @Description  current year is cleared in the same transaction, so the last one created or activated is current.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
@@ -206,7 +207,8 @@ func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
 
 // CreateAcademicTerm godoc
 // @Summary      Create an academic term / semester
-// @Description  Define a semester/term window with exam dates
+// @Description  Define a semester/term window with exam dates. With is_current the year's previous current
+// @Description  term is cleared in the same transaction; other years keep theirs.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
