@@ -17,6 +17,16 @@ type CreateAcademicYearRequest struct {
 	StartDate time.Time `json:"start_date"`
 	EndDate   time.Time `json:"end_date"`
 	IsCurrent bool      `json:"is_current"`
+	// Terms are saved with the year in one transaction; at most one may be current.
+	Terms []CreateYearTermRequest `json:"terms,omitempty"`
+}
+
+// CreateYearTermRequest is one term sent with a new academic year.
+type CreateYearTermRequest struct {
+	Name      string    `json:"name"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+	IsCurrent bool      `json:"is_current"`
 }
 
 // CreateAcademicTermRequest is the payload of POST /api/v1/academic/terms.

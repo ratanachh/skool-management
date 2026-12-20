@@ -121,7 +121,7 @@ func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
 
 // CreateSubject godoc
 // @Summary      Create a subject
-// @Description  Add a new subject to the school catalog
+// @Description  Add a new subject to the school catalog. A code another subject of the school has answers 409.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
@@ -144,7 +144,7 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 
 	subject, err := h.svc.CreateSubject(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, subject)
 }

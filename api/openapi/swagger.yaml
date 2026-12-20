@@ -43,6 +43,12 @@ definitions:
         type: string
       start_date:
         type: string
+      terms:
+        description: Terms is filled only in the answer to a create that sent terms
+          with the year.
+        items:
+          $ref: '#/definitions/domain.AcademicTerm'
+        type: array
       updated_at:
         type: string
     type: object
@@ -2066,6 +2072,13 @@ definitions:
         type: string
       start_date:
         type: string
+      terms:
+        description: |-
+          Terms are saved with the year in the same transaction, under every term rule. At most one may
+          be current. Empty is the same as none.
+        items:
+          $ref: '#/definitions/service.CreateYearTermDTO'
+        type: array
     type: object
   service.CreateAnnouncementDTO:
     properties:
@@ -2556,6 +2569,21 @@ definitions:
       tenant_id:
         type: string
       username:
+        type: string
+    type: object
+  service.CreateYearTermDTO:
+    properties:
+      end_date:
+        type: string
+      exam_end_date:
+        type: string
+      exam_start_date:
+        type: string
+      is_current:
+        type: boolean
+      name:
+        type: string
+      start_date:
         type: string
     type: object
   service.ForgotPasswordDTO:
@@ -4279,7 +4307,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Add a new subject to the school catalog
+      description: Add a new subject to the school catalog. A code another subject
+        of the school has answers 409.
       parameters:
       - description: Subject payload
         in: body
@@ -5059,6 +5088,8 @@ paths:
       description: |-
         Define a new school academic year calendar session. With is_current the school's previous
         current year is cleared in the same transaction, so the last one created or activated is current.
+        Optional terms are saved with the year in the same transaction (at most 20, at most one current);
+        the answer then includes them. A name or dates shared with another year of the school answer 409.
       parameters:
       - description: Academic year details
         in: body

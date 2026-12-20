@@ -32,6 +32,7 @@
   "onboarding.form.termRequired": "At least one academic term is required",
   "onboarding.form.termNameRequired": "Term name is required",
   "onboarding.form.termDatesInvalid": "Term dates must be within academic year and end after start",
+  "onboarding.form.savedYearDatesDiffer": "This academic year is already saved with other dates. Enter the saved dates to continue.",
   "onboarding.form.classNameRequired": "Class name is required",
   "onboarding.form.gradeLevelRequired": "Valid grade level is required",
   "onboarding.form.sectionNameRequired": "Section name is required",

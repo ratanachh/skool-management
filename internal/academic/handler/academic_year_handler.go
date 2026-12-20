@@ -128,6 +128,8 @@ func (h *AcademicHTTPHandler) GetAcademicYear(c *fiber.Ctx) error {
 // @Summary      Create an academic year
 // @Description  Define a new school academic year calendar session. With is_current the school's previous
 // @Description  current year is cleared in the same transaction, so the last one created or activated is current.
+// @Description  Optional terms are saved with the year in the same transaction (at most 20, at most one current);
+// @Description  the answer then includes them. A name or dates shared with another year of the school answer 409.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
