@@ -491,3 +491,24 @@ func TestDemoSeed_WaitsForTheCalendarLock(t *testing.T) {
 		t.Errorf("%d current years, want 1", n)
 	}
 }
+
+// On a database with the one-current rule (migration 000006), a fresh demo seed returns no error and
+// leaves the school one current year and one current term; seeding again changes neither.
+func TestDemoSeed_FreshSchoolGetsOneCurrentYearAndTermUnderTheOneCurrentRule(t *testing.T) {
+	svc, pool := seedStack(t)
+	ctx := context.Background()
+	if n := countRows(t, pool, `SELECT count(*) FROM pg_indexes WHERE indexname IN ('uq_academic_years_one_current', 'uq_academic_terms_one_current')`); n != 2 {
+		t.Fatalf("%d one-current indexes, want 2", n)
+	}
+	for run := range 2 {
+		if err := svc.SyncInitialAcademicStructures(ctx, "seed"); err != nil {
+			t.Fatalf("seed run %d: %v", run+1, err)
+		}
+		if n := countRows(t, pool, `SELECT count(*) FROM academic_years WHERE school_id = 'seed' AND is_current`); n != 1 {
+			t.Errorf("run %d: %d current years, want 1", run+1, n)
+		}
+		if n := countRows(t, pool, `SELECT count(*) FROM academic_terms WHERE school_id = 'seed' AND is_current`); n != 1 {
+			t.Errorf("run %d: %d current terms, want 1", run+1, n)
+		}
+	}
+}

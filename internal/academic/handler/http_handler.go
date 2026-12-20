@@ -116,7 +116,7 @@ func conflictStatus(err error, fallback int) int {
 	switch {
 	case errors.Is(err, domain.ErrTeacherConflict), errors.Is(err, domain.ErrRoomConflict),
 		errors.Is(err, domain.ErrClassSlotConflict), errors.Is(err, domain.ErrTermOverlap),
-		errors.Is(err, domain.ErrDuplicateAcademicYear):
+		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict):
 		return fiber.StatusConflict
 	default:
 		return fallback

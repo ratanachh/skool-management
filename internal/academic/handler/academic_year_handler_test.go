@@ -192,3 +192,21 @@ func TestInternalCurrentYearLookup(t *testing.T) {
 		})
 	}
 }
+
+// A write the database's one-current rule refuses is a 409 with its own message, for create year,
+// create term and set-active alike.
+func TestAcademicCalendarRoutes_OneCurrentRefusalIsAConflict(t *testing.T) {
+	t.Parallel()
+	app, repo := newYearApp(t)
+	repo.currentErr = domain.ErrCurrentCalendarConflict
+	for _, tt := range []struct{ name, path, body string }{
+		{"create a current year", "/years", strings.Replace(yearBody, `"name"`, `"is_current":true,"name"`, 1)},
+		{"create a current term", "/terms", strings.Replace(termBody, `"name"`, `"is_current":true,"name"`, 1)},
+		{"set-active", "/years/y-a/set-active", ""},
+	} {
+		status, body := send(t, app, adminA, "POST", tt.path, tt.body)
+		if status != fiber.StatusConflict || !strings.Contains(body, "another current academic year or term") {
+			t.Errorf("%s = %d: %s, want 409", tt.name, status, body)
+		}
+	}
+}

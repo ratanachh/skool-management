@@ -808,3 +808,279 @@ func TestTimetableAndYearUniqueRulesMigration(t *testing.T) {
 		})
 	}
 }
+
+// migrator is the migration runner a service starts with, on the stack's database.
+func (s *parentStack) migrator(t *testing.T) *migrate.Migrate {
+	t.Helper()
+	source, err := iofs.New(academicMigrations.MigrationFiles, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, s.pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = m.Close() })
+	return m
+}
+
+// text returns the one text value a query selects ("" for NULL).
+func (s *parentStack) text(t *testing.T, sql string, args ...any) string {
+	t.Helper()
+	var got *string
+	if err := s.pool.QueryRow(context.Background(), sql, args...).Scan(&got); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	if got == nil {
+		return ""
+	}
+	return *got
+}
+
+// calendarState lists every year and term with its flag and both stamps, to show what a step changed.
+func (s *parentStack) calendarState(t *testing.T) string {
+	t.Helper()
+	return s.text(t, `SELECT string_agg(k || ':' || id || ':' || is_current || ':' || created_at || ':' || updated_at, ',' ORDER BY k, id)
+		FROM (SELECT 'y' k, id, is_current, created_at, updated_at FROM academic_years
+		      UNION ALL SELECT 't', id, is_current, created_at, updated_at FROM academic_terms) r`)
+}
+
+// Migration 000006 (M1) leaves at most one current year per school and one current term per year.
+// The survivors are the school's last choices: the year set active or created as current last (by
+// updated_at, never created_at), and the term created as current last (by created_at, never
+// updated_at). It stamps nothing and keeps every cleared ID. Up, down, up; a failure part-way leaves
+// every flag as it was and the version dirty, which Force clears.
+func TestOneCurrentYearAndTermMigration(t *testing.T) {
+	s := newParentStack(t)
+	ctx := context.Background()
+	m := s.migrator(t)
+	if err := m.Migrate(5); err != nil {
+		t.Fatalf("down to 5: %v", err)
+	}
+	ok := func(status int, answer string) {
+		t.Helper()
+		if status != http.StatusOK && status != http.StatusCreated {
+			t.Fatalf("%d %s", status, answer)
+		}
+	}
+	for _, school := range []string{"a", "b", "c", "d", "e"} {
+		s.addSchool(t, school)
+	}
+	// a: year chosen by set-active; the other forced current with a later created_at. Two terms
+	// created as current in one year, the older forced back with a later updated_at.
+	ok(s.post(t, "a", "SCHOOL_ADMIN", "/years/a-year/set-active", nil))
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE, created_at = NOW() + interval '1 day' WHERE id = 'a-year2'`)
+	for _, term := range []struct{ name, start, end string }{{"A-T1", "2027-01-01", "2027-03-31"}, {"A-T2", "2027-04-01", "2027-06-30"}} {
+		ok(s.post(t, "a", "SCHOOL_ADMIN", "/terms", map[string]any{"academic_year_id": "a-year", "name": term.name,
+			"start_date": term.start + "T00:00:00Z", "end_date": term.end + "T00:00:00Z", "is_current": true}))
+	}
+	s.exec(t, `UPDATE academic_terms SET is_current = TRUE, updated_at = NOW() + interval '1 day' WHERE name = 'A-T1'`)
+	s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'a-term2'`) // another year: kept
+	// b: one current year and term. c: none. d: a year created as current, the older forced back.
+	ok(s.post(t, "b", "SCHOOL_ADMIN", "/years/b-year/set-active", nil))
+	s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'b-term'`)
+	ok(s.post(t, "d", "SCHOOL_ADMIN", "/years", map[string]any{"name": "D-New", "start_date": "2027-09-01T00:00:00Z",
+		"end_date": "2028-08-31T00:00:00Z", "is_current": true}))
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = 'd-year'`)
+	// e: two current years; the demo seed adds nothing to a school that has years, and fails nothing.
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE, updated_at = '2026-05-01' WHERE id = 'e-year'`)
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE, updated_at = '2026-04-01' WHERE id = 'e-year2'`)
+	seeder := service.NewAcademicService(s.repo, s.repo, outbox.NewStore(), service.WithStaffDirectory(&mockStaffDirectory{}))
+	if err := seeder.SyncInitialAcademicStructures(ctx, "e"); err != nil {
+		t.Fatalf("seed on two current years: %v", err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'e'`); n != 2 {
+		t.Fatalf("the seed left %d years in a school that had 2", n)
+	}
+
+	dNew := s.text(t, `SELECT id FROM academic_years WHERE name = 'D-New'`)
+	aT1 := s.text(t, `SELECT id FROM academic_terms WHERE name = 'A-T1'`)
+	aT2 := s.text(t, `SELECT id FROM academic_terms WHERE name = 'A-T2'`)
+	stamps := func() string {
+		return s.text(t, `SELECT string_agg(id || ':' || created_at || ':' || updated_at, ',' ORDER BY id)
+			FROM (SELECT id, created_at, updated_at FROM academic_years UNION ALL SELECT id, created_at, updated_at FROM academic_terms) r`)
+	}
+	stampsBefore := stamps()
+	currents := func() string {
+		return s.text(t, `SELECT (SELECT string_agg(school_id || '=' || id, ',' ORDER BY school_id) FROM academic_years WHERE is_current)
+			|| ' / ' || (SELECT string_agg(academic_year_id || '=' || id, ',' ORDER BY academic_year_id) FROM academic_terms WHERE is_current)`)
+	}
+	cleared := func() string {
+		return s.text(t, `SELECT string_agg(row_kind || ':' || school_id || ':' || row_id || '>' || kept_id, ',' ORDER BY row_kind DESC, school_id, row_id)
+			FROM academic_current_flags_cleared`)
+	}
+	wantCurrents := fmt.Sprintf("a=a-year,b=b-year,d=%s,e=e-year / a-year=%s,a-year2=a-term2,b-year=b-term", dNew, aT2)
+	wantCleared := fmt.Sprintf("year:a:a-year2>a-year,year:d:d-year>%s,year:e:e-year2>e-year,term:a:%s>%s", dNew, aT1, aT2)
+	indexes := func() int {
+		return s.count(t, `SELECT count(*) FROM pg_indexes WHERE indexname IN ('uq_academic_years_one_current', 'uq_academic_terms_one_current')`)
+	}
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	t.Run("up keeps each school's last choice, stamps nothing and keeps the cleared IDs", func(t *testing.T) {
+		if got := currents(); got != wantCurrents {
+			t.Errorf("current after up:\n got %s\nwant %s", got, wantCurrents)
+		}
+		if got := cleared(); got != wantCleared {
+			t.Errorf("cleared IDs kept:\n got %s\nwant %s", got, wantCleared)
+		}
+		if got := stamps(); got != stampsBefore {
+			t.Error("the migration changed a created_at or updated_at")
+		}
+		if n := indexes(); n != 2 {
+			t.Errorf("%d one-current indexes, want 2", n)
+		}
+	})
+
+	t.Run("the database refuses a second current year or term", func(t *testing.T) {
+		for _, tt := range []struct{ name, sql, index string }{
+			{"second current year", `UPDATE academic_years SET is_current = TRUE WHERE id = 'b-year2'`, "uq_academic_years_one_current"},
+			{"second current term of a year", `UPDATE academic_terms SET is_current = TRUE WHERE id = '` + aT1 + `'`, "uq_academic_terms_one_current"},
+		} {
+			_, err := s.pool.Exec(ctx, tt.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23505" || pgErr.ConstraintName != tt.index {
+				t.Errorf("%s: %v, want a unique violation of %s", tt.name, err, tt.index)
+			}
+		}
+		// Another school's current year, and another year's current term, are allowed.
+		s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = 'c-year'`)
+		s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'c-term'`)
+		s.exec(t, `UPDATE academic_years SET is_current = FALSE WHERE id = 'c-year'`)
+		s.exec(t, `UPDATE academic_terms SET is_current = FALSE WHERE id = 'c-term'`)
+	})
+
+	afterUp := s.calendarState(t)
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	t.Run("down drops the rule, restores no flag and keeps the cleared IDs", func(t *testing.T) {
+		if n := indexes(); n != 0 {
+			t.Errorf("%d one-current indexes after down, want 0", n)
+		}
+		if got := s.calendarState(t); got != afterUp {
+			t.Error("down changed a year or term")
+		}
+		if got := cleared(); got != wantCleared {
+			t.Errorf("cleared IDs after down:\n got %s\nwant %s", got, wantCleared)
+		}
+	})
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	t.Run("up again finds nothing to clear", func(t *testing.T) {
+		if got := cleared(); got != wantCleared {
+			t.Errorf("cleared IDs after up again:\n got %s\nwant %s", got, wantCleared)
+		}
+		if got := currents(); got != wantCurrents {
+			t.Errorf("current after up again: %s", got)
+		}
+		if n := indexes(); n != 2 {
+			t.Errorf("%d one-current indexes, want 2", n)
+		}
+	})
+
+	t.Run("a failed up changes no flag and leaves the version dirty until forced back", func(t *testing.T) {
+		if err := m.Migrate(5); err != nil {
+			t.Fatalf("down to 5: %v", err)
+		}
+		s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = 'c-year' OR id = 'c-year2'`)
+		s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = '`+aT1+`'`)
+		s.exec(t, `CREATE TABLE uq_academic_terms_one_current (blocker INT)`) // the second index cannot be made
+		before, clearedBefore := s.calendarState(t), cleared()
+
+		if err := m.Up(); err == nil {
+			t.Fatal("up succeeded with the second index blocked")
+		}
+		if got := s.calendarState(t); got != before {
+			t.Error("the failed up changed a year or term")
+		}
+		if got := cleared(); got != clearedBefore {
+			t.Errorf("the failed up kept cleared IDs: %s", got)
+		}
+		if n := indexes(); n != 0 {
+			t.Errorf("%d one-current indexes after the failed up, want 0", n)
+		}
+		version, dirty, err := m.Version()
+		if err != nil || version != 6 || !dirty {
+			t.Fatalf("version = %d dirty = %v (%v), want 6 dirty", version, dirty, err)
+		}
+
+		// The runbook: remove the cause, force the last clean version, run up again.
+		s.exec(t, `DROP TABLE uq_academic_terms_one_current`)
+		if err := m.Force(5); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Up(); err != nil {
+			t.Fatalf("up after force: %v", err)
+		}
+		if n := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'c' AND is_current`); n != 1 {
+			t.Errorf("school c has %d current years, want 1", n)
+		}
+		if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = 'a-year' AND is_current`); n != 1 {
+			t.Errorf("a-year has %d current terms, want 1", n)
+		}
+	})
+}
+
+// Writers that skip the calendar lock and the clear (direct SQL, or the repository outside the
+// service) still cannot leave two current years in a school or two current terms in a year: one
+// wins and every other is refused with an application error.
+func TestOneCurrentRule_ConcurrentWritersWithoutTheLock(t *testing.T) {
+	const rounds, writers = 10, 6
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	ctx := context.Background()
+	for round := range rounds {
+		s.exec(t, `UPDATE academic_years SET is_current = FALSE WHERE school_id = 'a'`)
+		s.exec(t, `UPDATE academic_terms SET is_current = FALSE WHERE school_id = 'a'`)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		results := map[string]int{}
+		record := func(kind string, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				results[kind+" ok"]++
+			case errors.Is(err, domain.ErrCurrentCalendarConflict):
+				results[kind+" refused"]++
+			default:
+				var pgErr *pgconn.PgError
+				if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+					results[kind+" refused"]++
+					return
+				}
+				t.Errorf("%s: %v", kind, err)
+			}
+		}
+		for i := range writers {
+			wg.Go(func() {
+				now := time.Now()
+				record("year", s.repo.CreateAcademicYear(ctx, &domain.AcademicYear{ID: fmt.Sprintf("y-%d-%d", round, i), SchoolID: "a",
+					Name: fmt.Sprintf("Y%d-%d", round, i), StartDate: now, EndDate: now.AddDate(1, 0, 0), IsCurrent: true, CreatedAt: now, UpdatedAt: now}))
+			})
+			wg.Go(func() {
+				now := time.Now()
+				record("term", s.repo.CreateAcademicTerm(ctx, &domain.AcademicTerm{ID: fmt.Sprintf("t-%d-%d", round, i), SchoolID: "a",
+					AcademicYearID: "a-year", Name: "T", StartDate: now, EndDate: now.AddDate(0, 1, 0), IsCurrent: true, CreatedAt: now, UpdatedAt: now}))
+			})
+			wg.Go(func() {
+				_, err := s.pool.Exec(ctx, `UPDATE academic_years SET is_current = TRUE WHERE id = $1`, []string{"a-year", "a-year2"}[i%2])
+				record("sql", err)
+			})
+		}
+		wg.Wait()
+		if n := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'a' AND is_current`); n != 1 {
+			t.Fatalf("round %d: %d current years, want 1 (%v)", round, n, results)
+		}
+		if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = 'a-year' AND is_current`); n != 1 {
+			t.Fatalf("round %d: %d current terms in the year, want 1 (%v)", round, n, results)
+		}
+		if results["term ok"] != 1 || results["term refused"] != writers-1 {
+			t.Errorf("round %d: terms %v, want one created and the rest refused", round, results)
+		}
+	}
+}
