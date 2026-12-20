@@ -34,7 +34,7 @@ type progressGateway struct {
 	fail map[string]int
 }
 
-// progressFixture holds the random figures one test run expects to see rendered (W7).
+// progressFixture holds the random figures one test run expects to see rendered.
 type progressFixture struct {
 	marks, maxMarks, total, maxTotal, percentage, rank, classSize int
 	grade, overallGrade, remark, cardRemark, subject, title       string
@@ -172,7 +172,7 @@ func progressChildPath(child string, suffix string) string {
 	return "/api/v1/parent/children/" + child + suffix
 }
 
-// Figures the old mock progress page showed (W7).
+// Figures the old mock progress page showed.
 var progressMockFigures = []string{"97.2%", "#4 of 325", "Top 1.5%", "18.0", "Fall Semester", "Alex Morgan", "STU-2026-0891", "Advanced Physics 101", "Sarah Jenkins", "Calculus BC", "Michael Chen", "96.5% (A)", "Outstanding"}
 
 func assertProgressContains(t *testing.T, body string, wanted ...string) {
@@ -565,7 +565,7 @@ func TestParentProgress_TokenForwarding(t *testing.T) {
 		{ID: parentProgressQAExamID, Name: "Quarterly Exam", Status: "PUBLISHED"},
 	}
 	gw.results[parentProgressQAChildID+"/"+parentProgressQAExamID] = []domain.PortalExamResult{
-		{ID: "res-qa-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
+		{ID: "res-test-1", SubjectName: "Biology", MarksObtained: 85, MaxMarks: 100, Grade: "A"},
 	}
 	gw.reportCards[parentProgressQAChildID+"/"+parentProgressQAExamID] = &domain.PortalReportCard{
 		ExamID:             parentProgressQAExamID,
@@ -868,4 +868,33 @@ func TestParentProgress_NoMockDataAndDynamicRendering(t *testing.T) {
 	// Check legacy mock figures absence
 	assertNotContains(t, body, progressMockFigures...)
 	assertNotContains(t, body, parentMockFigures...)
+}
+
+// On a phone each result is a subject card with the same data as the table, and the report card is
+// stacked label and value pairs (S-PA-PROGRESS-PHONE).
+func TestParentProgress_PhoneResultCardsShowTheSameResultsAsTheTable(t *testing.T) {
+	gw, fx := newProgressGateway(t)
+	app := parentApp(t, gw)
+
+	status, body := getAs(t, app, "parent", "/parent/progress?child="+progressChildA+"&exam="+progressExamA)
+	if status != http.StatusOK {
+		t.Fatalf("expected 200, got %d", status)
+	}
+	if !strings.Contains(body, `class="md:hidden divide-y divide-white/5" data-testid="result-cards"`) ||
+		!strings.Contains(body, `class="hidden md:block overflow-x-auto"`) {
+		t.Errorf("cards must show below md and the table from md up")
+	}
+	cards := sectionAfter(t, body, `data-testid="result-cards"`, `</ul>`)
+	if cardCount, rowCount := strings.Count(cards, `data-testid="result-card"`), strings.Count(body, `data-testid="result-row"`); cardCount != rowCount || cardCount == 0 {
+		t.Errorf("expected one card per table row, got %d cards and %d rows", cardCount, rowCount)
+	}
+	assertProgressContains(t, cards, fx.subject, fmt.Sprintf("%d / %d", fx.marks, fx.maxMarks), fx.grade, fx.remark, "History", "Absent")
+
+	report := sectionAfter(t, body, `data-testid="report-card"`, `</dl>`)
+	if !strings.Contains(body, `class="grid grid-cols-1 sm:grid-cols-4 gap-3 sm:gap-4 text-sm" data-testid="report-card"`) {
+		t.Errorf("the report card must stack to one column on a phone")
+	}
+	if n := strings.Count(report, `class="flex items-baseline justify-between gap-3 sm:block"`); n < 3 {
+		t.Errorf("expected label and value pairs on one line on a phone, got %d", n)
+	}
 }

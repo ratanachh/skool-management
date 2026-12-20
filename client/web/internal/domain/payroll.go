@@ -225,5 +225,8 @@ type DisbursementEntry struct {
 	BankAccountNumber     string  `json:"bank_account_number,omitempty"`
 	BankName              string  `json:"bank_name,omitempty"`
 	NetAmount             float64 `json:"net_amount"`
-	HasBankDetails        bool    `json:"has_bank_details"`
+	// DeductionShortfall is the part of the deductions that did not fit in the pay: not
+	// transferred and still owed. Zero when everything was deducted.
+	DeductionShortfall float64 `json:"deduction_shortfall"`
+	HasBankDetails     bool    `json:"has_bank_details"`
 }

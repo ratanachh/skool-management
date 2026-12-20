@@ -3,26 +3,48 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 var (
-	ErrAssignmentNotFound     = apperr.New("assignment not found")
-	ErrSubmissionNotFound     = apperr.New("assignment submission not found")
-	ErrGradingScaleNotFound   = apperr.New("grading scale not found")
-	ErrExamNotFound           = apperr.New("exam not found")
-	ErrExamScheduleNotFound   = apperr.New("exam schedule not found")
-	ErrExamResultNotFound     = apperr.New("exam result record not found")
+	ErrAssignmentNotFound   = apperr.New("assignment not found")
+	ErrSubmissionNotFound   = apperr.New("assignment submission not found")
+	ErrGradingScaleNotFound = apperr.New("grading scale not found")
+	ErrExamNotFound         = apperr.New("exam not found")
+	ErrExamAlreadyPublished = apperr.New("exam already published")
+	ErrExamPublished        = apperr.New("published exams cannot be modified")
+	ErrExamNoSchedules      = apperr.New("cannot publish an exam with no schedules")
+	ErrExamScheduleNotFound = apperr.New("exam schedule not found")
+	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
+	ErrExamScheduleHasMarks = apperr.New("marks have been entered for this subject, so it cannot be removed")
+	ErrExamResultNotFound   = apperr.New("exam result record not found")
+	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.
+	ErrNoMarksForStudent      = apperr.New("no recorded marks found for student in this exam")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
 	ErrInvalidExamName        = apperr.New("exam name is required")
-	ErrInvalidMarks           = apperr.New("marks must be greater than or equal to 0")
-	ErrDuplicateSubmission    = apperr.New("student has already submitted this assignment")
-	ErrEmptySubmission        = apperr.New("submission_text or submission_file_url is required")
-	ErrDuplicateExamResult    = apperr.New("marks for this student and exam paper already entered")
+	// ErrExamNameTooLong is returned for a name longer than ExamNameMaxLength characters
+	// (exams.name is VARCHAR(150)).
+	ErrExamNameTooLong = apperr.Newf("exam name must be at most %d characters", ExamNameMaxLength)
+	ErrInvalidMarks    = apperr.New("marks must be greater than or equal to 0")
+	// ErrMarksAboveMax is returned when a grade exceeds the assignment's max_marks (the grade
+	// table: marks outside 0..max answer 400).
+	ErrMarksAboveMax       = apperr.New("marks must not exceed the assignment's max marks")
+	ErrDuplicateSubmission = apperr.New("student has already submitted this assignment")
+	ErrEmptySubmission     = apperr.New("submission_text or submission_file_url is required")
+	ErrDuplicateExamResult = apperr.New("marks for this student and exam paper already entered")
 	// ErrSubmissionAlreadyGraded is returned when a student's submission has been GRADED: it can no
 	// longer be resubmitted, so the teacher's grade is never shown next to work they did not grade.
 	ErrSubmissionAlreadyGraded = apperr.New("this submission has already been graded and cannot be resubmitted")
+	// ErrAssignmentClosed is returned when homework a student was allowed to hand in stops being
+	// PUBLISHED, or stops being set for their class and section, before the write (409).
+	ErrAssignmentClosed = apperr.New("this homework is closed")
+	// ErrInvalidSubmissionLink is returned for a link that is not a plain https URL (400).
+	ErrInvalidSubmissionLink = apperr.New("the link must start with https://")
+	// ErrSubmissionChanged is returned when a grade carries an expected_submitted_at that no longer
+	// matches the stored submitted_at: the student resubmitted while the teacher was grading (409).
+	ErrSubmissionChanged = apperr.New("this submission changed while you were grading")
 )
 
 type AssignmentStatus string
@@ -120,8 +142,13 @@ type Assignment struct {
 	AttachmentURL   string           `json:"attachment_url,omitempty"`
 	Status          AssignmentStatus `json:"status"`
 	SubmissionCount int              `json:"submission_count,omitempty"`
-	CreatedAt       time.Time        `json:"created_at"`
-	UpdatedAt       time.Time        `json:"updated_at"`
+	// SubmittedCount, LateCount and GradedCount count the assignment's submissions by status,
+	// only within the assignment's own school.
+	SubmittedCount int       `json:"submitted_count"`
+	LateCount      int       `json:"late_count"`
+	GradedCount    int       `json:"graded_count"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func (a *Assignment) Validate() error {
@@ -202,13 +229,14 @@ func NewPortalHomeworkItem(a *Assignment, sub *AssignmentSubmission) PortalHomew
 		},
 	}
 	if sub != nil {
+		g := sub.GradeView()
 		item.Submission = &PortalHomeworkSubmission{
-			Status:        sub.Status,
-			SubmittedAt:   sub.SubmittedAt,
-			MarksObtained: sub.MarksObtained,
-			MaxMarks:      sub.MaxMarks,
-			Feedback:      sub.Feedback,
-			GradedAt:      sub.GradedAt,
+			Status:        g.Status,
+			SubmittedAt:   g.SubmittedAt,
+			MarksObtained: g.MarksObtained,
+			MaxMarks:      g.MaxMarks,
+			Feedback:      g.Feedback,
+			GradedAt:      g.GradedAt,
 		}
 	}
 	return item
@@ -251,8 +279,33 @@ type PortalSubmission struct {
 	GradedAt          *time.Time       `json:"graded_at,omitempty"`
 }
 
-// NewPortalSubmission copies the portal-visible fields of a submission.
+// IsGraded reports whether the submission's current status is GRADED.
+func (s *AssignmentSubmission) IsGraded() bool {
+	return s != nil && s.Status == SubmissionStatusGraded
+}
+
+// GradeView returns a copy of the submission that carries marks_obtained, feedback, graded_at and
+// graded_by only when the status is GRADED. A SUBMITTED or LATE submission never shows a
+// mark, so a stale grade from earlier work can never reach a reader. Every staff and portal view
+// of a submission goes through it.
+func (s *AssignmentSubmission) GradeView() *AssignmentSubmission {
+	if s == nil {
+		return nil
+	}
+	v := *s
+	if !v.IsGraded() {
+		v.MarksObtained = nil
+		v.Feedback = ""
+		v.GradedAt = nil
+		v.GradedBy = ""
+	}
+	return &v
+}
+
+// NewPortalSubmission copies the portal-visible fields of a submission. Marks, feedback and
+// graded_at are present only when the submission is GRADED.
 func NewPortalSubmission(sub *AssignmentSubmission) PortalSubmission {
+	sub = sub.GradeView()
 	return PortalSubmission{
 		AssignmentID:      sub.AssignmentID,
 		Status:            sub.Status,
@@ -282,12 +335,18 @@ type Exam struct {
 	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
+// ExamNameMaxLength is the longest exam name the database stores (exams.name VARCHAR(150)).
+const ExamNameMaxLength = 150
+
 func (e *Exam) Validate() error {
 	if strings.TrimSpace(e.SchoolID) == "" {
 		return apperr.New("school_id is required")
 	}
 	if strings.TrimSpace(e.Name) == "" {
 		return ErrInvalidExamName
+	}
+	if utf8.RuneCountInString(e.Name) > ExamNameMaxLength {
+		return ErrExamNameTooLong
 	}
 	if strings.TrimSpace(e.AcademicYearID) == "" {
 		return apperr.New("academic_year_id is required")
@@ -305,6 +364,34 @@ func (e *Exam) Validate() error {
 // published exam, its results and its report cards may be shown on the portal.
 func (e *Exam) IsPublished() bool {
 	return e != nil && e.Status == ExamStatusPublished
+}
+
+// Publish-blocked reason codes shared by POST /exams/:id/publish, GET /exams/mine, and
+// GET /exams/:id/marksheet so UI availability and publish enforcement always agree.
+const (
+	PublishBlockedNone               = ""
+	PublishBlockedAlreadyPublished   = "already_published"
+	PublishBlockedNoSchedules        = "no_schedules"
+	PublishBlockedNotWholeClassOwner = "not_whole_class_owner"
+)
+
+// CanPublishExam reports whether caller scope may publish exam given all of its schedules, and
+// returns the blocked reason code when false.
+func CanPublishExam(exam *Exam, schedules []*ExamSchedule, scope Scope) (bool, string) {
+	if exam.IsPublished() {
+		return false, PublishBlockedAlreadyPublished
+	}
+	if len(schedules) == 0 {
+		return false, PublishBlockedNoSchedules
+	}
+	if !scope.IsAdmin() {
+		for _, sched := range schedules {
+			if sched == nil || !scope.CanTeachWholeClass(sched.ClassID, sched.SubjectID) {
+				return false, PublishBlockedNotWholeClassOwner
+			}
+		}
+	}
+	return true, PublishBlockedNone
 }
 
 // PortalExam is the allow-listed view of an exam returned on the Student & Parent Portal. It omits

@@ -1,0 +1,67 @@
+package errors
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// Offline renders the generic offline fallback page: no user data, no school name.
+templ Offline(lang string) {
+	@layouts.Base(i18n.T(lang, "pwa.offline.title"), i18n.T(lang, "app.name")) {
+		<main class="min-h-screen w-full bg-[#0a0a0a] text-zinc-100 flex flex-col items-center justify-center p-6 text-center font-sans antialiased">
+			<div class="max-w-md w-full flex flex-col items-center space-y-5">
+				<div class="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
+					<svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728M5.636 18.364a9 9 0 010-12.728m12.728 0L5.636 18.364"></path>
+					</svg>
+				</div>
+				<div class="space-y-2">
+					<h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+						{ i18n.T(lang, "pwa.offline.title") }
+					</h1>
+					<p class="text-sm sm:text-base text-zinc-400 leading-relaxed">
+						{ i18n.T(lang, "pwa.offline.message") }
+					</p>
+				</div>
+				<a
+					href="/"
+					data-pwa-retry
+					class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition-colors"
+				>
+					{ i18n.T(lang, "pwa.offline.retry") }
+				</a>
+			</div>
+		</main>
+	}
+}
+
+// ServiceUnavailable renders the page for a server outage, as when the gateway cannot verify a
+// session: the service is down, not the user's connection, so it says nothing about the internet.
+// Like Offline it shows no user data and no school name. Try again reloads the same page.
+templ ServiceUnavailable(lang string) {
+	@layouts.Base(i18n.T(lang, "error.serviceUnavailable"), i18n.T(lang, "app.name")) {
+		<main class="min-h-screen w-full bg-[#0a0a0a] text-zinc-100 flex flex-col items-center justify-center p-6 text-center font-sans antialiased">
+			<div class="max-w-md w-full flex flex-col items-center space-y-5">
+				<div class="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+					<svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+					</svg>
+				</div>
+				<div class="space-y-2">
+					<h1 class="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+						{ i18n.T(lang, "error.serviceUnavailable") }
+					</h1>
+					<p class="text-sm sm:text-base text-zinc-400 leading-relaxed">
+						{ i18n.T(lang, "error.serviceUnavailableDesc") }
+					</p>
+				</div>
+				<a
+					href=""
+					class="inline-flex items-center justify-center min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm transition-colors"
+				>
+					{ i18n.T(lang, "error.serviceUnavailableRetry") }
+				</a>
+			</div>
+		</main>
+	}
+}

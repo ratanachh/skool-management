@@ -72,7 +72,18 @@ const feeStructureColumns = `
 `
 
 func (r *PostgresFinanceRepository) GetFeeStructure(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
-	query := `SELECT ` + feeStructureColumns + ` FROM fee_structures WHERE id = $1 AND school_id = $2`
+	return r.getFeeStructure(ctx, schoolID, id, "")
+}
+
+// GetFeeStructureForUpdate reads schoolID's fee structure and locks its row (SELECT ... FOR UPDATE)
+// until the enclosing transaction ends. Only meaningful on a repository bound to a RunInTx
+// transaction.
+func (r *PostgresFinanceRepository) GetFeeStructureForUpdate(ctx context.Context, schoolID string, id string) (*domain.FeeStructure, error) {
+	return r.getFeeStructure(ctx, schoolID, id, " FOR UPDATE")
+}
+
+func (r *PostgresFinanceRepository) getFeeStructure(ctx context.Context, schoolID string, id string, lock string) (*domain.FeeStructure, error) {
+	query := `SELECT ` + feeStructureColumns + ` FROM fee_structures WHERE id = $1 AND school_id = $2` + lock
 	fs, err := r.scanFeeStructure(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -201,7 +212,18 @@ func (r *PostgresFinanceRepository) scanStudentDiscount(row pgx.Row) (*domain.St
 }
 
 func (r *PostgresFinanceRepository) GetStudentDiscount(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
-	query := `SELECT ` + studentDiscountColumns + ` FROM student_discounts WHERE id = $1 AND school_id = $2`
+	return r.getStudentDiscount(ctx, schoolID, id, "")
+}
+
+// GetStudentDiscountForUpdate reads schoolID's student discount and locks its row (SELECT ... FOR
+// UPDATE) until the enclosing transaction ends. Only meaningful on a repository bound to a RunInTx
+// transaction.
+func (r *PostgresFinanceRepository) GetStudentDiscountForUpdate(ctx context.Context, schoolID string, id string) (*domain.StudentDiscount, error) {
+	return r.getStudentDiscount(ctx, schoolID, id, " FOR UPDATE")
+}
+
+func (r *PostgresFinanceRepository) getStudentDiscount(ctx context.Context, schoolID string, id string, lock string) (*domain.StudentDiscount, error) {
+	query := `SELECT ` + studentDiscountColumns + ` FROM student_discounts WHERE id = $1 AND school_id = $2` + lock
 	d, err := r.scanStudentDiscount(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

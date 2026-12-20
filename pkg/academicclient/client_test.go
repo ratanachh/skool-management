@@ -168,7 +168,7 @@ func TestClient_SubjectNames_NoSigner(t *testing.T) {
 	}
 }
 
-// TestClient_SubjectNames_NoCacheReflectsRename verifies C-03 / ADR-001: repeated SubjectNames calls
+// TestClient_SubjectNames_NoCacheReflectsRename verifies ADR-001: repeated SubjectNames calls
 // never serve stale cached names and hit academic-service every time.
 func TestClient_SubjectNames_NoCacheReflectsRename(t *testing.T) {
 	var hits atomic.Int32

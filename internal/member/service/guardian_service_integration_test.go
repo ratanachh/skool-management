@@ -1,0 +1,165 @@
+package service_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ratanachh/skool-management/internal/member/domain"
+	"github.com/ratanachh/skool-management/internal/member/infrastructure"
+	"github.com/ratanachh/skool-management/internal/member/service"
+	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/testutil"
+)
+
+func TestPostgresGuardianClaim_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresMemberRepository(pool)
+	if err != nil {
+		t.Fatalf("Failed to initialize repository: %v", err)
+	}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+
+	const schoolA, schoolB = "claim-school-a", "claim-school-b"
+	birth := time.Date(2012, 5, 1, 0, 0, 0, 0, time.UTC)
+	addStudent := func(id string, school string, admission string, email string, status domain.StudentStatus) {
+		t.Helper()
+		if err := repo.CreateStudent(ctx, &domain.Student{
+			ID: id, SchoolID: school, AdmissionNumber: admission, FirstName: "Child", LastName: "One", Gender: "F", DateOfBirth: &birth,
+			GuardianName: "Mary Morgan", GuardianEmail: email, Status: status,
+		}); err != nil {
+			t.Fatalf("CreateStudent(%s) failed: %v", id, err)
+		}
+	}
+	addStudent("kid-1", schoolA, "ADM-1", "mary@example.com", domain.StudentStatusEnrolled)
+	addStudent("kid-2", schoolA, "ADM-1000", "other@example.com", domain.StudentStatusEnrolled)
+	addStudent("kid-3", schoolA, "ADM-3", "gone@example.com", domain.StudentStatusWithdrawn)
+	addStudent("kid-9", schoolB, "ADM-9", "mary@example.com", domain.StudentStatusEnrolled)
+
+	tests := []struct {
+		name      string
+		school    string
+		admission string
+		birth     string
+		email     string
+		want      string
+	}{
+		{name: "full match, ignoring email case", school: schoolA, admission: "ADM-1", birth: "2012-05-01", email: "MARY@example.com", want: "kid-1"},
+		{name: "partial admission number doesn't match", school: schoolA, admission: "ADM", birth: "2012-05-01", email: "mary@example.com"},
+		{name: "wrong date of birth", school: schoolA, admission: "ADM-1", birth: "2012-05-02", email: "mary@example.com"},
+		{name: "unparseable date of birth", school: schoolA, admission: "ADM-1", birth: "yesterday", email: "mary@example.com"},
+		{name: "another child's guardian", school: schoolA, admission: "ADM-1000", birth: "2012-05-01", email: "mary@example.com"},
+		{name: "withdrawn student", school: schoolA, admission: "ADM-3", birth: "2012-05-01", email: "gone@example.com"},
+		{name: "another school's child", school: schoolA, admission: "ADM-9", birth: "2012-05-01", email: "mary@example.com"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			studentID, matched, err := svc.VerifyGuardianClaim(ctx, tt.school, tt.admission, tt.birth, tt.email)
+			if err != nil {
+				t.Fatalf("VerifyGuardianClaim failed: %v", err)
+			}
+			if matched != (tt.want != "") || studentID != tt.want {
+				t.Errorf("got %q (matched %v), want %q", studentID, matched, tt.want)
+			}
+		})
+	}
+
+	// Linking creates the guardian record, and the portal then finds the child through the account.
+	if err := svc.LinkGuardianUser(ctx, schoolA, "kid-1", "mary@example.com", "idp-mary", "Mary", "Morgan"); err != nil {
+		t.Fatalf("LinkGuardianUser failed: %v", err)
+	}
+	children, err := svc.ListMyChildren(ctx, schoolA, "idp-mary")
+	if err != nil {
+		t.Fatalf("ListMyChildren failed: %v", err)
+	}
+	if len(children) != 1 || children[0].ID != "kid-1" {
+		t.Errorf("children = %+v, want kid-1", children)
+	}
+
+	// Linking again, now that a record exists, can't take it over for a different account.
+	if err := svc.LinkGuardianUser(ctx, schoolA, "kid-1", "mary@example.com", "idp-attacker", "A", "B"); err == nil {
+		t.Error("a guardian's account was replaced")
+	}
+}
+
+func TestPostgresGuardianAccountLinks_WithTestcontainers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	defer cleanup()
+
+	ctx := context.Background()
+	repo, err := infrastructure.NewPostgresMemberRepository(pool)
+	if err != nil {
+		t.Fatalf("Failed to initialize repository: %v", err)
+	}
+	svc := service.NewMemberService(repo, repo, outbox.NewStore())
+
+	const schoolA, schoolB = "link-school-a", "link-school-b"
+	birth := time.Date(2013, 2, 3, 0, 0, 0, 0, time.UTC)
+	for _, s := range []*domain.Student{
+		{ID: "lk-a1", SchoolID: schoolA, AdmissionNumber: "LK-1", FirstName: "Kid", LastName: "One", Gender: "M", DateOfBirth: &birth, GuardianName: "Sam", GuardianEmail: "sam@example.com", Status: domain.StudentStatusEnrolled},
+		{ID: "lk-a2", SchoolID: schoolA, AdmissionNumber: "LK-2", FirstName: "Kid", LastName: "Two", Gender: "F", DateOfBirth: &birth, GuardianName: "Pat", GuardianEmail: "pat@example.com", Status: domain.StudentStatusEnrolled},
+		{ID: "lk-b1", SchoolID: schoolB, AdmissionNumber: "LK-9", FirstName: "Kid", LastName: "Far", Gender: "F", DateOfBirth: &birth, GuardianName: "Sam", GuardianEmail: "sam@example.com", Status: domain.StudentStatusEnrolled},
+	} {
+		if err := repo.CreateStudent(ctx, s); err != nil {
+			t.Fatalf("CreateStudent(%s): %v", s.ID, err)
+		}
+	}
+
+	t.Run("a student of another school cannot be linked through this school", func(t *testing.T) {
+		if err := svc.LinkGuardianUser(ctx, schoolA, "lk-b1", "sam@example.com", "idp-sam", "Sam", "Far"); err == nil {
+			t.Errorf("school A linked a parent to school B's student")
+		}
+		if children, _ := svc.ListMyChildren(ctx, schoolB, "idp-sam"); len(children) != 0 {
+			t.Errorf("school B now shows children %+v to the account", children)
+		}
+	})
+
+	t.Run("a parent account is linked only with the guardian email on file", func(t *testing.T) {
+		if err := svc.LinkGuardianUser(ctx, schoolA, "lk-a2", "stranger@example.com", "idp-stranger", "Str", "Anger"); err == nil {
+			t.Errorf("an account with an email not on file was linked as the student's guardian")
+		}
+		if children, _ := svc.ListMyChildren(ctx, schoolA, "idp-stranger"); len(children) != 0 {
+			t.Errorf("the stranger's account now sees %+v", children)
+		}
+	})
+
+	t.Run("parallel links of one parent create one guardian record", func(t *testing.T) {
+		const callers = 6
+		var wg sync.WaitGroup
+		errs := make([]error, callers)
+		start := make(chan struct{})
+		for i := range callers {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				errs[i] = svc.LinkGuardianUser(ctx, schoolA, "lk-a1", "sam@example.com", "idp-sam-a", "Sam", "One")
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				t.Errorf("sign-up %d of the same account failed: %v, want linked", i, err)
+			}
+		}
+		guardians, err := repo.ListStudentGuardians(ctx, schoolA, "lk-a1")
+		if err != nil {
+			t.Fatalf("ListStudentGuardians: %v", err)
+		}
+		if len(guardians) != 1 {
+			t.Errorf("student has %d guardian records after %d parallel links, want 1", len(guardians), callers)
+		}
+	})
+}

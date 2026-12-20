@@ -66,4 +66,3 @@ func TestLocalizeNoticeMessage(t *testing.T) {
 		})
 	}
 }
-

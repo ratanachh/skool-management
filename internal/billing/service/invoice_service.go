@@ -55,25 +55,40 @@ func (s *InvoiceService) ListInvoices(ctx context.Context, tenantID string, stat
 	return invoices, nil
 }
 
+// refreshInvoice refreshes inv's OVERDUE status as of now and persists it if it changed. It first
+// works out on a copy whether anything would change, so an unchanged invoice costs no lock; only
+// then does it re-read the invoice under a row lock and refresh and write that locked row. Writing
+// back inv itself, read before the lock, would undo a payment committed in between. On a change,
+// *inv is replaced by the row as written.
 func (s *InvoiceService) refreshInvoice(ctx context.Context, inv *domain.PlatformInvoice) (bool, error) {
-	if inv.Status == domain.InvoiceStatusCancelled || inv.Status == domain.InvoiceStatusPaid {
+	probe := *inv
+	if !probe.RefreshOverdueStatus(time.Now()) {
 		return false, nil
 	}
-	if !inv.RefreshOverdueStatus(time.Now()) {
-		return false, nil
-	}
+	var refreshed *domain.PlatformInvoice
+	var changed bool
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx) error {
-		if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
+		locked, err := txRepo.GetInvoiceForUpdate(ctx, inv.TenantID, inv.ID)
+		if err != nil {
+			return err
+		}
+		if !locked.RefreshOverdueStatus(time.Now()) {
+			refreshed = locked
+			return nil
+		}
+		if err := txRepo.UpdateInvoice(ctx, locked); err != nil {
 			return fmt.Errorf("failed to persist platform invoice status refresh: %w", err)
 		}
-		return publishBillingEvent(ctx, s.outbox, tx, domain.EventInvoiceUpdated, inv.TenantID, domain.InvoiceChangedPayload{
-			InvoiceID: inv.ID, TenantID: inv.TenantID, Status: string(inv.Status), TotalAmount: inv.TotalAmount, AmountDue: inv.AmountDue,
+		refreshed, changed = locked, true
+		return publishBillingEvent(ctx, s.outbox, tx, domain.EventInvoiceUpdated, locked.TenantID, domain.InvoiceChangedPayload{
+			InvoiceID: locked.ID, TenantID: locked.TenantID, Status: string(locked.Status), TotalAmount: locked.TotalAmount, AmountDue: locked.AmountDue,
 		})
 	})
 	if err != nil {
 		return false, err
 	}
-	return true, nil
+	*inv = *refreshed
+	return changed, nil
 }
 
 // RefreshOverdueInvoices batch-recalculates overdue status across every invoice that could
@@ -98,29 +113,34 @@ func (s *InvoiceService) RefreshOverdueInvoices(ctx context.Context) (int, error
 	return refreshed, nil
 }
 
-// CancelInvoice voids a platform invoice that has not yet received any payments.
+// CancelInvoice voids a platform invoice that has not yet received any payments. The check and
+// the write run on the invoice row locked inside the transaction, so a payment committed between
+// reading and cancelling is seen (and refuses the cancel) rather than erased.
 func (s *InvoiceService) CancelInvoice(ctx context.Context, id string, dto CancelInvoiceDTO) (*domain.PlatformInvoice, error) {
 	inv, err := s.repo.GetInvoice(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceAlreadyCancelled
-	}
-	if inv.AmountPaid > 0 {
-		return nil, domain.ErrInvalidInvoiceCancel
-	}
-
-	now := time.Now()
-	inv.Status = domain.InvoiceStatusCancelled
-	inv.CancelledReason = dto.Reason
-	inv.CancelledAt = &now
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx) error {
-		if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
+		locked, err := txRepo.GetInvoiceForUpdate(ctx, inv.TenantID, id)
+		if err != nil {
+			return err
+		}
+		if locked.Status == domain.InvoiceStatusCancelled {
+			return domain.ErrInvoiceAlreadyCancelled
+		}
+		if domain.ToCents(locked.AmountPaid) > 0 {
+			return domain.ErrInvalidInvoiceCancel
+		}
+		now := time.Now()
+		locked.Status = domain.InvoiceStatusCancelled
+		locked.CancelledReason = dto.Reason
+		locked.CancelledAt = &now
+		if err := txRepo.UpdateInvoice(ctx, locked); err != nil {
 			return fmt.Errorf("failed to cancel platform invoice: %w", err)
 		}
-		return publishBillingEvent(ctx, s.outbox, tx, domain.EventInvoiceUpdated, inv.TenantID, domain.InvoiceChangedPayload{
-			InvoiceID: inv.ID, TenantID: inv.TenantID, Status: string(inv.Status), TotalAmount: inv.TotalAmount, AmountDue: inv.AmountDue,
+		return publishBillingEvent(ctx, s.outbox, tx, domain.EventInvoiceUpdated, locked.TenantID, domain.InvoiceChangedPayload{
+			InvoiceID: locked.ID, TenantID: locked.TenantID, Status: string(locked.Status), TotalAmount: locked.TotalAmount, AmountDue: locked.AmountDue,
 		})
 	})
 	if err != nil {

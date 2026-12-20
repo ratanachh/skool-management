@@ -16,7 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
-// rawPortalError is a backend error string that must never reach the HTML (W5).
+// rawPortalError is a backend error string that must never reach the HTML.
 const rawPortalError = "pq: connection refused on member-db 10.0.0.7:5432"
 
 // fakeParentGateway serves the portal endpoints used by the parent dashboard and children pages.
@@ -107,7 +107,7 @@ func (g *fakeParentGateway) callCount(path string) int {
 
 func parentApp(t *testing.T, gateway http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -141,7 +141,7 @@ func assertNotContains(t *testing.T, body string, unwanted ...string) {
 	}
 }
 
-// Every figure the old mock pages showed (W7).
+// Every figure the old mock pages showed.
 var parentMockFigures = []string{"$3,850.00", "Alex Morgan", "Sarah Jenkins", "3.92", "99.1%", "STU-2026-0891", "INV-9021", "Midterm Exam Schedule", "Greenwood High • Grade 11", "1 Student"}
 
 func TestParentDashboard_DataReturned(t *testing.T) {
@@ -261,7 +261,9 @@ func TestParentDashboard_OneChildBlockFails(t *testing.T) {
 	}
 	// stu-1 attendance still renders, stu-2 fees still renders.
 	assertContains(t, body, "92.7%", "Nothing due")
-	if n := strings.Count(body, "Something went wrong"); n != 2 {
+	// Counted in the page's content: the profile menu keeps its own hidden error line.
+	main := body[strings.Index(body, "<main"):]
+	if n := strings.Count(main, "Something went wrong"); n != 2 {
 		t.Errorf("expected 2 inline block errors, got %d", n)
 	}
 	assertNotContains(t, body, rawPortalError, `data-testid="list-error"`, "$1,270.50")
@@ -300,7 +302,7 @@ func TestParentPages_ForbiddenForOtherRoles(t *testing.T) {
 }
 
 // TestParentDashboard_RoleBehavior verifies that GET / renders the real parent overview for PARENT,
-// while keeping behavior for teacher and student untouched and without invoking parent endpoints (INC1-18).
+// while keeping behavior for teacher and student untouched and without invoking parent endpoints.
 func TestParentDashboard_RoleBehavior(t *testing.T) {
 	gw := newFakeParentGateway()
 	app := parentApp(t, gw)
@@ -347,12 +349,12 @@ func TestParentDashboard_RoleBehavior(t *testing.T) {
 }
 
 // TestParentDashboard_TokenForwarding verifies that the parent's bearer token from cookies
-// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping (INC1-18).
+// is strictly forwarded to all upstream portal endpoints for multi-tenancy and guardian scoping.
 func TestParentDashboard_TokenForwarding(t *testing.T) {
 	var mu sync.Mutex
 	authHeaders := make(map[string]string)
 
-	gwSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gwSrv := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		authHeaders[r.URL.Path] = r.Header.Get("Authorization")
 		mu.Unlock()
@@ -365,7 +367,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalStudent{
-					{ID: "stu-qa-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
+					{ID: "stu-test-1", FirstName: "Sreypov", LastName: "Chhea", ClassName: "Year 10"},
 				},
 			})
 		case strings.HasSuffix(r.URL.Path, "/attendance"):
@@ -373,7 +375,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 				"success": true,
 				"data": &domain.PortalAttendanceView{
 					Stats: &domain.PortalAttendanceStats{
-						StudentID:            "stu-qa-1",
+						StudentID:            "stu-test-1",
 						TotalDaysRecorded:    10,
 						PresentDays:          10,
 						AttendancePercentage: 100.0,
@@ -384,13 +386,13 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"success": true,
 				"data": []domain.PortalInvoice{
-					{ID: "inv-qa-1", Status: "ISSUED", TotalAmount: 500, AmountDue: 500},
+					{ID: "inv-test-1", Status: "ISSUED", TotalAmount: 500, AmountDue: 500},
 				},
 			})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}))
+	})))
 	defer gwSrv.Close()
 
 	cfg := newTestConfig(gwSrv.URL)
@@ -419,8 +421,8 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 	expectedPaths := []string{
 		"/api/v1/tenants/me/currency",
 		"/api/v1/parent/children",
-		"/api/v1/parent/children/stu-qa-1/attendance",
-		"/api/v1/parent/children/stu-qa-1/invoices",
+		"/api/v1/parent/children/stu-test-1/attendance",
+		"/api/v1/parent/children/stu-test-1/invoices",
 	}
 
 	for _, path := range expectedPaths {
@@ -432,7 +434,7 @@ func TestParentDashboard_TokenForwarding(t *testing.T) {
 }
 
 // TestParentDashboard_CancelledInvoiceVariations tests that any whitespace or case variation
-// of CANCELLED is excluded from outstanding fee balances (INC1-18).
+// of CANCELLED is excluded from outstanding fee balances.
 func TestParentDashboard_CancelledInvoiceVariations(t *testing.T) {
 	gw := newFakeParentGateway()
 	gw.children = []domain.PortalStudent{

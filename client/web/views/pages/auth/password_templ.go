@@ -70,7 +70,7 @@ func authShell(cfg *config.Config, tenantData *domain.TenantData, lang string, t
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"flex min-h-screen items-center justify-center p-4 sm:p-6 lg:p-8 bg-cover bg-center relative\" style=\"background-image: url('https://images.unsplash.com/photo-1469474968028-56623f02e42e?q=80&w=2560&auto=format&fit=crop');\"><div class=\"absolute inset-0 bg-black/45 backdrop-blur-[2px]\"></div><div class=\"fixed top-5 right-5 sm:top-6 sm:right-8 z-40\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"flex min-h-screen items-center justify-center p-4 sm:p-6 lg:p-8 bg-cover bg-center relative\" style=\"background-image: url('/static/assets/login-background.jpg');\"><div class=\"absolute inset-0 bg-black/45 backdrop-blur-[2px]\"></div><div class=\"fixed top-5 right-5 sm:top-6 sm:right-8 z-40\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -266,7 +266,7 @@ func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error 
 
 	report, err := h.svc.GenerateBankDisbursementReport(ctx, schoolID, c.Params("id"))
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return notFoundOrBadRequest(c, err)
 	}
 	return response.Success(c, report)
 }
@@ -322,7 +322,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 	}
 	payslip, err := h.svc.AddPayslipAdjustment(ctx, schoolID, c.Params("id"), dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return notFoundOrBadRequest(c, err)
 	}
 	return response.Success(c, payslip)
 }
@@ -386,7 +386,13 @@ func (h *PayrollHTTPHandler) GetMyPayslip(c *fiber.Ctx) error {
 // another school, is 404 so existence is not leaked (api-contract section 0); an invalid
 // transition or other apperr stays 400; anything else takes FromError's generic 500 path.
 func runTransitionError(c *fiber.Ctx, err error) error {
-	if errors.Is(err, domain.ErrPayrollRunNotFound) {
+	return notFoundOrBadRequest(c, err)
+}
+
+// notFoundOrBadRequest answers 404 for a missing run or payslip (or one of another school, so
+// existence is not leaked), 400 for any other apperr, and FromError's generic 500 otherwise.
+func notFoundOrBadRequest(c *fiber.Ctx, err error) error {
+	if errors.Is(err, domain.ErrPayrollRunNotFound) || errors.Is(err, domain.ErrPayslipNotFound) {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.FromError(c, fiber.StatusBadRequest, err)

@@ -75,7 +75,7 @@ func (h *PageHandler) AdminOnboarding(c *fiber.Ctx) error {
 		}
 	}
 
-	// When reopening the page via GET, session users start empty (UX B1)
+	// When reopening the page via GET, session users start empty
 	c.ClearCookie(sessionUsersCookie)
 
 	// Pre-load data needed for the current step
@@ -175,7 +175,7 @@ func (h *PageHandler) handleOnboardingStepSubmit(c *fiber.Ctx, explicitStep int)
 		tenantID = req.school.ID
 	}
 
-	// Double-post check using formtoken (AC6)
+	// Double-post check using formtoken
 	submittedToken := strings.TrimSpace(c.FormValue("form_token"))
 	formName := fmt.Sprintf("onboarding.step.%d", step)
 	if !formtoken.Consume(userID, formName, tenantID, submittedToken) {
@@ -226,7 +226,7 @@ func (h *PageHandler) submitStep1(
 	defaultLanguage := strings.TrimSpace(values.Get("default_language"))
 	timezone := strings.TrimSpace(values.Get("timezone"))
 
-	// Field validation before any call (AC5)
+	// Field validation before any call
 	if name == "" {
 		data.FieldErrors["name"] = i18n.T(lang, "onboarding.form.nameRequired")
 	}
@@ -590,7 +590,7 @@ func (h *PageHandler) submitStep4(
 			return Render(c, admin.Onboarding(req.page, data))
 		}
 
-		// User created: append to session users (UX B1)
+		// User created: append to session users
 		newUser := domain.WizardSessionUser{
 			Name:  strings.TrimSpace(firstName + " " + lastName),
 			Email: userEmail,

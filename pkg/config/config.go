@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ type Config struct {
 	Proxy    ProxyConfig    `mapstructure:"proxy"`
 	Auth     AuthConfig     `mapstructure:"auth"`
 	Web      WebConfig      `mapstructure:"web"`
+	WebPush  WebPushConfig  `mapstructure:"webpush"`
 	Internal InternalConfig `mapstructure:"internal"`
 }
 
@@ -79,6 +81,40 @@ type WebConfig struct {
 	AllowedOrigins string `mapstructure:"allowed_origins"`
 }
 
+// WebPushConfig holds VAPID credentials and contact subject for Web Push (notification-service
+// only, ADR-002). If any field is empty, push notifications start disabled.
+type WebPushConfig struct {
+	// VAPIDPublicKey is the 65-byte P-256 uncompressed public key in base64url without padding (env
+	// WEBPUSH_VAPID_PUBLIC_KEY).
+	VAPIDPublicKey string `mapstructure:"vapid_public_key"`
+	// VAPIDPrivateKey is the 32-byte P-256 private scalar in base64url without padding (env
+	// WEBPUSH_VAPID_PRIVATE_KEY). Never logged or served.
+	VAPIDPrivateKey string `mapstructure:"vapid_private_key"`
+	// Subject is the owner's https: (or mailto:) contact URL (env WEBPUSH_SUBJECT). Never logged
+	// or served.
+	Subject string `mapstructure:"subject"`
+	// Workers is how many pushes are sent at once (env WEBPUSH_WORKERS, default 8, ADR-002).
+	Workers int `mapstructure:"workers"`
+}
+
+// String redacts the private key and subject so formatting Config never leaks them to logs.
+func (w WebPushConfig) String() string {
+	priv := ""
+	if w.VAPIDPrivateKey != "" {
+		priv = "[REDACTED]"
+	}
+	subj := ""
+	if w.Subject != "" {
+		subj = "[REDACTED]"
+	}
+	return fmt.Sprintf("{VAPIDPublicKey:%s VAPIDPrivateKey:%s Subject:%s Workers:%d}", w.VAPIDPublicKey, priv, subj, w.Workers)
+}
+
+// GoString redacts the private key and subject for %#v formatting.
+func (w WebPushConfig) GoString() string {
+	return "config.WebPushConfig" + w.String()
+}
+
 // ProxyConfig tunes how api-gateway forwards to downstream services: a per-request timeout and a
 // per-service circuit breaker (see internal/gateway/service.ResilienceService). Zero values fall
 // back to the gateway's built-in defaults.
@@ -94,18 +130,32 @@ type ProxyConfig struct {
 	BreakerHalfOpenMaxRequests int           `mapstructure:"breaker_half_open_max_requests"`
 }
 
+// MaxDirectUploadSize is the largest body of an upload sent through the API gateway, and the default
+// of storage.max_small_upload_size. Larger files go straight to storage with a pre-signed URL.
+const MaxDirectUploadSize int64 = 10 * 1024 * 1024
+
+// DirectUploadLimit is the limit a configured storage.max_small_upload_size gives. A setting can lower
+// the limit but never raise or remove it.
+func DirectUploadLimit(configured int64) int64 {
+	if configured <= 0 || configured > MaxDirectUploadSize {
+		return MaxDirectUploadSize
+	}
+	return configured
+}
+
 type StorageConfig struct {
-	Provider           string        `mapstructure:"provider"`
-	Endpoint           string        `mapstructure:"endpoint"`
-	PublicEndpoint     string        `mapstructure:"public_endpoint"`
-	AccessKey          string        `mapstructure:"access_key"`
-	SecretKey          string        `mapstructure:"secret_key"`
-	UseSSL             bool          `mapstructure:"use_ssl"`
-	PublicBucket       string        `mapstructure:"public_bucket"`
-	PrivateBucket      string        `mapstructure:"private_bucket"`
-	PresignedTTL       time.Duration `mapstructure:"presigned_ttl"`
-	MaxSmallUploadSize int64         `mapstructure:"max_small_upload_size"`
-	MaxLargeUploadSize int64         `mapstructure:"max_large_upload_size"`
+	Provider              string        `mapstructure:"provider"`
+	Endpoint              string        `mapstructure:"endpoint"`
+	PublicEndpoint        string        `mapstructure:"public_endpoint"`
+	AccessKey             string        `mapstructure:"access_key"`
+	SecretKey             string        `mapstructure:"secret_key"`
+	UseSSL                bool          `mapstructure:"use_ssl"`
+	PublicBucket          string        `mapstructure:"public_bucket"`
+	PrivateBucket         string        `mapstructure:"private_bucket"`
+	PresignedTTL          time.Duration `mapstructure:"presigned_ttl"`
+	EnablePresignedRoutes bool          `mapstructure:"enable_presigned_routes"`
+	MaxSmallUploadSize    int64         `mapstructure:"max_small_upload_size"`
+	MaxLargeUploadSize    int64         `mapstructure:"max_large_upload_size"`
 }
 
 type DatabaseConfig struct {
@@ -323,13 +373,15 @@ func LoadConfig(serviceName string) (*Config, error) {
 	// MinIO / S3 Storage bindings
 	_ = v.BindEnv("storage.provider", "STORAGE_PROVIDER")
 	_ = v.BindEnv("storage.endpoint", "MINIO_ENDPOINT")
-	_ = v.BindEnv("storage.public_endpoint", "MINIO_PUBLIC_ENDPOINT", "MINIO_SERVER_URL")
-	_ = v.BindEnv("storage.access_key", "MINIO_ACCESS_KEY", "MINIO_ROOT_USER")
-	_ = v.BindEnv("storage.secret_key", "MINIO_SECRET_KEY", "MINIO_ROOT_PASSWORD")
+	_ = v.BindEnv("storage.public_endpoint", "MINIO_PUBLIC_ENDPOINT")
+	// Only the gateway's own key, limited to the two buckets: never the storage's root pair.
+	_ = v.BindEnv("storage.access_key", "MINIO_ACCESS_KEY")
+	_ = v.BindEnv("storage.secret_key", "MINIO_SECRET_KEY")
 	_ = v.BindEnv("storage.use_ssl", "MINIO_USE_SSL")
 	_ = v.BindEnv("storage.public_bucket", "MINIO_PUBLIC_BUCKET")
 	_ = v.BindEnv("storage.private_bucket", "MINIO_PRIVATE_BUCKET")
 	_ = v.BindEnv("storage.presigned_ttl", "STORAGE_PRESIGNED_TTL", "MINIO_PRESIGNED_TTL")
+	_ = v.BindEnv("storage.enable_presigned_routes", "STORAGE_ENABLE_PRESIGNED_ROUTES")
 	_ = v.BindEnv("storage.max_small_upload_size", "STORAGE_MAX_SMALL_UPLOAD_SIZE", "MAX_UPLOAD_SIZE")
 	_ = v.BindEnv("storage.max_large_upload_size", "STORAGE_MAX_LARGE_UPLOAD_SIZE", "MAX_LARGE_UPLOAD_SIZE")
 	_ = v.BindEnv("services.auth_service.host", "AUTH_SERVICE_HOST", "SERVICES_AUTH_SERVICE_HOST")
@@ -353,12 +405,17 @@ func LoadConfig(serviceName string) (*Config, error) {
 	_ = v.BindEnv("services.finance_service.host", "FINANCE_SERVICE_HOST", "SERVICES_FINANCE_SERVICE_HOST")
 	_ = v.BindEnv("services.finance_service.url", "FINANCE_SERVICE_URL", "SERVICES_FINANCE_SERVICE_URL")
 	_ = v.BindEnv("services.finance_service.port", "FINANCE_SERVICE_PORT")
+	_ = v.BindEnv("webpush.vapid_public_key", "WEBPUSH_VAPID_PUBLIC_KEY")
+	_ = v.BindEnv("webpush.vapid_private_key", "WEBPUSH_VAPID_PRIVATE_KEY")
+	_ = v.BindEnv("webpush.subject", "WEBPUSH_SUBJECT")
+	_ = v.BindEnv("webpush.workers", "WEBPUSH_WORKERS")
 
 	// Operational Defaults (Pool limits & timeouts)
 	v.SetDefault("app_env", env)
 	v.SetDefault("port", 8000)
 	// 7 services share one Postgres (default max_connections 100) with Zitadel, so 7 x 10 leaves room.
 	v.SetDefault("database.max_connections", 10)
+	v.SetDefault("webpush.workers", 8)
 	v.SetDefault("database.min_connections", 2)
 	v.SetDefault("database.max_conn_lifetime", "1h")
 	v.SetDefault("database.max_conn_idle_time", "15m")
@@ -377,14 +434,11 @@ func LoadConfig(serviceName string) (*Config, error) {
 
 	v.SetDefault("storage.provider", "minio")
 	v.SetDefault("storage.endpoint", "localhost:9000")
-	v.SetDefault("storage.public_endpoint", "http://localhost:9000")
-	v.SetDefault("storage.access_key", "minioadmin")
-	v.SetDefault("storage.secret_key", "minioadmin")
 	v.SetDefault("storage.use_ssl", false)
 	v.SetDefault("storage.public_bucket", "skool-public")
 	v.SetDefault("storage.private_bucket", "skool-private")
 	v.SetDefault("storage.presigned_ttl", "15m")
-	v.SetDefault("storage.max_small_upload_size", int64(32*1024*1024))
+	v.SetDefault("storage.max_small_upload_size", MaxDirectUploadSize)
 	v.SetDefault("storage.max_large_upload_size", int64(5*1024*1024*1024))
 
 	// Microservice Host & Port Defaults (127.0.0.1 for local host, container names in Docker/K8s)
@@ -552,6 +606,10 @@ func (c *Config) Validate(serviceName ...string) error {
 		missing = append(missing, fmt.Sprintf("internal.settings_encryption_key (SETTINGS_ENCRYPTION_KEY) is required and must be at least %d characters", secretbox.MinKeyLength))
 	}
 
+	if sName == "api-gateway" {
+		missing = append(missing, c.storagePublicEndpointProblems()...)
+	}
+
 	if c.AppEnv == "production" {
 		missing = append(missing, c.productionProblems(sName)...)
 	}
@@ -627,11 +685,13 @@ func (c *Config) serviceTokenKeyProblems(service string) []string {
 // committed in deployments/docker-compose.yml and .env.example. Production refuses them.
 var DevServiceTokenPublicKeys = map[string]string{
 	"api-gateway":          "chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=",
+	"academic-service":     "pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=",
 	"auth-service":         "FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=",
 	"tenant-service":       "OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=",
 	"notification-service": "0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=",
 	"assessment-service":   "Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=",
 	"finance-service":      "qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=",
+	"member-service":       "5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=",
 }
 
 // usesDevServiceTokenKey reports whether this service's own service-token key, or any caller key
@@ -661,6 +721,48 @@ func (c *Config) usesDevServiceTokenKey() bool {
 	return false
 }
 
+// storagePublicEndpointProblems refuses a public storage address on the web client's host or a name
+// under it. Storage answers with its own headers and none of the gateway's limits, so on the site's
+// domain it would serve stored files as the site, with the site's cookies.
+func (c *Config) storagePublicEndpointProblems() []string {
+	endpoint := strings.TrimSpace(c.Storage.PublicEndpoint)
+	if endpoint == "" {
+		return nil
+	}
+	const name = "storage.public_endpoint (MINIO_PUBLIC_ENDPOINT)"
+	storageHost := urlHostname(endpoint)
+	if storageHost == "" {
+		return []string{name + " is not a valid address"}
+	}
+	siteHost := urlHostname(c.Web.BaseURL)
+	if siteHost != "" && (storageHost == siteHost || strings.HasSuffix(storageHost, "."+siteHost)) {
+		return []string{name + " must not be on the web client's domain (WEB_BASE_URL)"}
+	}
+	return nil
+}
+
+// urlHostname is the lower-case host name of an address, with or without a scheme, and without its
+// port or a trailing dot; empty when there is none.
+func urlHostname(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+}
+
+// unsafeStorageCredential reports whether a storage key or secret is absent or publicly known.
+func unsafeStorageCredential(value string) bool {
+	return strings.TrimSpace(value) == "" || value == "minioadmin" || strings.Contains(value, "change-me")
+}
+
 // productionProblems lists settings that work on a developer's machine but must not reach production:
 // values that are public in this repository, and defaults that assume everything runs on localhost.
 func (c *Config) productionProblems(service string) []string {
@@ -687,8 +789,8 @@ func (c *Config) productionProblems(service string) []string {
 	}
 	switch service {
 	case "api-gateway":
-		if c.Storage.AccessKey == "minioadmin" || c.Storage.SecretKey == "minioadmin" {
-			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are still the default minioadmin")
+		if unsafeStorageCredential(c.Storage.AccessKey) || unsafeStorageCredential(c.Storage.SecretKey) {
+			problems = append(problems, "storage credentials (MINIO_ACCESS_KEY, MINIO_SECRET_KEY) are missing, the placeholder of .env.example, or the well-known minioadmin")
 		}
 		if strings.TrimSpace(c.Proxy.TrustedProxies) == "" || c.Proxy.TrustedProxies == "127.0.0.1,::1" {
 			problems = append(problems, "proxy.trusted_proxies (TRUSTED_PROXIES) must name the web client, or all its users share one rate limit")
@@ -709,6 +811,9 @@ func (c *Config) productionProblems(service string) []string {
 	case "notification-service":
 		if strings.Contains(c.Web.BaseURL, "localhost") {
 			problems = append(problems, "web.base_url (WEB_BASE_URL) still points at localhost")
+		}
+		if strings.Contains(c.WebPush.Subject, "example.invalid") {
+			problems = append(problems, "webpush.subject (WEBPUSH_SUBJECT) still uses the local example.invalid placeholder")
 		}
 	}
 	return problems

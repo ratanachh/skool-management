@@ -73,9 +73,9 @@ func (s *PortalService) subjectNames(ctx context.Context, schoolID string, ids [
 }
 
 // ListStudentExamResults returns the student's results for an exam (AssessmentService.
-// ListExamResults) with subject names filled from academic-service.
+// listExamResults) with subject names filled from academic-service.
 func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*domain.ExamResult, error) {
-	results, err := s.assessmentSvc.ListExamResults(ctx, schoolID, examID, "", studentID)
+	results, err := s.assessmentSvc.listExamResults(ctx, schoolID, examID, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +93,9 @@ func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID str
 }
 
 // GetStudentReportCard returns the student's report card for an exam (AssessmentService.
-// GenerateStudentReportCard) with subject codes and names filled from academic-service.
+// generateStudentReportCard) with subject codes and names filled from academic-service.
 func (s *PortalService) GetStudentReportCard(ctx context.Context, schoolID string, examID string, studentID string) (*domain.StudentReportCard, error) {
-	card, err := s.assessmentSvc.GenerateStudentReportCard(ctx, schoolID, examID, studentID)
+	card, err := s.assessmentSvc.generateStudentReportCard(ctx, schoolID, examID, studentID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +130,7 @@ func (s *PortalService) GetStudentAttendanceView(ctx context.Context, schoolID s
 		startDate = time.Now().AddDate(0, -3, 0).Format("2006-01-02")
 	}
 
-	stats, err := s.attendanceSvc.GetStudentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
+	stats, err := s.attendanceSvc.studentAttendanceStats(ctx, schoolID, studentID, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
@@ -238,10 +238,18 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 // enrolment record, never from the caller. An assignment that is missing, of another school, not
 // PUBLISHED, or not set for the student's class and section answers domain.ErrAssignmentNotFound
 // and writes nothing, so a caller cannot tell those cases apart. A payload with neither text nor a
-// file answers domain.ErrEmptySubmission before the assignment is looked up.
+// file answers domain.ErrEmptySubmission, and a link that is not https answers
+// domain.ErrInvalidSubmissionLink, before the assignment is looked up. Homework that passes
+// this first check but is no longer open to the student at the write answers
+// domain.ErrAssignmentClosed.
 func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID string, studentID string, classID string, sectionID string, assignmentID string, dto SubmitAssignmentDTO) (*domain.PortalSubmission, error) {
 	if strings.TrimSpace(dto.SubmissionText) == "" && strings.TrimSpace(dto.SubmissionFileURL) == "" {
 		return nil, domain.ErrEmptySubmission
+	}
+	if strings.TrimSpace(dto.SubmissionFileURL) == "" {
+		dto.SubmissionFileURL = ""
+	} else if err := domain.ValidateSubmissionLink(dto.SubmissionFileURL); err != nil {
+		return nil, err
 	}
 	if studentID == "" || assignmentID == "" || classID == "" {
 		return nil, domain.ErrAssignmentNotFound
@@ -258,7 +266,7 @@ func (s *PortalService) SubmitStudentHomework(ctx context.Context, schoolID stri
 	}
 	// The submitting student is always the resolved caller, never a student_id from the body.
 	dto.StudentID = studentID
-	if _, err := s.assessmentSvc.recordSubmission(ctx, schoolID, asgn, dto); err != nil {
+	if _, err := s.assessmentSvc.recordSubmission(ctx, schoolID, asgn, dto, &studentEnrolment{classID: classID, sectionID: sectionID}); err != nil {
 		return nil, fmt.Errorf("record submission: %w", err)
 	}
 	return s.GetStudentSubmission(ctx, schoolID, studentID, assignmentID)

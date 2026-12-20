@@ -18,7 +18,7 @@ import (
 const invoiceStatusCancelled = "CANCELLED"
 
 // ParentOverview renders the parent dashboard: one card per linked child with an attendance
-// summary and the outstanding fee balance, all from the portal endpoints (INC1-18).
+// summary and the outstanding fee balance, all from the portal endpoints.
 // @Summary Parent dashboard
 // @Description Renders the parent dashboard with real attendance and fee data per linked child
 // @Tags parent
@@ -44,7 +44,7 @@ func (h *PageHandler) ParentOverview(c *fiber.Ctx) error {
 
 	currency, err := h.schoolCurrency(c)
 	if err != nil {
-		// Never guess a currency (W9): the fee blocks show their error state instead.
+		// Never guess a currency: the fee blocks show their error state instead.
 		log.Printf("parent dashboard: school currency: %v", err)
 	}
 	props.Currency = currency

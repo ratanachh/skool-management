@@ -6,7 +6,6 @@
   "student.assignments.dueDate": "Due date",
   "student.assignments.view": "View",
   "student.assignments.back": "Back to assignments",
-  "student.assignments.readOnly": "Homework is handed in to your teacher. Online submission is not available yet.",
   "student.assignments.status.notSubmitted": "Not submitted",
   "student.assignments.status.submitted": "Submitted",
   "student.assignments.status.late": "Late",

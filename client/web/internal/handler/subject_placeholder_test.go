@@ -44,8 +44,9 @@ func TestSubjPh_ParentProgress(t *testing.T) {
 				t.Fatalf("expected 200, got %d", status)
 			}
 			assertProgressContains(t, body, "Biology", "Chemistry", tc.want)
-			if got := strings.Count(body, tc.want); got != 2 {
-				t.Errorf("expected shared placeholder twice (homework + result), got %d", got)
+			// homework + the result's phone card + the result's table row
+			if got := strings.Count(body, tc.want); got != 3 {
+				t.Errorf("expected shared placeholder three times (homework, result card, result row), got %d", got)
 			}
 			assertNotContains(t, body, "— ·", `<td class="px-4 sm:px-6 py-3 font-semibold text-white">—</td>`, `<td class="px-4 sm:px-6 py-3 font-semibold text-white"></td>`)
 		})

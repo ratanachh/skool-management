@@ -1,4 +1,6 @@
-# Team rules and the workflow may only change with the owner's review.
-/team/      @ratanachh
+# Factory roles, gates and the workflow may only change with the owner's review.
+/.factory/roles/   @ratanachh
+/.factory/scripts/ @ratanachh
+/.factory/ARCHITECTURE.md @ratanachh
 /CODEOWNERS @ratanachh
 /.github/CODEOWNERS @ratanachh

@@ -1,0 +1,58 @@
+package teacher
+
+import (
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/marksheet"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// ExamList renders the teacher's scoped exam list from GET /api/v1/exams/mine.
+templ ExamList(lang string, userName string, schoolName string, exams []domain.TeacherExamSummary, loadError bool) {
+	@layouts.TeacherLayout(i18n.T(lang, "teacher.exams.listTitle"), "grading", lang, userName, schoolName) {
+		<div class="space-y-6">
+			<a href="/teacher/grading" class="inline-flex items-center min-h-[44px] gap-1.5 text-sm text-zinc-400 hover:text-white" data-testid="back-to-grading">
+				<span aria-hidden="true">&larr;</span>
+				<span>{ i18n.T(lang, "teacher.exams.backToGrading") }</span>
+			</a>
+			@ui.PageHeader(i18n.T(lang, "teacher.exams.listTitle"), i18n.T(lang, "teacher.exams.listSubtitle"))
+			if loadError {
+				@ui.ListError(lang, "/teacher/exams")
+			} else if len(exams) == 0 {
+				@ui.ListEmpty(lang, "teacher.exams.empty", nil)
+			} else {
+				<ul class="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="teacher-exam-list">
+					for _, exam := range exams {
+						<li>
+							<a
+								href={ templ.SafeURL("/teacher/exams/" + exam.ID) }
+								class="block h-full min-h-[44px] p-5 rounded-2xl border border-white/10 bg-zinc-900/50 hover:bg-zinc-900/80 hover:border-emerald-500/30 transition-colors"
+								data-testid="teacher-exam-card"
+							>
+								<div class="flex items-start justify-between gap-3">
+									<div class="min-w-0">
+										<p class="text-base font-semibold text-white break-words">{ exam.Name }</p>
+										<p class="text-xs text-zinc-400 mt-1">{ exam.StartDate } – { exam.EndDate }</p>
+									</div>
+									if exam.Status == domain.ExamStatusPublished {
+										@ui.Badge(i18n.T(lang, "marksheet.published"), "success")
+									} else {
+										@ui.Badge(i18n.T(lang, "marksheet.scheduled"), "info")
+									}
+								</div>
+							</a>
+						</li>
+					}
+				</ul>
+			}
+		</div>
+	}
+}
+
+// ExamMarks renders the teacher exam marksheet page for GET /teacher/exams/{id}.
+templ ExamMarks(lang string, userName string, schoolName string, data marksheet.MarksheetData) {
+	@layouts.TeacherLayout(data.ExamName, "grading", lang, userName, schoolName) {
+		@marksheet.Marksheet(data)
+	}
+}

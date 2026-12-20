@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/fiber/v2/middleware/proxy"
@@ -44,9 +45,24 @@ func identityAssertion(c *fiber.Ctx, signer *servicetoken.IdentitySigner, audien
 	return token, err
 }
 
+// mountedAt reports whether path is under the route mounted at mount: equal to it, or below it as
+// a whole segment, with the same case. Fiber's Use matches any raw prefix, ignoring case unless the
+// app is case-sensitive, so this is the one exact check before a request leaves the gateway.
+func mountedAt(mount string, path string) bool {
+	rest, ok := strings.CutPrefix(path, mount)
+	return ok && (rest == "" || rest[0] == '/')
+}
+
 func forward(routing *service.RoutingService, resilience *service.ResilienceService, signer *servicetoken.IdentitySigner, route service.Route) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		name := routing.ServiceFor(route, c.Path())
+		// The path is routed and forwarded as received (NewPathGuard has refused any form that could
+		// resolve elsewhere), so the service gets exactly the path this decision was made on.
+		path := c.Path()
+		if !mountedAt(c.Route().Path, path) {
+			// A case variant or look-alike of the prefix ("/EXAMS", "/examsx") is not this route.
+			return c.Next()
+		}
+		name := routing.ServiceFor(route, path)
 		targetBaseURL := routing.BaseURL(name)
 		breaker := resilience.Breaker(name)
 
@@ -74,14 +90,17 @@ func forward(routing *service.RoutingService, resilience *service.ResilienceServ
 		// explicit result below — otherwise a half-open trial slot would leak and wedge the breaker.
 		defer done(false)
 
-		destURL := fmt.Sprintf("%s%s", targetBaseURL, c.OriginalURL())
+		destURL := targetBaseURL + path
+		if query := c.Request().URI().QueryString(); len(query) > 0 {
+			destURL += "?" + string(query)
+		}
 		err = proxy.DoTimeout(c, destURL, resilience.Timeout())
 		if err != nil {
 			done(false)
 			logger.Error("Gateway proxy request failed",
 				zap.String("service", string(name)),
 				zap.String("target_url", destURL),
-				zap.String("path", c.Path()),
+				zap.String("path", path),
 				zap.Error(err),
 			)
 			if errors.Is(err, fasthttp.ErrTimeout) {

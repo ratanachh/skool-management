@@ -200,7 +200,7 @@ func (h *PortalHTTPHandler) respondAttendance(c *fiber.Ctx, ctx context.Context,
 
 // ListMyHomework godoc
 // @Summary      List my assigned homework
-// @Description  Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.
+// @Description  Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
 // @Tags         student-portal
 // @Produce      json
 // @Param        subject_id query string false "Subject ID"
@@ -226,7 +226,7 @@ func (h *PortalHTTPHandler) ListMyHomework(c *fiber.Ctx) error {
 
 // ListChildHomework godoc
 // @Summary      List a child's assigned homework
-// @Description  Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.
+// @Description  Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
 // @Tags         parent-portal
 // @Produce      json
 // @Param        studentId path string true "Student ID"
@@ -265,7 +265,7 @@ func (h *PortalHTTPHandler) respondHomework(c *fiber.Ctx, ctx context.Context, s
 
 // GetMySubmission godoc
 // @Summary      Get my submission for an assignment
-// @Description  Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.
+// @Description  Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
 // @Tags         student-portal
 // @Produce      json
 // @Param        assignmentId path string true "Assignment ID"
@@ -299,12 +299,12 @@ func (h *PortalHTTPHandler) GetMySubmission(c *fiber.Ctx) error {
 
 // SubmitMyHomework godoc
 // @Summary      Submit my homework
-// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.
+// @Description  Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. Homework that stops being PUBLISHED, or stops being set for their class and section, while the request is handled answers 409 "this homework is closed" and writes nothing. 400 only for an invalid payload (malformed JSON, neither submission_text nor submission_file_url, or a submission_file_url that is not a plain https URL). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
 // @Tags         student-portal
 // @Accept       json
 // @Produce      json
 // @Param        assignmentId path string true "Assignment ID"
-// @Param        request body service.SubmitAssignmentDTO true "Submission payload (student_id is ignored; resolved from the caller's identity)"
+// @Param        request body service.SubmitHomeworkDTO true "Submission payload (the student is resolved from the caller's identity)"
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.PortalSubmission}
 // @Failure      400 {object} response.APIResponse
@@ -325,10 +325,12 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 		return response.FromError(c, accessErrorStatus(err), err)
 	}
 
-	var dto service.SubmitAssignmentDTO
-	if err := c.BodyParser(&dto); err != nil {
+	var body service.SubmitHomeworkDTO
+	if err := c.BodyParser(&body); err != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
+
+	dto := service.SubmitAssignmentDTO{SubmissionText: body.SubmissionText, SubmissionFileURL: body.SubmissionFileURL}
 
 	// Class and section come from the enrolment record, never from the request, exactly as the
 	// homework list resolves them.
@@ -342,8 +344,12 @@ func (h *PortalHTTPHandler) SubmitMyHomework(c *fiber.Ctx) error {
 		switch {
 		case errors.Is(err, domain.ErrEmptySubmission):
 			return response.FromError(c, fiber.StatusBadRequest, domain.ErrEmptySubmission)
+		case errors.Is(err, domain.ErrInvalidSubmissionLink):
+			return response.FromError(c, fiber.StatusBadRequest, domain.ErrInvalidSubmissionLink)
 		case errors.Is(err, domain.ErrAssignmentNotFound):
 			return response.FromError(c, fiber.StatusNotFound, domain.ErrAssignmentNotFound)
+		case errors.Is(err, domain.ErrAssignmentClosed):
+			return response.FromError(c, fiber.StatusConflict, domain.ErrAssignmentClosed)
 		case errors.Is(err, domain.ErrSubmissionAlreadyGraded):
 			return response.FromError(c, fiber.StatusConflict, domain.ErrSubmissionAlreadyGraded)
 		default:

@@ -10,7 +10,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 )
 
-// FU-W4-8 / SEC-INC1-10-01: a class-specific fee structure only bills its own class or its sections.
+// A class-specific fee structure only bills its own class or its sections.
 
 const feeClassMismatchText = "The selected fee structure is for another class."
 

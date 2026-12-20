@@ -198,7 +198,7 @@ func newFakeRunDetailGateway() *fakeRunDetailGateway {
 					StaffID:               "st-4",
 					StaffName:             "Dara Approved",
 					EmployeeCode:          "EMP-004",
-					BankName:              "ABA Bank",
+					BankName:              "Demo Bank",
 					BankAccountNumber:     "000111222",
 					BankAccountHolderName: "Dara Approved",
 					NetAmount:             1600.10,
@@ -362,7 +362,7 @@ func runDetailFailWith(status int, message string) http.HandlerFunc {
 
 func runDetailApp(t *testing.T, gw http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -746,7 +746,7 @@ func TestRunDetail_DisbursementReport(t *testing.T) {
 			`data-testid="disbursement-report"`,
 			`data-testid="print-disbursement"`,
 			"@media print",
-			"Dara Approved", "ABA Bank · 000111222 · Dara Approved", "$1,600.10",
+			"Dara Approved", "Demo Bank · 000111222 · Dara Approved", "$1,600.10",
 			"Fanny NoBank", "Missing bank details", "$1,199.90",
 			`data-testid="disbursement-total"`, "$2,800.00",
 		)
@@ -1258,7 +1258,7 @@ func TestRunDetail_TokenBindingAndHTMXPartials(t *testing.T) {
 			override string
 		}{
 			{"run detail without selected payslip", "/admin/payroll/runs/run-draft", false, ""},
-			{"htmx GET on run detail without payslip (FU-W4-9)", "/admin/payroll/runs/run-draft", true, ""},
+			{"htmx GET on run detail without payslip", "/admin/payroll/runs/run-draft", true, ""},
 			{"non-draft run with payslip open", "/admin/payroll/runs/run-approved?payslip=ps-approved", false, ""},
 			{"foreign payslip via query param", "/admin/payroll/runs/run-draft?payslip=ps-approved", false, ""},
 			{"currency error with payslip query", "/admin/payroll/runs/run-draft?payslip=ps-1", false, "GET /api/v1/tenants/me/currency"},
@@ -1291,8 +1291,8 @@ func TestRunDetail_MinorUnitMathAndKHRDisbursement(t *testing.T) {
 	t.Run("disbursement total sums in integer minor units without float drift", func(t *testing.T) {
 		gw := newFakeRunDetailGateway()
 		gw.disbursement["run-approved"] = []domain.DisbursementEntry{
-			{StaffID: "st-1", StaffName: "One", NetAmount: 100.10, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "111"},
-			{StaffID: "st-2", StaffName: "Two", NetAmount: 200.20, HasBankDetails: true, BankName: "ABA", BankAccountNumber: "222"},
+			{StaffID: "st-1", StaffName: "One", NetAmount: 100.10, HasBankDetails: true, BankName: "Demo Bank", BankAccountNumber: "111"},
+			{StaffID: "st-2", StaffName: "Two", NetAmount: 200.20, HasBankDetails: true, BankName: "Demo Bank", BankAccountNumber: "222"},
 		}
 		app := runDetailApp(t, gw)
 		resp, body := runDetailRequest(t, app, http.MethodGet, "/admin/payroll/runs/run-approved", nil, false, "en")

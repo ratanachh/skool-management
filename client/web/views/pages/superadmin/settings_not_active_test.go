@@ -66,14 +66,14 @@ func TestSecurityForms_AskBeforeAStricterMFARequirement(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, want := range []string{
-				`onsubmit="confirmMFAChange(event, this)"`, tt.saved, i18n.T("en", tt.confirmKey), i18n.T("en", tt.warningKey),
+				`<form data-confirm-mfa `, tt.saved, i18n.T("en", tt.confirmKey), i18n.T("en", tt.warningKey),
 				i18n.T("en", "superadmin.settings.security.enforcementHelp"),
 			} {
 				if !strings.Contains(tt.page, want) {
 					t.Errorf("page doesn't have %q", want)
 				}
 			}
-			if got := strings.Count(tt.page, "confirmMFAChange"); got != 1 {
+			if got := strings.Count(tt.page, "data-confirm-mfa"); got != 1 {
 				t.Errorf("forms asking = %d, want only the security one", got)
 			}
 		})

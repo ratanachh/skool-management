@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
+	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +29,7 @@ type testIssuer struct {
 	keys      map[string]*rsa.PrivateKey // kid -> key currently published
 	fetches   int
 	unhealthy bool
+	padTo     int // when set, the JWKS body is padded with whitespace to this many bytes
 }
 
 func newTestIssuer(t *testing.T) *testIssuer {
@@ -53,7 +56,12 @@ func newTestIssuer(t *testing.T) *testIssuer {
 				"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k.E)).Bytes()),
 			})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
+		body, _ := json.Marshal(map[string]any{"keys": keys})
+		if iss.padTo > len(body) {
+			body = append(body, strings.Repeat(" ", iss.padTo-len(body))...)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body)
 	}))
 	t.Cleanup(iss.srv.Close)
 	return iss
@@ -263,5 +271,16 @@ func TestTokenVerifier_ConcurrentUse(t *testing.T) {
 	wg.Wait()
 	if got := iss.fetchCount(); got != 1 {
 		t.Errorf("JWKS fetches = %d, want 1", got)
+	}
+}
+
+func TestTokenVerifier_JWKSOverTheLimitIsRejected(t *testing.T) {
+	iss := newTestIssuer(t)
+	iss.mu.Lock()
+	iss.padTo = zitadel.MaxTokenResponseBytes + 1
+	iss.mu.Unlock()
+	_, err := iss.verifier().Verify(context.Background(), iss.sign(t, iamclaims.TokenClaims{UserID: "user-1"}))
+	if !errors.Is(err, zitadel.ErrResponseTooLarge) {
+		t.Fatalf("err = %v, want %v", err, zitadel.ErrResponseTooLarge)
 	}
 }

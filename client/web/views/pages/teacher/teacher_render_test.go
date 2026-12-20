@@ -3,6 +3,7 @@ package teacher_test
 import (
 	"bytes"
 	"context"
+	stdhtml "html"
 	"strings"
 	"testing"
 	"unicode"
@@ -10,149 +11,122 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
-func TestTeacherPages_RenderNotAvailable(t *testing.T) {
-	tests := []struct {
-		name       string
-		renderFn   func() (string, error)
-		featureKey string
-		expectText string
-	}{
-		{
-			name: "Dashboard",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Dashboard("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.dashboard",
-			expectText: "Your teaching overview will be available here in a later update.",
-		},
-		{
-			name: "Classes",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Classes("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.classes",
-			expectText: "Your class lists will be available here in a later update.",
-		},
-		{
-			name: "Attendance",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.attendance",
-			expectText: "Marking attendance will be available here in a later update.",
-		},
-		{
-			name: "Grading",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Grading("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.grading",
-			expectText: "Grading will be available here in a later update.",
-		},
-		{
-			name: "Schedule",
-			renderFn: func() (string, error) {
-				var buf bytes.Buffer
-				err := teacher.Schedule("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-				return buf.String(), err
-			},
-			featureKey: "teacher.notAvailable.schedule",
-			expectText: "Your teaching schedule will be available here in a later update.",
+// The attendance page is the grid (no "not available yet" panel): one toggle per pupil
+// with its status and an accessible label, live counts, a save form that never carries a taker.
+func TestTeacherAttendanceGridRenders(t *testing.T) {
+	t.Parallel()
+	props := teacher.AttendanceProps{
+		Lang: "en", UserName: "Teacher User", SchoolName: "Greenwood High",
+		Options: []teacher.AttendanceOption{{Value: "c7|s7a", Label: "Grade 7 · Section A", Selected: true}, {Value: "c8|s8b", Label: "Grade 8 · Section B"}},
+		Title:   "Grade 7 · Section A",
+		ClassID: "c7", SectionID: "s7a", Date: "2026-12-15", MinDate: "2026-12-08", MaxDate: "2026-12-15",
+		Mode: "DAILY", ShowModeSwitch: true, ShowGrid: true, AlreadySaved: true, SaveToken: "tok",
+		Pupils: []teacher.AttendancePupil{
+			{StudentID: "st-1", Name: "Sok <Dara>", Roll: "01", Status: "ABSENT"},
+			{StudentID: "st-2", Name: "Chan Bopha", Roll: "02", Status: "PRESENT"},
+			{StudentID: "st-3", Name: "Keo Mony", Status: "EXCUSED"},
 		},
 	}
+	var buf bytes.Buffer
+	if err := teacher.Attendance(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, want := range []string{
+		`hx-post="/teacher/attendance"`, `name="form_token" value="tok"`, `name="target" value="c7|s7a"`,
+		`name="status_st-1" value="ABSENT"`, `name="status_st-3" value="EXCUSED"`,
+		`aria-label="Sok &lt;Dara&gt;: Absent. Tap to change."`, "Excused",
+		"Present 1 · Absent 1 · Late 0", "Attendance was already saved for this day.",
+		`min="2026-12-08"`, `max="2026-12-15"`, `<option value="c7|s7a" selected>`,
+		"Whole day", "By period", `/static/js/teacher_attendance.js`, "min-h-14", "min-h-11",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("grid lacks %q", want)
+		}
+	}
+	for _, unwanted := range []string{`data-testid="not-available"`, "taken_by_teacher_id", "Sok <Dara>"} {
+		if strings.Contains(html, unwanted) {
+			t.Errorf("grid contains %q", unwanted)
+		}
+	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			html, err := tt.renderFn()
-			if err != nil {
-				t.Fatalf("failed to render %s: %v", tt.name, err)
-			}
+	// One section only: shown as text, not a select.
+	props.Options = props.Options[:1]
+	buf.Reset()
+	if err := teacher.AttendanceContent(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `data-testid="attendance-single-class"`) || strings.Contains(buf.String(), `data-testid="attendance-class-select"`) {
+		t.Error("a single section must be text, not a select")
+	}
 
-			// Must contain NotAvailable component title and localized feature message
-			if !strings.Contains(html, "Coming in a later update") {
-				t.Errorf("%s missing 'Coming in a later update'", tt.name)
-			}
-			if !strings.Contains(html, tt.expectText) {
-				t.Errorf("%s missing feature text %q", tt.name, tt.expectText)
-			}
-			if !strings.Contains(html, `data-testid="not-available"`) {
-				t.Errorf("%s missing data-testid='not-available'", tt.name)
-			}
-
-			// Attendance must not contain any form or post action to submit attendance (AC9)
-			if tt.name == "Attendance" {
-				if strings.Contains(strings.ToLower(html), `action="/teacher/attendance"`) || strings.Contains(strings.ToLower(html), `hx-post="/teacher/attendance"`) {
-					t.Errorf("Attendance page must post nothing (no attendance form or hx-post)")
-				}
-			}
-		})
+	// Khmer.
+	props.Lang = "km"
+	buf.Reset()
+	if err := teacher.AttendanceContent(props).Render(context.Background(), &buf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "រក្សាទុកវត្តមាន") {
+		t.Error("Khmer save button missing")
 	}
 }
 
 func TestTeacherPages_NoInventedDigits(t *testing.T) {
-	// Teacher pages show no invented figures, names, or dates (C3, AC9).
-	// Within the main content area (inside the not-available container), there must be no digits.
+	t.Parallel()
+
 	pages := []struct {
 		name     string
 		renderFn func() (string, error)
 	}{
-		{"Dashboard", func() (string, error) {
+		{"DashboardContent_Empty", func() (string, error) {
 			var buf bytes.Buffer
-			err := teacher.Dashboard("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
+			err := teacher.DashboardContent(teacher.DashboardProps{
+				Lang:                 "en",
+				UserName:             "Teacher User",
+				SchoolName:           "Greenwood High",
+				TotalTodayClasses:    "",
+				PendingUngradedCount: "",
+			}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
-		{"Classes", func() (string, error) {
+		{"ClassesContent_Empty", func() (string, error) {
 			var buf bytes.Buffer
-			err := teacher.Classes("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
+			err := teacher.ClassesContent(teacher.ClassesProps{
+				Lang:       "en",
+				UserName:   "Teacher User",
+				SchoolName: "Greenwood High",
+			}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
-		{"Attendance", func() (string, error) {
+		{"ScheduleContent_Empty", func() (string, error) {
 			var buf bytes.Buffer
-			err := teacher.Attendance("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
+			err := teacher.ScheduleContent(teacher.ScheduleProps{
+				Lang:       "en",
+				UserName:   "Teacher User",
+				SchoolName: "Greenwood High",
+			}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
-		{"Grading", func() (string, error) {
+		{"AttendanceContent_NoClasses", func() (string, error) {
 			var buf bytes.Buffer
-			err := teacher.Grading("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
-			return buf.String(), err
-		}},
-		{"Schedule", func() (string, error) {
-			var buf bytes.Buffer
-			err := teacher.Schedule("en", "Teacher User", "Greenwood High").Render(context.Background(), &buf)
+			err := teacher.AttendanceContent(teacher.AttendanceProps{Lang: "en", NoClasses: true}).Render(context.Background(), &buf)
 			return buf.String(), err
 		}},
 	}
 
 	for _, p := range pages {
 		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
 			html, err := p.renderFn()
 			if err != nil {
 				t.Fatalf("failed to render %s: %v", p.name, err)
 			}
 
-			// Extract the not-available container text
-			startIdx := strings.Index(html, `data-testid="not-available"`)
-			if startIdx == -1 {
-				t.Fatalf("%s missing data-testid='not-available'", p.name)
-			}
-			cardContent := html[startIdx:]
-			endIdx := strings.Index(cardContent, `</div>`+"\n"+`</div>`)
-			if endIdx != -1 {
-				cardContent = cardContent[:endIdx]
-			}
+			content := html
 
-			// Strip HTML tags and verify no digits in the text
 			inTag := false
 			var textOnly strings.Builder
-			for _, r := range cardContent {
+			for _, r := range content {
 				if r == '<' {
 					inTag = true
 					continue
@@ -166,9 +140,9 @@ func TestTeacherPages_NoInventedDigits(t *testing.T) {
 				}
 			}
 
-			for _, r := range textOnly.String() {
+			for _, r := range stdhtml.UnescapeString(textOnly.String()) {
 				if unicode.IsDigit(r) {
-					t.Errorf("%s text contains digit %q in card content: %s", p.name, string(r), textOnly.String())
+					t.Errorf("%s text contains digit %q in content: %s", p.name, string(r), textOnly.String())
 				}
 			}
 		})

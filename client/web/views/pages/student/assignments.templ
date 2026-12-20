@@ -59,6 +59,10 @@ type SubmissionView struct {
 	StatusTone  string
 	Marks       string
 	Feedback    string
+	Text        string
+	// LinkText is shown as plain text unless LinkHref, set only for a checked https link, is not empty.
+	LinkText string
+	LinkHref string
 }
 
 // AssignmentDetailData is the detail state. Submission is nil with SubmissionMissing when
@@ -70,12 +74,28 @@ type AssignmentDetailData struct {
 	Submission        *SubmissionView
 	SubmissionMissing bool
 	SubmissionFailed  bool
+	// CanSubmit shows the form: the work is not graded and the backend has not refused it as closed.
+	CanSubmit bool
+	Form      HomeworkForm
+	NoticeKey string
+	Done      bool
+}
+
+// HomeworkForm is the hand-in form: what the student typed (or the stored work) and its errors.
+type HomeworkForm struct {
+	Action          string
+	Token           string
+	Text            string
+	Link            string
+	Open            bool
+	ErrorKey        string
+	ContentErrorKey string
+	LinkErrorKey    string
 }
 
 templ Assignments(page AssignmentsPage, data AssignmentsListData) {
 	@layouts.StudentLayout(i18n.T(page.Lang, "nav.assignments"), "assignments", page.Lang, page.UserName, page.SchoolName) {
 		@ui.PageHeader(i18n.T(page.Lang, "student.assignments.title"), i18n.T(page.Lang, "student.assignments.subtitle"))
-		<p class="text-sm text-zinc-400" data-testid="assignments-read-only">{ i18n.T(page.Lang, "student.assignments.readOnly") }</p>
 		if data.LoadError {
 			@ui.ListError(page.Lang, "/student/assignments")
 		} else if data.Total == 0 {
@@ -158,12 +178,14 @@ templ AssignmentView(page AssignmentsPage, data AssignmentDetailData) {
 		<a href="/student/assignments" class="inline-flex items-center py-3 text-sm text-zinc-400 hover:text-white">
 			{ i18n.T(page.Lang, "student.assignments.back") }
 		</a>
-		if data.LoadError || data.Assignment == nil {
+		if data.LoadError {
 			@ui.ListError(page.Lang, data.RetryHref)
 		} else {
-			@assignmentHeader(page.Lang, *data.Assignment)
-			@submissionBlock(page.Lang, data)
-			<p class="text-sm text-zinc-400" data-testid="assignments-read-only">{ i18n.T(page.Lang, "student.assignments.readOnly") }</p>
+			if data.Assignment != nil {
+				@assignmentHeader(page.Lang, *data.Assignment)
+			}
+			@SubmissionCard(page.Lang, data)
+			<script defer src="/static/js/student_homework.js"></script>
 		}
 	}
 }
@@ -183,7 +205,7 @@ templ assignmentHeader(lang string, a AssignmentDetail) {
 			</div>
 			<div>
 				<dt class="text-zinc-500">{ i18n.T(lang, "common.status") }</dt>
-				<dd class="flex gap-2 flex-wrap">
+				<dd id="homework-status" class="flex gap-2 flex-wrap">
 					@ui.Badge(i18n.T(lang, a.StatusKey), a.StatusTone)
 					if a.Overdue {
 						@ui.Badge(i18n.T(lang, "student.assignments.status.overdue"), "danger")
@@ -200,9 +222,16 @@ templ assignmentHeader(lang string, a AssignmentDetail) {
 	</section>
 }
 
-templ submissionBlock(lang string, data AssignmentDetailData) {
-	<section class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-5 flex flex-col gap-3" data-testid="submission">
+// SubmissionCard is the "Your submission" card; the hand-in form replaces it in place.
+templ SubmissionCard(lang string, data AssignmentDetailData) {
+	<section id="homework-card" class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-5 flex flex-col gap-3" data-testid="submission">
 		<h2 class="text-base font-semibold text-white">{ i18n.T(lang, "student.assignments.submission.title") }</h2>
+		if data.Done {
+			<p role="status" data-testid="homework-done" class="text-sm text-emerald-300">{ i18n.T(lang, "student.assignments.submit.done") }</p>
+		}
+		if data.NoticeKey != "" {
+			<p role="alert" data-testid="homework-notice" class="text-sm text-amber-300">{ i18n.T(lang, data.NoticeKey) }</p>
+		}
 		if data.SubmissionFailed {
 			@ui.ListError(lang, data.RetryHref)
 		} else if data.SubmissionMissing || data.Submission == nil {
@@ -236,6 +265,103 @@ templ submissionBlock(lang string, data AssignmentDetailData) {
 					<p class="text-sm text-zinc-300" data-testid="submission-feedback">{ data.Submission.Feedback }</p>
 				</div>
 			}
+			@submittedWork(lang, *data.Submission)
+		}
+		if data.CanSubmit {
+			if data.Submission == nil {
+				@homeworkForm(lang, data.Form, "student.assignments.submit.button")
+			} else {
+				<details open?={ data.Form.Open }>
+					<summary class="flex items-center justify-center min-h-11 px-4 text-sm font-medium text-white bg-white/10 hover:bg-white/15 rounded-xl border border-white/10 cursor-pointer" data-testid="homework-change">{ i18n.T(lang, "student.assignments.submit.change") }</summary>
+					<div class="pt-4">
+						@homeworkForm(lang, data.Form, "student.assignments.submit.update")
+					</div>
+				</details>
+			}
 		}
 	</section>
+}
+
+templ submittedWork(lang string, sub SubmissionView) {
+	if sub.Text != "" {
+		<div>
+			<h3 class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.submit.text") }</h3>
+			<p class="text-sm text-zinc-300 whitespace-pre-line break-words" data-testid="submission-text">{ sub.Text }</p>
+		</div>
+	}
+	if sub.LinkText != "" {
+		<div>
+			<h3 class="text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.submit.linkTitle") }</h3>
+			if sub.LinkHref != "" {
+				<a href={ templ.URL(sub.LinkHref) } target="_blank" rel="noopener noreferrer" class="inline-flex items-center min-h-11 text-sm text-indigo-400 break-all" data-testid="submission-link">
+					<span>{ sub.LinkText }</span>
+					<svg class="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+					<span class="sr-only">{ i18n.T(lang, "student.assignments.submit.newTab") }</span>
+				</a>
+			} else {
+				<p class="text-sm text-zinc-300 break-all" data-testid="submission-link-text">{ sub.LinkText }</p>
+			}
+		</div>
+	}
+}
+
+templ homeworkForm(lang string, form HomeworkForm, buttonKey string) {
+	<form action={ templ.SafeURL(form.Action) } method="POST" hx-post={ form.Action } hx-target="#homework-card" hx-swap="outerHTML" hx-disable="find button[type=submit]" class="flex flex-col gap-4" data-testid="homework-form" novalidate>
+		<input type="hidden" name="form_token" value={ form.Token }/>
+		<p role="alert" hidden data-homework-offline class="text-sm text-amber-300">{ i18n.T(lang, "student.assignments.submit.offline") }</p>
+		if form.ErrorKey != "" {
+			<p role="alert" data-testid="homework-error" class="text-sm text-rose-300">{ i18n.T(lang, form.ErrorKey) }</p>
+		}
+		<div>
+			<label for="homework-text" class="block text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.submit.text") }</label>
+			<textarea
+				id="homework-text"
+				name="text"
+				rows="6"
+				if form.ContentErrorKey != "" {
+					aria-invalid="true"
+					aria-describedby="homework-text-error"
+				}
+				class="mt-1.5 block w-full min-w-0 rounded-xl bg-black/30 border border-white/10 px-4 py-3 text-base text-white focus:outline-none focus:border-indigo-500"
+			>{ "\n" + form.Text }</textarea>
+			if form.ContentErrorKey != "" {
+				<p id="homework-text-error" role="alert" class="mt-1.5 text-sm text-rose-300">{ i18n.T(lang, form.ContentErrorKey) }</p>
+			}
+		</div>
+		<div>
+			<label for="homework-link" class="block text-sm font-medium text-zinc-300">{ i18n.T(lang, "student.assignments.submit.link") }</label>
+			<input
+				id="homework-link"
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				name="link"
+				placeholder="https://"
+				value={ form.Link }
+				if form.LinkErrorKey != "" {
+					aria-invalid="true"
+					aria-describedby="homework-link-help homework-link-error"
+				} else {
+					aria-describedby="homework-link-help"
+				}
+				class="mt-1.5 block w-full min-w-0 min-h-11 rounded-xl bg-black/30 border border-white/10 px-4 py-3 text-base text-white focus:outline-none focus:border-indigo-500"
+			/>
+			<p id="homework-link-help" class="mt-1.5 text-sm text-zinc-400">{ i18n.T(lang, "student.assignments.submit.linkHelp") }</p>
+			if form.LinkErrorKey != "" {
+				<p id="homework-link-error" role="alert" class="mt-1.5 text-sm text-rose-300">{ i18n.T(lang, form.LinkErrorKey) }</p>
+			}
+		</div>
+		<button type="submit" class="w-full sm:w-auto min-h-11 px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white disabled:opacity-50">{ i18n.T(lang, buttonKey) }</button>
+	</form>
+}
+
+// SubmissionCardUpdate is the htmx answer to the form: the card, and the status in the page header
+// when the stored work is known.
+templ SubmissionCardUpdate(lang string, data AssignmentDetailData) {
+	@SubmissionCard(lang, data)
+	if data.Submission != nil {
+		<dd id="homework-status" hx-swap-oob="innerHTML">
+			@ui.Badge(i18n.T(lang, data.Submission.StatusKey), data.Submission.StatusTone)
+		</dd>
+	}
 }

@@ -46,6 +46,13 @@ definitions:
       updated_at:
         type: string
     type: object
+  domain.ClassSubject:
+    properties:
+      class_id:
+        type: string
+      subject_id:
+        type: string
+    type: object
   domain.ClassSubjectMapping:
     properties:
       class_id:
@@ -119,6 +126,16 @@ definitions:
       updated_at:
         type: string
     type: object
+  domain.GrantSource:
+    enum:
+    - mapping
+    - timetable
+    - head_teacher
+    type: string
+    x-enum-varnames:
+    - GrantSourceMapping
+    - GrantSourceTimetable
+    - GrantSourceHeadTeacher
   domain.LessonPlanStatus:
     enum:
     - DRAFT
@@ -157,6 +174,20 @@ definitions:
     - MaterialTypeWorksheet
     - MaterialTypeVideoLink
     - MaterialTypeExternalLink
+  domain.PeriodSlot:
+    properties:
+      teacher_id:
+        type: string
+    type: object
+  domain.PeriodSlots:
+    properties:
+      period_exists:
+        type: boolean
+      slots:
+        items:
+          $ref: '#/definitions/domain.PeriodSlot'
+        type: array
+    type: object
   domain.PeriodType:
     enum:
     - LESSON
@@ -167,6 +198,21 @@ definitions:
     - PeriodTypeLesson
     - PeriodTypeBreak
     - PeriodTypeAssembly
+  domain.PeriodUndecidedError:
+    properties:
+      reason:
+        $ref: '#/definitions/domain.PeriodUndecidedReason'
+    type: object
+  domain.PeriodUndecidedReason:
+    enum:
+    - no_current_year
+    - date_outside_terms
+    - slot_other_term_or_year
+    type: string
+    x-enum-varnames:
+    - PeriodNoCurrentYear
+    - PeriodDateOutsideTerms
+    - PeriodSlotOtherTermOrYear
   domain.Section:
     properties:
       capacity:
@@ -236,6 +282,65 @@ definitions:
     - SubjectTypeElective
     - SubjectTypeExtraCurricular
     - SubjectTypeLanguage
+  domain.SyllabusSubjectProgress:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      completed_lesson_plans:
+        type: integer
+      completion_percentage:
+        type: number
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+      total_lesson_plans:
+        type: integer
+    type: object
+  domain.TeacherDashboard:
+    properties:
+      current_period:
+        $ref: '#/definitions/domain.TeacherScheduleSlot'
+      date:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      next_period:
+        $ref: '#/definitions/domain.TeacherScheduleSlot'
+      pending_ungraded_count:
+        type: integer
+      syllabus_progress:
+        items:
+          $ref: '#/definitions/domain.SyllabusSubjectProgress'
+        type: array
+      teacher_id:
+        type: string
+      teacher_name:
+        type: string
+      today_periods:
+        items:
+          $ref: '#/definitions/domain.TeacherScheduleSlot'
+        type: array
+      total_lesson_plans:
+        type: integer
+      total_study_materials:
+        type: integer
+      total_today_classes:
+        type: integer
+    type: object
+  domain.TeacherGrant:
+    properties:
+      class_id:
+        type: string
+      section_id:
+        type: string
+      source:
+        $ref: '#/definitions/domain.GrantSource'
+      subject_id:
+        type: string
+    type: object
   domain.TeacherSchedule:
     properties:
       slots:
@@ -246,6 +351,89 @@ definitions:
         type: string
       total_periods:
         type: integer
+    type: object
+  domain.TeacherScheduleSlot:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        type: string
+      period_id:
+        type: string
+      period_name:
+        type: string
+      period_number:
+        type: integer
+      room_number:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      slot_id:
+        type: string
+      start_time:
+        type: string
+      subject_code:
+        type: string
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+    type: object
+  domain.TeacherScope:
+    properties:
+      class_wide:
+        items:
+          $ref: '#/definitions/domain.ClassSubject'
+        type: array
+      grants:
+        items:
+          $ref: '#/definitions/domain.TeacherGrant'
+        type: array
+      staff_id:
+        type: string
+    type: object
+  domain.TeacherScopeClass:
+    properties:
+      can_take_daily:
+        type: boolean
+      can_take_period:
+        type: boolean
+      class_id:
+        type: string
+      class_name:
+        type: string
+      is_head_teacher:
+        type: boolean
+      section_id:
+        type: string
+      section_name:
+        type: string
+      subjects:
+        items:
+          $ref: '#/definitions/domain.TeacherScopeSubject'
+        type: array
+    type: object
+  domain.TeacherScopeSubject:
+    properties:
+      name:
+        type: string
+      name_km:
+        type: string
+      subject_id:
+        type: string
+    type: object
+  domain.TeacherScopeView:
+    properties:
+      classes:
+        items:
+          $ref: '#/definitions/domain.TeacherScopeClass'
+        type: array
     type: object
   domain.TimetableGrid:
     properties:
@@ -340,6 +528,17 @@ definitions:
       teacher_id:
         type: string
       updated_at:
+        type: string
+    type: object
+  handler.InternalCurrentYear:
+    properties:
+      end_date:
+        description: YYYY-MM-DD
+        type: string
+      exists:
+        type: boolean
+      start_date:
+        description: YYYY-MM-DD
         type: string
     type: object
   handler.InternalSubject:
@@ -547,6 +746,8 @@ definitions:
       completed_date:
         type: string
       completion_percentage:
+        description: 'CompletionPercentage is nil when the request leaves it out:
+          the stored progress is kept.'
         type: integer
       duration_periods:
         type: integer
@@ -784,6 +985,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign subject to class/section
@@ -846,8 +1051,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -878,12 +1091,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -907,12 +1128,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -936,12 +1165,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -977,6 +1214,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -989,6 +1230,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update lesson plan
@@ -997,7 +1242,8 @@ paths:
   /academic/materials:
     get:
       description: Retrieve downloadable educational digital resources filtered by
-        subject, class, or teacher
+        subject, class, or teacher. Students and parents get only published materials
+        of their own or their children's classes (503 when enrolment cannot be checked)
       parameters:
       - description: Teacher ID filter
         in: query
@@ -1022,8 +1268,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1054,12 +1308,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1083,6 +1345,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1091,13 +1357,19 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete study material
       tags:
       - study-materials
     get:
-      description: Retrieve study material details and increment download counter
+      description: Retrieve study material details and increment download counter.
+        Students and parents get only published materials of their own or their children's
+        classes
       parameters:
       - description: Study Material ID
         in: path
@@ -1111,12 +1383,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1152,6 +1432,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1162,6 +1446,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1234,6 +1522,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -1378,10 +1670,12 @@ paths:
       - academic
   /academic/teachers/{teacherId}/dashboard:
     get:
-      description: 'Retrieve educator workspace overview: today''s scheduled classes,
-        current & next periods, syllabus completion rates, and quick action metrics'
+      description: |-
+        Retrieve educator workspace overview: today's scheduled classes, current & next periods, syllabus completion rates, and quick action metrics
+        A TEACHER may read only their own staff ID (else 403; use /academic/teachers/me/dashboard);
+        SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
       parameters:
-      - description: Teacher ID
+      - description: Teacher staff ID
         in: path
         name: teacherId
         required: true
@@ -1401,13 +1695,103 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get teacher academic dashboard
+      tags:
+      - teachers
+  /academic/teachers/me/dashboard:
+    get:
+      description: |-
+        Same as /academic/teachers/{teacherId}/dashboard for the staff ID of the token's user. A
+        teacher with no staff row gets an empty dashboard; 503 when permissions cannot be checked.
+      parameters:
+      - description: Date (YYYY-MM-DD, defaults to today)
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherDashboard'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's dashboard
+      tags:
+      - teachers
+  /academic/teachers/me/scope:
+    get:
+      description: |-
+        One entry per (class, section) the teacher may act on, with names, is_head_teacher,
+        can_take_daily, can_take_period and the subjects they teach there. The teacher comes from the
+        token. Empty list when nothing is assigned; 503 when permissions cannot be checked.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherScopeView'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's classes, sections and subjects
       tags:
       - teachers
   /academic/terms:
@@ -1444,7 +1828,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a semester/term window with exam dates
+      description: |-
+        Define a semester/term window with exam dates. With is_current the year's previous current
+        term is cleared in the same transaction; other years keep theirs.
       parameters:
       - description: Term details
         in: body
@@ -1789,6 +2175,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign timetable slot
@@ -1858,10 +2248,12 @@ paths:
       - timetable
   /academic/timetable/teachers/{teacherId}:
     get:
-      description: Retrieve weekly scheduled periods and total teaching load for a
-        specific teacher
+      description: |-
+        Retrieve weekly scheduled periods and total teaching load for a specific teacher
+        A TEACHER may read only their own staff ID (else 403; use /academic/timetable/teachers/me);
+        SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
       parameters:
-      - description: Teacher User ID
+      - description: Teacher staff ID
         in: path
         name: teacherId
         required: true
@@ -1878,6 +2270,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.TeacherSchedule'
               type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1886,9 +2282,63 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get teacher individual schedule
+      tags:
+      - timetable
+  /academic/timetable/teachers/me:
+    get:
+      description: |-
+        Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With
+        date, only the slots held that day: its weekday, the current academic year, and a term covering
+        the date when the slot has one; none when the date is in no term of the current year or the
+        school has no current year. A teacher with no staff row gets no slots; 503 when permissions
+        cannot be checked.
+      parameters:
+      - description: 'Date (YYYY-MM-DD): only the slots held that day'
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherSchedule'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's timetable
       tags:
       - timetable
   /academic/years:
@@ -1924,7 +2374,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a new school academic year calendar session
+      description: |-
+        Define a new school academic year calendar session. With is_current the school's previous
+        current year is cleared in the same transaction, so the last one created or activated is current.
       parameters:
       - description: Academic year details
         in: body
@@ -2015,6 +2467,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -2056,6 +2512,44 @@ paths:
       summary: Get current active academic year
       tags:
       - academic
+  /internal/academic-years/current:
+    get:
+      description: |-
+        Start and end date of the current academic year of the school named by the service token;
+        exists is false when the school has no current academic year. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handler.InternalCurrentYear'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] The school''s current academic year dates'
+      tags:
+      - internal
   /internal/subjects:
     get:
       description: |-
@@ -2103,6 +2597,134 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Look up subject codes and names by ID'
+      tags:
+      - internal
+  /internal/teachers/by-user/{userId}/assignments:
+    get:
+      description: |-
+        Returns the staff ID and teaching grants (class, section or "" for every section, subject,
+        source) of the user in the service token's school, plus the (class, subject) pairs held
+        for the whole class. A user with no staff row or nothing assigned gets empty lists. 503 when
+        member-service cannot resolve the staff ID. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Platform user ID (from a verified user token)
+        in: path
+        name: userId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherScope'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Teacher scope of a platform user'
+      tags:
+      - internal
+  /internal/timetable/period-slots:
+    get:
+      description: |-
+        Returns the teachers of the current academic year's slots of the period in the class section
+        on the date's weekday (a class-wide slot counts for every section; a slot of a term counts only
+        when the term covers the date). period_exists is false for an unknown period and for another
+        school's; empty slots means the period is free there. When the timetable cannot decide (no
+        current year, a date outside every term, or slots only of another year or term) the answer is
+        409 with data.reason, never an empty list. Not routed by the API gateway.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Timetable period ID
+        in: query
+        name: period_id
+        required: true
+        type: string
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID (empty for a class with no sections)
+        in: query
+        name: section_id
+        type: string
+      - description: Date (YYYY-MM-DD)
+        in: query
+        name: date
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PeriodSlots'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.PeriodUndecidedError'
+              type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Teachers of a timetable period in a class section on a
+        date'
       tags:
       - internal
 schemes:

@@ -57,7 +57,8 @@ func (c *Coupon) Validate() error {
 	if !IsValidCouponType(c.Type) {
 		return ErrInvalidCouponType
 	}
-	if c.Value <= 0 || (c.Type == CouponTypePercentage && c.Value > 100) {
+	// Value is kept to two decimals (cents, or hundredths of a percent): one that rounds to 0 discounts nothing.
+	if value := ToCents(c.Value); value <= 0 || (c.Type == CouponTypePercentage && value > 100*100) {
 		return ErrInvalidCouponValue
 	}
 	if c.MaxRedemptions < 0 {
@@ -81,17 +82,16 @@ func (c *Coupon) CheckRedeemable(asOf time.Time) error {
 	return nil
 }
 
-// ComputeDiscount returns the discount amount in currency for a given billing amount, clamped so
-// it never exceeds the amount itself.
+// ComputeDiscount returns the discount amount in currency for a given billing amount, exact to the
+// cent and clamped so it never exceeds the amount itself. A percentage discount is rounded once to
+// the nearest cent, half away from zero.
 func (c *Coupon) ComputeDiscount(amount float64) float64 {
-	var discount float64
+	amountCents := ToCents(amount)
+	var discount int64
 	if c.Type == CouponTypePercentage {
-		discount = amount * c.Value / 100.0
+		discount = PercentOfCents(amountCents, c.Value)
 	} else {
-		discount = c.Value
+		discount = ToCents(c.Value)
 	}
-	if discount > amount {
-		return amount
-	}
-	return discount
+	return FromCents(min(discount, amountCents))
 }

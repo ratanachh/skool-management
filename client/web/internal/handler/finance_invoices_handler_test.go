@@ -19,7 +19,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 )
 
-// goErrorText is what a failing service answers with; it must never reach the page (W5, C-10).
+// goErrorText is what a failing service answers with; it must never reach the page.
 const goErrorText = "pq: connection refused on 10.0.0.7"
 
 type invoiceGatewayCall struct {
@@ -28,7 +28,7 @@ type invoiceGatewayCall struct {
 	body  string
 }
 
-// fakeInvoiceGateway is the gateway seen by the invoices page (INC1-10).
+// fakeInvoiceGateway is the gateway seen by the invoices page.
 type fakeInvoiceGateway struct {
 	mu         sync.Mutex
 	calls      []invoiceGatewayCall
@@ -191,7 +191,7 @@ func TestFinanceInvoices_List(t *testing.T) {
 		"$1,000.00",                    // balance
 		"Partially paid",               // status badge
 		"Overdue",                      // status badge
-		`href="/admin/invoices/inv-1"`, // AC6 detail link
+		`href="/admin/invoices/inv-1"`, // detail link
 		"Generate invoices",
 		`data-testid="invoice-card"`, // mobile cards
 		"Tuition — $120.00 / ",       // fee structure option built from data
@@ -215,7 +215,7 @@ func TestFinanceInvoices_FiltersPassedToClient(t *testing.T) {
 		want  map[string]string
 	}{
 		{"all three filters", "?status=OVERDUE&class_id=c1&student_id=st1", map[string]string{"status": "OVERDUE", "class_id": "c1", "student_id": "st1"}},
-		{"student link from collections (B3)", "?student_id=st2", map[string]string{"status": "", "class_id": "", "student_id": "st2"}},
+		{"student link from collections", "?student_id=st2", map[string]string{"status": "", "class_id": "", "student_id": "st2"}},
 		{"lower-case status", "?status=paid", map[string]string{"status": "PAID"}},
 		{"unknown status ignored", "?status=DROP%20TABLE", map[string]string{"status": ""}},
 		{"no filters", "", map[string]string{"status": "", "class_id": "", "student_id": ""}},

@@ -22,7 +22,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Filter homework assignments by class, section, subject, or teacher",
+                "description": "Filter homework assignments by class, section, subject, or teacher. Each item carries submitted_count, late_count and graded_count, counted only within the caller's school.",
                 "produces": [
                     "application/json"
                 ],
@@ -63,8 +63,26 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -112,6 +130,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -120,6 +144,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -134,7 +164,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Assign marks and written teacher feedback",
+                "description": "Assign marks and written teacher feedback. Re-grading a GRADED submission is allowed. When expected_submitted_at is given and differs from the stored submitted_at (the student resubmitted meanwhile), it answers 409 \"this submission changed while you were grading\" and nothing is written. Marks outside 0..max_marks answer 400; an unknown submission or another school's answers 404.",
                 "consumes": [
                     "application/json"
                 ],
@@ -176,6 +206,18 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -184,6 +226,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -198,7 +246,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve assignment details and submission counts",
+                "description": "Retrieve assignment details and submission counts (submission_count, submitted_count, late_count, graded_count; only within the caller's school)",
                 "produces": [
                     "application/json"
                 ],
@@ -222,6 +270,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -230,6 +284,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -284,6 +344,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -292,6 +358,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -328,6 +400,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -336,6 +414,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -350,7 +434,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Review submitted student work and grades",
+                "description": "Review submitted student work and grades. marks_obtained, feedback, graded_by and graded_at are present only on a GRADED submission; a SUBMITTED or LATE one has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -374,8 +458,26 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -430,6 +532,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -438,6 +546,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -452,7 +566,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve logged attendance records by class, section, date, or period",
+                "description": "Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records\nof sections they teach in or head (a PERIOD record also needs its subject, unless they head the\nsection); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -493,8 +607,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -509,7 +635,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%)",
+                "description": "Detect students with attendance rates below risk threshold (default \u003c 75%).\nA TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.\n503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -544,8 +670,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -560,7 +698,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts",
+                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.\nA TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on\nthe date, unless the section has no slot for it (then the subject grant decides): 403 for another\nteacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,\nincluding when the timetable cannot decide the period (no current academic year, a date outside every\nterm, or slots only of another year or term); the message then says what to ask the school admin.",
                 "consumes": [
                     "application/json"
                 ],
@@ -595,6 +733,18 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -603,6 +753,125 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/attendance/roster": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The section's active pupils (roll number, then name) with the saved status of the register named by\ndate (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved\nfalse), and the caller's date window (min_date, max_date). Same rules as the batch:\ndate window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future\ndate), and for a TEACHER the section and mode they may take and a period not of another teacher.\nsection_id must be present; \"\" only for a class with no sections. 400 bad request or date outside\nthe window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,\npupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "attendance"
+                ],
+                "summary": "Read a section's attendance register",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Class ID",
+                        "name": "class_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID (empty for a class with no sections)",
+                        "name": "section_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD); default the school's today",
+                        "name": "date",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "DAILY (default) or PERIOD",
+                        "name": "mode",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timetable period ID (PERIOD)",
+                        "name": "period_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Subject ID (PERIOD, required for a TEACHER)",
+                        "name": "subject_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/service.Roster"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -617,7 +886,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date",
+                "description": "Aggregate counts for present, absent, late, excused, and section percentage for a given date.\nA TEACHER must teach in or head the class section (class_id required), else 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -653,8 +922,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -669,7 +950,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student",
+                "description": "Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.\nA TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -711,8 +992,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -727,7 +1020,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.",
+                "description": "Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.\nA TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -783,6 +1076,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -874,6 +1173,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Not a school admin",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -959,6 +1264,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Not a school admin",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1013,6 +1324,57 @@ const docTemplateassessment = `{
                 }
             }
         },
+        "/exams/mine": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "List exams in caller's teaching scope",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam status filter",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Academic Year ID filter",
+                        "name": "academic_year_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/exams/{id}": {
             "get": {
                 "security": [
@@ -1057,6 +1419,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 \"grading scale not found\".",
                 "consumes": [
                     "application/json"
                 ],
@@ -1066,7 +1429,7 @@ const docTemplateassessment = `{
                 "tags": [
                     "exams"
                 ],
-                "summary": "Update exam status or schedule",
+                "summary": "Update exam details",
                 "parameters": [
                     {
                         "type": "string",
@@ -1088,6 +1451,24 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found or of another school",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1114,7 +1495,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Calculate marks, grades, and class rank across all students in a grade class",
+                "description": "Calculate marks, grades, and class rank across all students in a grade class.\nA TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;\na class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's\nscope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1156,11 +1537,73 @@ const docTemplateassessment = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
         },
         "/exams/{id}/marksheet": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns visible schedules, selected schedule pupils with saved marks (null when not entered), entered/total counts, and can_publish with publish_blocked_reason.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Get exam marksheet",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Schedule ID",
+                        "name": "schedule_id",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam or schedule not found or not in scope",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions or student directory unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {
@@ -1209,6 +1652,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1217,6 +1666,82 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/exams/{id}/publish": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Sets an exam to PUBLISHED and emits assessment.exam.published.v1. SCHOOL_ADMIN may publish any exam with schedules; TEACHER may publish only when every schedule is in their whole-class G1 scope.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Publish exam results",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Exam has no schedules",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to publish",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Exam already published",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Teacher permissions unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1231,6 +1756,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the\npupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's\nexam is 404. 503 when the teacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1266,8 +1792,20 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1325,6 +1863,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1366,8 +1905,85 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Not a school admin",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam not found or of another school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/exams/{id}/schedules/{scheduleId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes one (class, subject) paper from the school's exam. Another school's exam or schedule and unknown ids answer 404 with the same body and nothing is removed. A paper that already has marks answers 409 and is kept.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "exams"
+                ],
+                "summary": "Remove a subject from an exam",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Exam ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Exam schedule ID",
+                        "name": "scheduleId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Exam or schedule not found or of another school",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Marks already entered for this paper",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1388,7 +2004,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage",
+                "description": "Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.\nA TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no\nreadable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the\nteacher's scope cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1427,6 +2043,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1655,7 +2277,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class.",
+                "description": "Guardian lists the PUBLISHED homework of a linked child's own class and section (resolved from the enrolment record), each with the child's submission status, grade and feedback. Always an array; empty when the child has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2002,7 +2624,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class.",
+                "description": "Lists the PUBLISHED homework of the authenticated STUDENT's own class and section (resolved from the enrolment record), each with the student's own submission status, grade and feedback. Always an array; empty when the student has no class. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2080,7 +2702,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school.",
+                "description": "Returns the authenticated STUDENT's own submission, grade and feedback for one assignment as an allow-listed view (no submission, school or student identifiers, grader or assignment title). 404 when the student has no submission for that assignment in the caller's school. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "produces": [
                     "application/json"
                 ],
@@ -2156,7 +2778,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. 400 only for an invalid payload (malformed JSON, or neither submission_text nor submission_file_url). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view.",
+                "description": "Authenticated STUDENT submits (or resubmits) coursework for a PUBLISHED assignment of their own class and section, resolved from the enrolment record. An assignment that is missing, of another school, not PUBLISHED, or for another class or section answers 404 and writes nothing. Homework that stops being PUBLISHED, or stops being set for their class and section, while the request is handled answers 409 \"this homework is closed\" and writes nothing. 400 only for an invalid payload (malformed JSON, neither submission_text nor submission_file_url, or a submission_file_url that is not a plain https URL). A submission already GRADED cannot be resubmitted: 409, nothing written, the grade untouched. Returns the allow-listed submission view. Marks, feedback and graded_at are present only when the submission is GRADED; a SUBMITTED or LATE submission has no such keys.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2176,12 +2798,12 @@ const docTemplateassessment = `{
                         "required": true
                     },
                     {
-                        "description": "Submission payload (student_id is ignored; resolved from the caller's identity)",
+                        "description": "Submission payload (the student is resolved from the caller's identity)",
                         "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/service.SubmitAssignmentDTO"
+                            "$ref": "#/definitions/service.SubmitHomeworkDTO"
                         }
                     }
                 ],
@@ -2794,10 +3416,15 @@ const docTemplateassessment = `{
         "service.GradeSubmissionDTO": {
             "type": "object",
             "properties": {
+                "expected_submitted_at": {
+                    "description": "ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored\nsubmitted_at differs (the student resubmitted meanwhile), grading answers 409\nErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.",
+                    "type": "string"
+                },
                 "feedback": {
                     "type": "string"
                 },
                 "graded_by": {
+                    "description": "Ignored: the grader is set from the token's staff ID (ADR-004 §5); the field\nstays one increment for old clients, then goes.",
                     "type": "string"
                 },
                 "marks_obtained": {
@@ -2837,6 +3464,60 @@ const docTemplateassessment = `{
                     "type": "string"
                 },
                 "taken_by_teacher_id": {
+                    "description": "Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field\nstays one increment for old clients, then goes.",
+                    "type": "string"
+                }
+            }
+        },
+        "service.Roster": {
+            "type": "object",
+            "properties": {
+                "already_saved": {
+                    "type": "boolean"
+                },
+                "class_id": {
+                    "type": "string"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "max_date": {
+                    "type": "string"
+                },
+                "min_date": {
+                    "description": "MinDate and MaxDate are the caller's date window, for the page's date picker.",
+                    "type": "string"
+                },
+                "mode": {
+                    "$ref": "#/definitions/domain.AttendanceMode"
+                },
+                "period_id": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "students": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.RosterStudent"
+                    }
+                }
+            }
+        },
+        "service.RosterStudent": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "roll_number": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/domain.AttendanceStatus"
+                },
+                "student_id": {
                     "type": "string"
                 }
             }
@@ -2865,6 +3546,18 @@ const docTemplateassessment = `{
                     "type": "string"
                 },
                 "submission_file_url": {
+                    "type": "string"
+                },
+                "submission_text": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.SubmitHomeworkDTO": {
+            "type": "object",
+            "properties": {
+                "submission_file_url": {
+                    "description": "SubmissionFileURL is an https link to the work.",
                     "type": "string"
                 },
                 "submission_text": {

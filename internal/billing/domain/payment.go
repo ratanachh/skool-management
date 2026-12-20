@@ -12,7 +12,7 @@ var (
 	ErrInvalidPayment       = apperr.New("invoice_id, tenant_id, and a positive amount are required")
 	ErrInvalidPaymentMode   = apperr.New("invalid payment mode")
 	ErrPaymentExceedsDue    = apperr.New("payment amount exceeds the invoice's outstanding amount due")
-	ErrInvoiceNotPayable    = apperr.New("a cancelled invoice cannot accept payments")
+	ErrInvoiceNotPayable    = apperr.New("a cancelled or fully paid invoice cannot accept payments")
 	ErrInvalidPaymentStatus = apperr.New("invalid payment status transition")
 )
 

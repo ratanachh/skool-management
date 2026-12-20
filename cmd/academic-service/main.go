@@ -11,6 +11,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/academic/infrastructure"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 )
 
@@ -44,7 +45,11 @@ func main() {
 		log.Fatalf("Failed to initialize PostgreSQL academic repository: %v", err)
 	}
 
-	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox)
+	memberSvcClient := memberclient.NewClient(rt.Config.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
+	// Teacher scope (ADR-004): who teaches what lives here, but staff IDs map to users only in
+	// member-service, so the one resolver asks member-service and fails closed when it cannot.
+	scopeSvc := service.NewTeacherScopeService(repo, repo, memberSvcClient)
+	acadSvc := service.NewAcademicService(repo, repo, rt.Outbox, service.WithStaffDirectory(memberSvcClient), service.WithTeacherScope(scopeSvc), service.WithLearnerDirectory(memberSvcClient))
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{
@@ -55,7 +60,7 @@ func main() {
 	})
 
 	api := app.Group("/api/v1")
-	httpHandler := handler.NewAcademicHTTPHandler(acadSvc)
+	httpHandler := handler.NewAcademicHTTPHandler(acadSvc, handler.WithTeacherScope(scopeSvc))
 
 	// Internal routes for other services (pkg/academicclient). They need a service token, not a
 	// user token, and are never routed by the API gateway.

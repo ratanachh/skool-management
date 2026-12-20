@@ -8,7 +8,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// ValidateOrigin protects state-changing endpoints against cross-subdomain and cross-origin CSRF (C-15, DR-8).
+// ValidateOrigin protects state-changing endpoints against cross-subdomain and cross-origin CSRF.
 func ValidateOrigin() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		method := c.Method()

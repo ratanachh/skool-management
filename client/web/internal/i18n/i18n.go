@@ -12,8 +12,44 @@ import (
 )
 
 type langContextKeyType struct{}
+type appShortNameContextKeyType struct{}
+type cspNonceContextKeyType struct{}
 
-var langContextKey = langContextKeyType{}
+var (
+	langContextKey         = langContextKeyType{}
+	appShortNameContextKey = appShortNameContextKeyType{}
+	cspNonceContextKey     = cspNonceContextKeyType{}
+)
+
+// WithCSPNonce stores the per-request CSP nonce in ctx for inline script tags.
+func WithCSPNonce(ctx context.Context, nonce string) context.Context {
+	return context.WithValue(ctx, cspNonceContextKey, nonce)
+}
+
+// CSPNonceFromContext extracts the per-request CSP nonce from ctx, or "".
+func CSPNonceFromContext(ctx context.Context) string {
+	if ctx != nil {
+		if val, ok := ctx.Value(cspNonceContextKey).(string); ok {
+			return val
+		}
+	}
+	return ""
+}
+
+// WithAppShortName stores the signed-in school's PWA short name in ctx for base layout meta tags.
+func WithAppShortName(ctx context.Context, shortName string) context.Context {
+	return context.WithValue(ctx, appShortNameContextKey, shortName)
+}
+
+// AppShortNameFromContext extracts the signed-in school's PWA short name from ctx, or "".
+func AppShortNameFromContext(ctx context.Context) string {
+	if ctx != nil {
+		if val, ok := ctx.Value(appShortNameContextKey).(string); ok {
+			return val
+		}
+	}
+	return ""
+}
 
 // WithLang stores the language into a standard context.
 func WithLang(ctx context.Context, lang string) context.Context {

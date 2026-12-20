@@ -19,7 +19,7 @@ import (
 
 const payslipRawError = "pq: connection refused on 10.0.0.7:5432 payroll_runs"
 
-// fakePayslipGateway serves GET /staff/payslips(/:id) and the school currency (INC1-16).
+// fakePayslipGateway serves GET /staff/payslips(/:id) and the school currency.
 type fakePayslipGateway struct {
 	mu        sync.Mutex
 	calls     []string
@@ -128,7 +128,7 @@ func payslipsFailWith(status int) http.HandlerFunc {
 
 func payslipApp(t *testing.T, gw http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gw)
+	srv := httptest.NewServer(acceptsSessions(gw))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -211,7 +211,7 @@ func TestTeacherPayslips_List(t *testing.T) {
 			assertAbsent(t, body, tt.absent...)
 			// Newest first.
 			assertOrder(t, body, "Period Gamma", "Period Beta", "Period Alpha")
-			// Only APPROVED or PAID runs (C-05): the DRAFT and PENDING payslips never appear.
+			// Only APPROVED or PAID runs: the DRAFT and PENDING payslips never appear.
 			assertAbsent(t, body, "Period Draft", "Period Pending", "ps-draft", "ps-pending", "9,999", "8,888")
 		})
 	}

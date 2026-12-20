@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// InvoiceFilters are the invoice list filters, passed to GET /invoices and kept in the URL (B3).
+// InvoiceFilters are the invoice list filters, passed to GET /invoices and kept in the URL.
 type InvoiceFilters struct {
 	Status    string
 	ClassID   string
@@ -290,7 +290,7 @@ templ InvoicesList(lang string, data InvoicesData) {
 			</div>
 			<div class="w-full sm:w-48">
 				<label for="filter-class" class={ labelClass }>{ i18n.T(lang, "finance.invoices.filter.class") }</label>
-				<select id="filter-class" name="class_id" class={ inputClass } onchange="this.form.elements.student_id.value = ''">
+				<select id="filter-class" name="class_id" class={ inputClass } data-clears-field="student_id">
 					<option value="">{ i18n.T(lang, "finance.invoices.filter.allClasses") }</option>
 					for _, class := range data.Classes {
 						<option value={ class.ID } selected?={ class.ID == data.Filters.ClassID }>{ class.Name }</option>
@@ -450,8 +450,8 @@ templ generateInvoicesModal(lang string, data InvoicesData) {
 				hx-swap="innerHTML"
 				hx-sync="this:drop"
 				hx-disabled-elt="find button[type='submit']"
-				@htmx:before-request="pending = true"
-				@htmx:after-request="pending = false"
+				@htmx:before:request="pending = true"
+				@htmx:finally:request="pending = false"
 				class="space-y-4"
 				data-testid="generate-invoices-form"
 			>

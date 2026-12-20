@@ -99,7 +99,7 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 	}
 
 	if !formtoken.Consume(userID, invoicePaymentForm, invoiceID, c.FormValue("form_token")) {
-		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadyRecorded")
+		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadySubmitted")
 	}
 
 	amount, err := parsePositivePaymentAmount(c.FormValue("amount"))
@@ -338,7 +338,7 @@ func (h *PageHandler) loadInvoiceDetailData(ctx context.Context, c *fiber.Ctx, r
 }
 
 // invoiceDetailCurrency reads the school's currency using the refreshed token in c.Locals("token")
-// (FU-W4-1) and fails if empty so no guessed default currency can reach money blocks (W9).
+// and fails if empty so no guessed default currency can reach money blocks.
 func (h *PageHandler) invoiceDetailCurrency(ctx context.Context, c *fiber.Ctx, token string) (string, error) {
 	if val, ok := c.Locals("schoolCurrency").(string); ok && strings.TrimSpace(val) != "" {
 		return strings.TrimSpace(val), nil
@@ -372,7 +372,7 @@ func parsePositivePaymentAmount(raw string) (float64, error) {
 	return amt, nil
 }
 
-// currencyMinorScale returns the integer minor-unit multiplier for currency (TD-02).
+// currencyMinorScale returns the integer minor-unit multiplier for currency.
 func currencyMinorScale(currency string) int64 {
 	if strings.EqualFold(strings.TrimSpace(currency), "KHR") {
 		return 1
@@ -393,7 +393,7 @@ func hasCurrencyPrecision(amount float64, scale int64) bool {
 	return math.Abs(scaled-math.Round(scaled)) < 1e-6
 }
 
-// sumInvoiceLinesMinor sums invoice line items in integer minor units (TD-02).
+// sumInvoiceLinesMinor sums invoice line items in integer minor units.
 func sumInvoiceLinesMinor(lines []domain.InvoiceLineItem, scale int64) (float64, float64, float64) {
 	var subMinor, discMinor, netMinor int64
 	for _, li := range lines {

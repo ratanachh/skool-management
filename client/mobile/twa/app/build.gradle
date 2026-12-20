@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+def twaScheme = project.findProperty('TWA_SCHEME') ?: 'http'
+def twaHost = project.findProperty('TWA_HOST') ?: 'localhost:3000'
+def twaHostOnly = twaHost.contains(':') ? twaHost.split(':')[0] : twaHost
+def twaPort = twaHost.contains(':') ? twaHost.split(':')[1] : null
+def twaDefaultUrl = "${twaScheme}://${twaHost}/"
+
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'com.skool.app'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.skool.app'
+        minSdk 23
+        targetSdk 36
+        versionCode 1
+        versionName '0.1.0'
+
+        resValue 'string', 'twa_default_url', twaDefaultUrl
+        resValue 'string', 'twa_host', twaHost
+        resValue 'string', 'twa_scheme', twaScheme
+
+        manifestPlaceholders = [
+            twaScheme: twaScheme,
+            twaHost  : twaHostOnly,
+            twaPort  : twaPort ?: ''
+        ]
+    }
+
+    if (keystorePropsFile.exists()) {
+        signingConfigs {
+            release {
+                storeFile rootProject.file(keystoreProps.getProperty('storeFile'))
+                storePassword keystoreProps.getProperty('storePassword')
+                keyAlias keystoreProps.getProperty('keyAlias')
+                keyPassword keystoreProps.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
+}

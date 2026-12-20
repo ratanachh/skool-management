@@ -558,6 +558,22 @@ definitions:
     - MaterialTypeWorksheet
     - MaterialTypeVideoLink
     - MaterialTypeExternalLink
+  domain.NotificationEvent:
+    enum:
+    - attendance.absent
+    - attendance.late
+    - exam.published
+    - invoice.issued
+    - invoice.overdue
+    - notice.posted
+    type: string
+    x-enum-varnames:
+    - EventAttendanceAbsent
+    - EventAttendanceLate
+    - EventExamPublished
+    - EventInvoiceIssued
+    - EventInvoiceOverdue
+    - EventNoticePosted
   domain.OnboardingStep:
     enum:
     - 1
@@ -586,6 +602,34 @@ definitions:
     - PTMStatusDeclined
     - PTMStatusCompleted
     - PTMStatusCancelled
+  domain.PaymentMode:
+    enum:
+    - CASH
+    - BANK_TRANSFER
+    - ABA_PAYWAY
+    - STRIPE
+    - PAYPAL
+    - BANK_QR
+    type: string
+    x-enum-varnames:
+    - PaymentModeCash
+    - PaymentModeBankTransfer
+    - PaymentModeABAPayway
+    - PaymentModeStripe
+    - PaymentModePayPal
+    - PaymentModeBankQR
+  domain.PaymentStatus:
+    enum:
+    - RECORDED
+    - CONFIRMED
+    - FAILED
+    - REFUNDED
+    type: string
+    x-enum-varnames:
+    - PaymentStatusRecorded
+    - PaymentStatusConfirmed
+    - PaymentStatusFailed
+    - PaymentStatusRefunded
   domain.PayslipLineItemCategory:
     enum:
     - ALLOWANCE
@@ -594,6 +638,7 @@ definitions:
     - BONUS
     - OVERTIME
     - ADJUSTMENT
+    - DEDUCTION_SHORTFALL
     type: string
     x-enum-comments:
       LineItemAdjustment: manual correction, positive or negative
@@ -604,6 +649,7 @@ definitions:
     - ""
     - ""
     - manual correction, positive or negative
+    - ""
     x-enum-varnames:
     - LineItemAllowance
     - LineItemDeduction
@@ -611,6 +657,7 @@ definitions:
     - LineItemBonus
     - LineItemOvertime
     - LineItemAdjustment
+    - LineItemDeductionShortfall
   domain.PeriodType:
     enum:
     - LESSON
@@ -1226,6 +1273,23 @@ definitions:
       grace_period_days:
         type: integer
     type: object
+  domain.SyllabusSubjectProgress:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      completed_lesson_plans:
+        type: integer
+      completion_percentage:
+        type: number
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+      total_lesson_plans:
+        type: integer
+    type: object
   domain.SystemActivityEvent:
     properties:
       actor_id:
@@ -1254,6 +1318,7 @@ definitions:
     - PARENTS
     - STUDENTS
     - SPECIFIC_CLASSES
+    - GROUPS
     type: string
     x-enum-varnames:
     - AudienceAll
@@ -1261,6 +1326,38 @@ definitions:
     - AudienceParents
     - AudienceStudents
     - AudienceSpecificClasses
+    - AudienceGroups
+  domain.TeacherDashboard:
+    properties:
+      current_period:
+        $ref: '#/definitions/domain.TeacherScheduleSlot'
+      date:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      next_period:
+        $ref: '#/definitions/domain.TeacherScheduleSlot'
+      pending_ungraded_count:
+        type: integer
+      syllabus_progress:
+        items:
+          $ref: '#/definitions/domain.SyllabusSubjectProgress'
+        type: array
+      teacher_id:
+        type: string
+      teacher_name:
+        type: string
+      today_periods:
+        items:
+          $ref: '#/definitions/domain.TeacherScheduleSlot'
+        type: array
+      total_lesson_plans:
+        type: integer
+      total_study_materials:
+        type: integer
+      total_today_classes:
+        type: integer
+    type: object
   domain.TeacherSchedule:
     properties:
       slots:
@@ -1271,6 +1368,76 @@ definitions:
         type: string
       total_periods:
         type: integer
+    type: object
+  domain.TeacherScheduleSlot:
+    properties:
+      class_id:
+        type: string
+      class_name:
+        type: string
+      day_of_week:
+        $ref: '#/definitions/domain.DayOfWeek'
+      end_time:
+        type: string
+      period_id:
+        type: string
+      period_name:
+        type: string
+      period_number:
+        type: integer
+      room_number:
+        type: string
+      section_id:
+        type: string
+      section_name:
+        type: string
+      slot_id:
+        type: string
+      start_time:
+        type: string
+      subject_code:
+        type: string
+      subject_id:
+        type: string
+      subject_name:
+        type: string
+    type: object
+  domain.TeacherScopeClass:
+    properties:
+      can_take_daily:
+        type: boolean
+      can_take_period:
+        type: boolean
+      class_id:
+        type: string
+      class_name:
+        type: string
+      is_head_teacher:
+        type: boolean
+      section_id:
+        type: string
+      section_name:
+        type: string
+      subjects:
+        items:
+          $ref: '#/definitions/domain.TeacherScopeSubject'
+        type: array
+    type: object
+  domain.TeacherScopeSubject:
+    properties:
+      name:
+        type: string
+      name_km:
+        type: string
+      subject_id:
+        type: string
+    type: object
+  domain.TeacherScopeView:
+    properties:
+      classes:
+        items:
+          $ref: '#/definitions/domain.TeacherScopeClass'
+        type: array
     type: object
   domain.TenantBranding:
     properties:
@@ -1503,136 +1670,13 @@ definitions:
       username:
         type: string
     type: object
-  github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode:
-    enum:
-    - BANK_TRANSFER
-    - STRIPE_BILLING
-    - ABA_PAYWAY
-    type: string
-    x-enum-varnames:
-    - PaymentModeBankTransfer
-    - PaymentModeStripeBilling
-    - PaymentModeABAPayway
-  github_com_ratanachh_skool-management_internal_billing_domain.PaymentStatus:
-    enum:
-    - RECORDED
-    - CONFIRMED
-    - FAILED
-    - REFUNDED
-    type: string
-    x-enum-varnames:
-    - PaymentStatusRecorded
-    - PaymentStatusConfirmed
-    - PaymentStatusFailed
-    - PaymentStatusRefunded
-  github_com_ratanachh_skool-management_internal_billing_service.CancelInvoiceDTO:
-    properties:
-      reason:
-        type: string
-    type: object
-  github_com_ratanachh_skool-management_internal_billing_service.ConfirmOnlinePaymentDTO:
-    properties:
-      gateway_reference:
-        type: string
-      status:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentStatus'
-        description: CONFIRMED or FAILED
-    type: object
-  github_com_ratanachh_skool-management_internal_billing_service.InitiateOnlinePaymentDTO:
-    properties:
-      amount:
-        type: number
-      gateway_reference:
-        type: string
-      mode:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode'
-        description: STRIPE_BILLING or ABA_PAYWAY
-    type: object
-  github_com_ratanachh_skool-management_internal_billing_service.RecordOfflinePaymentDTO:
-    properties:
-      amount:
-        type: number
-      mode:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_domain.PaymentMode'
-        description: BANK_TRANSFER
-      notes:
-        type: string
-      transaction_ref:
-        type: string
-    type: object
-  github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode:
-    enum:
-    - CASH
-    - BANK_TRANSFER
-    - ABA_PAYWAY
-    - STRIPE
-    - PAYPAL
-    - BANK_QR
-    type: string
-    x-enum-varnames:
-    - PaymentModeCash
-    - PaymentModeBankTransfer
-    - PaymentModeABAPayway
-    - PaymentModeStripe
-    - PaymentModePayPal
-    - PaymentModeBankQR
-  github_com_ratanachh_skool-management_internal_finance_domain.PaymentStatus:
-    enum:
-    - RECORDED
-    - CONFIRMED
-    - FAILED
-    - REFUNDED
-    type: string
-    x-enum-varnames:
-    - PaymentStatusRecorded
-    - PaymentStatusConfirmed
-    - PaymentStatusFailed
-    - PaymentStatusRefunded
-  github_com_ratanachh_skool-management_internal_finance_service.CancelInvoiceDTO:
-    properties:
-      reason:
-        type: string
-    type: object
-  github_com_ratanachh_skool-management_internal_finance_service.ConfirmOnlinePaymentDTO:
-    properties:
-      gateway_reference:
-        type: string
-      status:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentStatus'
-        description: CONFIRMED or FAILED
-    type: object
-  github_com_ratanachh_skool-management_internal_finance_service.InitiateOnlinePaymentDTO:
-    properties:
-      amount:
-        type: number
-      gateway_reference:
-        type: string
-      mode:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode'
-        description: ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR
-    type: object
-  github_com_ratanachh_skool-management_internal_finance_service.RecordOfflinePaymentDTO:
-    properties:
-      amount:
-        type: number
-      mode:
-        allOf:
-        - $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_domain.PaymentMode'
-        description: CASH or BANK_TRANSFER
-      notes:
-        type: string
-      transaction_ref:
-        type: string
-    type: object
   handler.SchoolCurrency:
     properties:
       currency:
         example: KHR
+        type: string
+      timezone:
+        example: Asia/Phnom_Penh
         type: string
     type: object
   handler.abortMultipartRequest:
@@ -1910,10 +1954,14 @@ definitions:
         type: array
       refresh_token:
         type: string
+      session_expires_at:
+        description: SessionExpiresAt is the Unix timestamp of the absolute cap, when
+          one applies.
+        type: integer
       session_expires_in:
         description: |-
           SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-          security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+          security policy or role window sets an absolute cap.
         type: integer
       token_type:
         type: string
@@ -1932,8 +1980,6 @@ definitions:
   service.BatchPromoteDTO:
     properties:
       notes:
-        type: string
-      processed_by:
         type: string
       source_academic_year_id:
         type: string
@@ -1968,6 +2014,11 @@ definitions:
       student_id:
         type: string
     type: object
+  service.CancelInvoiceDTO:
+    properties:
+      reason:
+        type: string
+    type: object
   service.CancelSubscriptionDTO:
     properties:
       at_period_end:
@@ -1984,6 +2035,15 @@ definitions:
     properties:
       new_plan_id:
         type: string
+    type: object
+  service.ConfirmOnlinePaymentDTO:
+    properties:
+      gateway_reference:
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentStatus'
+        description: CONFIRMED or FAILED
     type: object
   service.ConfirmParentRegistrationDTO:
     properties:
@@ -2013,6 +2073,13 @@ definitions:
         items:
           type: string
         type: array
+      audiences:
+        description: |-
+          Audiences names the reader groups (PARENTS, STUDENTS, TEACHERS, any mix); given, it replaces
+          target_audience.
+        items:
+          $ref: '#/definitions/domain.TargetAudience'
+        type: array
       class_ids:
         items:
           type: string
@@ -2023,12 +2090,13 @@ definitions:
         type: string
       is_pinned:
         type: boolean
+      notify:
+        description: |-
+          Notify sends one generic push to the subscribed readers of the audience when the notice is
+          posted. Editing a notice never sends one.
+        type: boolean
       priority:
         $ref: '#/definitions/domain.Priority'
-      published_by_user_id:
-        type: string
-      publisher_name:
-        type: string
       target_audience:
         $ref: '#/definitions/domain.TargetAudience'
       title:
@@ -2057,8 +2125,6 @@ definitions:
     type: object
   service.CreateCalendarEventDTO:
     properties:
-      created_by_user_id:
-        type: string
       description:
         type: string
       end_datetime:
@@ -2289,10 +2355,6 @@ definitions:
         type: integer
       review_date:
         type: string
-      reviewer_id:
-        type: string
-      reviewer_name:
-        type: string
     type: object
   service.CreateSalaryStructureDTO:
     properties:
@@ -2372,10 +2434,6 @@ definitions:
       is_pinned:
         type: boolean
       section_id:
-        type: string
-      teacher_id:
-        type: string
-      teacher_name:
         type: string
       title:
         type: string
@@ -2543,9 +2601,18 @@ definitions:
     type: object
   service.GradeSubmissionDTO:
     properties:
+      expected_submitted_at:
+        description: |-
+          ExpectedSubmittedAt is the submitted_at the grader saw. When given and the stored
+          submitted_at differs (the student resubmitted meanwhile), grading answers 409
+          ErrSubmissionChanged and nothing is written. Omit it to grade unconditionally.
+        type: string
       feedback:
         type: string
       graded_by:
+        description: |-
+          Ignored: the grader is set from the token's staff ID (ADR-004 §5); the field
+          stays one increment for old clients, then goes.
         type: string
       marks_obtained:
         type: number
@@ -2565,6 +2632,17 @@ definitions:
         type: string
       upload_id:
         type: string
+    type: object
+  service.InitiateOnlinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      gateway_reference:
+        type: string
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: ABA_PAYWAY, STRIPE, PAYPAL, or BANK_QR
     type: object
   service.LinkGuardianDTO:
     properties:
@@ -2590,6 +2668,11 @@ definitions:
       tenant_id:
         type: string
       username:
+        type: string
+    type: object
+  service.LogoutRequestDTO:
+    properties:
+      refresh_token:
         type: string
     type: object
   service.MFAEnrollDTO:
@@ -2630,6 +2713,13 @@ definitions:
       total_activities:
         type: integer
     type: object
+  service.PreferenceUpdate:
+    properties:
+      enabled:
+        type: boolean
+      event:
+        $ref: '#/definitions/domain.NotificationEvent'
+    type: object
   service.PresignDownloadResult:
     properties:
       download_url:
@@ -2666,8 +2756,6 @@ definitions:
   service.PromoteStudentDTO:
     properties:
       notes:
-        type: string
-      processed_by:
         type: string
       target_academic_year_id:
         type: string
@@ -2713,6 +2801,13 @@ definitions:
       notice_message:
         type: string
     type: object
+  service.PushKeys:
+    properties:
+      auth:
+        type: string
+      p256dh:
+        type: string
+    type: object
   service.RecordBatchAttendanceDTO:
     properties:
       attendance_mode:
@@ -2735,6 +2830,22 @@ definitions:
       subject_id:
         type: string
       taken_by_teacher_id:
+        description: |-
+          Ignored: the recorder is set from the token's staff ID (ADR-004 §5); the field
+          stays one increment for old clients, then goes.
+        type: string
+    type: object
+  service.RecordOfflinePaymentDTO:
+    properties:
+      amount:
+        type: number
+      mode:
+        allOf:
+        - $ref: '#/definitions/domain.PaymentMode'
+        description: CASH or BANK_TRANSFER
+      notes:
+        type: string
+      transaction_ref:
         type: string
     type: object
   service.RefreshTokenDTO:
@@ -2821,8 +2932,6 @@ definitions:
         type: string
       class_id:
         type: string
-      processed_by:
-        type: string
       reason:
         type: string
       section_id:
@@ -2830,8 +2939,6 @@ definitions:
     type: object
   service.ReviewLeaveDTO:
     properties:
-      approved_by:
-        type: string
       rejection_reason:
         type: string
       status:
@@ -2847,6 +2954,42 @@ definitions:
         allOf:
         - $ref: '#/definitions/domain.LeaveRequestStatus'
         description: APPROVED or REJECTED
+    type: object
+  service.Roster:
+    properties:
+      already_saved:
+        type: boolean
+      class_id:
+        type: string
+      date:
+        type: string
+      max_date:
+        type: string
+      min_date:
+        description: MinDate and MaxDate are the caller's date window, for the page's
+          date picker.
+        type: string
+      mode:
+        $ref: '#/definitions/domain.AttendanceMode'
+      period_id:
+        type: string
+      section_id:
+        type: string
+      students:
+        items:
+          $ref: '#/definitions/service.RosterStudent'
+        type: array
+    type: object
+  service.RosterStudent:
+    properties:
+      display_name:
+        type: string
+      roll_number:
+        type: string
+      status:
+        $ref: '#/definitions/domain.AttendanceStatus'
+      student_id:
+        type: string
     type: object
   service.SchoolEffectiveSettingsDTO:
     properties:
@@ -2871,10 +3014,6 @@ definitions:
       content:
         type: string
       recipient_id:
-        type: string
-      recipient_name:
-        type: string
-      recipient_role:
         type: string
       subject:
         type: string
@@ -2902,6 +3041,25 @@ definitions:
       submission_file_url:
         type: string
       submission_text:
+        type: string
+    type: object
+  service.SubmitHomeworkDTO:
+    properties:
+      submission_file_url:
+        description: SubmissionFileURL is an https link to the work.
+        type: string
+      submission_text:
+        type: string
+    type: object
+  service.SubscribePushRequest:
+    properties:
+      endpoint:
+        type: string
+      keys:
+        $ref: '#/definitions/service.PushKeys'
+      locale:
+        type: string
+      user_agent_label:
         type: string
     type: object
   service.TenantLookupDTO:
@@ -2945,11 +3103,21 @@ definitions:
       notice_message:
         type: string
     type: object
+  service.UnsubscribePushRequest:
+    properties:
+      endpoint:
+        type: string
+    type: object
   service.UpdateAnnouncementDTO:
     properties:
       attachment_urls:
         items:
           type: string
+        type: array
+      audiences:
+        description: Audiences, when given, replaces the reader groups (and target_audience).
+        items:
+          $ref: '#/definitions/domain.TargetAudience'
         type: array
       class_ids:
         items:
@@ -2960,6 +3128,8 @@ definitions:
       expires_at:
         type: string
       is_pinned:
+        description: IsPinned is a pointer so an update that leaves it out keeps the
+          current value.
         type: boolean
       priority:
         $ref: '#/definitions/domain.Priority'
@@ -2992,6 +3162,8 @@ definitions:
       event_type:
         $ref: '#/definitions/domain.EventType'
       is_all_day:
+        description: IsAllDay is a pointer so an update that leaves it out keeps the
+          current value.
         type: boolean
       location:
         type: string
@@ -3045,6 +3217,8 @@ definitions:
       completed_date:
         type: string
       completion_percentage:
+        description: 'CompletionPercentage is nil when the request leaves it out:
+          the stored progress is kept.'
         type: integer
       duration_periods:
         type: integer
@@ -3133,6 +3307,13 @@ definitions:
         $ref: '#/definitions/domain.StorageConfig'
       subscription:
         $ref: '#/definitions/domain.SubscriptionDefaultsConfig'
+    type: object
+  service.UpdatePreferencesRequest:
+    properties:
+      events:
+        items:
+          $ref: '#/definitions/service.PreferenceUpdate'
+        type: array
     type: object
   service.UpdateSalaryStructureDTO:
     properties:
@@ -3287,8 +3468,6 @@ definitions:
     type: object
   service.WithdrawStudentDTO:
     properties:
-      processed_by:
-        type: string
       reason:
         type: string
       transfer_cert_number:
@@ -3306,7 +3485,10 @@ info:
   contact:
     email: support@skoolsaas.com
     name: Skool Platform Support
-  description: Microservices API Gateway for Web & Mobile Clients.
+  description: Microservices API Gateway for Web & Mobile Clients. Any route can answer
+    413 when the request body is too large for its caller or route or has too many
+    values, and 415 when the body is not application/json (multipart/form-data for
+    the asset upload) or is compressed (any Content-Encoding other than identity).
   license:
     name: Apache 2.0
     url: http://www.apache.org/licenses/LICENSE-2.0.html
@@ -3485,6 +3667,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign subject to class/section
@@ -3547,8 +3733,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3579,12 +3773,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3608,12 +3810,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3637,12 +3847,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3678,6 +3896,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -3690,6 +3912,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Update lesson plan
@@ -3698,7 +3924,8 @@ paths:
   /academic/materials:
     get:
       description: Retrieve downloadable educational digital resources filtered by
-        subject, class, or teacher
+        subject, class, or teacher. Students and parents get only published materials
+        of their own or their children's classes (503 when enrolment cannot be checked)
       parameters:
       - description: Teacher ID filter
         in: query
@@ -3723,8 +3950,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3755,12 +3990,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3784,6 +4027,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -3792,13 +4039,19 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete study material
       tags:
       - study-materials
     get:
-      description: Retrieve study material details and increment download counter
+      description: Retrieve study material details and increment download counter.
+        Students and parents get only published materials of their own or their children's
+        classes
       parameters:
       - description: Study Material ID
         in: path
@@ -3812,12 +4065,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3853,6 +4114,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -3863,6 +4128,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -3935,6 +4204,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4079,10 +4352,12 @@ paths:
       - academic
   /academic/teachers/{teacherId}/dashboard:
     get:
-      description: 'Retrieve educator workspace overview: today''s scheduled classes,
-        current & next periods, syllabus completion rates, and quick action metrics'
+      description: |-
+        Retrieve educator workspace overview: today's scheduled classes, current & next periods, syllabus completion rates, and quick action metrics
+        A TEACHER may read only their own staff ID (else 403; use /academic/teachers/me/dashboard);
+        SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
       parameters:
-      - description: Teacher ID
+      - description: Teacher staff ID
         in: path
         name: teacherId
         required: true
@@ -4102,13 +4377,103 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get teacher academic dashboard
+      tags:
+      - teachers
+  /academic/teachers/me/dashboard:
+    get:
+      description: |-
+        Same as /academic/teachers/{teacherId}/dashboard for the staff ID of the token's user. A
+        teacher with no staff row gets an empty dashboard; 503 when permissions cannot be checked.
+      parameters:
+      - description: Date (YYYY-MM-DD, defaults to today)
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherDashboard'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's dashboard
+      tags:
+      - teachers
+  /academic/teachers/me/scope:
+    get:
+      description: |-
+        One entry per (class, section) the teacher may act on, with names, is_head_teacher,
+        can_take_daily, can_take_period and the subjects they teach there. The teacher comes from the
+        token. Empty list when nothing is assigned; 503 when permissions cannot be checked.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherScopeView'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's classes, sections and subjects
       tags:
       - teachers
   /academic/terms:
@@ -4145,7 +4510,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a semester/term window with exam dates
+      description: |-
+        Define a semester/term window with exam dates. With is_current the year's previous current
+        term is cleared in the same transaction; other years keep theirs.
       parameters:
       - description: Term details
         in: body
@@ -4490,6 +4857,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Assign timetable slot
@@ -4559,10 +4930,12 @@ paths:
       - timetable
   /academic/timetable/teachers/{teacherId}:
     get:
-      description: Retrieve weekly scheduled periods and total teaching load for a
-        specific teacher
+      description: |-
+        Retrieve weekly scheduled periods and total teaching load for a specific teacher
+        A TEACHER may read only their own staff ID (else 403; use /academic/timetable/teachers/me);
+        SCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.
       parameters:
-      - description: Teacher User ID
+      - description: Teacher staff ID
         in: path
         name: teacherId
         required: true
@@ -4579,6 +4952,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.TeacherSchedule'
               type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -4587,9 +4964,63 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Get teacher individual schedule
+      tags:
+      - timetable
+  /academic/timetable/teachers/me:
+    get:
+      description: |-
+        Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With
+        date, only the slots held that day: its weekday, the current academic year, and a term covering
+        the date when the slot has one; none when the date is in no term of the current year or the
+        school has no current year. A teacher with no staff row gets no slots; 503 when permissions
+        cannot be checked.
+      parameters:
+      - description: 'Date (YYYY-MM-DD): only the slots held that day'
+        in: query
+        name: date
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/domain.TeacherSchedule'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get the calling teacher's timetable
       tags:
       - timetable
   /academic/years:
@@ -4625,7 +5056,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Define a new school academic year calendar session
+      description: |-
+        Define a new school academic year calendar session. With is_current the school's previous
+        current year is cleared in the same transaction, so the last one created or activated is current.
       parameters:
       - description: Academic year details
         in: body
@@ -4716,6 +5149,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4780,6 +5217,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4816,8 +5257,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4847,12 +5304,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4875,8 +5348,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4898,8 +5387,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4929,12 +5434,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -4973,7 +5494,24 @@ paths:
       - Assets (Management)
   /assets/private/{filepath}:
     get:
-      description: Streams a tenant-isolated private asset with Range request support
+      description: Streams a tenant-isolated private asset. One byte range is supported
+        (a-b, a- or -n); several ranges, other units and bad syntax are ignored, and
+        If-Range other than the current ETag ignores Range. Only png, jpeg, webp and
+        gif are shown in place; every other stored type is sent as an attachment,
+        as application/octet-stream except SVG, which keeps image/svg+xml. Answers
+        carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private,
+        no-store. More than 10 MB to send is answered 422. HEAD answers the headers
+        only. When too many files are being sent at once the answer is 503 with Retry-After
+      parameters:
+      - description: 'Object key: tenant ID, category, entity and file'
+        in: path
+        name: filepath
+        required: true
+        type: string
+      - description: One byte range, e.g. bytes=0-1023
+        in: header
+        name: Range
+        type: string
       produces:
       - application/octet-stream
       responses:
@@ -4997,8 +5535,83 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Stream private asset
+      tags:
+      - Assets (Private)
+    head:
+      description: Streams a tenant-isolated private asset. One byte range is supported
+        (a-b, a- or -n); several ranges, other units and bad syntax are ignored, and
+        If-Range other than the current ETag ignores Range. Only png, jpeg, webp and
+        gif are shown in place; every other stored type is sent as an attachment,
+        as application/octet-stream except SVG, which keeps image/svg+xml. Answers
+        carry nosniff, a sandboxing Content-Security-Policy and Cache-Control private,
+        no-store. More than 10 MB to send is answered 422. HEAD answers the headers
+        only. When too many files are being sent at once the answer is 503 with Retry-After
+      parameters:
+      - description: 'Object key: tenant ID, category, entity and file'
+        in: path
+        name: filepath
+        required: true
+        type: string
+      - description: One byte range, e.g. bytes=0-1023
+        in: header
+        name: Range
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "206":
+          description: Partial Content
+          schema:
+            type: file
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "416":
+          description: Requested Range Not Satisfiable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "422":
+          description: Unprocessable Entity
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5011,6 +5624,8 @@ paths:
       consumes:
       - application/json
       description: Generates a time-limited pre-signed GET URL for direct browser
+        download. The URL carries signed response-content-disposition=attachment and
+        response-content-type=application/octet-stream, so storage answers it as a
         download
       parameters:
       - description: Download Request
@@ -5055,7 +5670,12 @@ paths:
   /assets/public/{filepath}:
     get:
       description: Retrieves public school branding, logos, and avatars with caching
-        headers
+        headers. Only png, jpeg, webp and gif are shown in place; every other stored
+        type is sent as an attachment, as application/octet-stream except SVG, which
+        keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing
+        Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly.
+        A file above 10 MB is answered 404. HEAD answers the headers only. When too
+        many files are being sent at once the answer is 503 with Retry-After
       parameters:
       - description: Tenant ID and file path (e.g. tenant-x/branding/logo.png), or
           a single shared root file name (e.g. school-logo.png)
@@ -5070,6 +5690,8 @@ paths:
           description: OK
           schema:
             type: file
+        "304":
+          description: 'Not modified: the If-None-Match validator is current'
         "400":
           description: Bad Request
           schema:
@@ -5082,6 +5704,53 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Stream public asset
+      tags:
+      - Assets (Public)
+    head:
+      description: Retrieves public school branding, logos, and avatars with caching
+        headers. Only png, jpeg, webp and gif are shown in place; every other stored
+        type is sent as an attachment, as application/octet-stream except SVG, which
+        keeps image/svg+xml. Every file and 304 answer carries nosniff and a sandboxing
+        Content-Security-Policy. The ETag is quoted; If-None-Match is compared weakly.
+        A file above 10 MB is answered 404. HEAD answers the headers only. When too
+        many files are being sent at once the answer is 503 with Retry-After
+      parameters:
+      - description: Tenant ID and file path (e.g. tenant-x/branding/logo.png), or
+          a single shared root file name (e.g. school-logo.png)
+        in: path
+        name: filepath
+        required: true
+        type: string
+      produces:
+      - application/octet-stream
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "304":
+          description: 'Not modified: the If-None-Match validator is current'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       summary: Stream public asset
       tags:
       - Assets (Public)
@@ -5090,7 +5759,10 @@ paths:
       consumes:
       - multipart/form-data
       description: Uploads an asset directly via multipart/form-data through the API
-        Gateway
+        Gateway. The limit is for the whole request body, so the file itself must
+        be slightly smaller; larger files use a pre-signed URL. Files a browser could
+        run (HTML, XML, JavaScript, CSS and similar, by sniffed type or name) are
+        refused with 400 "this file type is not allowed"
       parameters:
       - description: Binary asset payload
         in: formData
@@ -5133,13 +5805,17 @@ paths:
           description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "413":
+          description: Request Entity Too Large
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Upload small asset (< 32 MB)
+      summary: Upload small asset (request body up to 10 MB)
       tags:
       - Assets (Upload)
   /assets/upload/multipart/abort:
@@ -5231,7 +5907,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Starts a resumable chunked multipart upload session
+      description: Starts a resumable chunked multipart upload session. Files a browser
+        could run (HTML, XML, JavaScript, CSS and similar, by declared type or name)
+        are refused with 400 "this file type is not allowed"
       parameters:
       - description: Initiate Request
         in: body
@@ -5324,7 +6002,9 @@ paths:
       consumes:
       - application/json
       description: Generates a direct-to-MinIO pre-signed PUT URL for large files
-        (> 32 MB)
+        (for a request body over 10 MB). Files a browser could run (HTML, XML, JavaScript,
+        CSS and similar, by declared type or name) are refused with 400 "this file
+        type is not allowed"
       parameters:
       - description: Upload Request
         in: body
@@ -5367,7 +6047,9 @@ paths:
       - Assets (Upload)
   /assignments:
     get:
-      description: Filter homework assignments by class, section, subject, or teacher
+      description: Filter homework assignments by class, section, subject, or teacher.
+        Each item carries submitted_count, late_count and graded_count, counted only
+        within the caller's school.
       parameters:
       - description: Class ID
         in: query
@@ -5392,8 +6074,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5424,12 +6118,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5453,6 +6155,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -5461,13 +6167,18 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Delete assignment
       tags:
       - assignments
     get:
-      description: Retrieve assignment details and submission counts
+      description: Retrieve assignment details and submission counts (submission_count,
+        submitted_count, late_count, graded_count; only within the caller's school)
       parameters:
       - description: Assignment ID
         in: path
@@ -5481,12 +6192,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5521,12 +6240,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5536,7 +6263,9 @@ paths:
       - assignments
   /assignments/{id}/submissions:
     get:
-      description: Review submitted student work and grades
+      description: Review submitted student work and grades. marks_obtained, feedback,
+        graded_by and graded_at are present only on a GRADED submission; a SUBMITTED
+        or LATE one has no such keys.
       parameters:
       - description: Assignment ID
         in: path
@@ -5550,8 +6279,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5588,12 +6329,20 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5605,7 +6354,12 @@ paths:
     put:
       consumes:
       - application/json
-      description: Assign marks and written teacher feedback
+      description: Assign marks and written teacher feedback. Re-grading a GRADED
+        submission is allowed. When expected_submitted_at is given and differs from
+        the stored submitted_at (the student resubmitted meanwhile), it answers 409
+        "this submission changed while you were grading" and nothing is written. Marks
+        outside 0..max_marks answer 400; an unknown submission or another school's
+        answers 404.
       parameters:
       - description: Submission ID
         in: path
@@ -5629,12 +6383,24 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5644,8 +6410,10 @@ paths:
       - assignments
   /attendance:
     get:
-      description: Retrieve logged attendance records by class, section, date, or
-        period
+      description: |-
+        Retrieve logged attendance records by class, section, date, or period. A TEACHER gets only the records
+        of sections they teach in or head (a PERIOD record also needs its subject, unless they head the
+        section); naming a class or section outside that is 404. 503 when the teacher's scope cannot be checked.
       parameters:
       - description: Class ID filter
         in: query
@@ -5670,8 +6438,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5681,8 +6457,10 @@ paths:
       - attendance
   /attendance/alerts/low-attendance:
     get:
-      description: Detect students with attendance rates below risk threshold (default
-        < 75%)
+      description: |-
+        Detect students with attendance rates below risk threshold (default < 75%).
+        A TEACHER sees only the sections they teach in or head; naming a class or section outside that is 404.
+        503 when the teacher's scope cannot be checked.
       parameters:
       - description: Class ID filter
         in: query
@@ -5703,8 +6481,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5716,8 +6502,13 @@ paths:
     post:
       consumes:
       - application/json
-      description: Submit daily roll call or period-wise attendance for an entire
-        classroom section with status toggles and auto parent alerts
+      description: |-
+        Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.
+        A TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on
+        the date, unless the section has no slot for it (then the subject grant decides): 403 for another
+        teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
+        including when the timetable cannot decide the period (no current academic year, a date outside every
+        term, or slots only of another year or term); the message then says what to ask the school admin.
       parameters:
       - description: Batch attendance payload
         in: body
@@ -5736,6 +6527,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -5744,15 +6543,100 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Record batch classroom/period attendance
       tags:
       - attendance
+  /attendance/roster:
+    get:
+      description: |-
+        The section's active pupils (roll number, then name) with the saved status of the register named by
+        date (default: the school's today), mode and period, PRESENT when nothing is saved (already_saved
+        false), and the caller's date window (min_date, max_date). Same rules as the batch:
+        date window (TEACHER today-7..today; SCHOOL_ADMIN a date of the current academic year; never a future
+        date), and for a TEACHER the section and mode they may take and a period not of another teacher.
+        section_id must be present; "" only for a class with no sections. 400 bad request or date outside
+        the window; 403 out of scope; 404 a class or section with no pupils in this school; 503 scope,
+        pupils, academic year or timetable cannot be checked. Refusals with a known cause carry data.reason.
+      parameters:
+      - description: Class ID
+        in: query
+        name: class_id
+        required: true
+        type: string
+      - description: Section ID (empty for a class with no sections)
+        in: query
+        name: section_id
+        required: true
+        type: string
+      - description: Date (YYYY-MM-DD); default the school's today
+        in: query
+        name: date
+        type: string
+      - description: DAILY (default) or PERIOD
+        in: query
+        name: mode
+        type: string
+      - description: Timetable period ID (PERIOD)
+        in: query
+        name: period_id
+        type: string
+      - description: Subject ID (PERIOD, required for a TEACHER)
+        in: query
+        name: subject_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/service.Roster'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Read a section's attendance register
+      tags:
+      - attendance
   /attendance/sections/{sectionId}/summary:
     get:
-      description: Aggregate counts for present, absent, late, excused, and section
-        percentage for a given date
+      description: |-
+        Aggregate counts for present, absent, late, excused, and section percentage for a given date.
+        A TEACHER must teach in or head the class section (class_id required), else 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Section ID
         in: path
@@ -5774,8 +6658,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5785,8 +6677,10 @@ paths:
       - attendance
   /attendance/students/{studentId}/stats:
     get:
-      description: Calculate historical attendance rate, total absences, late marks,
-        and high-risk indicator for a student
+      description: |-
+        Calculate historical attendance rate, total absences, late marks, and high-risk indicator for a student.
+        A TEACHER's figures count only the records they may read; a pupil with none is 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Student ID
         in: path
@@ -5812,8 +6706,16 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5823,9 +6725,10 @@ paths:
       - attendance
   /attendance/summary:
     get:
-      description: Attendance counts per class section and in total for one date.
-        Sections with no records that day are left out. Each student counts once a
-        day.
+      description: |-
+        Attendance counts per class section and in total for one date. Sections with no records that day are left out. Each student counts once a day.
+        A TEACHER sees only the sections they teach in or head, and the total of those. 503 when the teacher's
+        scope cannot be checked.
       parameters:
       - description: Date (YYYY-MM-DD), in the school's timezone
         in: query
@@ -5858,6 +6761,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -5986,6 +6893,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -6062,6 +6973,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -6102,6 +7017,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -6111,6 +7030,40 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Start adding an authenticator app during sign-in
+      tags:
+      - Authentication (Public)
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes a refresh token at the IdP (RFC 7009). If a Bearer token
+        is also sent, the refresh token must have been issued to that user, or nothing
+        is revoked (403).
+      parameters:
+      - description: Refresh Token Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.LogoutRequestDTO'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Logout and Revoke Refresh Token
       tags:
       - Authentication (Public)
   /auth/me:
@@ -6209,6 +7162,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -6250,6 +7207,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
           schema:
             $ref: '#/definitions/response.APIResponse'
         "429":
@@ -6295,6 +7256,14 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -6324,6 +7293,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "429":
@@ -6597,7 +7570,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_service.CancelInvoiceDTO'
+          $ref: '#/definitions/service.CancelInvoiceDTO'
       produces:
       - application/json
       responses:
@@ -6661,7 +7634,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_service.RecordOfflinePaymentDTO'
+          $ref: '#/definitions/service.RecordOfflinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -6701,7 +7674,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_service.InitiateOnlinePaymentDTO'
+          $ref: '#/definitions/service.InitiateOnlinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -6791,7 +7764,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_billing_service.ConfirmOnlinePaymentDTO'
+          $ref: '#/definitions/service.ConfirmOnlinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -6910,8 +7883,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6941,12 +7930,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6969,8 +7974,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -6992,8 +8013,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7308,8 +8345,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7340,12 +8393,28 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7368,8 +8437,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7391,8 +8476,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7422,12 +8523,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7442,8 +8559,24 @@ paths:
       produces:
       - text/calendar
       responses:
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Export syncable iCal calendar feed
@@ -7498,6 +8631,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7538,6 +8675,10 @@ paths:
     put:
       consumes:
       - application/json
+      description: Updates the name, type, academic year, term, dates and grading
+        scale of the school's exam; empty fields are kept and status is ignored. Another
+        school's exam or an unknown id answers 404 with the same body. A grading_scale_id
+        that is not one of the school's scales answers 400 "grading scale not found".
       parameters:
       - description: Exam ID
         in: path
@@ -7557,6 +8698,18 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7567,13 +8720,16 @@ paths:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Update exam status or schedule
+      summary: Update exam details
       tags:
       - exams
   /exams/{id}/classes/{classId}/report-cards:
     get:
-      description: Calculate marks, grades, and class rank across all students in
-        a grade class
+      description: |-
+        Calculate marks, grades, and class rank across all students in a grade class.
+        A TEACHER's cards hold only the subjects they teach, for the pupils of the sections they teach them in;
+        a class or exam with no subject they teach, or another school's exam, is 404. 503 when the teacher's
+        scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -7600,12 +8756,54 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Generate report cards for entire class
       tags:
       - exams
   /exams/{id}/marksheet:
+    get:
+      description: Returns visible schedules, selected schedule pupils with saved
+        marks (null when not entered), entered/total counts, and can_publish with
+        publish_blocked_reason.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Schedule ID
+        in: query
+        name: schedule_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam or schedule not found or not in scope
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions or student directory unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get exam marksheet
+      tags:
+      - exams
     post:
       consumes:
       - application/json
@@ -7634,6 +8832,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7642,13 +8844,68 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Batch mark entry for exam paper
       tags:
       - exams
+  /exams/{id}/publish:
+    post:
+      description: Sets an exam to PUBLISHED and emits assessment.exam.published.v1.
+        SCHOOL_ADMIN may publish any exam with schedules; TEACHER may publish only
+        when every schedule is in their whole-class G1 scope.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Exam has no schedules
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not allowed to publish
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Exam already published
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Publish exam results
+      tags:
+      - exams
   /exams/{id}/results:
     get:
+      description: |-
+        A SCHOOL_ADMIN reads every result. A TEACHER reads only the results of subjects they teach, for the
+        pupils of the sections they teach them in; an exam with no subject they teach is 404. Another school's
+        exam is 404. 503 when the teacher's scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -7670,8 +8927,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7710,6 +8975,8 @@ paths:
     post:
       consumes:
       - application/json
+      description: Adds a (class, subject) paper to the school's exam. Another school's
+        exam or an unknown id answers 404 with the same body and nothing is stored.
       parameters:
       - description: Exam ID
         in: path
@@ -7733,6 +9000,14 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7746,10 +9021,57 @@ paths:
       summary: Schedule exam paper for class and subject
       tags:
       - exams
+  /exams/{id}/schedules/{scheduleId}:
+    delete:
+      description: Removes one (class, subject) paper from the school's exam. Another
+        school's exam or schedule and unknown ids answer 404 with the same body and
+        nothing is removed. A paper that already has marks answers 409 and is kept.
+      parameters:
+      - description: Exam ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Exam schedule ID
+        in: path
+        name: scheduleId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Exam or schedule not found or of another school
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Marks already entered for this paper
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Remove a subject from an exam
+      tags:
+      - exams
   /exams/{id}/students/{studentId}/report-card:
     get:
-      description: Compile student's results across all subjects, overall GPA, letter
-        grade, and attendance percentage
+      description: |-
+        Compile student's results across all subjects, overall GPA, letter grade, and attendance percentage.
+        A TEACHER's card holds only the subjects they teach the pupil, and the attendance they may read; no
+        readable marks, an exam with no subject they teach, or another school's exam is 404. 503 when the
+        teacher's scope cannot be checked.
       parameters:
       - description: Exam ID
         in: path
@@ -7774,6 +9096,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -7821,6 +9147,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Not a school admin
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -7856,6 +9186,39 @@ paths:
       security:
       - BearerAuth: []
       summary: Get grading scale by ID
+      tags:
+      - exams
+  /exams/mine:
+    get:
+      description: Lists exams with at least one schedule in the caller's G1 scope,
+        each with their visible schedules, section IDs, and can_publish flag.
+      parameters:
+      - description: Exam status filter
+        in: query
+        name: status
+        type: string
+      - description: Academic Year ID filter
+        in: query
+        name: academic_year_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Teacher permissions unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List exams in caller's teaching scope
       tags:
       - exams
   /fee-structures:
@@ -8107,7 +9470,9 @@ paths:
       - finance-reports
   /guardians:
     get:
-      description: Search and list parents and guardians registered in the school
+      description: |-
+        Search and list guardians. School admins get every guardian of the school; a teacher gets the
+        contact of guardians of students of their own classes only.
       parameters:
       - description: Search query (name, email, phone)
         in: query
@@ -8122,6 +9487,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8151,6 +9520,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -8166,7 +9539,9 @@ paths:
       - guardians
   /guardians/{id}:
     get:
-      description: Retrieve guardian profile details
+      description: |-
+        Guardian profile. School admins get the full record; a teacher gets the contact of a guardian of
+        a student of their own classes; any other guardian is 404.
       parameters:
       - description: Guardian ID
         in: path
@@ -8186,6 +9561,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8288,7 +9667,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_service.CancelInvoiceDTO'
+          $ref: '#/definitions/service.CancelInvoiceDTO'
       produces:
       - application/json
       responses:
@@ -8354,7 +9733,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_service.RecordOfflinePaymentDTO'
+          $ref: '#/definitions/service.RecordOfflinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -8397,7 +9776,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_service.InitiateOnlinePaymentDTO'
+          $ref: '#/definitions/service.InitiateOnlinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -8527,8 +9906,10 @@ paths:
       - invoices
   /leave-requests:
     get:
-      description: Teacher/School Admin queue of submitted student leave requests,
-        optionally filtered by status
+      description: |-
+        Queue of submitted student leave requests, optionally filtered by student and status. A school
+        admin sees every request of the school; a teacher only those of students of their own classes
+        (ADR-004 grants). 503 when a teacher's class assignments cannot be read.
       parameters:
       - description: Filter by student ID
         in: query
@@ -8549,6 +9930,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: List student leave requests for review
@@ -8558,8 +9943,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Teacher/School Admin reviews a submitted student leave/absence
-        excuse request
+      description: |-
+        Decides a PENDING student leave request; the reviewer is the caller. A teacher may decide only
+        requests of students of their own classes (others are 404). A request already decided is 409.
       parameters:
       - description: Leave Request ID
         in: path
@@ -8595,6 +9981,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
       summary: Approve or reject a student leave request
@@ -8604,7 +9994,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: 1-to-1 in-app communication between Teacher and Parent
+      description: 1-to-1 in-app message. Admins and teachers message anyone in the
+        school; a parent the teachers of their children's classes and the admins;
+        a student their own teachers and the admins. The recipient's role and name
+        are looked up by the server.
       parameters:
       - description: Message payload
         in: body
@@ -8627,12 +10020,24 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8655,12 +10060,28 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8684,8 +10105,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8702,8 +10139,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -8711,6 +10164,231 @@ paths:
       summary: List user message inbox
       tags:
       - messages
+  /notification/preferences:
+    get:
+      description: Returns Q5 notification preferences for the caller's role with
+        defaults applied
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get notification preferences
+      tags:
+      - preferences
+    put:
+      consumes:
+      - application/json
+      description: Saves Q5 notification preference toggles for the caller's role
+      parameters:
+      - description: Preference toggles
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UpdatePreferencesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Update notification preferences
+      tags:
+      - preferences
+  /notification/push/public-key:
+    get:
+      description: Returns the environment's VAPID public key and key_id for Web Push
+        subscription
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Get VAPID public key
+      tags:
+      - push
+  /notification/push/subscriptions:
+    delete:
+      consumes:
+      - application/json
+      description: Idempotently removes the caller's push subscription for the given
+        endpoint in their school
+      parameters:
+      - description: Push endpoint to remove
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.UnsubscribePushRequest'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Delete push subscription
+      tags:
+      - push
+    get:
+      description: Lists the caller's registered push devices in their school without
+        exposing endpoints or keys
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: List own push subscriptions
+      tags:
+      - push
+    post:
+      consumes:
+      - application/json
+      description: Stores or updates a browser Web Push subscription for the caller's
+        school, user, and role
+      parameters:
+      - description: Push subscription payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/service.SubscribePushRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Register push subscription
+      tags:
+      - push
   /parent/children:
     get:
       description: 'Multi-child switcher: lists every student linked to the authenticated
@@ -8920,6 +10598,8 @@ paths:
       description: Guardian lists the PUBLISHED homework of a linked child's own class
         and section (resolved from the enrolment record), each with the child's submission
         status, grade and feedback. Always an array; empty when the child has no class.
+        Marks, feedback and graded_at are present only when the submission is GRADED;
+        a SUBMITTED or LATE submission has no such keys.
       parameters:
       - description: Student ID
         in: path
@@ -8971,8 +10651,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices:
     get:
-      description: 'Lists a linked child''s invoices for the authenticated PARENT
-        as portal invoice DTOs (C-14: money fields only)'
+      description: Lists a linked child's invoices for the authenticated PARENT as
+        portal invoice DTOs (money fields only)
       parameters:
       - description: Student ID
         in: path
@@ -9016,8 +10696,8 @@ paths:
       - parent-portal
   /parent/children/{studentId}/invoices/{invoiceId}:
     get:
-      description: 'Returns one invoice of a linked child for the authenticated PARENT
-        as the portal invoice DTO (C-14: money fields only)'
+      description: Returns one invoice of a linked child for the authenticated PARENT
+        as the portal invoice DTO (money fields only)
       parameters:
       - description: Student ID
         in: path
@@ -9335,7 +11015,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/github_com_ratanachh_skool-management_internal_finance_service.ConfirmOnlinePaymentDTO'
+          $ref: '#/definitions/service.ConfirmOnlinePaymentDTO'
       produces:
       - application/json
       responses:
@@ -10455,8 +12135,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Teacher/School Admin confirms, declines, or completes a requested
-        PTM appointment
+      description: |-
+        The teacher the appointment is addressed to, or a school admin, confirms, declines, or completes
+        it. For any other teacher the appointment is 404.
       parameters:
       - description: PTM Appointment ID
         in: path
@@ -10685,8 +12366,10 @@ paths:
       - payroll-salary-structures
   /staff:
     get:
-      description: Get directory of school teachers and administrative staff with
-        optional filtering
+      description: |-
+        Get directory of school teachers and administrative staff with optional filtering. School admins
+        get full records; everyone else gets work details only (no identity documents, date of birth,
+        emergency contact, login or bank details).
       parameters:
       - description: Department filter (e.g. Science, Mathematics)
         in: query
@@ -10760,6 +12443,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -10793,6 +12480,10 @@ paths:
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -10803,7 +12494,9 @@ paths:
       tags:
       - staff
     get:
-      description: Retrieve detailed employee profile and qualifications
+      description: |-
+        Retrieve an employee profile. School admins get the full record; everyone else gets work details
+        only (no identity documents, date of birth, emergency contact, login or bank details).
       parameters:
       - description: Staff ID
         in: path
@@ -10876,7 +12569,9 @@ paths:
       - staff
   /staff/{id}/leaves:
     get:
-      description: Get leave request history for a staff member
+      description: |-
+        Get leave request history for a staff member. A teacher may read only their own (any other id
+        is 404); school admins may read anyone's.
       parameters:
       - description: Staff ID
         in: path
@@ -10894,6 +12589,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -10906,7 +12605,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Employee applies for annual, sick, or casual time off
+      description: |-
+        Employee applies for annual, sick, or casual time off. A teacher may file only their own leave
+        (the id must be their staff record; any other is 404). School admins may file for anyone.
       parameters:
       - description: Staff ID
         in: path
@@ -10928,6 +12629,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -10971,8 +12676,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Add an annual/periodic performance evaluation with 1-5 rating and
-        goals
+      description: |-
+        Add an annual/periodic performance evaluation with 1-5 rating and goals. The reviewer is the
+        caller (never the body); nobody may review their own staff record (403).
       parameters:
       - description: Staff ID
         in: path
@@ -10994,6 +12700,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -11042,8 +12752,9 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Administrative officer reviews and approves/rejects a pending leave
-        request
+      description: |-
+        Approves or rejects a PENDING leave. The approver is the caller (never the body); nobody may
+        decide their own leave (403). A leave already decided is 409.
       parameters:
       - description: Leave Request ID
         in: path
@@ -11065,6 +12776,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -11327,7 +13042,8 @@ paths:
       description: Lists the PUBLISHED homework of the authenticated STUDENT's own
         class and section (resolved from the enrolment record), each with the student's
         own submission status, grade and feedback. Always an array; empty when the
-        student has no class.
+        student has no class. Marks, feedback and graded_at are present only when
+        the submission is GRADED; a SUBMITTED or LATE submission has no such keys.
       parameters:
       - description: Subject ID
         in: query
@@ -11377,7 +13093,9 @@ paths:
       description: Returns the authenticated STUDENT's own submission, grade and feedback
         for one assignment as an allow-listed view (no submission, school or student
         identifiers, grader or assignment title). 404 when the student has no submission
-        for that assignment in the caller's school.
+        for that assignment in the caller's school. Marks, feedback and graded_at
+        are present only when the submission is GRADED; a SUBMITTED or LATE submission
+        has no such keys.
       parameters:
       - description: Assignment ID
         in: path
@@ -11428,23 +13146,28 @@ paths:
       description: 'Authenticated STUDENT submits (or resubmits) coursework for a
         PUBLISHED assignment of their own class and section, resolved from the enrolment
         record. An assignment that is missing, of another school, not PUBLISHED, or
-        for another class or section answers 404 and writes nothing. 400 only for
-        an invalid payload (malformed JSON, or neither submission_text nor submission_file_url).
+        for another class or section answers 404 and writes nothing. Homework that
+        stops being PUBLISHED, or stops being set for their class and section, while
+        the request is handled answers 409 "this homework is closed" and writes nothing.
+        400 only for an invalid payload (malformed JSON, neither submission_text nor
+        submission_file_url, or a submission_file_url that is not a plain https URL).
         A submission already GRADED cannot be resubmitted: 409, nothing written, the
-        grade untouched. Returns the allow-listed submission view.'
+        grade untouched. Returns the allow-listed submission view. Marks, feedback
+        and graded_at are present only when the submission is GRADED; a SUBMITTED
+        or LATE submission has no such keys.'
       parameters:
       - description: Assignment ID
         in: path
         name: assignmentId
         required: true
         type: string
-      - description: Submission payload (student_id is ignored; resolved from the
-          caller's identity)
+      - description: Submission payload (the student is resolved from the caller's
+          identity)
         in: body
         name: request
         required: true
         schema:
-          $ref: '#/definitions/service.SubmitAssignmentDTO'
+          $ref: '#/definitions/service.SubmitHomeworkDTO'
       produces:
       - application/json
       responses:
@@ -11492,8 +13215,8 @@ paths:
       - student-portal
   /student/invoices:
     get:
-      description: 'Lists the authenticated STUDENT''s own fee invoices as portal
-        invoice DTOs (C-14: money fields only)'
+      description: Lists the authenticated STUDENT's own fee invoices as portal invoice
+        DTOs (money fields only)
       parameters:
       - description: Filter by status
         in: query
@@ -11532,8 +13255,8 @@ paths:
       - student-portal
   /student/invoices/{invoiceId}:
     get:
-      description: 'Returns one of the authenticated STUDENT''s own invoices as the
-        portal invoice DTO (C-14: money fields only)'
+      description: Returns one of the authenticated STUDENT's own invoices as the
+        portal invoice DTO (money fields only)
       parameters:
       - description: Invoice ID
         in: path
@@ -11670,7 +13393,10 @@ paths:
       - student-portal
   /students:
     get:
-      description: Retrieve student directory filtered by class, section, or status
+      description: |-
+        Retrieve the student directory filtered by class, section, or status. School admins get full
+        records; a teacher gets only the students of their own classes (ADR-004 grants), as name,
+        class and photo. 503 when a teacher's class assignments cannot be read.
       parameters:
       - description: Class ID filter
         in: query
@@ -11684,6 +13410,19 @@ paths:
         in: query
         name: status
         type: string
+      - description: Search name or admission number
+        in: query
+        name: q
+        type: string
+      - description: Page number. Sending page, page_size or q returns a paginated
+          response
+        in: query
+        name: page
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: page_size
+        type: integer
       produces:
       - application/json
       responses:
@@ -11691,8 +13430,20 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -11702,7 +13453,9 @@ paths:
       - students
   /students/{id}:
     get:
-      description: Retrieve complete profile and guardian details for a student
+      description: |-
+        A school admin gets the complete profile. A teacher gets name, class and photo of a student of
+        their own classes (ADR-004 grants); any other student is 404, as if it did not exist.
       parameters:
       - description: Student ID
         in: path
@@ -11716,12 +13469,24 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -11775,7 +13540,9 @@ paths:
       - students
   /students/{id}/guardians:
     get:
-      description: Retrieve parent and guardian profiles mapped to a specific student
+      description: |-
+        Guardians of a student. School admins get full records; a teacher gets name, relationship and
+        contact for a student of their own classes (ADR-004 grants); any other student is 404.
       parameters:
       - description: Student ID
         in: path
@@ -11789,8 +13556,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -11801,7 +13576,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Associate an existing parent/guardian profile with a student
+      description: |-
+        Associate an existing parent/guardian profile with a student. Both must be of the caller's
+        school; otherwise 404.
       parameters:
       - description: Student ID
         in: path
@@ -11840,7 +13617,9 @@ paths:
       - guardians
   /students/{id}/progressions:
     get:
-      description: Retrieve history of promotions, retentions, and transfers
+      description: |-
+        Retrieve history of promotions, retentions, and transfers. A teacher may read it only for a
+        student of their own classes (others are 404).
       parameters:
       - description: Student ID
         in: path
@@ -11854,8 +13633,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -11891,8 +13678,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -11932,8 +13724,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -11947,7 +13744,9 @@ paths:
       - students
   /students/{id}/siblings:
     get:
-      description: Find sibling pupils sharing parents/guardians with the student
+      description: |-
+        Find sibling pupils sharing parents/guardians with the student. A teacher sees only siblings in
+        their own classes, as name, class and photo; a student outside their classes is 404.
       parameters:
       - description: Student ID
         in: path
@@ -11961,8 +13760,16 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:
@@ -11998,8 +13805,13 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Unknown student
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
-          description: Conflict
+          description: The student has left the school, or is already promoted for
+            that year
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -12015,8 +13827,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: End-of-year batch promotion tool to advance students from source
-        class/section to target class/section
+      description: |-
+        End-of-year batch promotion tool to advance students from source class/section to target class/section.
+        source_class_id is required; named student_ids must all be in it, or nothing changes. The processor is the caller.
       parameters:
       - description: Batch promotion payload
         in: body
@@ -12032,7 +13845,11 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "400":
-          description: Bad Request
+          description: No source class
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: A named student is not in the source class of this school
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -12467,6 +14284,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -12569,10 +14390,11 @@ paths:
       - Tenants
   /tenants/me/currency:
     get:
-      description: 'Returns the ISO 4217 currency of the school the caller belongs
-        to, taken from their verified identity. USD when the school has not set one.
-        No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT;
-        SUPER_ADMIN gets 403.'
+      description: 'Returns the ISO 4217 currency and the IANA time zone of the school
+        the caller belongs to, taken from their verified identity. Currency is USD
+        when the school has not set one; timezone is empty when the stored zone is
+        not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN,
+        TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.'
       produces:
       - application/json
       responses:
@@ -12607,7 +14429,7 @@ paths:
             $ref: '#/definitions/response.APIResponse'
       security:
       - BearerAuth: []
-      summary: Get the caller's school currency
+      summary: Get the caller's school currency and time zone
       tags:
       - Tenants
   /tenants/public/{subdomain}:

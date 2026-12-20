@@ -10,11 +10,11 @@ import (
 	"testing"
 )
 
-// collectionsGatewayError is the backend error text; it must never reach the page body (W5).
+// collectionsGatewayError is the backend error text; it must never reach the page body.
 const collectionsGatewayError = "pq: relation finance_invoices does not exist"
 
 // fakeCollectionsGateway answers the calls the collections page makes. Every request is
-// recorded so tests can assert that no member-service lookup happens (UX B6).
+// recorded so tests can assert that no member-service lookup happens.
 type fakeCollectionsGateway struct {
 	mu               sync.Mutex
 	calls            []string
@@ -140,18 +140,18 @@ func TestFinanceDefaultersHandler_Page(t *testing.T) {
 			name: "defaulters with guardian contact and summary",
 			wantContains: []string{
 				"Collections",
-				// rows: student, class, guardian contact from the finance response (B6)
+				// rows: student, class, guardian contact from the finance response
 				"Dara Chan", "Grade 9 · A", "Sokha Chan",
 				`href="tel:+85512345678"`, "+855 12-345 678",
 				`href="mailto:sokha@example.com"`,
 				"Vibol Kim", "Grade 7", "No guardian contact on file",
-				// overdue amount and days (W9)
+				// overdue amount and days
 				"$120.50", "$80.00", "54 days", "14 days", "Due 2026-10-01",
-				// link to the INC1-10 invoice list filtered to the student (B3)
+				// link to the invoice list filtered to the student
 				`href="/admin/invoices?status=OVERDUE&amp;student_id=st-1"`,
 				`href="/admin/invoices?status=OVERDUE&amp;student_id=st-2"`,
 				"View invoices",
-				// summary (W9)
+				// summary
 				"Billed", "Collected", "Outstanding", "$1,500.00", "$1,000.00", "$500.00",
 				// navigation entry
 				`href="/admin/collections"`,
@@ -242,7 +242,7 @@ func TestFinanceDefaultersHandler_GatewayCalls(t *testing.T) {
 		t.Errorf("defaulters report was not requested; calls: %v", calls)
 	}
 	for _, call := range calls {
-		// Guardian contact comes from the finance response, never a member lookup (B6).
+		// Guardian contact comes from the finance response, never a member lookup.
 		if strings.Contains(call, "/students") || strings.Contains(call, "/guardians") || strings.Contains(call, "/members") {
 			t.Errorf("unexpected member-service call %q", call)
 		}

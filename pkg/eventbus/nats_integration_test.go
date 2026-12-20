@@ -11,7 +11,9 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/testutil"
+	"github.com/testcontainers/testcontainers-go"
 	tcnats "github.com/testcontainers/testcontainers-go/modules/nats"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
 // startNATS runs a JetStream-enabled NATS container and returns a bus connected to it plus its URL.
@@ -21,7 +23,10 @@ func startNATS(t *testing.T) (*eventbus.NATSBus, string) {
 		t.Skip("skipping testcontainers integration test in -short mode")
 	}
 	ctx := context.Background()
-	container, err := tcnats.Run(ctx, "nats:2.10-alpine")
+	// A -race run of the whole repository starts containers from many packages at once, so a busy
+	// Docker can take longer than the module's default minute to publish the client port.
+	container, err := tcnats.Run(ctx, "nats:2.10-alpine", testcontainers.WithWaitStrategy(
+		wait.ForListeningPort("4222/tcp").WithStartupTimeout(3*time.Minute)))
 	if err != nil {
 		testutil.DockerUnavailable(t, err)
 	}
@@ -77,6 +82,43 @@ func TestNATSBus_EnsureStreamCapsRetention(t *testing.T) {
 		if cfg.Duplicates != eventbus.DuplicateWindow {
 			t.Errorf("%s: duplicate window %v, want %v", name, cfg.Duplicates, eventbus.DuplicateWindow)
 		}
+	}
+}
+
+// A watcher tells a stream wiped and created again (NATS restarted without storage) by its creation
+// time; a missing stream is ErrStreamNotFound.
+func TestNATSBus_StreamCreated(t *testing.T) {
+	bus, url := startNATS(t)
+	ctx := context.Background()
+	conn, err := nats.Connect(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	js, err := jetstream.New(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := bus.StreamCreated(ctx, "MEMBER_EVENTS")
+	if err != nil || first.IsZero() {
+		t.Fatalf("StreamCreated = %v, %v; want the creation time", first, err)
+	}
+	if err := js.DeleteStream(ctx, "MEMBER_EVENTS"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bus.StreamCreated(ctx, "MEMBER_EVENTS"); !errors.Is(err, eventbus.ErrStreamNotFound) {
+		t.Fatalf("deleted stream: err = %v, want ErrStreamNotFound", err)
+	}
+	if err := bus.EnsureStream(ctx, "MEMBER_EVENTS", []string{"skool.member.>"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := bus.StreamCreated(ctx, "MEMBER_EVENTS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !second.After(first) {
+		t.Errorf("recreated stream: created %s, want after %s", second, first)
 	}
 }
 

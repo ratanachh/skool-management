@@ -31,16 +31,24 @@ func newTenantCache(maxEntries int, now func() time.Time) *tenantCache {
 	return &tenantCache{items: make(map[string]cacheEntry), maxEntries: maxEntries, now: now, lastSweep: now()}
 }
 
-// lookup returns the unexpired entry for a subdomain, negative entries included.
+// lookup returns the unexpired entry for a subdomain, negative entries included. An entry that
+// names another school is a miss.
 func (c *tenantCache) lookup(subdomain string) (Tenant, bool) {
+	tenant, _, ok := c.lookupUntil(subdomain)
+	return tenant, ok
+}
+
+// lookupUntil is lookup that also returns how long the entry has left.
+func (c *tenantCache) lookupUntil(subdomain string) (Tenant, time.Duration, bool) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
 	entry, exists := c.items[subdomain]
-	if !exists || c.now().After(entry.expiresAt) {
-		return Tenant{}, false
+	now := c.now()
+	if !exists || entry.tenant.Subdomain != subdomain || now.After(entry.expiresAt) {
+		return Tenant{}, 0, false
 	}
-	return entry.tenant, true
+	return entry.tenant, entry.expiresAt.Sub(now), true
 }
 
 // store saves an entry that expires after ttl. When the cache is full a negative entry is dropped
@@ -85,4 +93,28 @@ func (c *tenantCache) evictLocked() {
 		}
 	}
 	delete(c.items, victim)
+}
+
+// forget drops the entry for name, and every entry for the school with tenantID when it is not "".
+func (c *tenantCache) forget(name string, tenantID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	delete(c.items, name)
+	if tenantID == "" {
+		return
+	}
+	for key, entry := range c.items {
+		if entry.tenant.TenantID == tenantID {
+			delete(c.items, key)
+		}
+	}
+}
+
+// clear drops every entry.
+func (c *tenantCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.items = make(map[string]cacheEntry)
 }

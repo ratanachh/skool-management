@@ -61,6 +61,8 @@ type Student struct {
 	GuardianEmail   string `json:"guardian_email"`
 	GuardianPhone   string `json:"guardian_phone"`
 	Status          string `json:"status"`
+	// RollNumber is the pupil's roll number in their section, 0 when none is assigned.
+	RollNumber int `json:"roll_number,omitempty"`
 }
 
 // FullName returns the student's display name ("First Last").
@@ -188,6 +190,81 @@ func (c *Client) GetStudent(ctx context.Context, schoolID string, studentID stri
 	return &student, nil
 }
 
+// StaffByUser returns the ID of the school's staff member linked to the platform user userID, or ""
+// when the user has no staff row in that school (or is no longer employed there). The user ID must
+// come from a verified token, never from a request, with one exception: academic-service's section
+// create passes a requested head teacher here as an existence check only, and must not use the answer
+// to authorize anything. Every failure is returned as an error: callers
+// that authorize with the answer (teacher scope, docs/arch/adr/004-teacher-scope.md) fail closed.
+func (c *Client) StaffByUser(ctx context.Context, schoolID string, userID string) (string, error) {
+	if schoolID == "" || userID == "" {
+		return "", fmt.Errorf("school_id and user_id are required")
+	}
+
+	resp, err := c.http.Get(ctx, schoolID, "/staff/by-user/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("member-service staff-by-user endpoint returned status %d", resp.StatusCode)
+	}
+
+	var staff struct {
+		StaffID string `json:"staff_id"`
+	}
+	if err := resp.DecodeData(&staff); err != nil {
+		return "", fmt.Errorf("member-service staff-by-user lookup failed: %w", err)
+	}
+	return staff.StaffID, nil
+}
+
+// StaffProfile is a staff member's ID, staff role (TEACHER, SCHOOL_ADMIN, ...) and display name, all
+// empty when the user is not staff of the school.
+type StaffProfile struct {
+	StaffID string `json:"staff_id"`
+	Role    string `json:"role"`
+	Name    string `json:"name"`
+}
+
+// StaffProfileByUser is StaffByUser with the staff role and display name, for services that must know
+// who a user is (notification-service checks a message recipient with it). The same route and rules as
+// StaffByUser apply: every failure is an error, so callers fail closed.
+func (c *Client) StaffProfileByUser(ctx context.Context, schoolID string, userID string) (StaffProfile, error) {
+	if schoolID == "" || userID == "" {
+		return StaffProfile{}, fmt.Errorf("school_id and user_id are required")
+	}
+	resp, err := c.http.Get(ctx, schoolID, "/staff/by-user/"+url.PathEscape(userID), nil)
+	if err != nil {
+		return StaffProfile{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return StaffProfile{}, fmt.Errorf("member-service staff-by-user endpoint returned status %d", resp.StatusCode)
+	}
+	var profile StaffProfile
+	if err := resp.DecodeData(&profile); err != nil {
+		return StaffProfile{}, fmt.Errorf("member-service staff-by-user lookup failed: %w", err)
+	}
+	return profile, nil
+}
+
+// ExistingStaff returns which of staffIDs (1 to 20) are staff members of the school, whatever their
+// employment status. Every failure is an error, so callers that check IDs with it fail closed.
+func (c *Client) ExistingStaff(ctx context.Context, schoolID string, staffIDs []string) ([]string, error) {
+	if schoolID == "" || len(staffIDs) == 0 {
+		return nil, fmt.Errorf("school_id and staff_ids are required")
+	}
+	var result struct {
+		Existing []string `json:"existing"`
+	}
+	if err := c.post(ctx, schoolID, "/staff/exists", map[string][]string{"staff_ids": staffIDs}, &result); err != nil {
+		return nil, err
+	}
+	if result.Existing == nil {
+		return nil, fmt.Errorf("member-service staff-exists answered without a list")
+	}
+	return result.Existing, nil
+}
+
 // post sends an authenticated POST to member-service's internal path and decodes the response's
 // data into out, which may be nil.
 func (c *Client) post(ctx context.Context, schoolID string, path string, body any, out any) error {
@@ -225,4 +302,36 @@ func (c *Client) VerifyGuardianClaim(ctx context.Context, schoolID string, admis
 func (c *Client) LinkGuardianUser(ctx context.Context, schoolID string, studentID string, email string, userID string, firstName string, lastName string) error {
 	request := map[string]string{"student_id": studentID, "email": email, "user_id": userID, "first_name": firstName, "last_name": lastName}
 	return c.post(ctx, schoolID, "/guardians/link-user", request, nil)
+}
+
+// MaxStudentsPerLinkLookup is how many student IDs member-service accepts in one
+// /guardians/by-students call; GuardianUsersByStudents splits longer lists.
+const MaxStudentsPerLinkLookup = 500
+
+// StudentUsers names the platform users linked to one student: its own user ("" when it has none) and
+// its guardians' users. IDs only.
+type StudentUsers struct {
+	StudentID       string   `json:"student_id"`
+	StudentUserID   string   `json:"student_user_id"`
+	GuardianUserIDs []string `json:"guardian_user_ids"`
+}
+
+// GuardianUsersByStudents returns, for the students of schoolID among studentIDs, the user IDs linked
+// to each. Unknown IDs and students with no linked user are left out. The list is sent in calls of at
+// most MaxStudentsPerLinkLookup IDs; any failed call fails the whole lookup.
+func (c *Client) GuardianUsersByStudents(ctx context.Context, schoolID string, studentIDs []string) ([]StudentUsers, error) {
+	if schoolID == "" {
+		return nil, fmt.Errorf("school_id is required")
+	}
+	all := []StudentUsers{}
+	for chunk := range slices.Chunk(studentIDs, MaxStudentsPerLinkLookup) {
+		var result struct {
+			Students []StudentUsers `json:"students"`
+		}
+		if err := c.post(ctx, schoolID, "/guardians/by-students", map[string][]string{"student_ids": chunk}, &result); err != nil {
+			return nil, err
+		}
+		all = append(all, result.Students...)
+	}
+	return all, nil
 }

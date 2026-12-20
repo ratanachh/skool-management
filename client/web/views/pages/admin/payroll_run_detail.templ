@@ -12,7 +12,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// PayrollRunDetailData is the view model for the admin payroll run detail page (INC1-15).
+// PayrollRunDetailData is the view model for the admin payroll run detail page.
 type PayrollRunDetailData struct {
 	Run                      *domain.PayrollRun
 	Period                   string
@@ -106,7 +106,7 @@ func disbursementBankText(lang string, entry domain.DisbursementEntry) string {
 	return strings.Join(parts, " · ")
 }
 
-// PayrollRunDetail renders the full payroll run detail page (INC1-15).
+// PayrollRunDetail renders the full payroll run detail page.
 templ PayrollRunDetail(page layouts.AdminContext, data PayrollRunDetailData) {
 	{{ title := i18n.T(page.Lang, "payroll.runDetail.title") }}
 	if data.Period != "" {
@@ -155,6 +155,9 @@ templ PayrollRunDetailContent(lang string, data PayrollRunDetailData) {
 				<div class="p-4 sm:p-6 border-b border-white/5 flex items-center justify-between gap-4">
 					<h2 class="text-base sm:text-lg font-bold text-white">{ i18n.T(lang, "payroll.runDetail.payslipsTitle") }</h2>
 				</div>
+				if data.Run.Status == domain.PayrollRunStatusDraft {
+					<p class="px-4 sm:px-6 pt-4 text-xs text-zinc-400" data-testid="late-leave-hint">{ i18n.T(lang, "payroll.runDetail.lateLeaveHint") }</p>
+				}
 				if data.PayslipsError {
 					<div class="p-4 sm:p-6">
 						@ui.ListError(lang, data.RetryHref)
@@ -249,7 +252,7 @@ templ runDisbursementSection(lang string, data PayrollRunDetailData) {
 				<p class="text-xs sm:text-sm text-zinc-400 mt-0.5">{ i18n.T(lang, "payroll.runDetail.disbursementSubtitle") }</p>
 			</div>
 			if !data.DisbursementError && len(data.Disbursement) > 0 {
-				<button type="button" onclick="window.print()" data-no-print data-testid="print-disbursement" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors cursor-pointer">
+				<button type="button" data-click-action="print" data-no-print data-testid="print-disbursement" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors cursor-pointer">
 					<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
 					<span>{ i18n.T(lang, "payroll.runDetail.print") }</span>
 				</button>
@@ -289,7 +292,14 @@ templ runDisbursementSection(lang string, data PayrollRunDetailData) {
 										<span>{ disbursementBankText(lang, entry) }</span>
 									}
 								</td>
-								<td class="px-6 py-4 text-right font-semibold text-white">@ui.Money(entry.NetAmount, data.Currency)</td>
+								<td class="px-6 py-4 text-right">
+									<div class="font-semibold text-white">@ui.Money(entry.NetAmount, data.Currency)</div>
+									if entry.DeductionShortfall > 0 {
+										<div class="text-xs text-amber-300 mt-0.5" data-testid="disbursement-shortfall">
+											{ i18n.T(lang, "payroll.runDetail.deductionShortfall") }: @ui.Money(entry.DeductionShortfall, data.Currency)
+										</div>
+									}
+								</td>
 							</tr>
 						}
 					</tbody>

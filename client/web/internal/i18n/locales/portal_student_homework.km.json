@@ -1,0 +1,17 @@
+{
+  "student.assignments.submit.text": "ចម្លើយរបស់អ្នក",
+  "student.assignments.submit.link": "តំណ (ស្រេចចិត្ត)",
+  "student.assignments.submit.linkHelp": "ត្រូវចាប់ផ្ដើមដោយ https://",
+  "student.assignments.submit.button": "ដាក់ស្នើ",
+  "student.assignments.submit.update": "កែប្រែការដាក់ស្នើ",
+  "student.assignments.submit.change": "ផ្លាស់ប្ដូរការដាក់ស្នើ",
+  "student.assignments.submit.done": "បានដាក់ស្នើកិច្ចការរបស់អ្នករួចហើយ។",
+  "student.assignments.submit.needContent": "សូមសរសេរចម្លើយ ឬបន្ថែមតំណ។",
+  "student.assignments.submit.linkHttps": "តំណត្រូវចាប់ផ្ដើមដោយ https://",
+  "student.assignments.submit.alreadyGraded": "គ្រូបានដាក់ពិន្ទុលើកិច្ចការនេះរួចហើយ ដូច្នេះមិនអាចកែប្រែបានទេ។",
+  "student.assignments.submit.closed": "កិច្ចការនេះបានបិទហើយ។ អ្នកមិនអាចដាក់ស្នើបានទៀតទេ។",
+  "student.assignments.submit.linkTitle": "តំណ",
+  "student.assignments.submit.newTab": "(បើកក្នុងផ្ទាំងថ្មី)",
+  "student.assignments.submit.expired": "ទម្រង់នេះហួសសុពលភាពហើយ។ សូមព្យាយាមម្តងទៀត។",
+  "student.assignments.submit.offline": "គ្មានអ៊ីនធឺណិត។ កិច្ចការរបស់អ្នកមិនទាន់រក្សាទុកទេ។ សូមកុំបិទទំព័រនេះ ហើយព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិតវិញ។"
+}

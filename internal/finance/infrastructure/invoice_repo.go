@@ -36,13 +36,13 @@ func (r *PostgresFinanceRepository) scanInvoice(row pgx.Row) (*domain.Invoice, e
 	return &inv, nil
 }
 
-func (r *PostgresFinanceRepository) listLineItems(ctx context.Context, invoiceID string) ([]domain.InvoiceLineItem, error) {
+func (r *PostgresFinanceRepository) listLineItems(ctx context.Context, schoolID string, invoiceID string) ([]domain.InvoiceLineItem, error) {
 	rows, err := r.db.Query(ctx, `
 		SELECT COALESCE(fee_structure_id, ''), fee_head_type, COALESCE(description, ''), amount, discount_amount, net_amount
 		FROM invoice_line_items
-		WHERE invoice_id = $1
+		WHERE invoice_id = $1 AND school_id = $2
 		ORDER BY created_at ASC
-	`, invoiceID)
+	`, invoiceID, schoolID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list invoice line items: %w", err)
 	}
@@ -124,7 +124,19 @@ func insertLineItems(ctx context.Context, tx pgx.Tx, schoolID string, invoiceID 
 }
 
 func (r *PostgresFinanceRepository) GetInvoice(ctx context.Context, schoolID string, id string) (*domain.Invoice, error) {
-	query := `SELECT ` + invoiceColumns + ` FROM invoices WHERE id = $1 AND school_id = $2`
+	return r.getInvoice(ctx, schoolID, id, "")
+}
+
+// GetInvoiceForUpdate reads schoolID's invoice and locks its row (SELECT ... FOR UPDATE) until the
+// enclosing transaction ends, so a payment's read-check-apply cannot interleave with another
+// payment or a cancellation of the same invoice. It is only meaningful on a repository bound to a
+// RunInTx transaction; outside one the lock is released as soon as the statement completes.
+func (r *PostgresFinanceRepository) GetInvoiceForUpdate(ctx context.Context, schoolID string, id string) (*domain.Invoice, error) {
+	return r.getInvoice(ctx, schoolID, id, " FOR UPDATE")
+}
+
+func (r *PostgresFinanceRepository) getInvoice(ctx context.Context, schoolID string, id string, lock string) (*domain.Invoice, error) {
+	query := `SELECT ` + invoiceColumns + ` FROM invoices WHERE id = $1 AND school_id = $2` + lock
 	inv, err := r.scanInvoice(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -132,7 +144,7 @@ func (r *PostgresFinanceRepository) GetInvoice(ctx context.Context, schoolID str
 		}
 		return nil, fmt.Errorf("failed to get invoice: %w", err)
 	}
-	items, err := r.listLineItems(ctx, inv.ID)
+	items, err := r.listLineItems(ctx, inv.SchoolID, inv.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +183,7 @@ func (r *PostgresFinanceRepository) ListInvoices(ctx context.Context, schoolID s
 	// Line items are fetched per-invoice via a second round trip to keep the list query simple;
 	// invoice lists are admin/self-service pages, not a hot path needing a single-query join.
 	for _, inv := range list {
-		items, err := r.listLineItems(ctx, inv.ID)
+		items, err := r.listLineItems(ctx, inv.SchoolID, inv.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -222,7 +234,7 @@ func updateInvoiceTx(ctx context.Context, tx pgx.Tx, inv *domain.Invoice) error 
 		return domain.ErrInvoiceNotFound
 	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM invoice_line_items WHERE invoice_id = $1`, inv.ID); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM invoice_line_items WHERE invoice_id = $1 AND school_id = $2`, inv.ID, inv.SchoolID); err != nil {
 		return fmt.Errorf("failed to clear invoice line items: %w", err)
 	}
 	return insertLineItems(ctx, tx, inv.SchoolID, inv.ID, inv.LineItems)
@@ -323,6 +335,7 @@ func (r *PostgresFinanceRepository) GetCollectionSummary(ctx context.Context, sc
 			COUNT(*) FILTER (WHERE status = 'PAID')
 		FROM invoices
 		WHERE school_id = $1
+		  AND status <> 'CANCELLED'
 		  AND ($2 = '' OR issue_date >= $2::date)
 		  AND ($3 = '' OR issue_date <= $3::date)
 	`, schoolID, startDate, endDate).Scan(

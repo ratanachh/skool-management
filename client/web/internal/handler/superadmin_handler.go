@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -14,8 +15,10 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 	"github.com/ratanachh/skool-management/client/web/views/pages/superadmin"
 )
 
@@ -361,24 +364,55 @@ func (h *PageHandler) SuperAdminCreateTenant(c *fiber.Ctx) error {
 	}
 
 	if req.SchoolName == "" || req.Subdomain == "" || req.AdminEmail == "" {
-		return c.Status(fiber.StatusBadRequest).SendString("School name, subdomain, and admin email are required")
+		return provisionFormError(c, fiber.StatusBadRequest, "School name, subdomain, and admin email are required")
 	}
 
 	newTenant, err := h.client.CreateTenant(ctx, token, req)
 	if err != nil {
-		log.Printf("[superadmin] provision tenant failed: %v", err)
-		return c.Status(fiber.StatusInternalServerError).SendString(i18n.T(lang, "common.error.generic"))
+		return provisionTenantFailure(c, lang, err)
 	}
 	if newTenant == nil {
 		log.Printf("[superadmin] provision tenant: empty response from gateway")
 		return c.Status(fiber.StatusBadGateway).SendString(i18n.T(lang, "common.error.generic"))
 	}
 
-	// For HTMX partial requests, return the new row to prepend in-place alongside OOB mobile card
+	// For HTMX partial requests, return the new row to prepend in-place alongside OOB mobile card.
+	// The event closes and clears the provisioning modal.
 	if c.Get("HX-Request") == "true" {
+		c.Set("HX-Trigger", provisionedEvent)
 		return Render(c, superadmin.TenantRowWithOOB(lang, *newTenant))
 	}
 	return c.Redirect("/superadmin/tenants", fiber.StatusSeeOther)
+}
+
+// provisionedEvent is triggered on the provisioning form when a school was created.
+const provisionedEvent = "tenant-provisioned"
+
+// provisionTenantFailure answers a refused or failed school provisioning. A refused value (4xx) is
+// answered with its reason: a taken subdomain (409) in the admin's language, any other refusal with
+// the API's message. An outage gets the generic message, and its details stay in the log.
+func provisionTenantFailure(c *fiber.Ctx, lang string, err error) error {
+	var apiErr *client.APIError
+	if errors.As(err, &apiErr) && apiErr.Status == fiber.StatusConflict {
+		return provisionFormError(c, fiber.StatusConflict, i18n.T(lang, "superadmin.tenants.subdomainTaken"))
+	}
+	if message, ok := client.ValidationMessage(err); ok {
+		return provisionFormError(c, apiErr.StatusCode(), message)
+	}
+	log.Printf("[superadmin] provision tenant failed: %v", err)
+	return provisionFormError(c, fiber.StatusInternalServerError, i18n.T(lang, "common.error.generic"))
+}
+
+// provisionFormError shows message above the provisioning form, which stays as the admin typed it.
+// htmx swaps it into the form's error slot with a 200, as the admin forms' errors (adminFormFailure):
+// htmx 4 would otherwise put the answer where a new school's row goes. Without htmx the status is kept.
+func provisionFormError(c *fiber.Ctx, status int, message string) error {
+	if c.Get("HX-Request") != "true" {
+		return c.Status(status).SendString(message)
+	}
+	c.Set("HX-Retarget", "#provision-error")
+	c.Set("HX-Reswap", "innerHTML")
+	return Render(c, admin.FormError(message))
 }
 
 // SuperAdminUpdateTenantStatus

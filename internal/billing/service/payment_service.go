@@ -75,11 +75,8 @@ func (s *PaymentService) InitiateOnlinePayment(ctx context.Context, invoiceID st
 	if err != nil {
 		return nil, err
 	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceNotPayable
-	}
-	if dto.Amount <= 0 || dto.Amount > inv.AmountDue {
-		return nil, domain.ErrPaymentExceedsDue
+	if err := inv.CheckPayable(dto.Amount); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -108,6 +105,11 @@ func (s *PaymentService) InitiateOnlinePayment(ctx context.Context, invoiceID st
 // ConfirmOnlinePayment applies a gateway callback result to a previously initiated online payment.
 // CONFIRMED applies the amount to the invoice (and reactivates the subscription if settled in
 // full); FAILED marks the subscription's renewal attempt failed, advancing its dunning state.
+//
+// A CONFIRMED result the invoice can no longer take (it was cancelled, is already paid, or the
+// amount now exceeds the amount due because another payment settled it first) is not applied:
+// the payment is marked FAILED, no dunning step runs, and the error says why. The gateway has
+// collected that money, so it has to be refunded outside this service.
 func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, paymentID string, dto ConfirmOnlinePaymentDTO) (*domain.Payment, error) {
 	if dto.Status != domain.PaymentStatusConfirmed && dto.Status != domain.PaymentStatusFailed {
 		return nil, domain.ErrInvalidPaymentStatus
@@ -122,27 +124,50 @@ func (s *PaymentService) ConfirmOnlinePayment(ctx context.Context, paymentID str
 	}
 
 	var settledInFull bool
-	eventType := domain.EventPaymentFailed
-	if dto.Status == domain.PaymentStatusConfirmed {
-		eventType = domain.EventPaymentConfirmed
-	}
+	var rejected error
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx) error {
-		if err := txRepo.UpdatePaymentStatus(ctx, paymentID, dto.Status); err != nil {
+		// Lock the invoice row first: every payment against this invoice waits here, so the
+		// payment's status and the invoice's amount due read below stay true until commit.
+		inv, err := txRepo.GetInvoiceForUpdate(ctx, p.TenantID, p.InvoiceID)
+		if err != nil {
 			return err
 		}
-		if dto.Status == domain.PaymentStatusConfirmed {
-			paidInFull, err := s.applyPaymentToInvoice(ctx, txRepo, tx, p.InvoiceID, p.Amount)
+		current, err := txRepo.GetPayment(ctx, paymentID)
+		if err != nil {
+			return err
+		}
+		if current.Status != domain.PaymentStatusRecorded {
+			return fmt.Errorf("payment is already %s, cannot re-confirm: %w", current.Status, domain.ErrInvalidPaymentStatus)
+		}
+
+		status := dto.Status
+		if status == domain.PaymentStatusConfirmed {
+			if err := inv.CheckPayable(p.Amount); err != nil {
+				rejected = err
+				status = domain.PaymentStatusFailed
+			}
+		}
+		if err := txRepo.UpdatePaymentStatus(ctx, paymentID, status); err != nil {
+			return err
+		}
+		eventType := domain.EventPaymentFailed
+		if status == domain.PaymentStatusConfirmed {
+			eventType = domain.EventPaymentConfirmed
+			paidInFull, err := s.applyPaymentToInvoice(ctx, txRepo, tx, inv, p.Amount)
 			if err != nil {
 				return err
 			}
 			settledInFull = paidInFull
 		}
 		return publishBillingEvent(ctx, s.outbox, tx, eventType, p.TenantID, domain.PaymentChangedPayload{
-			PaymentID: p.ID, InvoiceID: p.InvoiceID, Amount: p.Amount, Status: string(dto.Status),
+			PaymentID: p.ID, InvoiceID: p.InvoiceID, Amount: p.Amount, Status: string(status),
 		})
 	})
 	if err != nil {
 		return nil, err
+	}
+	if rejected != nil {
+		return nil, fmt.Errorf("payment %s not applied and marked FAILED: %w", paymentID, rejected)
 	}
 
 	// Subscription reactivation/dunning is a separate aggregate root — run as its own transaction
@@ -169,11 +194,10 @@ func (s *PaymentService) recordPayment(ctx context.Context, invoiceID string, re
 	if err != nil {
 		return nil, err
 	}
-	if inv.Status == domain.InvoiceStatusCancelled {
-		return nil, domain.ErrInvoiceNotPayable
-	}
-	if amount <= 0 || amount > inv.AmountDue {
-		return nil, domain.ErrPaymentExceedsDue
+	// Fast rejection before any write; the binding check runs again on the locked row inside the
+	// transaction (applyPaymentToInvoice).
+	if err := inv.CheckPayable(amount); err != nil {
+		return nil, err
 	}
 
 	now := time.Now()
@@ -192,7 +216,11 @@ func (s *PaymentService) recordPayment(ctx context.Context, invoiceID string, re
 		if err := txRepo.CreatePayment(ctx, p); err != nil {
 			return fmt.Errorf("failed to record payment: %w", err)
 		}
-		paidInFull, err := s.applyPaymentToInvoice(ctx, txRepo, tx, invoiceID, amount)
+		locked, err := txRepo.GetInvoiceForUpdate(ctx, inv.TenantID, invoiceID)
+		if err != nil {
+			return err
+		}
+		paidInFull, err := s.applyPaymentToInvoice(ctx, txRepo, tx, locked, amount)
 		if err != nil {
 			return err
 		}
@@ -215,17 +243,15 @@ func (s *PaymentService) recordPayment(ctx context.Context, invoiceID string, re
 	return s.repo.GetPayment(ctx, p.ID)
 }
 
-// applyPaymentToInvoice applies amount to invoiceID's balance using txRepo/tx — the caller's
-// outer transaction — and reports whether the invoice became fully PAID as a result (the caller
-// decides what to do about subscription reactivation afterward, since that's a separate
-// aggregate root run as its own transaction).
-func (s *PaymentService) applyPaymentToInvoice(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx, invoiceID string, amount float64) (bool, error) {
-	inv, err := txRepo.GetInvoice(ctx, invoiceID)
-	if err != nil {
-		return false, err
+// applyPaymentToInvoice applies amount to inv — read with GetInvoiceForUpdate in the caller's
+// outer transaction (txRepo/tx), so its row is locked — after re-checking that the invoice can
+// take it, and reports whether the invoice became fully PAID as a result (the caller decides what
+// to do about subscription reactivation afterward, since that's a separate aggregate root run as
+// its own transaction).
+func (s *PaymentService) applyPaymentToInvoice(ctx context.Context, txRepo domain.BillingRepository, tx pgx.Tx, inv *domain.PlatformInvoice, amount float64) (bool, error) {
+	if err := inv.ApplyPayment(amount); err != nil {
+		return false, fmt.Errorf("failed to apply payment to platform invoice %s: %w", inv.ID, err)
 	}
-	inv.AmountPaid += amount
-	inv.RecalculateTotals()
 	if err := txRepo.UpdateInvoice(ctx, inv); err != nil {
 		return false, fmt.Errorf("failed to apply payment to platform invoice: %w", err)
 	}

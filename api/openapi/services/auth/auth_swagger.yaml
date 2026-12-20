@@ -109,10 +109,14 @@ definitions:
         type: array
       refresh_token:
         type: string
+      session_expires_at:
+        description: SessionExpiresAt is the Unix timestamp of the absolute cap, when
+          one applies.
+        type: integer
       session_expires_in:
         description: |-
           SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-          security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+          security policy or role window sets an absolute cap.
         type: integer
       token_type:
         type: string
@@ -188,6 +192,11 @@ definitions:
       tenant_id:
         type: string
       username:
+        type: string
+    type: object
+  service.LogoutRequestDTO:
+    properties:
+      refresh_token:
         type: string
     type: object
   service.MFAEnrollDTO:
@@ -364,6 +373,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -440,6 +453,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -480,6 +497,10 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -489,6 +510,40 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: Start adding an authenticator app during sign-in
+      tags:
+      - Authentication (Public)
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes a refresh token at the IdP (RFC 7009). If a Bearer token
+        is also sent, the refresh token must have been issued to that user, or nothing
+        is revoked (403).
+      parameters:
+      - description: Refresh Token Payload
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/service.LogoutRequestDTO'
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: Service Unavailable
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: Logout and Revoke Refresh Token
       tags:
       - Authentication (Public)
   /auth/me:
@@ -587,6 +642,10 @@ paths:
           description: Conflict
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "429":
           description: Too Many Requests
           schema:
@@ -628,6 +687,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "415":
+          description: Unsupported Media Type
           schema:
             $ref: '#/definitions/response.APIResponse'
         "429":
@@ -673,6 +736,14 @@ paths:
           description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "429":
+          description: Too Many Requests
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -702,6 +773,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.APIResponse'
         "429":

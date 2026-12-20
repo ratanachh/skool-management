@@ -10,9 +10,9 @@ import (
 )
 
 var (
-	subLock             sync.RWMutex
-	mockPlansCatalog    []domain.SubscriptionPlan
-	mockTenantSubsList  []domain.TenantSubscription
+	subLock            sync.RWMutex
+	mockPlansCatalog   []domain.SubscriptionPlan
+	mockTenantSubsList []domain.TenantSubscription
 )
 
 func init() {
@@ -531,4 +531,3 @@ func formatPriceComma(n int64) string {
 	}
 	return string(out)
 }
-

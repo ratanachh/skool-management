@@ -1,3 +1,6 @@
+# For local development only: never use this file on a host that others can reach (decision 012).
+# Every published port answers only on this computer (127.0.0.1), except the gateway's 8000; file
+# storage is not published at all.
 services:
   # -----------------------------------------------------------
   # Core Infrastructure: Database & Messaging
@@ -10,12 +13,14 @@ services:
       POSTGRES_PASSWORD: postgrespassword
       POSTGRES_DB: postgres
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      # Over TCP: the server the image runs its init scripts on listens on the socket only, so this
+      # cannot pass before the databases exist and the real server is up.
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -25,8 +30,8 @@ services:
     container_name: skool_nats
     command: ["-js", "-sd", "/data"]
     ports:
-      - "4222:4222"
-      - "8222:8222"
+      - "127.0.0.1:4222:4222"
+      - "127.0.0.1:8222:8222"
     volumes:
       - nats_data:/data
 
@@ -36,14 +41,11 @@ services:
       context: ./minio
     container_name: skool_minio
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-      MINIO_SERVER_URL: "http://localhost:9000"
-      MINIO_BROWSER_REDIRECT_URL: "http://localhost:9001"
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
     command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"
-      - "9001:9001"
+    # Not published: only the gateway reads and writes files, over the compose network, and serves
+    # them itself. Nothing on the host or outside it talks to storage directly.
     volumes:
       - minio_data:/data
     healthcheck:
@@ -58,15 +60,16 @@ services:
     depends_on:
       minio:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      /usr/bin/mc config host add myminio http://minio:9000 minioadmin minioadmin;
-      /usr/bin/mc mb -p myminio/skool-public;
-      /usr/bin/mc mb -p myminio/skool-private;
-      /usr/bin/mc anonymous set download myminio/skool-public;
-      /usr/bin/mc anonymous set none myminio/skool-private;
-      exit 0;
-      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
+      # The gateway's key, limited to the two buckets.
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
+    volumes:
+      - ./minio/init-buckets.sh:/init-buckets.sh:ro
+      - ./minio/gateway-policy.json:/gateway-policy.json:ro
+    entrypoint: [ "/bin/sh", "/init-buckets.sh" ]
 
   # -----------------------------------------------------------
   # Zitadel IAM (Direct Grant & OIDC Server)
@@ -93,6 +96,9 @@ services:
       ZITADEL_EXTERNALSECURE: "false"
       ZITADEL_TLS_ENABLED: false
       ZITADEL_DEFAULTINSTANCE_FEATURES_LOGINV2_REQUIRED: true
+      # S11: instance-wide OIDC refresh lifetimes match the longest role (PARENT/STUDENT 30d idle, 90d cap).
+      ZITADEL_DEFAULTINSTANCE_OIDCSETTINGS_REFRESHTOKENIDLEEXPIRATION: 720h
+      ZITADEL_DEFAULTINSTANCE_OIDCSETTINGS_REFRESHTOKENEXPIRATION: 2160h
       ZITADEL_FIRSTINSTANCE_MACHINEKEYPATH: /shared/zitadel-admin-sa.json
       ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: skool-bootstrap-sa
       ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: Skool Bootstrap Service Account
@@ -100,7 +106,7 @@ services:
       ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORDCHANGEREQUIRED: false
       ZITADEL_FIRSTINSTANCE_LOGINCLIENTPATPATH: /shared/login-client.pat
     ports:
-      - "8090:8080"
+      - "127.0.0.1:8090:8080"
     volumes:
       - zitadel_data:/data
       - ./zitadel-shared:/shared
@@ -133,7 +139,7 @@ services:
       # bootstrap (new PAT) would sign everyone out of the Login UI.
       ZITADEL_SESSION_COOKIE_SECRET: ${ZITADEL_SESSION_COOKIE_SECRET:-dev-only-login-cookie-secret-change-me-32+}
     ports:
-      - "5001:3000"
+      - "127.0.0.1:5001:3000"
     volumes:
       - ./zitadel-shared:/shared:ro
     depends_on:
@@ -148,8 +154,8 @@ services:
     image: axllent/mailpit:v1.27.11
     container_name: skool_mailpit
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
 
   bootstrap-service:
     build:
@@ -180,8 +186,11 @@ services:
         condition: service_started
       postgres:
         condition: service_healthy
+      # Healthy, not only started: bootstrap also retries every call, but need not start on a
+      # Zitadel that is still initializing. No restart policy: a bootstrap that failed (it names the
+      # step) leaves auth, tenant, the gateway and the Login UI stopped rather than half set up.
       zitadel-api:
-        condition: service_started
+        condition: service_healthy
 
   # -----------------------------------------------------------
   # Go Microservices Backend Platform (Database-Per-Service)
@@ -220,11 +229,16 @@ services:
       ASSESSMENT_SERVICE_HOST: assessment-service
       NOTIFICATION_SERVICE_HOST: notification-service
       FINANCE_SERVICE_HOST: finance-service
+      # File storage, reached over the compose network with the gateway's own key, which the storage
+      # init limits to the two buckets. Never the root pair.
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
     volumes:
       - ./zitadel-shared:/shared:ro
     # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/health" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -238,6 +252,9 @@ services:
         condition: service_healthy
       tenant-service:
         condition: service_healthy
+      # The gateway's storage key exists only once the init has run.
+      minio-init-buckets:
+        condition: service_completed_successfully
 
   auth-service:
     # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
@@ -247,9 +264,8 @@ services:
       dockerfile: build/package/Dockerfile.auth
     container_name: skool_auth_service
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     environment:
-      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
       # Zitadel, in this network, reaches the local mail catcher at this address.
       ZITADEL_SMTP_HOST_OVERRIDE: ${ZITADEL_SMTP_HOST_OVERRIDE:-mailpit:1025}
       PORT: 8081
@@ -280,7 +296,7 @@ services:
     # Busybox wget (in the alpine runtime image) exits non-zero on the 503 /ready returns while
     # Postgres or NATS is unreachable.
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8081/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -301,8 +317,10 @@ services:
       dockerfile: build/package/Dockerfile.tenant
     container_name: skool_tenant_service
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
+      # Only tenant-service decrypts stored platform settings (SMTP password).
+      SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-dev-only-settings-encryption-key-change-me}
       PORT: 8082
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080
@@ -311,13 +329,13 @@ services:
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
       SERVICE_TOKEN_KEY_TENANT_SERVICE: ${SERVICE_TOKEN_KEY_TENANT_SERVICE:-QkOlEyf/cKtJI2aUzLMLJl4YxHOftqB8otQvK7urPmE=}
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       NATS_URL: nats://nats:4222
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8082/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -338,7 +356,7 @@ services:
       dockerfile: build/package/Dockerfile.academic
     container_name: skool_academic_service
     ports:
-      - "8083:8083"
+      - "127.0.0.1:8083:8083"
     environment:
       PORT: 8083
       # Shared by the gateway and every service: signs the gateway's identity assertions and
@@ -346,14 +364,18 @@ services:
       # (32+ characters) elsewhere.
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       # Verifies assessment-service's subject lookups on /api/v1/internal (pkg/servicetoken).
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      # Signs academic-service's staff lookups on member-service (teacher scope, ADR-004).
+      SERVICE_TOKEN_KEY_ACADEMIC_SERVICE: ${SERVICE_TOKEN_KEY_ACADEMIC_SERVICE:-1YBE5rz1kwMz08dGM6ixJCozgaSHQ0k7HKnwfy/wYfc=}
+      # Internal calls: staff by user (pkg/memberclient). Without it the host defaults to 127.0.0.1.
+      MEMBER_SERVICE_HOST: member-service
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
       ZITADEL_URL: http://zitadel-api:8080
       ZITADEL_HOST_HEADER: localhost
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_academic?sslmode=disable
       NATS_URL: nats://nats:4222
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8083/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -372,7 +394,7 @@ services:
       dockerfile: build/package/Dockerfile.member
     container_name: skool_member_service
     ports:
-      - "8084:8084"
+      - "127.0.0.1:8084:8084"
     environment:
       PORT: 8084
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -381,12 +403,15 @@ services:
       # Shared by the gateway and every service: signs the gateway's identity assertions and
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      # Signs member-service's calls to academic-service for teachers' class assignments (ADR-004).
+      SERVICE_TOKEN_KEY_MEMBER_SERVICE: ${SERVICE_TOKEN_KEY_MEMBER_SERVICE:-TQ4Pvir4wExUwp9JWjZYISC8rJ9MFseepCbOJVX6Z1I=}
+      ACADEMIC_SERVICE_HOST: academic-service
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_member?sslmode=disable
       NATS_URL: nats://nats:4222
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8084/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -405,7 +430,7 @@ services:
       dockerfile: build/package/Dockerfile.assessment
     container_name: skool_assessment_service
     ports:
-      - "8085:8085"
+      - "127.0.0.1:8085:8085"
     environment:
       PORT: 8085
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -418,12 +443,14 @@ services:
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_assessment?sslmode=disable
       NATS_URL: nats://nats:4222
-      # Internal calls: subject names (pkg/academicclient) and portal ownership checks
-      # (pkg/memberclient). Without these the hosts default to 127.0.0.1, this container's loopback.
+      # Internal calls: subject names and the current academic year (pkg/academicclient), portal
+      # ownership checks (pkg/memberclient) and the school's saved time zone (pkg/tenantclient).
+      # Without these the hosts default to 127.0.0.1, this container's loopback.
+      TENANT_SERVICE_HOST: tenant-service
       ACADEMIC_SERVICE_HOST: academic-service
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8085/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -442,7 +469,7 @@ services:
       dockerfile: build/package/Dockerfile.notification
     container_name: skool_notification_service
     ports:
-      - "8086:8086"
+      - "127.0.0.1:8086:8086"
     environment:
       PORT: 8086
       # Shared by the gateway and every service: signs the gateway's identity assertions and
@@ -457,8 +484,17 @@ services:
       WEB_BASE_URL: http://localhost:3000
       NATS_URL: nats://nats:4222
       TENANT_SERVICE_HOST: tenant-service
+      # Class membership and message recipients (pkg/academicclient, pkg/memberclient).
+      ACADEMIC_SERVICE_HOST: academic-service
+      MEMBER_SERVICE_HOST: member-service
+      # Web Push (ADR-002). Empty keys leave push off; set all three from your own .env (generate with
+      # `go run ./cmd/vapid-keygen`). Never commit real values.
+      WEBPUSH_VAPID_PUBLIC_KEY: ${WEBPUSH_VAPID_PUBLIC_KEY:-}
+      WEBPUSH_VAPID_PRIVATE_KEY: ${WEBPUSH_VAPID_PRIVATE_KEY:-}
+      WEBPUSH_SUBJECT: ${WEBPUSH_SUBJECT:-}
+      WEBPUSH_WORKERS: ${WEBPUSH_WORKERS:-8}
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8086/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8086/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -477,7 +513,7 @@ services:
       dockerfile: build/package/Dockerfile.finance
     container_name: skool_finance_service
     ports:
-      - "8087:8087"
+      - "127.0.0.1:8087:8087"
     environment:
       PORT: 8087
       # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
@@ -492,7 +528,7 @@ services:
       NATS_URL: nats://nats:4222
       MEMBER_SERVICE_HOST: member-service
     healthcheck:
-      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8087/ready" ]
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8087/ready" ]
       interval: 10s
       timeout: 5s
       retries: 5

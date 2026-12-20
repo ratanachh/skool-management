@@ -95,13 +95,47 @@ func (r *PostgresTenantRepository) saveRow(ctx context.Context, tenant *domain.S
 	`
 
 	_, err = r.db.Exec(ctx, query,
-		tenant.ID, tenant.Name, tenant.Subdomain, tenant.CustomDomain, tenant.RegistrationNo, tenant.Email, tenant.Address,
+		tenant.ID, tenant.Name, tenant.Subdomain, storedCustomDomain(tenant.CustomDomain), tenant.RegistrationNo, tenant.Email, tenant.Address,
 		string(tenant.Status), tenant.PlanID, quotaBytes, int(tenant.OnboardingStep), tenant.TrialEndsAt, tenant.CreatedAt, tenant.UpdatedAt,
 	)
 	if err != nil {
+		if isConstraintViolation(err, subdomainUniqueKey) {
+			return fmt.Errorf("failed to insert tenant in postgres: %w", domain.ErrSubdomainAlreadyTaken)
+		}
+		if isConstraintViolation(err, customDomainUniqueIndex) {
+			return fmt.Errorf("failed to insert tenant in postgres: %w", domain.ErrCustomDomainTaken)
+		}
+		if isConstraintViolation(err, customDomainCheck) {
+			return fmt.Errorf("failed to insert tenant in postgres: %w", domain.ErrInvalidCustomDomain)
+		}
 		return fmt.Errorf("failed to insert tenant in postgres: %w", err)
 	}
 	return nil
+}
+
+// subdomainUniqueKey keeps a subdomain to one school (migration 000001), customDomainUniqueIndex
+// keeps a custom domain to one school, and customDomainCheck keeps it a full host name (migration
+// 000013). A registration that loses a race past checkNamesFree hits one of the unique ones.
+const (
+	subdomainUniqueKey      = "tenants_subdomain_key"
+	customDomainUniqueIndex = "idx_tenants_custom_domain_unique"
+	customDomainCheck       = "tenants_custom_domain_is_host_name"
+)
+
+// storedCustomDomain is how a custom domain is kept: trimmed and lower case, and NULL when there is
+// none, so schools without one never collide in the unique index.
+func storedCustomDomain(customDomain string) *string {
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(customDomain)), ".")
+	if name == "" {
+		return nil
+	}
+	return &name
+}
+
+// isConstraintViolation reports whether err is a unique or check violation of the named constraint.
+func isConstraintViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.ConstraintName == constraint
 }
 
 // saveConfig stores the school's support phone, branding, regional defaults and policies. Other sections of its
@@ -156,14 +190,22 @@ func (r *PostgresTenantRepository) FindByIDForUpdate(ctx context.Context, id str
 	return r.withConfig(ctx, tenant, err)
 }
 
+// FindBySubdomain finds the school a host name belongs to. A school's subdomain always wins, and a
+// custom domain is matched only when no school has that subdomain. Both comparisons are exact after
+// trimming and lower-casing; a blank name matches no school.
 func (r *PostgresTenantRepository) FindBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
-	subdomain = strings.ToLower(strings.TrimSpace(subdomain))
+	name := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(subdomain)), ".")
+	if name == "" {
+		return nil, domain.ErrTenantNotFound
+	}
 	query := `
 	SELECT ` + tenantColumns + `
 	FROM tenants
-	WHERE subdomain = $1 or custom_domain = $1;
+	WHERE subdomain = $1 OR lower(custom_domain) = $1
+	ORDER BY (subdomain = $1) DESC, created_at, id
+	LIMIT 1;
 	`
-	tenant, err := r.scanTenant(r.db.QueryRow(ctx, query, subdomain))
+	tenant, err := r.scanTenant(r.db.QueryRow(ctx, query, name))
 	return r.withConfig(ctx, tenant, err)
 }
 
@@ -233,6 +275,22 @@ func (r *PostgresTenantRepository) Update(ctx context.Context, tenant *domain.Sc
 	return r.saveRow(ctx, tenant)
 }
 
+// UpdateStatus stores a school's new status and nothing else.
+func (r *PostgresTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {
+	query := `
+	UPDATE tenants SET status = $2, updated_at = NOW()
+	WHERE id = $1;
+	`
+	tag, err := r.db.Exec(ctx, query, id, string(status))
+	if err != nil {
+		return fmt.Errorf("failed to update tenant status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrTenantNotFound
+	}
+	return nil
+}
+
 // UpdateSettings stores what a school edits about itself: its profile and its configuration. It's two
 // statements, so call it in a transaction.
 func (r *PostgresTenantRepository) UpdateSettings(ctx context.Context, tenant *domain.SchoolTenant) error {
@@ -266,6 +324,19 @@ func (r *PostgresTenantRepository) ExistsBySubdomain(ctx context.Context, subdom
 	err := r.db.QueryRow(ctx, query, subdomain).Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("failed to check subdomain existence: %w", err)
+	}
+	return exists, nil
+}
+
+func (r *PostgresTenantRepository) ExistsByCustomDomain(ctx context.Context, customDomain string) (bool, error) {
+	name := storedCustomDomain(customDomain)
+	if name == nil {
+		return false, nil
+	}
+	var exists bool
+	query := "SELECT EXISTS(SELECT 1 FROM tenants WHERE lower(custom_domain) = $1)"
+	if err := r.db.QueryRow(ctx, query, *name).Scan(&exists); err != nil {
+		return false, fmt.Errorf("failed to check custom domain existence: %w", err)
 	}
 	return exists, nil
 }

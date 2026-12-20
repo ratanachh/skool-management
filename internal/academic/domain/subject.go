@@ -70,5 +70,6 @@ func (s *Subject) Validate() error {
 	if s.CreditHours <= 0 || s.WeeklyPeriods <= 0 {
 		return ErrInvalidCreditHours
 	}
-	return nil
+	return checkLengths(field{"code", s.Code, maxCodeLen}, field{"name", s.Name, maxNameLen},
+		field{"type", string(s.Type), maxCodeLen}, field{"description", s.Description, maxTextLen})
 }

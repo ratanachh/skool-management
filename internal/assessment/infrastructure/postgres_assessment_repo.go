@@ -75,6 +75,18 @@ func (r *PostgresAssessmentRepository) CreateAssignment(ctx context.Context, asg
 	return nil
 }
 
+// assignmentCountsSubquery counts an assignment's submissions in total and by status. It joins on
+// sub.school_id = a.school_id as well as the assignment ID, so a submission row of another school
+// can never be counted, even one that carries the same assignment ID.
+const assignmentCountsSubquery = `
+	SELECT
+		COUNT(*) AS total,
+		COUNT(*) FILTER (WHERE sub.status = 'SUBMITTED') AS submitted,
+		COUNT(*) FILTER (WHERE sub.status = 'LATE') AS late,
+		COUNT(*) FILTER (WHERE sub.status = 'GRADED') AS graded
+	FROM assignment_submissions sub
+	WHERE sub.school_id = a.school_id AND sub.assignment_id = a.id`
+
 func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, schoolID string, id string) (*domain.Assignment, error) {
 	query := `
 		SELECT 
@@ -82,8 +94,9 @@ func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, school
 			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
 			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
 			a.created_at, a.updated_at,
-			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+			cnt.total, cnt.submitted, cnt.late, cnt.graded
 		FROM assignments a
+		CROSS JOIN LATERAL (` + assignmentCountsSubquery + `) cnt
 		WHERE a.id = $1 AND a.school_id = $2
 	`
 	var a domain.Assignment
@@ -93,7 +106,8 @@ func (r *PostgresAssessmentRepository) GetAssignment(ctx context.Context, school
 		&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
 		&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
 		&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
-		&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+		&a.CreatedAt, &a.UpdatedAt,
+		&a.SubmissionCount, &a.SubmittedCount, &a.LateCount, &a.GradedCount,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -112,8 +126,9 @@ func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, scho
 			a.subject_id, a.teacher_id, a.title, COALESCE(a.description, ''),
 			a.due_date, a.max_marks, COALESCE(a.attachment_url, ''), a.status,
 			a.created_at, a.updated_at,
-			(SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id) AS sub_count
+			cnt.total, cnt.submitted, cnt.late, cnt.graded
 		FROM assignments a
+		CROSS JOIN LATERAL (` + assignmentCountsSubquery + `) cnt
 		WHERE a.school_id = $1
 		  AND (a.class_id = $2 OR $2 = '')
 		  AND (a.section_id = $3 OR $3 = '' OR a.section_id IS NULL)
@@ -135,7 +150,8 @@ func (r *PostgresAssessmentRepository) ListAssignments(ctx context.Context, scho
 			&a.ID, &a.SchoolID, &a.ClassID, &a.SectionID,
 			&a.SubjectID, &a.TeacherID, &a.Title, &a.Description,
 			&a.DueDate, &a.MaxMarks, &a.AttachmentURL, &statusStr,
-			&a.CreatedAt, &a.UpdatedAt, &a.SubmissionCount,
+			&a.CreatedAt, &a.UpdatedAt,
+			&a.SubmissionCount, &a.SubmittedCount, &a.LateCount, &a.GradedCount,
 		); err != nil {
 			return nil, err
 		}
@@ -180,6 +196,29 @@ func (r *PostgresAssessmentRepository) DeleteAssignment(ctx context.Context, sch
 // 2. Assignment Submissions
 // -------------------------------------------------------------
 
+// LockOpenAssignment re-checks, in the caller's transaction, that a student of classID/sectionID may
+// still hand in work. FOR SHARE makes a concurrent close, move or delete wait for this
+// transaction; one already in progress is waited for and the committed row is checked again. An
+// empty section_id is class-wide, as in the homework list.
+func (r *PostgresAssessmentRepository) LockOpenAssignment(ctx context.Context, schoolID string, id string, classID string, sectionID string) (time.Time, error) {
+	query := `
+		SELECT due_date
+		FROM assignments
+		WHERE id = $1 AND school_id = $2 AND status = $3 AND class_id = $4
+		  AND (section_id IS NULL OR section_id = '' OR section_id = $5)
+		FOR SHARE
+	`
+	var due time.Time
+	err := r.db.QueryRow(ctx, query, id, schoolID, string(domain.AssignmentStatusPublished), classID, sectionID).Scan(&due)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, domain.ErrAssignmentClosed
+		}
+		return time.Time{}, fmt.Errorf("failed to lock assignment for submission: %w", err)
+	}
+	return due, nil
+}
+
 func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub *domain.AssignmentSubmission) error {
 	query := `
 		INSERT INTO assignment_submissions (
@@ -196,21 +235,26 @@ func (r *PostgresAssessmentRepository) SubmitAssignment(ctx context.Context, sub
 			updated_at = NOW()
 		WHERE assignment_submissions.school_id = $2
 			AND assignment_submissions.status <> 'GRADED'
+		RETURNING id
 	`
-	tag, err := r.db.Exec(ctx, query,
+	var storedID string
+	err := r.db.QueryRow(ctx, query,
 		sub.ID, sub.SchoolID, sub.AssignmentID, sub.StudentID, sub.SubmittedAt,
 		sub.SubmissionFileURL, sub.SubmissionText, string(sub.Status),
 		sub.CreatedAt, sub.UpdatedAt,
-	)
+	).Scan(&storedID)
 	if err != nil {
+		// The insert always returns one row; only the conflict branch can be skipped, and only by
+		// the GRADED guard. Checking in the same statement keeps the guard atomic: a grade
+		// committed between a read and this write can never be overwritten.
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrSubmissionAlreadyGraded
+		}
 		return fmt.Errorf("failed to submit assignment: %w", err)
 	}
-	// The insert always affects one row; only the conflict branch can be skipped, and only by the
-	// GRADED guard. Checking in the same statement keeps the guard atomic: a grade committed
-	// between a read and this write can never be overwritten.
-	if tag.RowsAffected() == 0 {
-		return domain.ErrSubmissionAlreadyGraded
-	}
+	// A resubmission updates the existing row, which keeps its original ID; report the stored ID
+	// so callers read back the row that was written.
+	sub.ID = storedID
 	return nil
 }
 
@@ -295,6 +339,38 @@ func (r *PostgresAssessmentRepository) GradeSubmission(ctx context.Context, scho
 		return domain.ErrSubmissionNotFound
 	}
 	return nil
+}
+
+// GradeSubmissionIfUnchanged grades the submission only while its stored submitted_at still equals
+// expectedSubmittedAt. The comparison is part of the UPDATE, so a resubmission committed after the
+// grader loaded the work can never be graded by mistake. It returns domain.ErrSubmissionChanged
+// when the submission exists but was resubmitted, and domain.ErrSubmissionNotFound when there is
+// no such submission in the school.
+func (r *PostgresAssessmentRepository) GradeSubmissionIfUnchanged(ctx context.Context, schoolID string, id string, marks float64, feedback string, gradedBy string, expectedSubmittedAt time.Time) error {
+	query := `
+		UPDATE assignment_submissions
+		SET marks_obtained = $2, feedback = $3, graded_by = $4,
+		    status = 'GRADED', graded_at = NOW(), updated_at = NOW()
+		WHERE id = $1 AND school_id = $5 AND submitted_at = $6
+	`
+	tag, err := r.db.Exec(ctx, query, id, marks, feedback, gradedBy, schoolID, expectedSubmittedAt.Truncate(time.Microsecond))
+	if err != nil {
+		return fmt.Errorf("failed to grade submission: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+	var exists bool
+	if err := r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM assignment_submissions WHERE id = $1 AND school_id = $2)`,
+		id, schoolID,
+	).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to check submission: %w", err)
+	}
+	if exists {
+		return domain.ErrSubmissionChanged
+	}
+	return domain.ErrSubmissionNotFound
 }
 
 // -------------------------------------------------------------
@@ -495,7 +571,30 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 		return nil, fmt.Errorf("failed to list exams: %w", err)
 	}
 	defer rows.Close()
+	return scanExams(rows)
+}
 
+func (r *PostgresAssessmentRepository) ListExamsFiltered(ctx context.Context, schoolID string, academicYearID string, status string) ([]*domain.Exam, error) {
+	query := `
+		SELECT
+			id, school_id, academic_year_id, COALESCE(term_id, ''), name,
+			exam_type, TO_CHAR(start_date, 'YYYY-MM-DD'), TO_CHAR(end_date, 'YYYY-MM-DD'),
+			COALESCE(grading_scale_id, ''), status, created_at, updated_at
+		FROM exams
+		WHERE school_id = $1
+		  AND (academic_year_id = $2 OR $2 = '')
+		  AND (status = $3 OR $3 = '')
+		ORDER BY start_date DESC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, academicYearID, status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list filtered exams: %w", err)
+	}
+	defer rows.Close()
+	return scanExams(rows)
+}
+
+func scanExams(rows pgx.Rows) ([]*domain.Exam, error) {
 	var list []*domain.Exam
 	for rows.Next() {
 		var e domain.Exam
@@ -510,6 +609,9 @@ func (r *PostgresAssessmentRepository) ListExams(ctx context.Context, schoolID s
 		e.ExamType = domain.ExamType(typeStr)
 		e.Status = domain.ExamStatus(statusStr)
 		list = append(list, &e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
@@ -578,17 +680,20 @@ func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *dom
 	query := `
 		UPDATE exams
 		SET name = $2, exam_type = $3, start_date = $4, end_date = $5,
-		    grading_scale_id = $6, status = $7, updated_at = NOW()
+		    grading_scale_id = $6, status = $7, academic_year_id = $9, term_id = $10, updated_at = NOW()
 		WHERE id = $1 AND school_id = $8
 	`
-	var scaleID *string
+	var scaleID, termID *string
 	if exam.GradingScaleID != "" {
 		scaleID = &exam.GradingScaleID
+	}
+	if exam.TermID != "" {
+		termID = &exam.TermID
 	}
 
 	tag, err := r.db.Exec(ctx, query,
 		exam.ID, exam.Name, string(exam.ExamType), exam.StartDate, exam.EndDate,
-		scaleID, string(exam.Status), exam.SchoolID,
+		scaleID, string(exam.Status), exam.SchoolID, exam.AcademicYearID, termID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update exam: %w", err)
@@ -597,6 +702,20 @@ func (r *PostgresAssessmentRepository) UpdateExam(ctx context.Context, exam *dom
 		return domain.ErrExamNotFound
 	}
 	return nil
+}
+
+// PublishExam transitions the school's exam to PUBLISHED when not already published.
+// Returns false when the exam is already PUBLISHED or missing.
+func (r *PostgresAssessmentRepository) PublishExam(ctx context.Context, schoolID string, id string) (bool, error) {
+	tag, err := r.db.Exec(ctx, `
+		UPDATE exams
+		SET status = $3, updated_at = NOW()
+		WHERE id = $1 AND school_id = $2 AND status <> $3
+	`, id, schoolID, string(domain.ExamStatusPublished))
+	if err != nil {
+		return false, fmt.Errorf("publish exam: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (r *PostgresAssessmentRepository) CreateExamSchedule(ctx context.Context, sched *domain.ExamSchedule) error {
@@ -627,7 +746,7 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 			es.max_marks, es.pass_marks, es.weightage_percentage,
 			es.created_at, es.updated_at
 		FROM exam_schedules es
-		INNER JOIN exams e ON es.exam_id = e.id
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
 		WHERE es.id = $1 AND es.school_id = $2
 	`
 	var es domain.ExamSchedule
@@ -646,6 +765,54 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 	return &es, nil
 }
 
+// DeleteExamSchedule removes one schedule of the school's exam. The row must match the school and the
+// exam, so an id of another school or another exam deletes nothing and answers ErrExamScheduleNotFound.
+// A schedule with marks is kept and answers ErrExamScheduleHasMarks.
+//
+// exam_results.exam_schedule_id is ON DELETE CASCADE, so the marks check and the removal must not
+// race a mark being saved. One DELETE ... NOT EXISTS statement is not enough under READ COMMITTED:
+// when it waits for a mark insert that holds the FK lock on the schedule row, Postgres re-checks the
+// row after the insert commits but runs the subquery on the old snapshot, misses the mark and cascades
+// it away. So the schedule row is locked FOR UPDATE first (a mark insert in flight is waited for, a
+// later one waits on the lock and then fails its FK check), and the marks check then runs as its own
+// statement, which sees every mark committed before the lock was granted.
+func (r *PostgresAssessmentRepository) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error {
+	if _, inTx := r.db.(pgx.Tx); inTx {
+		return deleteExamScheduleLocked(ctx, r.db, schoolID, examID, id)
+	}
+	return r.RunInTx(ctx, func(ctx context.Context, _ domain.AssessmentRepository, tx pgx.Tx) error {
+		return deleteExamScheduleLocked(ctx, tx, schoolID, examID, id)
+	})
+}
+
+func deleteExamScheduleLocked(ctx context.Context, q Querier, schoolID string, examID string, id string) error {
+	lock := `SELECT id FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3 FOR UPDATE`
+	var locked string
+	if err := q.QueryRow(ctx, lock, id, examID, schoolID).Scan(&locked); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrExamScheduleNotFound
+		}
+		return fmt.Errorf("failed to lock exam schedule: %w", err)
+	}
+	hasMarks := `SELECT EXISTS (SELECT 1 FROM exam_results WHERE exam_schedule_id = $1 AND school_id = $2)`
+	var has bool
+	if err := q.QueryRow(ctx, hasMarks, id, schoolID).Scan(&has); err != nil {
+		return fmt.Errorf("failed to check exam schedule marks: %w", err)
+	}
+	if has {
+		return domain.ErrExamScheduleHasMarks
+	}
+	del := `DELETE FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3`
+	tag, err := q.Exec(ctx, del, id, examID, schoolID)
+	if err != nil {
+		return fmt.Errorf("failed to delete exam schedule: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrExamScheduleNotFound
+	}
+	return nil
+}
+
 func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {
 	query := `
 		SELECT 
@@ -654,7 +821,7 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 			es.max_marks, es.pass_marks, es.weightage_percentage,
 			es.created_at, es.updated_at
 		FROM exam_schedules es
-		INNER JOIN exams e ON es.exam_id = e.id
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
 		WHERE es.school_id = $1
 		  AND es.exam_id = $2
 		  AND (es.class_id = $3 OR $3 = '')
@@ -665,7 +832,34 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 		return nil, fmt.Errorf("failed to list exam schedules: %w", err)
 	}
 	defer rows.Close()
+	return scanExamSchedules(rows)
+}
 
+func (r *PostgresAssessmentRepository) ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*domain.ExamSchedule, error) {
+	if len(examIDs) == 0 {
+		return nil, nil
+	}
+	query := `
+		SELECT
+			es.id, es.school_id, es.exam_id, e.name, es.class_id, es.subject_id,
+			TO_CHAR(es.exam_date, 'YYYY-MM-DD'), es.start_time, es.end_time,
+			es.max_marks, es.pass_marks, es.weightage_percentage,
+			es.created_at, es.updated_at
+		FROM exam_schedules es
+		INNER JOIN exams e ON es.exam_id = e.id AND e.school_id = es.school_id
+		WHERE es.school_id = $1
+		  AND es.exam_id = ANY($2)
+		ORDER BY es.exam_date ASC, es.start_time ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, examIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list exam schedules by exam ids: %w", err)
+	}
+	defer rows.Close()
+	return scanExamSchedules(rows)
+}
+
+func scanExamSchedules(rows pgx.Rows) ([]*domain.ExamSchedule, error) {
 	var list []*domain.ExamSchedule
 	for rows.Next() {
 		var es domain.ExamSchedule
@@ -678,6 +872,9 @@ func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, sc
 			return nil, err
 		}
 		list = append(list, &es)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
@@ -745,7 +942,7 @@ func (r *PostgresAssessmentRepository) ListExamResults(ctx context.Context, scho
 			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
-		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id AND es.school_id = er.school_id
 		WHERE er.school_id = $1
 		  AND (er.exam_id = $2 OR $2 = '')
 		  AND (er.exam_schedule_id = $3 OR $3 = '')
@@ -788,7 +985,7 @@ func (r *PostgresAssessmentRepository) GetClassExamResults(ctx context.Context, 
 			es.subject_id, er.marks_obtained, er.max_marks, er.grade, er.gpa_point,
 			er.is_absent, COALESCE(er.remarks, ''), er.created_at, er.updated_at
 		FROM exam_results er
-		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id
+		INNER JOIN exam_schedules es ON er.exam_schedule_id = es.id AND es.school_id = er.school_id
 		WHERE er.school_id = $1
 		  AND er.exam_id = $2
 		  AND es.class_id = $3

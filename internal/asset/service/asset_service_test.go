@@ -16,6 +16,7 @@ import (
 type mockStorageClient struct {
 	uploadStreamFunc      func(ctx context.Context, bucket string, objectKey string, reader io.Reader, size int64, contentType string) (storage.ObjectInfo, error)
 	getObjectFunc         func(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error)
+	openObjectFunc        func(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error)
 	deleteObjectFunc      func(ctx context.Context, bucket string, objectKey string) error
 	presignGetURLFunc     func(ctx context.Context, bucket string, objectKey string, expires time.Duration) (string, error)
 	presignPutURLFunc     func(ctx context.Context, bucket string, objectKey string, contentType string, expires time.Duration) (string, error)
@@ -32,9 +33,26 @@ func (m *mockStorageClient) UploadStream(ctx context.Context, bucket string, obj
 	return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
 }
 
-func (m *mockStorageClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+func (m *mockStorageClient) StatObject(ctx context.Context, bucket string, objectKey string) (storage.ObjectInfo, error) {
+	body, info, err := m.GetObjectWhole(ctx, bucket, objectKey)
+	if body != nil {
+		_ = body.Close()
+	}
+	return info, err
+}
+
+func (m *mockStorageClient) GetObject(ctx context.Context, bucket string, objectKey string, start int64, end int64, matchETag string) (io.ReadCloser, error) {
+	if m.openObjectFunc != nil {
+		return m.openObjectFunc(ctx, bucket, objectKey, start, end, matchETag)
+	}
+	body, _, err := m.GetObjectWhole(ctx, bucket, objectKey)
+	return body, err
+}
+
+// GetObjectWhole is the stored object: its whole body and its info.
+func (m *mockStorageClient) GetObjectWhole(ctx context.Context, bucket string, objectKey string) (io.ReadCloser, storage.ObjectInfo, error) {
 	if m.getObjectFunc != nil {
-		return m.getObjectFunc(ctx, bucket, objectKey, start, end)
+		return m.getObjectFunc(ctx, bucket, objectKey, 0, 0)
 	}
 	return io.NopCloser(bytes.NewReader([]byte("sample content"))), storage.ObjectInfo{Key: objectKey, Size: 14}, nil
 }
@@ -255,15 +273,80 @@ func TestAssetService_TenantIsolationOnDownload(t *testing.T) {
 }
 
 func TestAssetService_PrivateStreamTenantMismatch(t *testing.T) {
-	mockCli := &mockStorageClient{}
+	var calls int
+	mockCli := &mockStorageClient{getObjectFunc: func(_ context.Context, _ string, _ string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+		calls++
+		return nil, storage.ObjectInfo{}, nil
+	}}
 	svc := service.NewAssetService(mockCli, defaultTestAssetConfig())
 
-	_, _, err := svc.GetPrivateAssetStream(context.Background(), "tenant_attacker", "private/tenant_victim/docs/secret.pdf", 0, 0)
+	_, err := svc.StatPrivateAsset(context.Background(), "tenant_attacker", "private/tenant_victim/docs/secret.pdf")
 	if err == nil {
 		t.Fatal("expected tenant mismatch error on streaming, got nil")
 	}
 	if !errors.Is(err, storage.ErrTenantMismatch) {
 		t.Errorf("expected ErrTenantMismatch, got %v", err)
+	}
+	if calls != 0 {
+		t.Errorf("storage was asked %d times for another tenant's file, want 0", calls)
+	}
+}
+
+// A located file's body is opened in the bucket and under the key that were checked, and only while
+// it still has the storage ETag the stat reported: a replaced file fails instead of mixing versions.
+func TestAssetService_OpensTheLocatedObjectOnlyWhileItIsUnchanged(t *testing.T) {
+	stored := func(_ context.Context, bucket string, objectKey string, _ int64, _ int64) (io.ReadCloser, storage.ObjectInfo, error) {
+		return io.NopCloser(strings.NewReader("x")), storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: 1, ETag: "storage-etag-1"}, nil
+	}
+	tests := []struct {
+		name       string
+		locate     func(svc *service.AssetService) (service.StoredAsset, error)
+		wantBucket string
+		wantKey    string
+	}{
+		{name: "public", wantBucket: "skool-public", wantKey: "tenant_a/branding/logo.png",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatPublicAsset(context.Background(), "tenant_a", "branding/logo.png")
+			}},
+		{name: "shared root", wantBucket: "skool-public", wantKey: "school-logo.png",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatSharedPublicAsset(context.Background(), "school-logo.png")
+			}},
+		{name: "private", wantBucket: "skool-private", wantKey: "tenant_a/docs/x/report.pdf",
+			locate: func(svc *service.AssetService) (service.StoredAsset, error) {
+				return svc.StatPrivateAsset(context.Background(), "tenant_a", "private/tenant_a/docs/x/report.pdf")
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var bucket, key, etag string
+			var start, end int64
+			cli := &mockStorageClient{getObjectFunc: stored,
+				openObjectFunc: func(_ context.Context, b string, k string, s int64, e int64, matchETag string) (io.ReadCloser, error) {
+					bucket, key, start, end, etag = b, k, s, e, matchETag
+					return io.NopCloser(strings.NewReader("x")), nil
+				}}
+			cfg := defaultTestAssetConfig()
+			svc := service.NewAssetService(cli, cfg)
+			asset, err := tt.locate(svc)
+			if err != nil {
+				t.Fatalf("locate: %v", err)
+			}
+			if asset.Info.ETag != "storage-etag-1" || asset.Key() != tt.wantKey {
+				t.Fatalf("located %q with ETag %q", asset.Key(), asset.Info.ETag)
+			}
+			body, err := svc.OpenAsset(context.Background(), asset, 2, 5)
+			if err != nil {
+				t.Fatalf("open: %v", err)
+			}
+			_ = body.Close()
+			if bucket != tt.wantBucket || key != tt.wantKey || start != 2 || end != 5 {
+				t.Errorf("opened %s/%s bytes %d-%d, want %s/%s bytes 2-5", bucket, key, start, end, tt.wantBucket, tt.wantKey)
+			}
+			if etag != "storage-etag-1" {
+				t.Errorf("match ETag = %q, want the storage ETag of the stat", etag)
+			}
+		})
 	}
 }
 
@@ -301,5 +384,132 @@ func TestAssetService_AppliesUploadRules(t *testing.T) {
 	}
 	if _, err := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t", FileName: "a.png", ContentType: "image/png", FileSize: 1024}); err != nil {
 		t.Errorf("an allowed upload was refused: %v", err)
+	}
+}
+
+// The service keeps the ceiling by itself, whatever the gateway passes to it and lets through.
+func TestAssetService_DirectUploadCeilingHoldsForEverySetting(t *testing.T) {
+	for setting, want := range map[int64]int64{32 << 20: 10 << 20, 10<<20 + 1: 10 << 20, 10 << 20: 10 << 20, 1 << 20: 1 << 20, 0: 10 << 20, -1: 10 << 20} {
+		svc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{PublicBucket: "pub", PrivateBucket: "priv", MaxSmallUploadSize: setting})
+		upload := func(size int64) error {
+			_, err := svc.UploadSmallAsset(context.Background(), service.UploadSmallAssetDTO{TenantID: "t", Filename: "a.png", ContentType: "image/png", Size: size, Body: strings.NewReader("x")})
+			return err
+		}
+		if err := upload(want + 1); !errors.Is(err, storage.ErrFileTooLarge) {
+			t.Errorf("setting %d: a file of %d bytes: %v, want it refused", setting, want+1, err)
+		}
+		if err := upload(want); err != nil || svc.MaxSmallUploadSize() != want {
+			t.Errorf("setting %d: a file of %d bytes: %v, limit %d", setting, want, err, svc.MaxSmallUploadSize())
+		}
+	}
+}
+
+// allowUpTo stands in for the platform's upload setting.
+type allowUpTo int64
+
+func (a allowUpTo) CheckUpload(_ string, size int64) error {
+	if size > int64(a) {
+		return storage.ErrFileTooLarge
+	}
+	return nil
+}
+
+// A platform setting above the ceiling does not raise it; one below it lowers it.
+func TestAssetService_PlatformSettingCanOnlyLowerTheLimit(t *testing.T) {
+	for setting, want := range map[int64]int64{25 << 20: 10 << 20, 1 << 20: 1 << 20} {
+		svc := service.NewAssetService(&mockStorageClient{}, service.AssetServiceConfig{PublicBucket: "pub", PrivateBucket: "priv", UploadRules: allowUpTo(setting)})
+		for size, ok := range map[int64]bool{want: true, want + 1: false} {
+			_, err := svc.UploadSmallAsset(context.Background(), service.UploadSmallAssetDTO{TenantID: "t", Filename: "a.png", ContentType: "image/png", Size: size, Body: strings.NewReader("x")})
+			if (err == nil) != ok {
+				t.Errorf("platform setting %d, a file of %d bytes: %v", setting, size, err)
+			}
+		}
+	}
+}
+
+// allowEverything is a platform setting that allows any type, text/html included.
+type allowEverything struct{}
+
+func (allowEverything) CheckUpload(_ string, _ int64) error { return nil }
+
+// A file a browser could run is refused by its type or its name on every upload route, whatever the
+// platform settings allow, and nothing reaches storage. Pictures, SVG and documents still upload.
+func TestAssetService_RefusesActiveUploadsOnEveryRoute(t *testing.T) {
+	const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	tests := []struct {
+		name        string
+		filename    string
+		contentType string
+		refused     bool
+	}{
+		{name: "html type", filename: "page.png", contentType: "text/html; charset=utf-8", refused: true},
+		{name: "html name", filename: "page.html", contentType: "image/png", refused: true},
+		{name: "upper case name", filename: "page.HTML", contentType: "application/octet-stream", refused: true},
+		{name: "name with a space", filename: "page.ht ml", contentType: "application/octet-stream", refused: true},
+		{name: "name with trailing dots", filename: "page.html..", contentType: "application/octet-stream", refused: true},
+		{name: "xhtml", filename: "page.bin", contentType: "application/xhtml+xml", refused: true},
+		{name: "xml type", filename: "data.bin", contentType: "application/xml", refused: true},
+		{name: "xml name", filename: "data.xml", contentType: "text/plain", refused: true},
+		{name: "other xml family", filename: "feed.bin", contentType: "application/rss+xml", refused: true},
+		{name: "versioned javascript", filename: "a.bin", contentType: "text/javascript1.5", refused: true},
+		{name: "javascript name", filename: "a.mjs", contentType: "text/plain", refused: true},
+		{name: "css", filename: "a.bin", contentType: "text/css", refused: true},
+		{name: "web archive", filename: "a.mht", contentType: "application/octet-stream", refused: true},
+		{name: "second value", filename: "a.png", contentType: "image/png, text/html", refused: true},
+		{name: "compressed svg", filename: "logo.svgz", contentType: "image/svg+xml", refused: true},
+		{name: "xml sniffed for a non-svg", filename: "logo.png", contentType: "text/xml; charset=utf-8", refused: true},
+		{name: "svg", filename: "logo.svg", contentType: "image/svg+xml"},
+		{name: "svg with xml prolog", filename: "logo.svg", contentType: "text/xml; charset=utf-8"},
+		{name: "svg without prolog", filename: "logo.svg", contentType: "text/plain; charset=utf-8"},
+		{name: "png", filename: "logo.png", contentType: "image/png"},
+		{name: "pdf", filename: "report.pdf", contentType: "application/pdf"},
+		{name: "csv", filename: "marks.csv", contentType: "text/csv"},
+		{name: "docx", filename: "letter.docx", contentType: docx},
+	}
+	settings := map[string]service.UploadRules{"no platform setting": nil, "setting allows everything": allowEverything{}}
+	for settingName, rules := range settings {
+		for _, tt := range tests {
+			t.Run(settingName+"/"+tt.name, func(t *testing.T) {
+				calls := 0
+				mockCli := &mockStorageClient{
+					uploadStreamFunc: func(_ context.Context, bucket string, objectKey string, _ io.Reader, size int64, contentType string) (storage.ObjectInfo, error) {
+						calls++
+						return storage.ObjectInfo{Key: objectKey, Bucket: bucket, Size: size, ContentType: contentType}, nil
+					},
+					presignPutURLFunc: func(_ context.Context, _ string, _ string, _ string, _ time.Duration) (string, error) {
+						calls++
+						return "http://storage/put", nil
+					},
+					initiateMultipartFunc: func(_ context.Context, _ string, _ string, _ string) (string, error) {
+						calls++
+						return "upload-1", nil
+					},
+				}
+				cfg := defaultTestAssetConfig()
+				cfg.UploadRules = rules
+				svc := service.NewAssetService(mockCli, cfg)
+				ctx := context.Background()
+
+				_, directErr := svc.UploadSmallAsset(ctx, service.UploadSmallAssetDTO{TenantID: "t1", Filename: tt.filename, ContentType: tt.contentType, Size: 4, Body: strings.NewReader("data")})
+				_, presignErr := svc.GeneratePresignedUploadURL(ctx, service.PresignUploadDTO{TenantID: "t1", FileName: tt.filename, ContentType: tt.contentType, FileSize: 4})
+				_, multipartErr := svc.InitiateMultipart(ctx, service.InitiateMultipartDTO{TenantID: "t1", FileName: tt.filename, ContentType: tt.contentType})
+
+				for route, err := range map[string]error{"direct": directErr, "presign": presignErr, "multipart": multipartErr} {
+					if tt.refused && !errors.Is(err, storage.ErrFileTypeNotAllowed) {
+						t.Errorf("%s: err = %v, want ErrFileTypeNotAllowed", route, err)
+					}
+					if !tt.refused && err != nil {
+						t.Errorf("%s: err = %v, want accepted", route, err)
+					}
+				}
+				wantCalls := 3
+				if tt.refused {
+					wantCalls = 0
+				}
+				if calls != wantCalls {
+					t.Errorf("storage calls = %d, want %d", calls, wantCalls)
+				}
+			})
+		}
 	}
 }

@@ -6,6 +6,8 @@ type MemberRepository interface {
 	// Staff Management
 	CreateStaff(ctx context.Context, staff *StaffMember) error
 	GetStaff(ctx context.Context, schoolID string, id string) (*StaffMember, error)
+	// ListExistingStaffIDs returns the IDs among ids that are staff members of schoolID.
+	ListExistingStaffIDs(ctx context.Context, schoolID string, ids []string) ([]string, error)
 	GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*StaffMember, error)
 	ListStaff(ctx context.Context, schoolID string, department string, designation string, role string, status string) ([]*StaffMember, error)
 	SearchStaff(ctx context.Context, schoolID string, filter StaffFilter) ([]*StaffMember, int64, error)
@@ -14,9 +16,14 @@ type MemberRepository interface {
 	DeleteStaff(ctx context.Context, schoolID string, id string) error
 
 	// Staff Leaves
+	// LockStaffLeaves serializes leave filing for one staff member of schoolID until the
+	// transaction it runs in ends. It must run inside RunInTx.
+	LockStaffLeaves(ctx context.Context, schoolID string, staffID string) error
 	CreateLeave(ctx context.Context, leave *StaffLeave) error
 	GetLeave(ctx context.Context, schoolID string, id string) (*StaffLeave, error)
 	ListLeaves(ctx context.Context, schoolID string, staffID string, status string) ([]*StaffLeave, error)
+	// UpdateLeaveStatus decides a PENDING leave. A leave of another school or none is
+	// ErrLeaveNotFound; one already decided is ErrLeaveAlreadyDecided.
 	UpdateLeaveStatus(ctx context.Context, schoolID string, id string, status LeaveStatus, approvedBy string, rejectionReason string) error
 
 	// Performance Reviews
@@ -37,11 +44,20 @@ type MemberRepository interface {
 	GetGuardian(ctx context.Context, schoolID string, id string) (*Guardian, error)
 	UpdateGuardian(ctx context.Context, guardian *Guardian) error
 	ListGuardians(ctx context.Context, schoolID string, search string) ([]*Guardian, error)
+	// LinkStudentGuardian links a student and a guardian of mapping.SchoolID; if either is not
+	// of that school it stores nothing and returns ErrStudentNotFound or ErrGuardianNotFound.
 	LinkStudentGuardian(ctx context.Context, mapping *StudentGuardian) error
 	ListStudentGuardians(ctx context.Context, schoolID string, studentID string) ([]*Guardian, error)
 	ListGuardianStudents(ctx context.Context, schoolID string, guardianID string) ([]*Student, error)
+	// ListGuardiansOfStudents lists, once each, the guardians of schoolID linked to any of studentIDs.
+	ListGuardiansOfStudents(ctx context.Context, schoolID string, studentIDs []string) ([]*Guardian, error)
+	// ListStudentUserLinks returns, for each of studentIDs that is a student of schoolID, the user IDs
+	// linked to it (its own user and its guardians' users). A student with no linked user is omitted.
+	ListStudentUserLinks(ctx context.Context, schoolID string, studentIDs []string) ([]StudentUserLinks, error)
 
 	// Student Progression & Promotions
+	// RecordProgression stores a progression of a student of progression.SchoolID; a student of
+	// another school or none is ErrStudentNotFound and nothing is stored.
 	RecordProgression(ctx context.Context, progression *StudentProgression) error
 	ListStudentProgressions(ctx context.Context, schoolID string, studentID string) ([]*StudentProgression, error)
 
@@ -54,6 +70,8 @@ type MemberRepository interface {
 	CreateStudentLeaveRequest(ctx context.Context, leave *StudentLeaveRequest) error
 	GetStudentLeaveRequest(ctx context.Context, schoolID string, id string) (*StudentLeaveRequest, error)
 	ListStudentLeaveRequests(ctx context.Context, schoolID string, studentID string, status string) ([]*StudentLeaveRequest, error)
+	// UpdateStudentLeaveRequestStatus decides a PENDING request. A request of another school or
+	// none is ErrLeaveRequestNotFound; one already decided is ErrLeaveRequestAlreadyDecided.
 	UpdateStudentLeaveRequestStatus(ctx context.Context, schoolID string, id string, status LeaveRequestStatus, reviewedByUserID string, rejectionReason string) error
 
 	// Parent-Teacher Meeting Appointments (Parent Portal)

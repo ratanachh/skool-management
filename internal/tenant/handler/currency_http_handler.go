@@ -24,14 +24,16 @@ var (
 	errCurrencyTenantMissing = apperr.New("Tenant not found")
 )
 
-// SchoolCurrency is everything a portal caller learns from their school's settings: its currency.
+// SchoolCurrency is everything a portal caller learns from their school's settings: its currency
+// and its time zone. Timezone is empty when the school's stored zone is not a valid IANA zone.
 type SchoolCurrency struct {
 	Currency string `json:"currency" example:"KHR"`
+	Timezone string `json:"timezone" example:"Asia/Phnom_Penh"`
 }
 
 // GetMyCurrency godoc
-// @Summary      Get the caller's school currency
-// @Description  Returns the ISO 4217 currency of the school the caller belongs to, taken from their verified identity. USD when the school has not set one. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.
+// @Summary      Get the caller's school currency and time zone
+// @Description  Returns the ISO 4217 currency and the IANA time zone of the school the caller belongs to, taken from their verified identity. Currency is USD when the school has not set one; timezone is empty when the stored zone is not a valid IANA zone. No other setting is returned. Roles: SCHOOL_ADMIN, TEACHER, PARENT, STUDENT; SUPER_ADMIN gets 403.
 // @Tags         Tenants
 // @Security     BearerAuth
 // @Produce      json
@@ -54,12 +56,12 @@ func (h *TenantHandler) GetMyCurrency(c *fiber.Ctx) error {
 	if schoolID == "" {
 		return response.FromError(c, fiber.StatusBadRequest, errTenantContextRequired)
 	}
-	currency, err := h.svc.GetSchoolCurrency(ctx, schoolID)
+	settings, err := h.svc.GetSchoolPortalSettings(ctx, schoolID)
 	if err != nil {
 		if errors.Is(err, domain.ErrTenantNotFound) {
 			return response.FromError(c, fiber.StatusNotFound, errCurrencyTenantMissing)
 		}
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
-	return response.Success(c, SchoolCurrency{Currency: currency})
+	return response.Success(c, SchoolCurrency{Currency: settings.Currency, Timezone: settings.Timezone})
 }

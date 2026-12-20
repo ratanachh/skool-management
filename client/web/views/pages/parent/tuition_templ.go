@@ -16,8 +16,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// TuitionInvoiceRow is one invoice in the parent tuition list. It carries only C-14 fields;
-// dates are pre-formatted by the handler and amounts go through ui.Money (W7, W9).
+// TuitionInvoiceRow is one invoice in the parent tuition list. It carries only the allow-listed money fields;
+// dates are pre-formatted by the handler and amounts go through ui.Money.
 type TuitionInvoiceRow struct {
 	ID            string
 	Number        string
@@ -259,7 +259,7 @@ func tuitionChildOption(label string, href templ.SafeURL, active bool) templ.Com
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var7 = []any{"px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors",
+			var templ_7745c5c3_Var7 = []any{"inline-flex items-center min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors",
 				templ.KV("bg-blue-600 text-white", active),
 				templ.KV("bg-zinc-800 hover:bg-zinc-700 text-zinc-300", !active)}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var7...)

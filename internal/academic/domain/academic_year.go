@@ -14,6 +14,13 @@ var (
 	ErrAcademicTermNotFound  = apperr.New("academic term not found")
 	ErrActiveYearRequired    = apperr.New("school must have at least one active academic year")
 	ErrDuplicateAcademicYear = apperr.New("academic year with this name already exists for the school")
+	ErrTermOutsideYear       = apperr.New("term dates must lie within the academic year")
+	ErrTermOverlap           = apperr.New("term dates overlap another term of this academic year")
+	ErrExamOutsideTerm       = apperr.New("exam dates must lie within the term")
+	// ErrCurrentCalendarConflict is a write refused by the one-current rule of the database (a
+	// second current year in a school, or a second current term in a year). Writers that hold the
+	// calendar lock never meet it; it is the backstop for any that do not.
+	ErrCurrentCalendarConflict = apperr.New("another current academic year or term was set at the same time; try again")
 )
 
 // AcademicYear represents a full school calendar session
@@ -48,6 +55,9 @@ func (y *AcademicYear) Validate() error {
 	if strings.TrimSpace(y.Name) == "" {
 		return apperr.New("academic year name is required")
 	}
+	if err := checkLengths(field{"name", y.Name, maxNameLen}); err != nil {
+		return err
+	}
 	if !y.EndDate.After(y.StartDate) {
 		return ErrInvalidDateRange
 	}
@@ -58,6 +68,9 @@ func (y *AcademicYear) Validate() error {
 func (t *AcademicTerm) Validate() error {
 	if strings.TrimSpace(t.Name) == "" {
 		return apperr.New("term name is required")
+	}
+	if err := checkLengths(field{"name", t.Name, maxNameLen}); err != nil {
+		return err
 	}
 	if strings.TrimSpace(t.AcademicYearID) == "" {
 		return apperr.New("academic year ID is required")
@@ -70,5 +83,26 @@ func (t *AcademicTerm) Validate() error {
 			return ErrInvalidExamDateRange
 		}
 	}
+	for _, d := range []*time.Time{t.ExamStartDate, t.ExamEndDate} {
+		if d != nil && (d.Before(t.StartDate) || d.After(t.EndDate)) {
+			return ErrExamOutsideTerm
+		}
+	}
 	return nil
+}
+
+// CalendarKey is the LockSchoolKey key of a school's calendar. Every writer of academic years and
+// terms (create year, create term, set-active, the demo seed) takes it first in its transaction, so
+// they run one at a time per school: a check, the clearing of the current flag and the insert that
+// follow it see what the previous writer committed. Take it before any LockParents call.
+const CalendarKey = "calendar"
+
+// FitsIn reports whether the term lies within the year's dates (both ends inclusive).
+func (t *AcademicTerm) FitsIn(year *AcademicYear) bool {
+	return !t.StartDate.Before(year.StartDate) && !t.EndDate.After(year.EndDate)
+}
+
+// Overlaps reports whether the two terms share at least one day (both ends inclusive).
+func (t *AcademicTerm) Overlaps(other *AcademicTerm) bool {
+	return !t.StartDate.After(other.EndDate) && !other.StartDate.After(t.EndDate)
 }

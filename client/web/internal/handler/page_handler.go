@@ -12,7 +12,6 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 	"github.com/ratanachh/skool-management/client/web/views/components/navigation"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
-	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
 type PageHandler struct {
@@ -41,16 +40,18 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	router.Get("/", authMw, h.GetDashboard)
 
 	// Admin Subpages
-	h.setupAdminRoutes(router.Group("/admin", authMw, middleware.RequireRole("admin", "school_admin")))
+	h.setupAdminRoutes(router.Group("/admin", authMw, middleware.RequireRole(middleware.SchoolAdminRoles...)))
 
 	// Teacher Subpages
 	teacherGroup := router.Group("/teacher", authMw, middleware.RequireRole("teacher"))
 	teacherGroup.Get("/", h.TeacherOverview)
 	teacherGroup.Get("/classes", h.TeacherClasses)
-	teacherGroup.Get("/grading", h.TeacherGrading)
-	teacherGroup.Get("/attendance", h.TeacherAttendance)
+	h.setupTeacherGradingRoutes(teacherGroup)
+	h.setupTeacherAttendanceRoutes(teacherGroup)
 	teacherGroup.Get("/schedule", h.TeacherSchedule)
 	h.setupTeacherPayslipsRoutes(teacherGroup)
+	h.setupTeacherExamsRoutes(teacherGroup)
+	h.setupNoticeReaderRoutes(teacherGroup, "teacher")
 
 	// Student Subpages
 	studentGroup := router.Group("/student", authMw, middleware.RequireRole("student"))
@@ -61,6 +62,8 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	studentGroup.Get("/schedule", h.StudentSchedule)
 	h.setupStudentAssignmentRoutes(studentGroup)
 	h.setupStudentGradeRoutes(studentGroup)
+	h.setupNotificationRoutes(studentGroup, "student")
+	h.setupNoticeReaderRoutes(studentGroup, "student")
 
 	// Parent Subpages
 	parentGroup := router.Group("/parent", authMw, middleware.RequireRole("parent"))
@@ -71,6 +74,8 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	parentGroup.Get("/attendance", h.ParentAttendance)
 	h.setupParentProgressRoutes(parentGroup)
 	h.setupParentTuitionRoutes(parentGroup)
+	h.setupNotificationRoutes(parentGroup, "parent")
+	h.setupNoticeReaderRoutes(parentGroup, "parent")
 
 	// Super Admin Subpages
 	superGroup := router.Group("/superadmin", authMw, middleware.RequireRole("superadmin", "super_admin"))
@@ -95,7 +100,7 @@ func (h *PageHandler) SetupRoutes(router fiber.Router) {
 	superGroup.Put("/settings", h.SuperAdminUpdateSettings)
 	superGroup.Patch("/maintenance", h.SuperAdminToggleMaintenance)
 
-	// Public privacy notice (INC1-29 stub)
+	// Public privacy notice (stub)
 	h.SetupPrivacyRoutes(router)
 }
 
@@ -151,13 +156,13 @@ func (h *PageHandler) GetDashboard(c *fiber.Ctx) error {
 	_ = ctx
 
 	role, _ := c.Locals("role").(string)
-	lang, userName, schoolName := h.getLangAndUser(c)
+	lang, _, schoolName := h.getLangAndUser(c)
 
 	switch strings.ToLower(strings.TrimSpace(role)) {
 	case "admin", "school_admin":
 		return h.AdminOverview(c)
 	case "teacher":
-		return Render(c, teacher.Dashboard(lang, userName, schoolName))
+		return h.TeacherOverview(c)
 	case "student":
 		return h.StudentOverview(c)
 	case "parent":

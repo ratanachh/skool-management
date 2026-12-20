@@ -57,13 +57,24 @@ var routeTable = []Route{
 	{"/members", ServiceMember},
 	{"/staff", ServiceMember},
 	{"/students", ServiceMember},
+	{"/guardians", ServiceMember},
 	{"/people", ServiceMember},
 	{"/admissions", ServiceMember},
 	{"/assessment", ServiceAssessment},
 	{"/attendance", ServiceAssessment},
 	{"/grades", ServiceAssessment},
-	{"/notification", ServiceNotification},
-	{"/bulletins", ServiceNotification},
+	// Staff exam and homework endpoints: assessment-service mounts them at /api/v1/exams and
+	// /api/v1/assignments.
+	{"/exams", ServiceAssessment},
+	{"/assignments", ServiceAssessment},
+	// Communication: notification-service mounts these at /api/v1 and checks role, ownership and
+	// audience itself.
+	{"/announcements", ServiceNotification},
+	{"/events", ServiceNotification},
+	{"/messages", ServiceNotification},
+	{"/class-streams", ServiceNotification},
+	{"/notification/push", ServiceNotification},
+	{"/notification/preferences", ServiceNotification},
 
 	// Finance: fee structures, discounts/scholarships, invoicing, payment collection & reporting
 	{"/fee-structures", ServiceFinance},
@@ -118,11 +129,6 @@ func NewRoutingService(cfg *config.Config) *RoutingService {
 // Routes returns the ordered forwarding table.
 func (s *RoutingService) Routes() []Route {
 	return routeTable
-}
-
-// TenantBaseURL is the tenant-service base URL (also used for tenant discovery lookups).
-func (s *RoutingService) TenantBaseURL() string {
-	return s.baseURLs[ServiceTenant]
 }
 
 // ServiceFor resolves which downstream service owns a request path matched by a route.

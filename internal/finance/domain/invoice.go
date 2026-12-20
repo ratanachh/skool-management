@@ -95,27 +95,60 @@ func (inv *Invoice) Validate() error {
 // RecalculateTotals recomputes SubTotal/DiscountTotal/TotalAmount/AmountDue from LineItems,
 // LateFineTotal, and AmountPaid. Call after mutating LineItems, LateFineTotal, or AmountPaid.
 func (inv *Invoice) RecalculateTotals() {
-	var subTotal, discountTotal float64
+	// All arithmetic is in whole cents (see money.go) so that amounts which add up on paper also
+	// add up here: 120.45 + 80.15 paid with 200.60 must leave exactly 0 due, not 2.8e-14.
+	var subTotal, discountTotal int64
 	for i := range inv.LineItems {
 		li := &inv.LineItems[i]
-		if li.DiscountAmount > li.Amount {
-			li.DiscountAmount = li.Amount
+		amount, discount := ToCents(li.Amount), ToCents(li.DiscountAmount)
+		if discount > amount {
+			discount = amount
 		}
-		li.NetAmount = li.Amount - li.DiscountAmount
-		subTotal += li.Amount
-		discountTotal += li.DiscountAmount
+		li.Amount = FromCents(amount)
+		li.DiscountAmount = FromCents(discount)
+		li.NetAmount = FromCents(amount - discount)
+		subTotal += amount
+		discountTotal += discount
 	}
-	inv.SubTotal = subTotal
-	inv.DiscountTotal = discountTotal
-	inv.TotalAmount = subTotal - discountTotal + inv.LateFineTotal
-	if inv.TotalAmount < 0 {
-		inv.TotalAmount = 0
-	}
-	inv.AmountDue = inv.TotalAmount - inv.AmountPaid
-	if inv.AmountDue < 0 {
-		inv.AmountDue = 0
-	}
+	total := max(subTotal-discountTotal+ToCents(inv.LateFineTotal), 0)
+	paid := ToCents(inv.AmountPaid)
+	due := max(total-paid, 0)
+
+	inv.SubTotal = FromCents(subTotal)
+	inv.DiscountTotal = FromCents(discountTotal)
+	inv.LateFineTotal = RoundMoney(inv.LateFineTotal)
+	inv.TotalAmount = FromCents(total)
+	inv.AmountPaid = FromCents(paid)
+	inv.AmountDue = FromCents(due)
 	inv.refreshPaymentStatus()
+}
+
+// ApplyPayment checks a payment of amount against what is still owed and, if it fits, adds it to
+// AmountPaid and recalculates totals and status. A cancelled invoice accepts nothing
+// (ErrInvoiceNotPayable); a non-positive amount or one above AmountDue is refused
+// (ErrPaymentExceedsDue). The comparison is in whole cents. Callers that persist the result must
+// have read the invoice under a row lock (GetInvoiceForUpdate) in the same transaction.
+func (inv *Invoice) ApplyPayment(amount float64) error {
+	if err := inv.CheckPayable(amount); err != nil {
+		return err
+	}
+	inv.AmountPaid = FromCents(ToCents(inv.AmountPaid) + ToCents(amount))
+	inv.RecalculateTotals()
+	return nil
+}
+
+// CheckPayable reports whether a payment of amount may be taken against this invoice right now,
+// without changing it: ErrInvoiceNotPayable if cancelled, ErrPaymentExceedsDue if amount is not
+// positive or is more than AmountDue (compared in whole cents).
+func (inv *Invoice) CheckPayable(amount float64) error {
+	if inv.Status == InvoiceStatusCancelled {
+		return ErrInvoiceNotPayable
+	}
+	cents := ToCents(amount)
+	if cents <= 0 || cents > ToCents(inv.AmountDue) {
+		return ErrPaymentExceedsDue
+	}
+	return nil
 }
 
 // refreshPaymentStatus derives Status purely from AmountPaid vs TotalAmount, never overriding a
@@ -175,12 +208,14 @@ func (inv *Invoice) DaysOverdue(asOf time.Time) int {
 
 // ComputeLateFine computes the late fine amount a FeeStructure's rule implies for this invoice's
 // subtotal, given how many days overdue the invoice currently is. Returns 0 within the grace period.
+// The fine is one charge once the grace period has passed, exact to the cent: a percentage fine is
+// rounded once, half away from zero (PercentOfCents).
 func (fs *FeeStructure) ComputeLateFine(subTotal float64, daysOverdue int) float64 {
 	if daysOverdue <= fs.LateFineGraceDays || fs.LateFineType == "" || fs.LateFineValue <= 0 {
 		return 0
 	}
 	if fs.LateFineType == LateFineTypePercentage {
-		return subTotal * fs.LateFineValue / 100.0
+		return FromCents(PercentOfCents(ToCents(subTotal), fs.LateFineValue))
 	}
-	return fs.LateFineValue
+	return RoundMoney(fs.LateFineValue)
 }

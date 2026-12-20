@@ -61,6 +61,23 @@ func (b *NATSBus) EnsureStream(ctx context.Context, name string, subjects []stri
 	return nil
 }
 
+// ErrStreamNotFound is returned by StreamCreated when the stream doesn't exist.
+var ErrStreamNotFound = errors.New("eventbus: stream not found")
+
+// StreamCreated returns when the named stream was created. A stream that is deleted and created
+// again (a NATS server restarted without storage, then EnsureStream) gets a new time, which is how a
+// watcher tells that its consumer's position no longer means anything.
+func (b *NATSBus) StreamCreated(ctx context.Context, name string) (time.Time, error) {
+	stream, err := b.js.Stream(ctx, name)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		return time.Time{}, fmt.Errorf("%w: %s", ErrStreamNotFound, name)
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to read JetStream stream %s: %w", name, err)
+	}
+	return stream.CachedInfo().Created, nil
+}
+
 // streamConfig is the configuration every service's streams share.
 func streamConfig(name string, subjects []string) jetstream.StreamConfig {
 	return jetstream.StreamConfig{

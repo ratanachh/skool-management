@@ -78,3 +78,53 @@ func TestGatewayClient_RefreshToken(t *testing.T) {
 	})
 }
 
+func TestGatewayClient_RevokeToken(t *testing.T) {
+	t.Run("Successful Revoke", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/auth/logout" {
+				t.Errorf("expected path /api/v1/auth/logout, got %s", r.URL.Path)
+			}
+			if r.Method != http.MethodPost {
+				t.Errorf("expected POST method, got %s", r.Method)
+			}
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("failed to decode request body: %v", err)
+			}
+			if body["refresh_token"] != "rt-cookie-val" {
+				t.Errorf("expected refresh_token 'rt-cookie-val', got %q", body["refresh_token"])
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		if err := gc.RevokeToken(context.Background(), "rt-cookie-val"); err != nil {
+			t.Fatalf("unexpected error revoking token: %v", err)
+		}
+	})
+
+	t.Run("Empty Token Is No-Op", func(t *testing.T) {
+		gc := client.NewGatewayClientWithHTTP(&config.Config{}, http.DefaultClient)
+		if err := gc.RevokeToken(context.Background(), "   "); err != nil {
+			t.Fatalf("expected nil for empty token, got %v", err)
+		}
+	})
+
+	t.Run("Server Error Returns Error Without Token", func(t *testing.T) {
+		const secret = "rt-do-not-log-me"
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		defer server.Close()
+
+		gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+		err := gc.RevokeToken(context.Background(), secret)
+		if err == nil {
+			t.Fatal("expected error on 503 response, got nil")
+		}
+		if err.Error() == "" || err.Error() == secret {
+			t.Fatalf("unexpected error string: %v", err)
+		}
+	})
+}

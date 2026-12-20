@@ -11,16 +11,21 @@ templ Base(title string, tenantName string) {
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<meta name="theme-color" content="#0a0a0a"/>
+			if shortName := i18n.AppShortNameFromContext(ctx); shortName != "" {
+				<meta name="apple-mobile-web-app-title" content={ shortName }/>
+			}
 			<title>{ title } | { tenantName }</title>
+			<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>
+			<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png"/>
 			if favicon := platforminfo.Current().FaviconURL; favicon != "" {
 				<link rel="icon" href={ favicon }/>
 			}
-			<link rel="preconnect" href="https://fonts.googleapis.com"/>
-			<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
-			<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Kantumruy+Pro:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 			<link href="/static/css/output.css" rel="stylesheet"/>
 			<script type="module" src="/static/js/vendor/htmx.esm.min.js"></script>
 			<script defer src="/static/js/app.js"></script>
+			<script defer src="/static/js/pwa.js"></script>
+			<script defer src="/static/js/notifications.js"></script>
 			<script defer src="/static/js/vendor/alpine.min.js"></script>
 			<style>
 		body {

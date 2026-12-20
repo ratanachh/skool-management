@@ -29,6 +29,9 @@ type UserInfo struct {
 	Name     string
 	RoleName string
 	Avatar   string
+	// NotifyPath is the notification settings page of a role that gets pushes (parent, student);
+	// empty for other roles, whose menu has no notification item.
+	NotifyPath string
 }
 
 // NewSuperAdminBrand returns the BrandInfo configured for the Super Admin platform.
@@ -107,11 +110,13 @@ func GetAdminNav(activeID string, lang string) []NavItem {
 		},
 	}
 	items = append(items, getOnboardingNav(activeID, lang)...)
+	items = append(items, getAdminExamsNav(activeID, lang)...)
 	items = append(items, getFinanceFeesNav(activeID, lang)...)
 	items = append(items, getFinanceInvoicesNav(activeID, lang)...)
 	items = append(items, getFinanceDefaultersNav(activeID, lang)...)
 	items = append(items, getPayrollSalaryNav(activeID, lang)...)
 	items = append(items, getPayrollRunsNav(activeID, lang)...)
+	items = append(items, getNoticesNav("admin", activeID, lang)...)
 	return items
 }
 
@@ -155,12 +160,13 @@ func GetTeacherNav(activeID string, lang string) []NavItem {
 		},
 	}
 	items = append(items, getTeacherPayslipsNav(activeID, lang)...)
+	items = append(items, getNoticesNav("teacher", activeID, lang)...)
 	return items
 }
 
 // GetStudentNav constructs the navigation items for the Student role.
 func GetStudentNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "dashboard",
 			Label:    i18n.T(lang, "nav.dashboard"),
@@ -197,11 +203,12 @@ func GetStudentNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "schedule",
 		},
 	}
+	return append(items, getNoticesNav("student", activeID, lang)...)
 }
 
 // GetParentNav constructs the navigation items for the Parent role.
 func GetParentNav(activeID string, lang string) []NavItem {
-	return []NavItem{
+	items := []NavItem{
 		{
 			ID:       "dashboard",
 			Label:    i18n.T(lang, "nav.dashboard"),
@@ -238,6 +245,7 @@ func GetParentNav(activeID string, lang string) []NavItem {
 			IsActive: activeID == "attendance",
 		},
 	}
+	return append(items, getNoticesNav("parent", activeID, lang)...)
 }
 
 // GetSuperAdminNav constructs the navigation items for the Super Admin role.

@@ -264,7 +264,7 @@ func pageTestGateway(w http.ResponseWriter, r *http.Request) {
 }
 
 func setupTestApp(t ...*testing.T) *fiber.App {
-	srv := httptest.NewServer(http.HandlerFunc(pageTestGateway))
+	srv := httptest.NewServer(acceptsSessions(http.HandlerFunc(pageTestGateway)))
 	if len(t) > 0 && t[0] != nil {
 		t[0].Cleanup(srv.Close)
 	}
@@ -544,6 +544,10 @@ func TestTeacherLayout_TokenClaimsExtraction(t *testing.T) {
 
 func TestPageHandler_DynamicSchoolNameResolutionFromGatewayAPI(t *testing.T) {
 	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/me" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"username": "t.sarah"}})
+			return
+		}
 		sub := r.URL.Query().Get("subdomain")
 		if sub == "gateway-school" {
 			w.Header().Set("Content-Type", "application/json")
@@ -604,7 +608,7 @@ func TestPageHandler_DynamicSchoolNameResolutionFromGatewayAPI(t *testing.T) {
 }
 
 func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
-	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/refresh" && r.Method == http.MethodPost {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -621,7 +625,7 @@ func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	defer gatewayServer.Close()
 
 	cfg := &config.Config{GatewayURL: gatewayServer.URL}
@@ -685,7 +689,7 @@ func TestRequireAuth_AutoRefreshesTokenAt80PercentExpiry(t *testing.T) {
 }
 
 func TestRequireAuth_AutoRefreshesExpiredToken(t *testing.T) {
-	gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/auth/refresh" && r.Method == http.MethodPost {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -701,7 +705,7 @@ func TestRequireAuth_AutoRefreshesExpiredToken(t *testing.T) {
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
-	}))
+	})))
 	defer gatewayServer.Close()
 
 	cfg := &config.Config{GatewayURL: gatewayServer.URL}
@@ -987,4 +991,45 @@ func TestSuperAdmin_SettingsLifecycle(t *testing.T) {
 			t.Fatalf("expected updated maintenance banner, got %q", bodyStr)
 		}
 	})
+}
+
+// A renewal answered "too many requests" signs nobody out: the session is used while it lives.
+func TestRequireAuth_LimitedRefreshKeepsALivingSession(t *testing.T) {
+	refreshes := 0
+	gatewayServer := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/refresh" {
+			refreshes++
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})))
+	defer gatewayServer.Close()
+	cfg := &config.Config{GatewayURL: gatewayServer.URL}
+	app := fiber.New()
+	app.Use(middleware.I18n())
+	handler.NewDashboardHandler(cfg, client.NewGatewayClientWithHTTP(cfg, gatewayServer.Client())).SetupRoutes(app)
+	now := time.Now().Unix()
+	for name, tt := range map[string]struct {
+		expires int64
+		want    int
+	}{"living": {now + 60, http.StatusOK}, "ended": {now - 60, http.StatusFound}} {
+		payload := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"sub":"u","role":"teacher","iat":%d,"exp":%d}`, now-3600, tt.expires))
+		req := httptest.NewRequest(http.MethodGet, "/teacher", nil)
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: signedHeader + "." + payload + ".x"})
+		req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "refresh"})
+		before := refreshes
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != tt.want || refreshes == before {
+			t.Errorf("%s session: %d, %d renewals, want %d", name, resp.StatusCode, refreshes-before, tt.want)
+		}
+		for _, cookie := range resp.Cookies() {
+			if cookie.Name == "refresh_token" || cookie.Name == "access_token" && tt.want == http.StatusOK {
+				t.Errorf("%s session: the cookie %s was changed", name, cookie.Name)
+			}
+		}
+	}
 }

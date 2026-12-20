@@ -61,7 +61,7 @@ func TestPrivacyNotice_PublicAccessWithoutAuth(t *testing.T) {
 		t.Errorf("expected page to contain 'Guardian Privacy Notice', got: %s", page)
 	}
 
-	// Verify C-07 five required points in English:
+	// Verify the five required privacy notice points in English:
 	// 1. School is controller, platform processes data
 	if !strings.Contains(page, "1. School as Data Controller") || !strings.Contains(page, "data controller") || !strings.Contains(page, "data processor") {
 		t.Errorf("missing school as controller / platform as processor disclosure in English")
@@ -114,7 +114,7 @@ func TestPrivacyNotice_KhmerLanguage(t *testing.T) {
 		t.Errorf("expected Khmer title 'សេចក្តីជូនដំណឹងអំពីឯកជនភាពសម្រាប់អាណាព្យាបាល', got: %s", page)
 	}
 
-	// Verify C-07 five required points in Khmer:
+	// Verify the five required privacy notice points in Khmer:
 	// 1. School is controller, platform processes data
 	if !strings.Contains(page, "១. សាលារៀនជាអ្នកគ្រប់គ្រងទិន្នន័យ (Data Controller)") || !strings.Contains(page, "Data Processor") {
 		t.Errorf("missing school as controller disclosure in Khmer")
@@ -157,20 +157,20 @@ func TestPrivacyNotice_NoThirdPartyScriptOrTracker(t *testing.T) {
 	}
 	page := string(bodyBytes)
 
-	// C-12: No third-party script or tracker on children/parent portal pages
+	// No third-party script or tracker on children/parent portal pages
 	scriptSrcRegex := regexp.MustCompile(`<script[^>]+src=["']([^"']+)["']`)
 	matches := scriptSrcRegex.FindAllStringSubmatch(page, -1)
 	for _, m := range matches {
 		src := m[1]
 		if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "//") {
-			t.Errorf("C-12 violation: found external third-party script src %q", src)
+			t.Errorf("portal page loads an external third-party script src %q", src)
 		}
 	}
 
 	// Ensure no trackers like google-analytics, gtag, hotjar, mixpanel, facebook pixel
 	for _, tracker := range []string{"google-analytics", "googletagmanager", "gtag", "hotjar", "mixpanel", "fbevents"} {
 		if strings.Contains(strings.ToLower(page), tracker) {
-			t.Errorf("C-12 violation: found reference to tracker %q", tracker)
+			t.Errorf("portal page references tracker %q", tracker)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -185,11 +186,12 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 		return Render(c, auth.Login(h.cfg, tenantData, 2, i18n.T(lang, "authServiceUnavailable"), lang, username))
 	}
 	apiReq.Header.Set("Content-Type", "application/json")
+	// Copies, as the transport can still be sending these after this request has ended.
 	if loginReq.TenantID != "" {
-		apiReq.Header.Set("X-Tenant-ID", loginReq.TenantID)
+		apiReq.Header.Set("X-Tenant-ID", strings.Clone(loginReq.TenantID))
 	}
 	if loginReq.Subdomain != "" {
-		apiReq.Header.Set("X-Tenant-Subdomain", loginReq.Subdomain)
+		apiReq.Header.Set("X-Tenant-Subdomain", strings.Clone(loginReq.Subdomain))
 	}
 
 	resp, err := h.client.Do(apiReq)
@@ -224,36 +226,38 @@ func (h *AuthHandler) PostLogin(c *fiber.Ctx) error {
 	}
 
 	// Set session token cookies
-	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
-
-	c.Cookie(&fiber.Cookie{
-		Name:     "access_token",
-		Value:    authResp.Data.AccessToken,
-		Expires:  time.Now().Add(accessExpiry),
-		HTTPOnly: true,
-		Secure:   true,
-		SameSite: "Lax",
-		Path:     "/",
-	})
-	if authResp.Data.RefreshToken != "" {
-		c.Cookie(&fiber.Cookie{
-			Name:     "refresh_token",
-			Value:    authResp.Data.RefreshToken,
-			Expires:  time.Now().Add(refreshExpiry),
-			HTTPOnly: true,
-			Secure:   true,
-			SameSite: "Lax",
-			Path:     "/",
-		})
-	}
+	setSessionCookies(c, authResp.Data)
 
 	c.Set("HX-Redirect", "/")
 	return c.SendStatus(fiber.StatusOK)
 }
 
-// @Description Clears session and legacy cookies and redirects to /login via HX-Redirect
+// @Description Revokes the refresh token, clears session and legacy cookies, sends Clear-Site-Data, and redirects to /login via HX-Redirect
 // @Router /logout [post]
 func (h *AuthHandler) PostLogout(c *fiber.Ctx) error {
+	// This device's push subscription goes first, while the access token still works: the next
+	// person on this device must get no pushes meant for this user.
+	if endpoint := strings.TrimSpace(c.FormValue("push_endpoint")); endpoint != "" {
+		if token := c.Cookies("access_token"); token != "" && validPushEndpoint(endpoint) {
+			ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+			err := h.client.UnsubscribePush(ctx, token, endpoint)
+			cancel()
+			if err != nil {
+				log.Printf("[auth] logout: deleting this device's push subscription failed: %v", err)
+			}
+		}
+	}
+	if refreshToken := strings.TrimSpace(c.Cookies("refresh_token")); refreshToken != "" {
+		ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+		err := h.client.RevokeToken(ctx, refreshToken)
+		cancel()
+		if err != nil {
+			msg := strings.ReplaceAll(err.Error(), refreshToken, "[REDACTED]")
+			log.Printf("[auth] logout revoke failed: %s", msg)
+		}
+	}
+	h.client.ForgetSession(c.Cookies("access_token"))
+	c.Set("Clear-Site-Data", `"cache", "storage"`)
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
 		Value:    "",
@@ -335,31 +339,37 @@ func (h *AuthHandler) PostRefresh(c *fiber.Ctx) error {
 		})
 	}
 
-	accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
+	setSessionCookies(c, authResp.Data)
 
+	return c.JSON(fiber.Map{
+		"success":    true,
+		"expires_in": authResp.Data.ExpiresIn,
+	})
+}
+
+func setSessionCookies(c *fiber.Ctx, data *domain.AuthData) {
+	accessExpiry, refreshExpiry := data.CookieLifetimes()
+	now := time.Now()
 	c.Cookie(&fiber.Cookie{
 		Name:     "access_token",
-		Value:    authResp.Data.AccessToken,
-		Expires:  time.Now().Add(accessExpiry),
+		Value:    data.AccessToken,
+		Expires:  now.Add(accessExpiry),
+		MaxAge:   int(accessExpiry.Seconds()),
 		HTTPOnly: true,
 		Secure:   true,
 		SameSite: "Lax",
 		Path:     "/",
 	})
-	if authResp.Data.RefreshToken != "" {
+	if data.RefreshToken != "" {
 		c.Cookie(&fiber.Cookie{
 			Name:     "refresh_token",
-			Value:    authResp.Data.RefreshToken,
-			Expires:  time.Now().Add(refreshExpiry),
+			Value:    data.RefreshToken,
+			Expires:  now.Add(refreshExpiry),
+			MaxAge:   int(refreshExpiry.Seconds()),
 			HTTPOnly: true,
 			Secure:   true,
 			SameSite: "Lax",
 			Path:     "/",
 		})
 	}
-
-	return c.JSON(fiber.Map{
-		"success":    true,
-		"expires_in": authResp.Data.ExpiresIn,
-	})
 }

@@ -1,0 +1,198 @@
+package admin
+
+import (
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+	"github.com/ratanachh/skool-management/client/web/views/pages/notices"
+)
+
+// The admin noticeboard (ui-spec S-NOTICES): post, edit and delete notices. CSP-safe: the Alpine
+// component "noticeBoard" lives in /static/js/app.js. The "Send a notification" switch is on the
+// new-notice form only; an edit never sends a second notification.
+
+const noticeDangerButton = "min-h-[44px] px-4 py-2 rounded-xl text-sm font-medium text-rose-300 hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60"
+
+// NoticesData is GET /admin/notices.
+type NoticesData struct {
+	Notices      []domain.Notice
+	LoadError    bool
+	Toast        string
+	Failure      string
+	NewToken     string
+	DeleteTokens map[string]string
+	Location     *time.Location
+}
+
+// NoticeFormValues is what a notice form shows (kept on a failed submit).
+type NoticeFormValues struct {
+	Title     string
+	Body      string
+	Audiences []string
+	Notify    bool
+}
+
+// Has reports whether group is ticked.
+func (v NoticeFormValues) Has(group string) bool {
+	return slices.Contains(v.Audiences, group)
+}
+
+// NoticeEditData is GET /admin/notices/{id}.
+type NoticeEditData struct {
+	Notice domain.Notice
+	Values NoticeFormValues
+	Token  string
+}
+
+// AdminNotices is the admin's noticeboard.
+templ AdminNotices(page layouts.AdminContext, data NoticesData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "nav.notices"), "notices", page) {
+		<div x-data="noticeBoard" class="space-y-6">
+			@ui.PageHeader(i18n.T(page.Lang, "nav.notices"), i18n.T(page.Lang, "notices.subtitle")) {
+				if !data.LoadError {
+					@newNoticeButton(page.Lang)
+				}
+			}
+			if data.Toast != "" {
+				<p role="status" data-testid="notice-toast" class="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-sm text-emerald-300">{ data.Toast }</p>
+			}
+			if data.Failure != "" {
+				@FormError(data.Failure)
+			}
+			<section aria-label={ i18n.T(page.Lang, "notices.listLabel") } data-testid="notices">
+				if data.LoadError {
+					@ui.ListError(page.Lang, "/admin/notices")
+				} else if len(data.Notices) == 0 {
+					@ui.ListEmpty(page.Lang, "notices.empty", newNoticeButton(page.Lang))
+				} else {
+					<ul class="space-y-3 sm:space-y-4">
+						for _, notice := range data.Notices {
+							<li>
+								@notices.Card(page.Lang, notice, data.Location) {
+									@noticeAdminFooter(page.Lang, notice, data.DeleteTokens[notice.ID])
+								}
+							</li>
+						}
+					</ul>
+				}
+			</section>
+			if !data.LoadError {
+				<div
+					x-show="newOpen"
+					style="display: none;"
+					class="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="notice-new-title"
+					@keydown.escape.window="closeModals"
+				>
+					<div class="bg-[#1c1c1e] text-white w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-8 border border-white/5" @click.outside="closeModals">
+						<h3 id="notice-new-title" class="text-xl font-bold tracking-tight text-white mb-5">{ i18n.T(page.Lang, "notices.new") }</h3>
+						@noticeForm(page.Lang, "new", "/admin/notices", NoticeFormValues{}, data.NewToken, i18n.T(page.Lang, "notices.post"))
+					</div>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ newNoticeButton(lang string) {
+	<button type="button" @click="openNew" data-testid="new-notice" class={ primaryButtonClass + " min-h-[44px] inline-flex items-center justify-center gap-2" }>
+		<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
+		{ i18n.T(lang, "notices.new") }
+	</button>
+}
+
+// noticeAdminFooter is a card's audience chips, the "Notification requested" badge (shown when the
+// admin asked for a push; whether anyone was subscribed is not known here) and its actions.
+templ noticeAdminFooter(lang string, notice domain.Notice, deleteToken string) {
+	<div class="flex flex-wrap items-center gap-2 pt-1">
+		for _, group := range domain.NoticeAudiences {
+			if notice.IsFor(group) {
+				@ui.Badge(i18n.T(lang, notices.AudienceKey(group)), "neutral")
+			}
+		}
+		if notice.Notify {
+			@ui.Badge(i18n.T(lang, "notices.notifyRequested"), "info")
+		}
+	</div>
+	<div class="flex flex-wrap justify-end gap-2 pt-1">
+		<a href={ templ.SafeURL("/admin/notices/" + notice.ID) } data-testid="notice-edit" class="min-h-[44px] px-4 py-2 inline-flex items-center rounded-xl text-sm font-medium text-zinc-300 hover:bg-zinc-800">{ i18n.T(lang, "notices.edit") }</a>
+		<form action={ templ.SafeURL("/admin/notices/" + notice.ID + "/delete") } method="POST" hx-post={ "/admin/notices/" + notice.ID + "/delete" } hx-confirm={ i18n.T(lang, "notices.deleteConfirm") } hx-disabled-elt="find button" class="inline-flex">
+			<input type="hidden" name="form_token" value={ deleteToken }/>
+			<button type="submit" data-testid="notice-delete" class={ noticeDangerButton }>{ i18n.T(lang, "notices.delete") }</button>
+		</form>
+	</div>
+}
+
+// noticeForm is the new and edit form: title, message, audience and, on a new notice only, the
+// "Send a notification" switch.
+templ noticeForm(lang string, prefix string, action string, values NoticeFormValues, token string, submitLabel string) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target={ "#notice-" + prefix + "-error" } hx-disabled-elt="find button[type=submit]" class="space-y-4" data-testid={ "notice-" + prefix + "-form" }>
+		<input id={ "notice-" + prefix + "-token" } type="hidden" name="form_token" value={ token }/>
+		<div id={ "notice-" + prefix + "-error" } aria-live="polite"></div>
+		<div>
+			<label for={ "notice-" + prefix + "-title" } class={ labelClass }>{ i18n.T(lang, "notices.title") }</label>
+			<input id={ "notice-" + prefix + "-title" } type="text" name="title" value={ values.Title } required maxlength={ strconv.Itoa(domain.NoticeTitleMaxLength) } class={ inputClass + " min-h-[44px]" }/>
+		</div>
+		<div>
+			<label for={ "notice-" + prefix + "-body" } class={ labelClass }>{ i18n.T(lang, "notices.body") }</label>
+			<textarea id={ "notice-" + prefix + "-body" } name="body" rows="6" required maxlength={ strconv.Itoa(domain.NoticeBodyMaxLength) } class={ inputClass }>{ values.Body }</textarea>
+		</div>
+		<fieldset>
+			<legend class={ labelClass }>{ i18n.T(lang, "notices.audience") }</legend>
+			<div class="flex flex-wrap gap-x-5 gap-y-1">
+				for _, group := range domain.NoticeAudiences {
+					<label class="inline-flex items-center gap-2 min-h-[44px] text-sm text-zinc-200 cursor-pointer">
+						<input type="checkbox" name="audience" value={ group } checked?={ values.Has(group) } class="h-5 w-5 rounded border-white/20 bg-zinc-900 text-blue-600 focus:ring-blue-500"/>
+						{ i18n.T(lang, notices.AudienceKey(group)) }
+					</label>
+				}
+			</div>
+		</fieldset>
+		if prefix == "new" {
+			<label class="flex items-start justify-between gap-4 min-h-11 py-2 cursor-pointer" data-testid="notice-notify">
+				<span class="min-w-0">
+					<span class="block text-sm font-medium text-white">{ i18n.T(lang, "notices.notify") }</span>
+					<span class="block text-xs text-zinc-400 mt-0.5">{ i18n.T(lang, "notices.notify.help") }</span>
+				</span>
+				<input type="checkbox" role="switch" name="notify" value="on" checked?={ values.Notify } class="peer sr-only"/>
+				<span aria-hidden="true" class="relative mt-0.5 inline-flex h-7 w-12 shrink-0 items-center rounded-full bg-zinc-700 transition-colors peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-400 after:absolute after:left-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-5"></span>
+			</label>
+		} else {
+			<p class="text-xs text-zinc-400">{ i18n.T(lang, "notices.editNoNotify") }</p>
+		}
+		<div class="pt-2 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+			if prefix == "new" {
+				<button type="button" @click="closeModals" class="min-h-[44px] px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</button>
+			} else {
+				<a href="/admin/notices" class="min-h-[44px] px-4 py-2 inline-flex items-center justify-center bg-zinc-800 hover:bg-zinc-700 text-zinc-300 rounded-xl text-sm font-medium transition-colors">{ i18n.T(lang, "common.cancel") }</a>
+			}
+			<button type="submit" class={ primaryButtonClass + " min-h-[44px] inline-flex items-center justify-center" }>{ submitLabel }</button>
+		</div>
+	</form>
+}
+
+// NoticeFormError fills a notice form's error slot (values kept) and replaces its spent token.
+templ NoticeFormError(prefix string, message string, freshToken string) {
+	@FormError(message)
+	<input id={ "notice-" + prefix + "-token" } type="hidden" name="form_token" value={ freshToken } hx-swap-oob="true"/>
+}
+
+// AdminNoticeEdit is the edit page of one notice.
+templ AdminNoticeEdit(page layouts.AdminContext, data NoticeEditData) {
+	@layouts.SchoolAdminLayout(i18n.T(page.Lang, "notices.editTitle"), "notices", page) {
+		<div class="space-y-6 max-w-2xl">
+			<a href="/admin/notices" class="inline-flex items-center min-h-[44px] text-sm text-zinc-400 hover:text-white">← { i18n.T(page.Lang, "notices.back") }</a>
+			@ui.PageHeader(i18n.T(page.Lang, "notices.editTitle"), "")
+			<div class="bg-[#1c1c1e] border border-white/5 rounded-2xl p-4 sm:p-6">
+				@noticeForm(page.Lang, "edit", "/admin/notices/"+data.Notice.ID, data.Values, data.Token, i18n.T(page.Lang, "notices.save"))
+			</div>
+		</div>
+	}
+}

@@ -24,7 +24,7 @@ type TuitionInvoiceLine struct {
 	NetAmount      float64
 }
 
-// TuitionInvoiceDetail is the invoice view: C-14 fields only, and no payments list (DR-5).
+// TuitionInvoiceDetail is the invoice view: allow-listed money fields only, and no payments list.
 type TuitionInvoiceDetail struct {
 	Number        string
 	PeriodLabel   string
@@ -102,7 +102,7 @@ func TuitionInvoice(props TuitionInvoiceProps) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" class=\"inline-flex items-center gap-1 text-sm text-blue-400 hover:text-blue-300 font-semibold\" data-testid=\"tuition-back-link\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "\" class=\"inline-flex items-center min-h-11 gap-1 text-sm text-blue-400 hover:text-blue-300 font-semibold\" data-testid=\"tuition-back-link\">")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

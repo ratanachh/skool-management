@@ -19,12 +19,17 @@ import (
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/health"
 	"github.com/ratanachh/skool-management/pkg/logger"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/storage"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
+
+// maxConnections is how many connections the gateway serves at once. Over it, one is answered 503.
+const maxConnections = 2048
 
 // GatewayServer wires the gateway's services and handlers into a Fiber application. All routing,
 // authentication, documentation, and tenant-lookup logic lives in the service and handler packages.
@@ -38,10 +43,13 @@ type GatewayServer struct {
 	auth         *service.AuthService
 	tenantLookup *service.TenantLookupService
 	tenantIDs    handler.TenantIDResolver
+	tenantStatus handler.TenantStatusChecker
+	tenantCache  service.TenantCache
 	// tokens is the token validator, whose cached user metadata permission changes drop.
-	tokens   *zitadel.JWTValidator
-	assets   *assetService.AssetService
-	policies *service.PlatformPolicyService
+	tokens                *zitadel.JWTValidator
+	assets                *assetService.AssetService
+	enablePresignedRoutes bool
+	policies              *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.IdentitySigner
 }
@@ -68,9 +76,8 @@ func NewGatewayServer(cfg *config.Config) *GatewayServer {
 }
 
 func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) *GatewayServer {
-	bodyLimit := int(cfg.Storage.MaxSmallUploadSize)
-	if bodyLimit <= 0 {
-		bodyLimit = 32 * 1024 * 1024
+	if cfg.Storage.MaxSmallUploadSize > config.MaxDirectUploadSize {
+		logger.Warn("storage.max_small_upload_size is above the largest allowed value and was lowered to it")
 	}
 
 	fiberConfig := fiber.Config{
@@ -78,7 +85,17 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		ServerHeader: "Skool-Gateway/1.0",
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
-		BodyLimit:    bodyLimit,
+		// What no token unlocks, so a missing body-limit hook (set below) refuses rather than allows.
+		BodyLimit: handler.UnverifiedBodyLimit,
+		// Open connections, idle ones included.
+		Concurrency: maxConnections,
+		// Must stay off: with it on, fasthttp hands out a larger body as a stream instead of refusing it.
+		StreamRequestBody: false,
+		// A multipart body would otherwise be parsed before the first handler could refuse it.
+		DisablePreParseMultipartForm: true,
+		ErrorHandler:                 handler.ErrorHandler,
+		// Strings read from a request stay valid after it, also if one is kept by mistake.
+		Immutable: true,
 	}
 	// c.IP() reports the client's real address only for requests coming through a trusted proxy.
 	if proxies := trustedProxies(cfg.Proxy.TrustedProxies); len(proxies) > 0 {
@@ -93,7 +110,7 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	resilience := service.NewResilienceService(cfg.Proxy, routing.Services(), logBreakerStateChange)
 	// Tenants are loaded from the tenant database (via tenant-service) on first use, cached in
 	// memory, and reloaded from the database once the cache TTL expires.
-	resolver := tenantresolver.New(routing.TenantBaseURL(), tenantresolver.DefaultTTL)
+	resolver := tenantresolver.New(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), tenantresolver.DefaultTTL)
 
 	publicBucket := cfg.Storage.PublicBucket
 	if publicBucket == "" {
@@ -117,7 +134,8 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		logger.Error("Gateway identity private key is unusable: proxied requests will fail closed", zap.Error(err))
 	}
 	identitySigner := servicetoken.NewIdentitySigner(identityKey)
-	policies := service.NewPlatformPolicyService(platformclient.NewClient(routing.TenantBaseURL(), serviceSigner))
+	policies := service.NewPlatformPolicyService(platformclient.NewClient(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), serviceSigner))
+	resolver.UseStatusSource(tenantclient.NewClient(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), serviceSigner))
 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)
@@ -135,17 +153,22 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	}
 
 	tokens := newTokenValidator(cfg)
+	auth := service.NewAuthService(tokens)
+	app.Server().HeaderReceived = handler.NewBodyLimit(auth, cfg.Storage.MaxSmallUploadSize)
 	return &GatewayServer{
-		web:          cfg.Web,
-		app:          app,
-		routing:      routing,
-		resilience:   resilience,
-		docs:         service.NewDocsService(),
-		auth:         service.NewAuthService(tokens),
-		tokens:       tokens,
-		tenantLookup: tenantLookup,
-		tenantIDs:    resolver,
-		assets:       assetSvc,
+		web:                   cfg.Web,
+		app:                   app,
+		routing:               routing,
+		resilience:            resilience,
+		docs:                  service.NewDocsService(),
+		auth:                  auth,
+		tokens:                tokens,
+		tenantLookup:          tenantLookup,
+		tenantIDs:             resolver,
+		tenantStatus:          resolver,
+		tenantCache:           resolver,
+		assets:                assetSvc,
+		enablePresignedRoutes: cfg.Storage.EnablePresignedRoutes,
 
 		policies:       policies,
 		identitySigner: identitySigner,
@@ -190,14 +213,33 @@ func (s *GatewayServer) WatchPermissionChanges(ctx context.Context, natsURL stri
 	})
 }
 
+// WatchTenantStatusChanges applies a school's suspension or reactivation as soon as tenant-service
+// publishes it, by dropping what the gateway caches about the school, until ctx is cancelled. Run it
+// in the background: it keeps retrying while NATS is unreachable, and the tenant cache TTLs cover
+// the time until it connects.
+func (s *GatewayServer) WatchTenantStatusChanges(ctx context.Context, natsURL string) {
+	service.NewTenantStatusListener(s.tenantCache).Run(ctx, func() (service.EventWatcher, func(), error) {
+		bus, err := eventbus.NewNATSBus(natsURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		return bus, bus.Close, nil
+	})
+}
+
 // SetupRoutes registers all public and protected gateway routes.
 func (s *GatewayServer) SetupRoutes() *fiber.App {
 	s.app.Use(recover.New())
-	// Every request gets an X-Request-ID before auth, which the proxy forwards downstream (C-08).
+	// Every request gets an X-Request-ID before auth, which the proxy forwards downstream.
 	s.app.Use(handler.NewRequestIDMiddleware())
+	s.app.Use(middleware.RefuseContentEncoding)
+	s.app.Use(middleware.RequireGatewayJSON(handler.IsAssetUpload))
 	s.app.Use(fiberLogger.New(fiberLogger.Config{
 		Format: "[${time}] ${status} - ${latency} ${method} ${path}\n",
 	}))
+	// Before any routing: a path with dot-segments, "//" or an encoded separator is refused, so
+	// what the routes below match on is exactly what the proxy forwards.
+	s.app.Use(handler.NewPathGuard())
 	s.app.Use(cors.New(cors.Config{
 		AllowOriginsFunc: allowedOrigins(s.web),
 		AllowMethods:     "GET,POST,PUT,PATCH,DELETE,OPTIONS",
@@ -213,10 +255,11 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	handler.NewDocsHandler(s.docs).RegisterRoutes(s.app)
 
 	api := s.app.Group("/api/v1")
-	// The access log for children's records (C-08) runs around the auth middleware and logs after
+	// The access log for children's records runs around the auth middleware and logs after
 	// the response, so it records the identity auth verified and also requests auth rejected.
 	api.Use(handler.NewAccessLogMiddleware(logger.Log))
 	api.Use(handler.NewAuthMiddleware(s.auth))
+	api.Use(handler.NewTenantStatusMiddleware(s.tenantStatus))
 	api.Use(handler.NewMaintenanceMiddleware(s.policies))
 	api.Use(handler.NewParentPortalMiddleware(s.policies))
 	// Swagger's basePath is /api/v1, so the documented probe routes resolve here too.
@@ -224,7 +267,7 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	api.Get("/ready", probes.Ready)
 	handler.NewTenantLookupHandler(s.tenantLookup).RegisterRoutes(api)
 	if s.assets != nil {
-		assetHandler.NewAssetHandler(s.assets).RegisterRoutes(api)
+		assetHandler.NewAssetHandler(s.assets, assetHandler.WithPresignedRoutes(s.enablePresignedRoutes)).RegisterRoutes(api)
 	}
 	handler.RegisterAuthRateLimits(api)
 	handler.RegisterProxyRoutes(api, s.routing, s.resilience, s.identitySigner)

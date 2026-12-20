@@ -31,8 +31,9 @@ const (
 	defaultLanguage = "en"
 )
 
-// ConfigFields flattens the school's configuration into stored fields. An empty regional value gets no
-// field, so the school keeps following the default.
+// ConfigFields flattens the school's configuration into stored fields. A regional value the school
+// never saved (empty, or a default filled in on load) gets no field, so the school keeps following the
+// default instead of having it stored as its own choice.
 func (t *SchoolTenant) ConfigFields() ([]settingsfields.Field, error) {
 	general, err := settingsfields.Encode(SectionGeneral, tenantGeneral{SupportPhone: t.Phone})
 	if err != nil {
@@ -42,7 +43,7 @@ func (t *SchoolTenant) ConfigFields() ([]settingsfields.Field, error) {
 	if err != nil {
 		return nil, err
 	}
-	regional, err := settingsfields.Encode(SectionRegional, t.Regional)
+	regional, err := settingsfields.Encode(SectionRegional, t.savedRegional())
 	if err != nil {
 		return nil, err
 	}
@@ -82,22 +83,37 @@ func (t *SchoolTenant) ApplyConfigFields(fields []settingsfields.Field) error {
 	if err := settingsfields.Decode(SectionPolicies, bySection[SectionPolicies], &t.Policies); err != nil {
 		return err
 	}
-	t.Regional.applyDefaults()
+	t.defaultedRegional = t.Regional.applyDefaults()
 	return nil
 }
 
-func (r *TenantRegional) applyDefaults() {
-	for _, value := range []struct {
-		target   *string
-		fallback string
-	}{
-		{&r.Country, defaultCountry},
-		{&r.Currency, defaultCurrency},
-		{&r.Timezone, defaultTimezone},
-		{&r.DefaultLanguage, defaultLanguage},
-	} {
-		if *value.target == "" {
-			*value.target = value.fallback
+// savedRegional is Regional without the defaults filled in on load: only what the school saved or sent.
+func (t *SchoolTenant) savedRegional() TenantRegional {
+	saved := t.Regional
+	values, defaulted := saved.fields(), t.defaultedRegional.fields()
+	for i, value := range values {
+		if *defaulted[i] != "" && *value == *defaulted[i] {
+			*value = ""
 		}
 	}
+	return saved
+}
+
+// fields lists the regional values in a fixed order: country, currency, timezone, default language.
+func (r *TenantRegional) fields() [4]*string {
+	return [4]*string{&r.Country, &r.Currency, &r.Timezone, &r.DefaultLanguage}
+}
+
+// applyDefaults fills every empty value with its default and returns the defaults it filled in.
+func (r *TenantRegional) applyDefaults() TenantRegional {
+	var filled TenantRegional
+	fallbacks := [4]string{defaultCountry, defaultCurrency, defaultTimezone, defaultLanguage}
+	values, record := r.fields(), filled.fields()
+	for i, value := range values {
+		if *value == "" {
+			*value = fallbacks[i]
+			*record[i] = fallbacks[i]
+		}
+	}
+	return filled
 }

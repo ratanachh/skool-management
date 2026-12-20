@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -177,12 +178,66 @@ func (s *MemberService) ListStudentLeaveRequests(ctx context.Context, schoolID s
 	return s.repo.ListStudentLeaveRequests(ctx, schoolID, studentID, status)
 }
 
-// ReviewStudentLeaveRequest allows a teacher or school admin to approve/reject a submitted leave request
-func (s *MemberService) ReviewStudentLeaveRequest(ctx context.Context, schoolID string, id string, reviewedByUserID string, dto ReviewStudentLeaveDTO) (*domain.StudentLeaveRequest, error) {
+// LeaveRequestsForReview is the review queue of student leave requests, filtered by student
+// and/or status: every request of the school for managers; for a teacher, only requests of
+// students of their own classes (ADR-004 grants).
+func (s *MemberService) LeaveRequestsForReview(ctx context.Context, caller Caller, studentID string, status string) ([]*domain.StudentLeaveRequest, error) {
+	access, err := s.resolveStudentAccess(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	requests, err := s.repo.ListStudentLeaveRequests(ctx, caller.SchoolID, studentID, status)
+	if err != nil {
+		return nil, err
+	}
+	if access.full {
+		if requests == nil {
+			requests = []*domain.StudentLeaveRequest{}
+		}
+		return requests, nil
+	}
+	students, err := s.repo.ListStudents(ctx, caller.SchoolID, "", "", "")
+	if err != nil {
+		return nil, err
+	}
+	visible := make(map[string]struct{}, len(students))
+	for _, st := range filterStudents(students, access) {
+		visible[st.ID] = struct{}{}
+	}
+	out := make([]*domain.StudentLeaveRequest, 0, len(requests))
+	for _, r := range requests {
+		if _, ok := visible[r.StudentID]; ok {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// ReviewStudentLeaveRequest approves or rejects a PENDING student leave request. The reviewer is
+// the caller. A teacher may decide only requests of students of their own classes; any other is
+// domain.ErrLeaveRequestNotFound. The decision is a guarded update: of parallel decisions exactly
+// one wins, and a decided request is domain.ErrLeaveRequestAlreadyDecided.
+func (s *MemberService) ReviewStudentLeaveRequest(ctx context.Context, caller Caller, id string, dto ReviewStudentLeaveDTO) (*domain.StudentLeaveRequest, error) {
 	if dto.Status != domain.LeaveRequestStatusApproved && dto.Status != domain.LeaveRequestStatusRejected {
 		return nil, domain.ErrInvalidLeaveReview
 	}
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+	schoolID, reviewedByUserID := caller.SchoolID, caller.UserID
+	request, err := s.repo.GetStudentLeaveRequest(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	access, err := s.resolveStudentAccess(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if !access.full {
+		if _, err := s.visibleStudent(ctx, caller, access, request.StudentID); errors.Is(err, domain.ErrStudentNotFound) {
+			return nil, domain.ErrLeaveRequestNotFound
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
 		if err := txRepo.UpdateStudentLeaveRequestStatus(ctx, schoolID, id, dto.Status, reviewedByUserID, dto.RejectionReason); err != nil {
 			return err
 		}
@@ -272,13 +327,27 @@ func (s *MemberService) ListStaffPTMAppointments(ctx context.Context, schoolID s
 }
 
 // RespondPTMAppointment allows a teacher or school admin to confirm, decline, or complete a requested appointment
-func (s *MemberService) RespondPTMAppointment(ctx context.Context, schoolID string, id string, dto RespondPTMAppointmentDTO) (*domain.PTMAppointment, error) {
+// Only the teacher the appointment is addressed to, or a manager, may respond; for anyone else
+// the appointment is domain.ErrPTMAppointmentNotFound.
+func (s *MemberService) RespondPTMAppointment(ctx context.Context, caller Caller, id string, dto RespondPTMAppointmentDTO) (*domain.PTMAppointment, error) {
 	switch dto.Status {
 	case domain.PTMStatusConfirmed, domain.PTMStatusDeclined, domain.PTMStatusCompleted, domain.PTMStatusCancelled:
 	default:
 		return nil, domain.ErrInvalidPTMReview
 	}
-	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
+	schoolID := caller.SchoolID
+	appointment, err := s.repo.GetPTMAppointment(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	if !caller.CanManage {
+		if err := s.ownStaffRecord(ctx, caller, appointment.StaffID); errors.Is(err, domain.ErrStaffNotFound) {
+			return nil, domain.ErrPTMAppointmentNotFound
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.MemberRepository, tx pgx.Tx) error {
 		if err := txRepo.UpdatePTMAppointmentStatus(ctx, schoolID, id, dto.Status, dto.TeacherNotes); err != nil {
 			return err
 		}

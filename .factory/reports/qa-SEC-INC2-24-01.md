@@ -1,0 +1,13 @@
+# QA: SEC-INC2-24-01 logout revoke (PR #184, head 7a9921a)
+- **VERDICT**: PASS (Attempt 1/2)
+- **SECURITY**: PASS (details: `docs/security/findings.md` SEC-INC2-24-01)
+- **Diff & acceptance**: logout with bearer revokes (PASS); rotated token revokes (PASS); another user's bearer refused, nothing revoked (PASS); no-bearer logout revokes (PASS); web browser logout unchanged (PASS, INC2-24 AC3); only hashes stored (PASS); 90-day prune (PASS); tokens issued before deploy behave as the PR states (PASS).
+- **Live proof (real Zitadel)**: isolated Compose projects `qa2401` (branch) and `qa2401dev` (develop) via `scripts/compose-smoke/` rules, one at a time, `down -v` after each; `skool_*` containers and `deployments_*` volumes identical before and after. Cases 1-4 run 3 times each: 30/30 checks pass; pre-deploy and prune checks 22/22.
+- **Target bug**: reproduced on develop 4d2ddc1 3/3 (bearer logout 503, refresh 200 afterwards); fixed on the branch 3/3. Regression tests: `TestLogout_WithBearer_RevokesTokensIssuedAtLoginAndRefresh`, `TestAuthLogout_RevokesAtFakeIdPAndBlocksRefresh_WithTestcontainers` (fakes now refuse introspection like Zitadel).
+- **Tests Run**: `make verify`: lint 0 issues; all auth and `pkg/zitadel` packages pass; 1 failure outside this PR (`internal/member/service` `TestPostgresStaffLeaveReview_WithTestcontainers`, see Other bugs); it passes 5/5 rerun alone.
+- **Live Browser URL Tested**: web client on the `qa2401` gateway, `http://127.0.0.1:18791/login` then sign-out: lands on `/login`, `/` redirects to `/login`, auth-service logged logout 204.
+- **Console / HTMX / Network Errors**: 0 (no `logout revoke failed` in the web log).
+- **Visual Inspection**: N/A, backend-only change (no `client/web` diff).
+- **Bugs Found**: none in this PR.
+- **Other Bugs (same pattern / out of scope)**: no production `IntrospectToken` use left (grepped repo). Flaky: concurrent overlapping `ApplyLeave` can hit Postgres deadlock 40P01, which `internal/member/infrastructure/staff_leave_repo.go:36-41` does not map, so the caller gets a generic error instead of `ErrLeaveOverlap` (seen once in `make verify`, `staff_leave_service_integration_test.go:147`). Nit: test mocks still carry unused `IntrospectToken` methods (`internal/auth/handler/http_handler_test.go:1435`, `internal/auth/service/auth_service_test.go:1925`).
+- **Test Gaps**: owner record failing must not block sign-in or refresh (`auth_service.go:182-184`, uncovered) → added `TestLoginAndRefresh_SucceedWhenTheTokenOwnerCannotBeRecorded` in `internal/auth/service/auth_service_test.go`. Coverage: auth/service 86.1%, auth/handler 85.3%, pkg/zitadel 86.6%; every new branch in `checkRefreshTokenOwner`, `Logout` and the repository is now covered (unit or real Postgres).

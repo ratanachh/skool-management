@@ -7,10 +7,13 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -86,5 +89,54 @@ func TestServiceAccountTokenSource_AudienceUsesHostHeaderNotBaseURL(t *testing.T
 	wantAudience := "http://localhost"
 	if gotAudience != wantAudience {
 		t.Errorf("aud claim = %q, want %q (should match scheme + hostHeader, not dial port)", gotAudience, wantAudience)
+	}
+}
+
+func TestServiceAccountTokenSource_ResponseReadsAreBoundedAndChecked(t *testing.T) {
+	t.Parallel()
+
+	tokenJSON := `{"access_token":"tok","expires_in":3600}`
+	tests := []struct {
+		name    string
+		srv     func(t *testing.T) *httptest.Server
+		wantErr error  // nil: the call must succeed unless wantMsg is set
+		wantMsg string // a part the error message must hold
+	}{
+		{name: "a normal body", srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, tokenJSON)
+		}},
+		{name: "a body over the limit", wantErr: zitadel.ErrResponseTooLarge, srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusOK, padded(tokenJSON, zitadel.MaxTokenResponseBytes+1))
+		}},
+		{name: "a body cut mid-read", wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusOK, tokenJSON)
+		}},
+		{name: "an error body cut mid-read", wantErr: io.ErrUnexpectedEOF, srv: func(t *testing.T) *httptest.Server {
+			return shortBodyServer(t, http.StatusUnauthorized, `{"error":"invalid_client"}`)
+		}},
+		{name: "a long error body is truncated in the message", wantMsg: "…(truncated)", srv: func(t *testing.T) *httptest.Server {
+			return answeringServer(t, http.StatusBadGateway, strings.Repeat("x", 64*zitadel.MaxErrorBodyBytes))
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			keyPath, _ := writeTestMachineKey(t)
+			token, err := zitadel.NewServiceAccountTokenSource(tt.srv(t).URL, keyPath, "").Token(context.Background())
+			switch {
+			case tt.wantErr != nil:
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+			case tt.wantMsg != "":
+				if err == nil || !strings.Contains(err.Error(), tt.wantMsg) || len(err.Error()) > zitadel.MaxErrorBodyBytes+512 {
+					t.Fatalf("err = %.200v, want it cut near %d bytes and marked", err, zitadel.MaxErrorBodyBytes)
+				}
+			default:
+				if err != nil || token != "tok" {
+					t.Fatalf("got %q, %v; want tok", token, err)
+				}
+			}
+		})
 	}
 }

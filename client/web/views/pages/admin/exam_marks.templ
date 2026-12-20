@@ -1,0 +1,13 @@
+package admin
+
+import (
+	"github.com/ratanachh/skool-management/client/web/views/components/marksheet"
+	"github.com/ratanachh/skool-management/client/web/views/layouts"
+)
+
+// ExamMarks renders the school admin marksheet page for GET /admin/exams/{id}/marks.
+templ ExamMarks(page layouts.AdminContext, data marksheet.MarksheetData) {
+	@layouts.SchoolAdminLayout(data.ExamName, "exams", page) {
+		@marksheet.Marksheet(data)
+	}
+}

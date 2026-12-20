@@ -88,15 +88,15 @@ type SingleTenantResponse struct {
 
 // CreateTenantRequest defines the registration payload for superadmin
 type CreateTenantRequest struct {
-	SchoolName     string `json:"school_name"`
-	Subdomain      string `json:"subdomain"`
-	AdminEmail     string `json:"admin_email"`
-	AdminName      string `json:"admin_name,omitempty"`
-	AdminPassword  string `json:"admin_password,omitempty"`
-	ContactPhone   string `json:"contact_phone,omitempty"`
-	Country        string `json:"country,omitempty"`
-	PlanTier       string `json:"plan_tier,omitempty"`
-	PrimaryColor   string `json:"primary_color,omitempty"`
-	MaxStudents    int    `json:"max_students,omitempty"`
-	MaxTeachers    int    `json:"max_teachers,omitempty"`
+	SchoolName    string `json:"school_name"`
+	Subdomain     string `json:"subdomain"`
+	AdminEmail    string `json:"admin_email"`
+	AdminName     string `json:"admin_name,omitempty"`
+	AdminPassword string `json:"admin_password,omitempty"`
+	ContactPhone  string `json:"contact_phone,omitempty"`
+	Country       string `json:"country,omitempty"`
+	PlanTier      string `json:"plan_tier,omitempty"`
+	PrimaryColor  string `json:"primary_color,omitempty"`
+	MaxStudents   int    `json:"max_students,omitempty"`
+	MaxTeachers   int    `json:"max_teachers,omitempty"`
 }

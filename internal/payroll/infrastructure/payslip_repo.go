@@ -74,7 +74,17 @@ func (r *PostgresPayrollRepository) scanPayslip(row pgx.Row) (*domain.Payslip, e
 }
 
 func (r *PostgresPayrollRepository) GetPayslip(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
-	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE id = $1 AND school_id = $2`
+	return r.getPayslip(ctx, schoolID, id, "")
+}
+
+// GetPayslipForUpdate reads schoolID's payslip and locks its row (SELECT ... FOR UPDATE) until the
+// surrounding transaction ends, so a check made on it holds until the write that follows.
+func (r *PostgresPayrollRepository) GetPayslipForUpdate(ctx context.Context, schoolID string, id string) (*domain.Payslip, error) {
+	return r.getPayslip(ctx, schoolID, id, " FOR UPDATE")
+}
+
+func (r *PostgresPayrollRepository) getPayslip(ctx context.Context, schoolID string, id string, lock string) (*domain.Payslip, error) {
+	query := `SELECT ` + payslipColumns + ` FROM payslips WHERE id = $1 AND school_id = $2` + lock
 	p, err := r.scanPayslip(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

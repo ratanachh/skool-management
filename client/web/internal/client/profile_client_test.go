@@ -2,10 +2,14 @@ package client_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ratanachh/skool-management/client/web/internal/client"
 	"github.com/ratanachh/skool-management/client/web/internal/config"
@@ -81,5 +85,65 @@ func TestFetchProfile_CachesPerToken(t *testing.T) {
 	}
 	if calls.Load() != 3 {
 		t.Errorf("gateway calls = %d, want 3 (failures must not be cached)", calls.Load())
+	}
+}
+
+func keptClient(t *testing.T, h http.HandlerFunc) *client.GatewayClient {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	return client.NewGatewayClient(&config.Config{GatewayURL: srv.URL}, nil)
+}
+
+func TestKeptProfiles_ExpireAndAreBoundedWithoutEvictingLiveOnes(t *testing.T) {
+	c := client.NewGatewayClient(&config.Config{}, nil)
+	now := time.Now()
+	for i := range client.ProfileCacheMaxEntries {
+		c.KeepProfileAt(fmt.Sprint(i), now)
+	}
+	c.KeepProfileAt("extra", now)
+	if c.KeptProfiles() != client.ProfileCacheMaxEntries || c.ProfileKeptAt("extra", now) {
+		t.Errorf("%d profiles kept", c.KeptProfiles())
+	}
+	for i := range client.ProfileCacheMaxEntries {
+		if !c.ProfileKeptAt(fmt.Sprint(i), now) {
+			t.Fatalf("live profile %d was evicted", i)
+		}
+	}
+	later := now.Add(client.ProfileCacheTTL - time.Second)
+	c.KeepProfileAt("0", later) // a session already kept is renewed even when full
+	if !c.ProfileKeptAt("0", now.Add(client.ProfileCacheTTL+time.Second)) {
+		t.Error("a kept profile could not be renewed")
+	}
+	expired := now.Add(client.ProfileCacheTTL + time.Second)
+	if c.ProfileKeptAt("1", expired) {
+		t.Error("a profile outlived its time")
+	}
+	c.KeepProfileAt("new", expired)
+	if c.KeptProfiles() != 2 || !c.ProfileKeptAt("new", expired) {
+		t.Errorf("%d profiles after the others expired", c.KeptProfiles())
+	}
+}
+
+func TestFetchProfile_AnswersNormallyWhenNoMoreProfilesAreKept(t *testing.T) {
+	c := keptClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"success":true,"data":{"username":"late"}}`)
+	})
+	for i := range client.ProfileCacheMaxEntries {
+		c.KeepProfileAt(fmt.Sprint(i), time.Now())
+	}
+	if profile, err := c.FetchProfile(context.Background(), "late"); err != nil || profile.Username != "late" {
+		t.Errorf("profile = %v, %v", profile, err)
+	}
+}
+
+func TestFetchProfile_FailureCarriesTheGatewayStatus(t *testing.T) {
+	for _, status := range []int{401, 403, 404, 500} {
+		c := keptClient(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+		_, err := c.FetchProfile(context.Background(), "a")
+		var withStatus interface{ StatusCode() int }
+		if !errors.As(err, &withStatus) || withStatus.StatusCode() != status || !strings.Contains(err.Error(), fmt.Sprint(status)) {
+			t.Errorf("%d: error = %v", status, err)
+		}
 	}
 }

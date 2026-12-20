@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
 	"log"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/academicclient"
+	"github.com/ratanachh/skool-management/pkg/config"
+	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/notification/domain"
 	"github.com/ratanachh/skool-management/internal/notification/handler"
 	"github.com/ratanachh/skool-management/internal/notification/infrastructure"
 	"github.com/ratanachh/skool-management/internal/notification/service"
@@ -15,6 +20,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/mailer"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // @title           Skool Notification & Communication Service API
@@ -71,10 +77,15 @@ func main() {
 	// at-least-once) creates one announcement or sends one email, not two.
 	inbox := outbox.NewInbox(rt.DB.Pool)
 	rt.Go(inbox.PruneDaily)
-	if err := rt.Bus.Subscribe(rt.Ctx, "MEMBER_EVENTS", "skool.member.>", "notification-service-member-events", inbox.Idempotent("notification-service-member-events", memberEventHandler)); err != nil {
+	// A suspended or deactivated school gets no notifications: its events are skipped (logged and
+	// acknowledged), and held back for retry while tenant-service can't tell its status. The status
+	// is read before the inbox opens its transaction, so no database connection waits on it.
+	tenantSvcClient := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
+	schools := tenantclient.NewGate(tenantSvcClient, tenantclient.DefaultGateTTL)
+	if err := rt.Bus.Subscribe(rt.Ctx, "MEMBER_EVENTS", "skool.member.>", "notification-service-member-events", schools.Events("notification-service-member-events", inbox.Idempotent("notification-service-member-events", memberEventHandler))); err != nil {
 		log.Fatalf("Failed to subscribe to MEMBER_EVENTS: %v", err)
 	}
-	if err := rt.Bus.Subscribe(rt.Ctx, "PAYROLL_EVENTS", "skool.payroll.>", "notification-service-payroll-events", inbox.Idempotent("notification-service-payroll-events", memberEventHandler)); err != nil {
+	if err := rt.Bus.Subscribe(rt.Ctx, "PAYROLL_EVENTS", "skool.payroll.>", "notification-service-payroll-events", schools.Events("notification-service-payroll-events", inbox.Idempotent("notification-service-payroll-events", memberEventHandler))); err != nil {
 		log.Fatalf("Failed to subscribe to PAYROLL_EVENTS: %v", err)
 	}
 
@@ -87,7 +98,7 @@ func main() {
 	if err := rt.Bus.EnsureStream(ctx, "AUTH_EVENTS", []string{"skool.auth.>"}); err != nil {
 		log.Fatalf("Failed to ensure AUTH_EVENTS stream: %v", err)
 	}
-	if err := rt.Bus.Subscribe(rt.Ctx, "AUTH_EVENTS", "skool.auth.>", "notification-service-auth-events", inbox.Idempotent("notification-service-auth-events", accountNotifier.HandleAuthEvent)); err != nil {
+	if err := rt.Bus.Subscribe(rt.Ctx, "AUTH_EVENTS", "skool.auth.>", "notification-service-auth-events", schools.Events("notification-service-auth-events", inbox.Idempotent("notification-service-auth-events", accountNotifier.HandleAuthEvent))); err != nil {
 		log.Fatalf("Failed to subscribe to AUTH_EVENTS: %v", err)
 	}
 
@@ -103,11 +114,72 @@ func main() {
 	// Everything below is tenant data: a request without a school stops here.
 	api.Use(middleware.RequireTenant())
 
+	// Role, ownership and audience rules (service.CommunicationAccess). Class membership comes from
+	// academic-service (teacher scope, ADR-004) and member-service (students, parents, staff), both
+	// called with this service's token; when either cannot answer, the request fails closed (503).
+	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
+	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
+	commAccess := service.NewCommunicationAccess(commSvc, academicSvcClient, memberSvcClient)
+
 	// Register Communication Route Handlers
-	commHandler := handler.NewCommunicationHTTPHandler(commSvc)
+	commHandler := handler.NewCommunicationHTTPHandler(commAccess)
 	commHandler.RegisterRoutes(api)
+
+	// Register Web Push Subscription & Preferences Handlers
+	pushRepo, err := infrastructure.NewPostgresPushRepository(rt.DB.Pool)
+	if err != nil {
+		log.Fatalf("Failed to initialize PostgreSQL push repository: %v", err)
+	}
+	pushSvc := service.NewPushService(pushRepo, cfg.WebPush, log.Default())
+	pushHandler := handler.NewPushHTTPHandler(pushSvc)
+	pushHandler.RegisterRoutes(api)
+
+	// Web Push sending (ADR-002): attendance, results and invoice events become pushes to the
+	// guardians and students they concern. With push disabled the consumers still run and ack every
+	// event without sending.
+	pushDispatcher, topicKey := newPushDispatcher(pushSvc, pushRepo, cfg.WebPush)
+	pushNotifier := service.NewPushNotifier(pushDispatcher, pushRepo, memberSvcClient, commRepo, tenantSvcClient, topicKey)
+	if pushDispatcher.Enabled() {
+		rt.Go(func(ctx context.Context) { pushDispatcher.RunSweep(ctx, memberSvcClient) })
+	}
+	for _, stream := range []struct{ name, subject, durable string }{
+		{"ASSESSMENT_EVENTS", "skool.assessment.>", "notification-service-assessment-events"},
+		{"FINANCE_EVENTS", "skool.finance.>", "notification-service-finance-events"},
+	} {
+		if err := rt.Bus.EnsureStream(ctx, stream.name, []string{stream.subject}); err != nil {
+			log.Fatalf("Failed to ensure %s stream: %v", stream.name, err)
+		}
+		if err := rt.Bus.Subscribe(rt.Ctx, stream.name, stream.subject, stream.durable, schools.Events(stream.durable, inbox.Idempotent(stream.durable, pushNotifier.HandleEvent))); err != nil {
+			log.Fatalf("Failed to subscribe to %s: %v", stream.name, err)
+		}
+	}
+	// Notices posted with "notify" on: this service's own outbox event, on the NOTIFICATION_EVENTS
+	// stream started above, through the same school gate and inbox.
+	const noticeDurable = "notification-service-notice-events"
+	if err := rt.Bus.Subscribe(rt.Ctx, "NOTIFICATION_EVENTS", "skool."+domain.EventNoticePublished, noticeDurable, schools.Events(noticeDurable, inbox.Idempotent(noticeDurable, pushNotifier.HandleEvent))); err != nil {
+		log.Fatalf("Failed to subscribe to notice events: %v", err)
+	}
 
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("notification-service stopped: %v", err)
 	}
+}
+
+// newPushDispatcher builds the push sender when push is enabled. A sender that cannot be built (keys
+// that do not match) leaves sending off with one warning that names no value.
+func newPushDispatcher(pushSvc *service.PushService, repo *infrastructure.PostgresPushRepository, cfg config.WebPushConfig) (*service.PushDispatcher, []byte) {
+	if !pushSvc.Enabled() {
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	sender, err := infrastructure.NewWebPushSender(cfg)
+	if err != nil {
+		log.Printf("web push sending disabled: %v", err)
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	topicKey, err := domain.DeriveTopicKey(cfg.VAPIDPrivateKey)
+	if err != nil {
+		log.Printf("web push sending disabled: %v", err)
+		return service.NewPushDispatcher(repo, nil, cfg.Workers), nil
+	}
+	return service.NewPushDispatcher(repo, sender, cfg.Workers), topicKey
 }

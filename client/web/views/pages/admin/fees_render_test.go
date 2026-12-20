@@ -201,4 +201,66 @@ func TestFees_Render(t *testing.T) {
 			t.Errorf("expected Khmer delete discount confirmation in html: %s", htmlKm)
 		}
 	})
+
+	// The modal forms submit through htmx so a refused submit fills the form's error slot and leaves
+	// the admin's input in place; an edit is a PUT to the item's URL.
+	t.Run("modal forms submit through htmx into their own error slot", func(t *testing.T) {
+		var buf bytes.Buffer
+		if err := admin.Fees(pageCtx, admin.FeesData{ActiveTab: "structures", FormToken: "tok"}).Render(context.Background(), &buf); err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		html := buf.String()
+
+		forms := []struct {
+			name   string
+			action string
+			method string
+			target string
+		}{
+			{
+				name:   "fee structure",
+				action: `:hx-action="isEditStructure ? '/admin/fees/structures/' + structureID : '/admin/fees/structures'"`,
+				method: `:hx-method="isEditStructure ? 'put' : 'post'"`,
+				target: `hx-target="#fee-structure-error"`,
+			},
+			{
+				name:   "fee structure delete",
+				action: `:hx-action="'/admin/fees/structures/' + deleteStructureID + '/delete'"`,
+				target: `hx-target="#fee-structure-delete-error"`,
+			},
+			{
+				name:   "discount",
+				action: `:hx-action="isEditDiscount ? '/admin/fees/discounts/' + discountID : '/admin/fees/discounts'"`,
+				method: `:hx-method="isEditDiscount ? 'put' : 'post'"`,
+				target: `hx-target="#discount-error"`,
+			},
+			{
+				name:   "discount delete",
+				action: `:hx-action="'/admin/fees/discounts/' + deleteDiscountID + '/delete'"`,
+				target: `hx-target="#discount-delete-error"`,
+			},
+		}
+		for _, f := range forms {
+			start := strings.Index(html, f.action)
+			if start < 0 {
+				t.Errorf("%s form: htmx action binding missing: %s", f.name, f.action)
+				continue
+			}
+			formStart := strings.LastIndex(html[:start], "<form")
+			formTag := html[formStart : start+strings.Index(html[start:], ">")]
+			want := []string{`hx-post=`, f.target, `hx-swap="innerHTML"`, `@htmx:finally:request="pending = false"`}
+			if f.method != "" {
+				want = append(want, f.method)
+			}
+			for _, w := range want {
+				if !strings.Contains(formTag, w) {
+					t.Errorf("%s form: want %s in %s", f.name, w, formTag)
+				}
+			}
+			slot := `id="` + strings.TrimSuffix(strings.TrimPrefix(f.target, `hx-target="#`), `"`) + `"`
+			if !strings.Contains(html, slot) {
+				t.Errorf("%s form: error slot %s missing", f.name, slot)
+			}
+		}
+	})
 }

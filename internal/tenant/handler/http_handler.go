@@ -57,6 +57,8 @@ func (h *TenantHandler) RegisterRoutes(router fiber.Router) {
 // already require one (middleware.RequireServiceToken), which also supplies the tenant.
 func (h *TenantHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Get("/tenant/policies", h.GetTenantPolicies)
+	router.Get("/tenant/status", h.GetTenantStatus)
+	router.Get("/tenant/regional", h.GetTenantRegional)
 }
 
 // GetMyTenant godoc
@@ -120,6 +122,8 @@ func (h *TenantHandler) UpdateMyTenant(c *fiber.Ctx) error {
 		return response.Success(c, tenant)
 	case errors.Is(err, domain.ErrTenantNotFound):
 		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.FromError(c, fiber.StatusForbidden, err)
 	case isSettingsValidationError(err):
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	default:
@@ -164,6 +168,85 @@ func (h *TenantHandler) GetTenantPolicies(c *fiber.Ctx) error {
 	return response.Success(c, tenant.Policies)
 }
 
+// TenantStatus is what the internal status read answers: whether the school may be used.
+type TenantStatus struct {
+	ID        string              `json:"id"`
+	Status    domain.TenantStatus `json:"status"`
+	InService bool                `json:"in_service"`
+}
+
+// GetTenantStatus godoc
+// GetTenantStatus returns the lifecycle status of the tenant named by the service token, whatever it
+// is. Never routed by the gateway.
+// @Summary      [Internal] Get a school's status
+// @Description  Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=TenantStatus}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/tenant/status [get]
+func (h *TenantHandler) GetTenantStatus(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, TenantStatus{ID: tenant.ID, Status: tenant.Status, InService: tenant.Status.InService()})
+}
+
+// TenantRegional is what the internal regional read answers: the time zone the school saved, "" when
+// it saved none (never the code default), so the caller applies its own fallback.
+type TenantRegional struct {
+	Timezone string `json:"timezone"`
+}
+
+// GetTenantRegional godoc
+// GetTenantRegional returns the saved time zone of the tenant named by the service token. Never routed
+// by the gateway.
+// @Summary      [Internal] Get a school's saved time zone
+// @Description  The IANA time zone the school named by the service token saved, or "" when it saved none. Callers are limited by servicetoken.AllowedCallers.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Success      200 {object} response.APIResponse{data=TenantRegional}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/tenant/regional [get]
+func (h *TenantHandler) GetTenantRegional(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	tenantID := middleware.TenantID(c)
+	if tenantID == "" {
+		return response.Error(c, fiber.StatusBadRequest, "Tenant context is required")
+	}
+	tenant, err := h.svc.GetTenantByID(ctx, tenantID)
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, TenantRegional{Timezone: tenant.SavedTimezone()})
+}
+
 // RegisterTenant godoc
 // @Summary      Register a new School Tenant
 // @Description  Creates a new multi-tenant school account with trial quota and onboarding wizard initial state
@@ -188,6 +271,9 @@ func (h *TenantHandler) RegisterTenant(c *fiber.Ctx) error {
 	}
 
 	tenant, err := h.svc.RegisterTenant(ctx, dto)
+	if errors.Is(err, domain.ErrSubdomainAlreadyTaken) || errors.Is(err, domain.ErrCustomDomainTaken) {
+		return response.FromError(c, fiber.StatusConflict, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -214,6 +300,8 @@ func (h *TenantHandler) ListTenants(c *fiber.Ctx) error {
 	status := domain.TenantStatus(c.Query("status"))
 	page, _ := strconv.Atoi(c.Query("page", "1"))
 	pageSize, _ := strconv.Atoi(c.Query("page_size", "20"))
+	// The meta must report the paging the query used, not what was asked for.
+	page, pageSize = service.ListPaging(page, pageSize)
 
 	list, total, err := h.svc.ListTenants(ctx, status, page, pageSize)
 	if err != nil {
@@ -281,6 +369,7 @@ func (h *TenantHandler) GetPublicTenant(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.SchoolTenant}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /tenants/{id}/status [patch]
@@ -297,6 +386,12 @@ func (h *TenantHandler) UpdateStatus(c *fiber.Ctx) error {
 	}
 
 	updated, err := h.svc.UpdateTenantStatus(ctx, id, domain.TenantStatus(body.Status))
+	if errors.Is(err, domain.ErrTenantNotFound) {
+		return response.Error(c, fiber.StatusNotFound, "Tenant not found")
+	}
+	if errors.Is(err, domain.ErrInvalidStatusChange) {
+		return response.FromError(c, fiber.StatusConflict, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -332,6 +427,9 @@ func (h *TenantHandler) CompleteOnboarding(c *fiber.Ctx) error {
 	}
 
 	updated, err := h.svc.CompleteOnboardingStep(ctx, id, domain.OnboardingStep(dto.Step))
+	if errors.Is(err, domain.ErrSchoolSuspended) {
+		return response.FromError(c, fiber.StatusForbidden, err)
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}

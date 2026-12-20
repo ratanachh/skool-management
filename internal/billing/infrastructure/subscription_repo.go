@@ -36,13 +36,8 @@ func (r *PostgresBillingRepository) scanSubscription(row pgx.Row) (*domain.Tenan
 	s.SchoolName = schoolName
 	s.Subdomain = subdomain
 	s.PlanTier = planTier
-	if flatPrice > 0 {
-		s.PriceFormatted = fmt.Sprintf("$%d / mo", int(flatPrice))
-	} else if pricePerStudent > 0 {
-		s.PriceFormatted = fmt.Sprintf("$%.2f / student / mo", pricePerStudent)
-	} else {
-		s.PriceFormatted = "$0 / mo"
-	}
+	plan := domain.SubscriptionPlan{PricingModel: domain.PricingModel(pricingModel), FlatPrice: flatPrice, PricePerStudent: pricePerStudent}
+	s.PriceFormatted = plan.PriceLabel(s.BillingCycle)
 	return &s, nil
 }
 

@@ -1,0 +1,289 @@
+package handler_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/member/domain"
+)
+
+// seedGuardianFixtures adds two siblings sharing one guardian in the Greenwood school, and a
+// student and guardian of another school.
+func seedGuardianFixtures(t *testing.T, repo *mockMemberRepository) {
+	t.Helper()
+	ctx := context.Background()
+	for _, s := range []*domain.Student{
+		{ID: "std-a", SchoolID: testSchoolID, FirstName: "Ana", LastName: "Lim", AdmissionNumber: "A-1", Status: domain.StudentStatusEnrolled},
+		{ID: "std-b", SchoolID: testSchoolID, FirstName: "Bo", LastName: "Lim", AdmissionNumber: "A-2", Status: domain.StudentStatusEnrolled},
+		{ID: "std-x", SchoolID: otherSchoolID, FirstName: "Xen", LastName: "Far", AdmissionNumber: "X-1", Status: domain.StudentStatusEnrolled},
+	} {
+		if err := repo.CreateStudent(ctx, s); err != nil {
+			t.Fatalf("seed student: %v", err)
+		}
+	}
+	for _, g := range []*domain.Guardian{
+		{ID: "grd-lim", SchoolID: testSchoolID, FirstName: "Mai", LastName: "Lim", Email: "mai@example.com", Phone: "+855-1", Address: "12 Hidden Street"},
+		{ID: "grd-far", SchoolID: otherSchoolID, FirstName: "Far", LastName: "Away", Email: "far@example.com", Phone: "+855-9", Address: "9 Elsewhere"},
+	} {
+		if err := repo.CreateGuardian(ctx, g); err != nil {
+			t.Fatalf("seed guardian: %v", err)
+		}
+	}
+	for _, l := range []*domain.StudentGuardian{
+		{ID: "lnk-a", SchoolID: testSchoolID, StudentID: "std-a", GuardianID: "grd-lim"},
+		{ID: "lnk-b", SchoolID: testSchoolID, StudentID: "std-b", GuardianID: "grd-lim"},
+		{ID: "lnk-x", SchoolID: otherSchoolID, StudentID: "std-x", GuardianID: "grd-far"},
+	} {
+		if err := repo.LinkStudentGuardian(ctx, l); err != nil {
+			t.Fatalf("seed link: %v", err)
+		}
+	}
+}
+
+func TestGuardianRoutes_StatusCodes(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	app := setupTestMemberApp(repo)
+
+	tests := []struct {
+		name       string
+		call       memberRequest
+		wantStatus int
+		wantError  string
+	}{
+		{name: "admin creates a guardian", call: memberRequest{method: "POST", path: "/api/v1/guardians", body: `{"first_name":"Sok","last_name":"Chea","relationship":"MOTHER"}`}, wantStatus: 201},
+		{name: "guardian without a last name", call: memberRequest{method: "POST", path: "/api/v1/guardians", body: `{"first_name":"Sok"}`}, wantStatus: 400, wantError: "guardian first name and last name are required"},
+		{name: "malformed guardian body", call: memberRequest{method: "POST", path: "/api/v1/guardians", body: `{"first_name":`}, wantStatus: 400, wantError: "Invalid request payload"},
+		{name: "admin reads a guardian", call: memberRequest{method: "GET", path: "/api/v1/guardians/grd-lim"}, wantStatus: 200},
+		{name: "unknown guardian", call: memberRequest{method: "GET", path: "/api/v1/guardians/grd-missing"}, wantStatus: 404, wantError: "guardian profile not found"},
+		{name: "another school's guardian is not found", call: memberRequest{method: "GET", path: "/api/v1/guardians/grd-far"}, wantStatus: 404, wantError: "guardian profile not found"},
+		{name: "admin links a guardian", call: memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-lim","relationship":"MOTHER","is_primary":true}`}, wantStatus: 200},
+		{name: "malformed link body", call: memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{`}, wantStatus: 400, wantError: "Invalid request payload"},
+		{name: "teacher cannot link a guardian", call: memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-lim"}`, role: "TEACHER", userID: "kc-teacher"}, wantStatus: 403},
+		{name: "parent cannot link themself to a child", call: memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-lim"}`, role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
+		{name: "student cannot link a guardian", call: memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-lim"}`, role: "STUDENT", userID: "kc-student"}, wantStatus: 403},
+		{name: "teacher cannot create a guardian", call: memberRequest{method: "POST", path: "/api/v1/guardians", body: `{"first_name":"A","last_name":"B"}`, role: "TEACHER", userID: "kc-teacher"}, wantStatus: 403},
+		{name: "parent cannot read a guardian record", call: memberRequest{method: "GET", path: "/api/v1/guardians/grd-lim", role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
+		{name: "student cannot read a student's guardians", call: memberRequest{method: "GET", path: "/api/v1/students/std-a/guardians", role: "STUDENT", userID: "kc-student"}, wantStatus: 403},
+		{name: "parent cannot read siblings", call: memberRequest{method: "GET", path: "/api/v1/students/std-a/siblings", role: "PARENT", userID: "kc-parent"}, wantStatus: 403},
+		{name: "no identity cannot list guardians", call: memberRequest{method: "GET", path: "/api/v1/guardians", userID: "none"}, wantStatus: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := doMemberCall(t, app, tt.call)
+			if status != tt.wantStatus {
+				t.Fatalf("status = %d (%s), want %d", status, body, tt.wantStatus)
+			}
+			if tt.wantError != "" {
+				if msg := errorMessage(t, body); msg != tt.wantError {
+					t.Errorf("error = %q, want %q", msg, tt.wantError)
+				}
+			}
+		})
+	}
+
+	ids := func(t *testing.T, path string) []string {
+		t.Helper()
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path})
+		if status != 200 {
+			t.Fatalf("GET %s = %d (%s)", path, status, body)
+		}
+		var items []struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(envelopeData(t, body), &items); err != nil {
+			t.Fatalf("decode %s: %v", path, err)
+		}
+		var out []string
+		for _, item := range items {
+			out = append(out, item.ID)
+		}
+		return out
+	}
+
+	t.Run("the guardian list holds only this school's guardians", func(t *testing.T) {
+		for _, id := range ids(t, "/api/v1/guardians") {
+			if id == "grd-far" {
+				t.Errorf("list holds another school's guardian")
+			}
+		}
+	})
+
+	t.Run("a student's guardians and siblings", func(t *testing.T) {
+		if got := strings.Join(ids(t, "/api/v1/students/std-a/guardians"), ","); got != "grd-lim" {
+			t.Errorf("guardians = %s, want grd-lim", got)
+		}
+		if got := strings.Join(ids(t, "/api/v1/students/std-a/siblings"), ","); got != "std-b" {
+			t.Errorf("siblings = %s, want std-b", got)
+		}
+	})
+
+	t.Run("another school's student answers 404 on its guardian and sibling lists", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/students/std-x/guardians", "/api/v1/students/std-x/siblings"} {
+			if status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path}); status != 404 {
+				t.Errorf("GET %s = %d (%s), want 404", path, status, body)
+			}
+		}
+	})
+
+	t.Run("linking another school's guardian or student is refused", func(t *testing.T) {
+		for _, call := range []memberRequest{
+			{method: "POST", path: "/api/v1/students/std-a/guardians", body: `{"guardian_id":"grd-far"}`},
+			{method: "POST", path: "/api/v1/students/std-x/guardians", body: `{"guardian_id":"grd-lim"}`},
+			{method: "POST", path: "/api/v1/students/std-missing/guardians", body: `{"guardian_id":"grd-lim"}`},
+		} {
+			if status, body := doMemberCall(t, app, call); status != 404 {
+				t.Errorf("POST %s %s = %d (%s), want 404", call.path, call.body, status, body)
+			}
+		}
+	})
+
+	t.Run("an unknown student answers 404 on its guardian list", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/students/std-missing/guardians", "/api/v1/students/std-missing/siblings"} {
+			if status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path}); status != 404 {
+				t.Errorf("GET %s = %d (%s), want 404", path, status, body)
+			}
+		}
+	})
+}
+
+func TestGuardianRoutes_TeacherSeesNoContactOutsideTheirClasses(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	app := setupTestMemberApp(repo)
+
+	// This teacher has no classes, so no guardian of the school is theirs to contact.
+	for _, path := range []string{"/api/v1/guardians", "/api/v1/guardians/grd-lim", "/api/v1/students/std-a/guardians"} {
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path, role: "TEACHER", userID: "kc-teacher-no-classes"})
+		if status == 200 && (strings.Contains(string(body), "12 Hidden Street") || strings.Contains(string(body), "mai@example.com") || strings.Contains(string(body), "+855-1")) {
+			t.Errorf("GET %s shows a guardian's contact details to a teacher outside their classes: %s", path, body)
+		}
+	}
+}
+
+func TestGuardianRoutes_FailuresHideInternalDetail(t *testing.T) {
+	base := newMockMemberRepository()
+	seedGuardianFixtures(t, base)
+	app := setupTestMemberApp(&failingMemberRepository{mockMemberRepository: base})
+
+	for _, path := range []string{"/api/v1/guardians", "/api/v1/students/std-a/guardians"} {
+		t.Run(path, func(t *testing.T) {
+			status, body := doMemberCall(t, app, memberRequest{method: "GET", path: path})
+			assertGenericFailure(t, status, body)
+		})
+	}
+}
+
+// guardianContactFields are the only guardian fields a teacher may see (contact, no address,
+// occupation or login).
+var guardianContactFields = map[string]bool{
+	"id": true, "first_name": true, "last_name": true, "relationship": true, "email": true, "phone": true,
+}
+
+func TestGuardianRoutes_TeacherSeesContactOfTheirClassesOnly(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedClassStudents(t, repo)
+	ctx := context.Background()
+	for _, g := range []*domain.Guardian{
+		{ID: "grd-taught", SchoolID: testSchoolID, UserID: "kc-parent-taught", FirstName: "Tau", LastName: "Ght", Email: "taught@example.com", Phone: "+855-11", Address: "5 Private Road", Occupation: "Pilot"},
+		{ID: "grd-other", SchoolID: testSchoolID, FirstName: "Oth", LastName: "Er", Email: "other@example.com", Phone: "+855-22", Address: "6 Private Road"},
+	} {
+		if err := repo.CreateGuardian(ctx, g); err != nil {
+			t.Fatalf("seed guardian: %v", err)
+		}
+	}
+	for _, l := range []*domain.StudentGuardian{
+		{ID: "lnk-taught", SchoolID: testSchoolID, StudentID: "std-taught-a", GuardianID: "grd-taught"},
+		{ID: "lnk-sibling", SchoolID: testSchoolID, StudentID: "std-other", GuardianID: "grd-taught"},
+		{ID: "lnk-other", SchoolID: testSchoolID, StudentID: "std-other", GuardianID: "grd-other"},
+	} {
+		if err := repo.LinkStudentGuardian(ctx, l); err != nil {
+			t.Fatalf("seed link: %v", err)
+		}
+	}
+	app := setupTestMemberApp(repo)
+	teacher := func(path string) memberRequest {
+		return memberRequest{method: "GET", path: path, role: "TEACHER", userID: wholeClassTeacher}
+	}
+
+	tests := []struct {
+		name    string
+		call    memberRequest
+		wantIDs string
+	}{
+		{name: "guardians of a student of the teacher's class", call: teacher("/api/v1/students/std-taught-a/guardians"), wantIDs: "grd-taught"},
+		{name: "the guardian list holds only guardians of the teacher's classes", call: teacher("/api/v1/guardians"), wantIDs: "grd-taught"},
+		{name: "the guardian list search stays within the teacher's classes", call: teacher("/api/v1/guardians?search=oth"), wantIDs: ""},
+		{name: "a guardian of the teacher's class", call: teacher("/api/v1/guardians/grd-taught"), wantIDs: "grd-taught"},
+		{name: "siblings outside the teacher's classes are not listed", call: teacher("/api/v1/students/std-taught-a/siblings"), wantIDs: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := doMemberCall(t, app, tt.call)
+			if status != 200 {
+				t.Fatalf("status = %d (%s)", status, body)
+			}
+			list := decodeObjects(t, body)
+			if got := objectIDs(list); got != tt.wantIDs {
+				t.Errorf("ids = %q, want %q", got, tt.wantIDs)
+			}
+			for _, item := range list {
+				for field := range item {
+					if !guardianContactFields[field] && !studentViewFields[field] {
+						t.Errorf("a teacher sees field %q", field)
+					}
+				}
+			}
+			if strings.Contains(string(body), "Private Road") || strings.Contains(string(body), "Pilot") {
+				t.Errorf("a teacher sees a guardian's address or occupation: %s", body)
+			}
+		})
+	}
+
+	t.Run("contact of a guardian or student outside the teacher's classes is not found", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/guardians/grd-other", "/api/v1/students/std-other/guardians"} {
+			status, body := doMemberCall(t, app, teacher(path))
+			if status != fiber.StatusNotFound || strings.Contains(string(body), "+855-22") {
+				t.Errorf("GET %s = %d (%s), want 404 with no contact", path, status, body)
+			}
+		}
+	})
+
+	t.Run("an admin reads every guardian in full", func(t *testing.T) {
+		status, body := doMemberCall(t, app, memberRequest{method: "GET", path: "/api/v1/guardians"})
+		if status != 200 || !strings.Contains(string(body), "6 Private Road") || !strings.Contains(string(body), "5 Private Road") {
+			t.Errorf("admin list = %d (%s), want both guardians in full", status, body)
+		}
+	})
+}
+
+func TestLinkGuardian_AnotherSchoolsLinkIsNeverChanged(t *testing.T) {
+	repo := newMockMemberRepository()
+	seedGuardianFixtures(t, repo)
+	app := setupTestMemberApp(repo)
+
+	// Riverside's admin tries to rewrite Greenwood's link through their own school.
+	status, body := doMemberCall(t, app, memberRequest{method: "POST", path: "/api/v1/students/std-a/guardians", tenantID: otherSchoolID,
+		body: `{"guardian_id":"grd-lim","relationship":"STRANGER","is_primary":true}`})
+	if status != fiber.StatusNotFound {
+		t.Errorf("status = %d (%s), want 404", status, body)
+	}
+	if l := repo.links["std-a:grd-lim"]; l == nil || l.SchoolID != testSchoolID || l.Relationship == "STRANGER" || l.IsPrimary {
+		t.Errorf("Greenwood's link after the attempt = %+v", l)
+	}
+}
+
+func TestCreateGuardian_FailureStatuses(t *testing.T) {
+	t.Parallel()
+	valid := `{"first_name":"Dara","last_name":"Lim","relationship":"FATHER"}`
+	tests := append([]createFailureCase{
+		{name: "a missing name is 400", body: `{"first_name":"Dara","relationship":"FATHER"}`,
+			wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidGuardianName.Error()},
+		{name: "a login already linked to a guardian is 409", body: valid, repoErr: domain.ErrGuardianLoginTaken,
+			wantStatus: fiber.StatusConflict, wantError: domain.ErrGuardianLoginTaken.Error()},
+	}, createFailureCases(valid)...)
+	assertCreateFailures(t, "/api/v1/guardians", tests)
+}

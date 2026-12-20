@@ -99,7 +99,7 @@ func (p *Payment) Validate() error {
 	if strings.TrimSpace(p.SchoolID) == "" || strings.TrimSpace(p.InvoiceID) == "" || strings.TrimSpace(p.StudentID) == "" {
 		return ErrInvalidPayment
 	}
-	if p.Amount <= 0 {
+	if !IsStorableAmount(p.Amount) {
 		return ErrInvalidPayment
 	}
 	if !IsValidPaymentMode(p.Mode) {

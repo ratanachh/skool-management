@@ -7,9 +7,11 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/storage"
 )
 
@@ -40,10 +42,7 @@ func NewAssetService(storageCli storage.Client, cfg AssetServiceConfig) *AssetSe
 	if ttl <= 0 {
 		ttl = 15 * time.Minute
 	}
-	smallLimit := cfg.MaxSmallUploadSize
-	if smallLimit <= 0 {
-		smallLimit = 32 * 1024 * 1024
-	}
+	smallLimit := config.DirectUploadLimit(cfg.MaxSmallUploadSize)
 	largeLimit := cfg.MaxLargeUploadSize
 	if largeLimit <= 0 {
 		largeLimit = 5 * 1024 * 1024 * 1024
@@ -101,6 +100,64 @@ type UploadRules interface {
 	CheckUpload(contentType string, size int64) error
 }
 
+// activeTypes are file types a browser can run as a page, script, style or plug-in. They are never
+// stored, whatever the platform settings allow; delivery also never shows them.
+var activeTypes = map[string]bool{
+	"text/html": true, "application/xhtml+xml": true, "text/xml": true, "application/xml": true,
+	"text/javascript": true, "application/javascript": true, "application/ecmascript": true,
+	"text/ecmascript": true, "application/x-javascript": true, "application/x-ecmascript": true,
+	"text/jscript": true, "text/livescript": true, "text/xsl": true, "text/vbscript": true,
+	"text/css": true, "text/cache-manifest": true, "multipart/related": true, "message/rfc822": true,
+	"application/x-mimearchive": true, "application/x-shockwave-flash": true, "application/wasm": true,
+}
+
+// activeExtensions are file name endings a browser or the system opens as something that runs.
+var activeExtensions = map[string]bool{
+	".html": true, ".htm": true, ".xhtml": true, ".xht": true, ".shtml": true, ".shtm": true,
+	".xml": true, ".xsl": true, ".xslt": true, ".rdf": true, ".xbl": true, ".svgz": true,
+	".js": true, ".mjs": true, ".jse": true, ".css": true, ".mht": true, ".mhtml": true,
+	".swf": true, ".hta": true, ".htc": true, ".vbs": true, ".wsf": true, ".wasm": true,
+	".url": true, ".lnk": true,
+}
+
+// isActiveType reports whether any value of a declared or sniffed content type is active.
+func isActiveType(contentType string) bool {
+	for value := range strings.SplitSeq(contentType, ",") {
+		mediaType, _, _ := strings.Cut(value, ";")
+		mediaType = strings.ToLower(strings.TrimSpace(mediaType))
+		if activeTypes[mediaType] || strings.HasPrefix(mediaType, "text/javascript") ||
+			(strings.HasSuffix(mediaType, "+xml") && mediaType != "image/svg+xml") {
+			return true
+		}
+	}
+	return false
+}
+
+// uploadExtension is a file name's extension as it would be stored: lower case, with every
+// character the stored name drops removed and trailing dots cut, as Windows cuts them on saving.
+func uploadExtension(filename string) string {
+	name := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			return r
+		}
+		return -1
+	}, strings.ToLower(filepath.Base(filename)))
+	return filepath.Ext(strings.TrimRight(name, "."))
+}
+
+// refuseActiveUpload refuses a file that a browser could run, by its type or its name. An SVG that
+// starts with an XML prolog is sniffed as text/xml and is accepted as before: delivery sends an SVG
+// only as a download.
+func refuseActiveUpload(contentType string, filename string) error {
+	extension := uploadExtension(filename)
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	svgWithProlog := extension == ".svg" && strings.EqualFold(strings.TrimSpace(mediaType), "text/xml")
+	if activeExtensions[extension] || (isActiveType(contentType) && !svgWithProlog) {
+		return fmt.Errorf("%w: active content", storage.ErrFileTypeNotAllowed)
+	}
+	return nil
+}
+
 func (s *AssetService) checkUploadRules(contentType string, size int64) error {
 	if s.uploadRules == nil {
 		return nil
@@ -116,6 +173,9 @@ func (s *AssetService) UploadSmallAsset(ctx context.Context, dto UploadSmallAsse
 
 	if dto.Size > s.maxSmallUploadSize {
 		return AssetMetadataDTO{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.Size, s.maxSmallUploadSize)
+	}
+	if err := refuseActiveUpload(dto.ContentType, dto.Filename); err != nil {
+		return AssetMetadataDTO{}, err
 	}
 	if err := s.checkUploadRules(dto.ContentType, dto.Size); err != nil {
 		return AssetMetadataDTO{}, err
@@ -182,6 +242,9 @@ func (s *AssetService) GeneratePresignedUploadURL(ctx context.Context, dto Presi
 	if dto.FileSize > s.maxLargeUploadSize {
 		return PresignUploadResult{}, fmt.Errorf("%w: file size %d exceeds limit of %d bytes", storage.ErrFileTooLarge, dto.FileSize, s.maxLargeUploadSize)
 	}
+	if err := refuseActiveUpload(dto.ContentType, dto.FileName); err != nil {
+		return PresignUploadResult{}, err
+	}
 	if err := s.checkUploadRules(dto.ContentType, dto.FileSize); err != nil {
 		return PresignUploadResult{}, err
 	}
@@ -247,54 +310,69 @@ func (s *AssetService) GeneratePresignedDownloadURL(ctx context.Context, tenantI
 	}, nil
 }
 
-// GetPublicAssetStream streams a public asset without authentication.
-func (s *AssetService) GetPublicAssetStream(ctx context.Context, tenantID string, relativePath string) (io.ReadCloser, storage.ObjectInfo, error) {
+// StoredAsset is a stored object the service has located and checked for the caller. Only the
+// service makes one, so a body can only be opened for an object that passed its checks.
+type StoredAsset struct {
+	bucket string
+	key    string
+	// Info is the object's metadata as storage reported it.
+	Info storage.ObjectInfo
+}
+
+// Key is the object's key in its bucket, for logs.
+func (a StoredAsset) Key() string {
+	return a.key
+}
+
+func (s *AssetService) statAsset(ctx context.Context, bucket string, objectKey string) (StoredAsset, error) {
+	info, err := s.storage.StatObject(ctx, bucket, objectKey)
+	if err != nil {
+		return StoredAsset{}, fmt.Errorf("failed to stat asset [%s]: %w", objectKey, err)
+	}
+	return StoredAsset{bucket: bucket, key: objectKey, Info: info}, nil
+}
+
+// StatPublicAsset locates a tenant's public asset without authentication. Its body is not opened.
+func (s *AssetService) StatPublicAsset(ctx context.Context, tenantID string, relativePath string) (StoredAsset, error) {
 	cleanPath := strings.TrimPrefix(relativePath, "/")
 	cleanPath = strings.TrimPrefix(cleanPath, "public/")
 	cleanPath = strings.TrimPrefix(cleanPath, tenantID+"/")
-	objectKey := fmt.Sprintf("%s/%s", tenantID, cleanPath)
-
-	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, objectKey, 0, 0)
-	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve public asset [%s]: %w", objectKey, err)
-	}
-
-	return reader, info, nil
+	return s.statAsset(ctx, s.publicBucket, fmt.Sprintf("%s/%s", tenantID, cleanPath))
 }
 
-// GetSharedPublicAssetStream streams a shared object stored at the root of the public bucket (for
-// example the platform fallback logo). Only a single file name is accepted, so it cannot address
-// a tenant prefix or traverse into one.
-func (s *AssetService) GetSharedPublicAssetStream(ctx context.Context, fileName string) (io.ReadCloser, storage.ObjectInfo, error) {
+// StatSharedPublicAsset locates a shared object stored at the root of the public bucket (for example
+// the platform fallback logo). Only a single file name is accepted, so it cannot address a tenant
+// prefix or traverse into one.
+func (s *AssetService) StatSharedPublicAsset(ctx context.Context, fileName string) (StoredAsset, error) {
 	if fileName == "" || strings.Contains(fileName, "/") || strings.Contains(fileName, "..") {
-		return nil, storage.ObjectInfo{}, storage.ErrInvalidObjectKey
+		return StoredAsset{}, storage.ErrInvalidObjectKey
 	}
-	reader, info, err := s.storage.GetObject(ctx, s.publicBucket, fileName, 0, 0)
-	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve shared public asset [%s]: %w", fileName, err)
-	}
-	return reader, info, nil
+	return s.statAsset(ctx, s.publicBucket, fileName)
 }
 
-// GetPrivateAssetStream streams a private asset enforcing tenant isolation and byte range.
-func (s *AssetService) GetPrivateAssetStream(ctx context.Context, tenantID string, objectKey string, start int64, end int64) (io.ReadCloser, storage.ObjectInfo, error) {
+// StatPrivateAsset locates a private asset of the caller's tenant. The tenant is checked before
+// storage is asked anything.
+func (s *AssetService) StatPrivateAsset(ctx context.Context, tenantID string, objectKey string) (StoredAsset, error) {
 	cleanKey := strings.TrimPrefix(objectKey, "/")
 	cleanKey = strings.TrimPrefix(cleanKey, "private/")
 	extractedTenant, err := storage.ExtractTenantFromKey(cleanKey)
 	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("invalid private object key: %w", err)
+		return StoredAsset{}, fmt.Errorf("invalid private object key: %w", err)
 	}
-
 	if extractedTenant != tenantID {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("%w: access forbidden to tenant %s", storage.ErrTenantMismatch, extractedTenant)
+		return StoredAsset{}, fmt.Errorf("%w: access forbidden to tenant %s", storage.ErrTenantMismatch, extractedTenant)
 	}
+	return s.statAsset(ctx, s.privateBucket, cleanKey)
+}
 
-	reader, info, err := s.storage.GetObject(ctx, s.privateBucket, cleanKey, start, end)
+// OpenAsset opens the body of a located asset from byte start to byte end, both included (0,0: all).
+// It is the object that was located: a replaced object fails on the first read.
+func (s *AssetService) OpenAsset(ctx context.Context, asset StoredAsset, start int64, end int64) (io.ReadCloser, error) {
+	body, err := s.storage.GetObject(ctx, asset.bucket, asset.key, start, end, asset.Info.ETag)
 	if err != nil {
-		return nil, storage.ObjectInfo{}, fmt.Errorf("failed to retrieve private asset [%s]: %w", cleanKey, err)
+		return nil, fmt.Errorf("failed to open asset [%s]: %w", asset.key, err)
 	}
-
-	return reader, info, nil
+	return body, nil
 }
 
 // InitiateMultipartDTO input for initiating a chunked upload.
@@ -318,6 +396,9 @@ type InitiateMultipartResult struct {
 func (s *AssetService) InitiateMultipart(ctx context.Context, dto InitiateMultipartDTO) (InitiateMultipartResult, error) {
 	if dto.TenantID == "" {
 		return InitiateMultipartResult{}, fmt.Errorf("tenant_id is required: %w", storage.ErrInvalidObjectKey)
+	}
+	if err := refuseActiveUpload(dto.ContentType, dto.FileName); err != nil {
+		return InitiateMultipartResult{}, err
 	}
 	if err := s.checkUploadRules(dto.ContentType, 0); err != nil {
 		return InitiateMultipartResult{}, err

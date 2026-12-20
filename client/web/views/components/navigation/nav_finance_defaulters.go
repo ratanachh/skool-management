@@ -3,7 +3,7 @@ package navigation
 import "github.com/ratanachh/skool-management/client/web/internal/i18n"
 
 // getFinanceDefaultersNav returns the "Collections" navigation item: fee defaulters and the
-// collection summary (INC1-12).
+// collection summary.
 func getFinanceDefaultersNav(activeID string, lang string) []NavItem {
 	return []NavItem{
 		{

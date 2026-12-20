@@ -10,7 +10,7 @@ import (
 	"github.com/ratanachh/skool-management/internal/finance/domain"
 )
 
-// portalInvoiceKeys is the C-14 allow-list (api-contract 2.7).
+// portalInvoiceKeys is the portal invoice allow-list (api-contract 2.7).
 var portalInvoiceKeys = []string{
 	"amount_due", "amount_paid", "discount_total", "due_date", "id", "issue_date",
 	"late_fine_total", "line_items", "period_label", "status", "sub_total", "total_amount",

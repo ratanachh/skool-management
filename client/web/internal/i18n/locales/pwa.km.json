@@ -1,0 +1,10 @@
+{
+  "app.name": "កម្មវិធីសាលា",
+  "app.shortName": "សាលា",
+  "pwa.installApp": "ដំឡើងកម្មវិធី",
+  "pwa.iosHint": "ចុច Share រួចជ្រើស Add to Home Screen ដើម្បីដំឡើង។",
+  "pwa.dismiss": "បិទ",
+  "pwa.offline.title": "អ្នកមិនមានអ៊ីនធឺណិតទេ",
+  "pwa.offline.message": "សូមពិនិត្យការភ្ជាប់អ៊ីនធឺណិតរបស់អ្នក រួចព្យាយាមម្តងទៀត។",
+  "pwa.offline.retry": "ព្យាយាមម្តងទៀត"
+}

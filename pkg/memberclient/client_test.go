@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -141,25 +144,340 @@ func TestClient_CircuitBreaker(t *testing.T) {
 	})
 
 	t.Run("a cancelled caller does not trip it", func(t *testing.T) {
-		url, calls := fakeMember(t, 500)
-		client := newClient(url, memberclient.WithRetryDelays(time.Hour), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		start := time.Now()
-		if _, err := client.ListStudents(ctx, tenant, "", "", ""); err == nil {
+		// Every call gets a 500, then waits an hour to retry. The caller cancels only once
+		// member-service has answered, so each call is attempted and fails before the caller gives
+		// up, however slow the machine is.
+		var calls atomic.Int32
+		answered := make(chan struct{}, 2)
+		srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			w.Header().Set("Content-Length", "0")
+			w.WriteHeader(http.StatusInternalServerError)
+			_ = http.NewResponseController(w).Flush() // the whole answer is on the wire before the caller cancels
+			answered <- struct{}{}
+		})
+		client := newClient(srv.URL, memberclient.WithRetryDelays(time.Hour), memberclient.WithBreakerSettings(circuitbreaker.Settings{FailureThreshold: 1, OpenTimeout: time.Hour}))
+		callThenCancel := func() error {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancelledAt := make(chan time.Time, 1)
+			go func() {
+				defer close(cancelledAt)
+				select {
+				case <-answered:
+					// Give the client a moment to read the 500 and start its retry wait, so the
+					// cancel usually lands there. Where it lands never decides the result.
+					time.Sleep(20 * time.Millisecond)
+					cancelledAt <- time.Now()
+					cancel()
+				case <-ctx.Done(): // the call ended without reaching member-service
+				}
+			}()
+			_, err := client.ListStudents(ctx, tenant, "", "", "")
+			cancel()
+			// The client's own 10 s budget would end the hour-long wait too, so the caller's cancel
+			// must end it well before that.
+			if at, ok := <-cancelledAt; ok && time.Since(at) > 5*time.Second {
+				t.Errorf("call returned %v after the caller cancelled: the retry wait ignored the caller's context", time.Since(at))
+			}
+			return err
+		}
+
+		if err := callThenCancel(); err == nil {
 			t.Fatal("want an error")
 		}
-		if time.Since(start) > 2*time.Second {
-			t.Error("the retry wait ignored the caller's context")
-		}
-		// Also cancelled during its (hour-long) retry wait; what matters is that it was attempted.
-		ctx2, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel2()
-		if _, err := client.ListStudents(ctx2, tenant, "", "", ""); errors.Is(err, circuitbreaker.ErrOpen) {
+		if err := callThenCancel(); errors.Is(err, circuitbreaker.ErrOpen) {
 			t.Error("breaker opened because the caller gave up")
 		}
-		if calls.Load() < 2 {
+		if calls.Load() != 2 {
 			t.Errorf("calls = %d, want the second call to reach member-service", calls.Load())
 		}
 	})
+}
+
+func TestExistingStaff(t *testing.T) {
+	for name, tt := range map[string]struct {
+		status int
+		body   string
+		want   []string
+		fails  bool
+	}{
+		"found":        {status: http.StatusOK, body: `{"success":true,"data":{"existing":["stf-1"]}}`, want: []string{"stf-1"}},
+		"none":         {status: http.StatusOK, body: `{"success":true,"data":{"existing":[]}}`},
+		"refused":      {status: http.StatusBadRequest, body: `{}`, fails: true},
+		"down":         {status: http.StatusInternalServerError, body: `{}`, fails: true},
+		"invalid JSON": {status: http.StatusOK, body: `{"success":true,"data":`, fails: true},
+		"no data":      {status: http.StatusOK, body: `{"success":true}`, fails: true},
+		"null data":    {status: http.StatusOK, body: `{"success":true,"data":null}`, fails: true},
+		"no list":      {status: http.StatusOK, body: `{"success":true,"data":{}}`, fails: true},
+		"null list":    {status: http.StatusOK, body: `{"success":true,"data":{"existing":null}}`, fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var request string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				request = r.Method + " " + r.URL.Path + " " + memberclienttest.TenantID(r) + " " + string(raw)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			got, err := memberclienttest.NewClient(srv.URL).ExistingStaff(context.Background(), "school-1", []string{"stf-1", "stf-2"})
+			if (err != nil) != tt.fails || !slices.Equal(got, tt.want) {
+				t.Errorf("ExistingStaff = %v, %v, want %v (error %v)", got, err, tt.want, tt.fails)
+			}
+			if want := `POST /staff/exists school-1 {"staff_ids":["stf-1","stf-2"]}`; request != want {
+				t.Errorf("request = %s, want %s", request, want)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").ExistingStaff(context.Background(), "", []string{"stf-1"}); err == nil {
+		t.Error("expected an error without a school")
+	}
+}
+
+// An answer without a list must not make the IDs asked for look as if they exist.
+func TestExistingStaff_AnswerWithoutAListNamesNobody(t *testing.T) {
+	for _, body := range []string{`{"success":true}`, `{"success":true,"data":null}`, `{"success":true,"data":{}}`, `{"success":false,"data":{"existing":["stf-1"]}}`} {
+		srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+		got, _ := memberclienttest.NewClient(srv.URL).ExistingStaff(context.Background(), "school-1", []string{"stf-1"})
+		if len(got) != 0 {
+			t.Errorf("%s: ExistingStaff = %v, want none", body, got)
+		}
+	}
+}
+
+func TestStaffByUser(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		status    int
+		body      string
+		wantStaff string
+		wantErr   bool
+		wantUnav  bool
+	}{
+		{name: "staff found", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"stf-1"}}`, wantStaff: "stf-1"},
+		{name: "no staff row", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":""}}`},
+		{name: "500 is unavailable", status: http.StatusInternalServerError, body: `{}`, wantErr: true, wantUnav: true},
+		{name: "404 is an error", status: http.StatusNotFound, body: `{}`, wantErr: true},
+		{name: "invalid JSON is an error", status: http.StatusOK, body: `{"success":true,"data":`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotTenant string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotTenant = r.URL.Path, memberclienttest.TenantID(r)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			c := memberclienttest.NewClient(srv.URL)
+			staffID, err := c.StaffByUser(context.Background(), "school-1", "usr-1")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if tt.wantUnav && !errors.Is(err, memberclient.ErrUnavailable) {
+				t.Errorf("err = %v, want ErrUnavailable", err)
+			}
+			if staffID != tt.wantStaff {
+				t.Errorf("staff = %q, want %q", staffID, tt.wantStaff)
+			}
+			if gotPath != "/staff/by-user/usr-1" || gotTenant != "school-1" {
+				t.Errorf("request = %q for %q, want /staff/by-user/usr-1 for school-1", gotPath, gotTenant)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").StaffByUser(context.Background(), "", "usr-1"); err == nil {
+		t.Error("expected an error without a school")
+	}
+}
+
+func TestClient_TypesAndStudentGuardianMethods(t *testing.T) {
+	auth := memberclient.AuthorizedStudents{StudentIDs: []string{"st-1", "st-2"}}
+	if !auth.Contains("st-1") || auth.Contains("st-3") {
+		t.Errorf("Contains unexpected: st-1=%v st-3=%v", auth.Contains("st-1"), auth.Contains("st-3"))
+	}
+
+	if got := (memberclient.Student{ID: "st-1", FirstName: "Alice", LastName: "Smith"}).FullName(); got != "Alice Smith" {
+		t.Errorf("FullName() = %q, want Alice Smith", got)
+	}
+	if got := (memberclient.Student{ID: "st-2"}).FullName(); got != "st-2" {
+		t.Errorf("FullName() fallback = %q, want st-2", got)
+	}
+
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/students/st-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    map[string]any{"id": "st-1", "school_id": tenant, "first_name": "Alice", "last_name": "Smith"},
+			})
+		case r.Method == http.MethodGet && r.URL.Path == "/students/missing":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/students/err":
+			w.WriteHeader(http.StatusInternalServerError)
+		case r.Method == http.MethodPost && r.URL.Path == "/guardians/verify-claim":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			matched := body["admission_number"] == "ADM-1"
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"success": true,
+				"data":    map[string]any{"matched": matched, "student_id": "st-1"},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/guardians/link-user":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["email"] == "fail@example.com" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	client := newClient(srv.URL, memberclient.WithRetryDelays(time.Millisecond))
+	ctx := context.Background()
+
+	// GetStudent
+	if _, err := client.GetStudent(ctx, "", "st-1"); err == nil {
+		t.Error("GetStudent empty school: expected error")
+	}
+	st, err := client.GetStudent(ctx, tenant, "st-1")
+	if err != nil || st.FullName() != "Alice Smith" {
+		t.Fatalf("GetStudent(st-1) = (%+v, %v)", st, err)
+	}
+	if _, err := client.GetStudent(ctx, tenant, "missing"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("GetStudent(missing) = %v, want not found", err)
+	}
+	if _, err := client.GetStudent(ctx, tenant, "err"); err == nil {
+		t.Error("GetStudent(err): expected error")
+	}
+
+	// VerifyGuardianClaim
+	sid, ok, err := client.VerifyGuardianClaim(ctx, tenant, "ADM-1", "2010-01-01", "p@example.com")
+	if err != nil || !ok || sid != "st-1" {
+		t.Errorf("VerifyGuardianClaim(match) = (%q, %v, %v)", sid, ok, err)
+	}
+	if _, ok, err := client.VerifyGuardianClaim(ctx, tenant, "ADM-9", "2010-01-01", "p@example.com"); err != nil || ok {
+		t.Errorf("VerifyGuardianClaim(miss) = (%v, %v), want false/nil", ok, err)
+	}
+
+	// LinkGuardianUser
+	if err := client.LinkGuardianUser(ctx, tenant, "st-1", "p@example.com", "u-1", "Pat", "Lee"); err != nil {
+		t.Errorf("LinkGuardianUser(ok) = %v", err)
+	}
+	if err := client.LinkGuardianUser(ctx, tenant, "st-1", "fail@example.com", "u-1", "Pat", "Lee"); err == nil {
+		t.Error("LinkGuardianUser(400): expected error")
+	}
+
+	// VerifyStudentAccess validation
+	if _, err := client.VerifyStudentAccess(ctx, "", "u-1", "st-1"); err == nil {
+		t.Error("VerifyStudentAccess empty school: expected error")
+	}
+}
+
+func TestStaffProfileByUser(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		status   int
+		body     string
+		want     memberclient.StaffProfile
+		wantErr  bool
+		wantUnav bool
+	}{
+		{name: "staff found", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"stf-1","role":"TEACHER","name":"Dara Sok"}}`, want: memberclient.StaffProfile{StaffID: "stf-1", Role: "TEACHER", Name: "Dara Sok"}},
+		{name: "no staff row", status: http.StatusOK, body: `{"success":true,"data":{"staff_id":"","role":"","name":""}}`},
+		{name: "500 is unavailable", status: http.StatusInternalServerError, body: `{}`, wantErr: true, wantUnav: true},
+		{name: "404 is an error", status: http.StatusNotFound, body: `{}`, wantErr: true},
+		{name: "invalid JSON is an error", status: http.StatusOK, body: `{"success":true,"data":`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPath, gotTenant string
+			srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+				gotPath, gotTenant = r.URL.Path, memberclienttest.TenantID(r)
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			})
+			got, err := memberclienttest.NewClient(srv.URL).StaffProfileByUser(context.Background(), "school-1", "usr-1")
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if tt.wantUnav && !errors.Is(err, memberclient.ErrUnavailable) {
+				t.Errorf("err = %v, want ErrUnavailable", err)
+			}
+			if got != tt.want {
+				t.Errorf("profile = %+v, want %+v", got, tt.want)
+			}
+			if gotPath != "/staff/by-user/usr-1" || gotTenant != "school-1" {
+				t.Errorf("request = %q for %q, want /staff/by-user/usr-1 for school-1", gotPath, gotTenant)
+			}
+		})
+	}
+	if _, err := memberclienttest.NewClient("http://127.0.0.1:1").StaffProfileByUser(context.Background(), "", "usr-1"); err == nil {
+		t.Error("expected an error without a school")
+	}
+}
+
+// The roster sorts by roll number, so ListStudents must read the field member-service sends.
+func TestListStudentsReadsTheRollNumber(t *testing.T) {
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true,"data":[{"id":"std-1","roll_number":7,"status":"ACTIVE"},{"id":"std-2"}]}`))
+	})
+	students, err := newClient(srv.URL).ListStudents(context.Background(), tenant, "c1", "", "")
+	if err != nil || len(students) != 2 || students[0].RollNumber != 7 || students[1].RollNumber != 0 {
+		t.Fatalf("students = %+v, err = %v", students, err)
+	}
+}
+
+// A long student list is sent in calls of at most 500 IDs, for the caller's school, and the answers
+// are joined; a failed call fails the whole lookup.
+func TestGuardianUsersByStudents_SplitsLongLists(t *testing.T) {
+	var calls atomic.Int32
+	var failOn atomic.Int32
+	srv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if r.URL.Path != "/guardians/by-students" || r.Method != http.MethodPost || memberclienttest.TenantID(r) != tenant {
+			http.Error(w, "unexpected call", http.StatusBadRequest)
+			return
+		}
+		if failOn.Load() == n {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		var body struct {
+			StudentIDs []string `json:"student_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.StudentIDs) == 0 || len(body.StudentIDs) > memberclient.MaxStudentsPerLinkLookup {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		students := []memberclient.StudentUsers{}
+		for _, id := range body.StudentIDs {
+			students = append(students, memberclient.StudentUsers{StudentID: id, GuardianUserIDs: []string{"g-" + id}})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"students": students}})
+	})
+	client := memberclienttest.NewClient(srv.URL)
+	ids := make([]string, 1201)
+	for i := range ids {
+		ids[i] = "st-" + strings.Repeat("x", i%3) + string(rune('a'+i%26))
+	}
+
+	got, err := client.GuardianUsersByStudents(context.Background(), tenant, ids)
+	if err != nil {
+		t.Fatalf("GuardianUsersByStudents: %v", err)
+	}
+	if calls.Load() != 3 || len(got) != len(ids) || got[0].GuardianUserIDs[0] != "g-"+ids[0] {
+		t.Fatalf("calls = %d, students = %d; want 3 calls and %d students", calls.Load(), len(got), len(ids))
+	}
+
+	calls.Store(0)
+	failOn.Store(2)
+	if _, err := client.GuardianUsersByStudents(context.Background(), tenant, ids); err == nil {
+		t.Error("a failed second call did not fail the lookup")
+	}
 }

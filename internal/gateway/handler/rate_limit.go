@@ -17,6 +17,9 @@ const (
 	ResetPasswordMaxPerWindow      = 10
 	MFACodeMaxPerWindow            = 20
 	ParentRegistrationMaxPerWindow = 5
+	// RefreshFailuresMaxPerWindow is for a whole school, which is one address: someone with an old session
+	// fails once for every page.
+	RefreshFailuresMaxPerWindow = 300
 )
 
 // RegisterAuthRateLimits throttles the public sign-in, password-reset and registration routes per client IP before
@@ -27,6 +30,7 @@ func RegisterAuthRateLimits(router fiber.Router) {
 	// Only failures count, so a school signing in together isn't throttled. Stops one address trying
 	// passwords across many accounts, which per-account lockout can't see.
 	router.Post("/auth/login", limit(LoginFailuresMaxPerWindow, "Too many failed sign-in attempts, please try again later", true))
+	router.Post("/auth/refresh", limit(RefreshFailuresMaxPerWindow, "Too many failed session renewals, please try again later", true))
 	router.Post("/auth/forgot-password", perIPLimiter(ForgotPasswordMaxPerWindow, "Too many password reset requests, please try again later"))
 	router.Post("/auth/reset-password", perIPLimiter(ResetPasswordMaxPerWindow, "Too many password reset attempts, please try again later"))
 	router.Post("/auth/login/mfa", perIPLimiter(MFACodeMaxPerWindow, "Too many sign-in attempts, please try again later"))

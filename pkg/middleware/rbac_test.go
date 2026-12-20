@@ -230,6 +230,7 @@ func TestPublicRoutesBypass_UnhappyAndHappyFlows(t *testing.T) {
 		isPublic bool
 	}{
 		{"/api/v1/auth/login", true},
+		{"/api/v1/auth/logout", true},
 		{"/api/v1/auth/refresh", true},
 		{"/api/v1/auth/forgot-password", true},
 		{"/api/v1/auth/reset-password", true},
@@ -267,7 +268,7 @@ func TestRequireTenant(t *testing.T) {
 	}{
 		{name: "request with a tenant passes", path: "/api/v1/students", tenant: "tenant-a", want: http.StatusOK},
 		{name: "request without a tenant is rejected", path: "/api/v1/students", want: http.StatusForbidden},
-		{name: "public route without a tenant passes", path: "/api/v1/bulletins/public", want: http.StatusOK},
+		{name: "public route without a tenant passes", path: "/api/v1/tenants/public", want: http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -287,6 +288,42 @@ func TestRequireTenant(t *testing.T) {
 			}
 			if resp.StatusCode != tt.want {
 				t.Errorf("status = %d, want %d", resp.StatusCode, tt.want)
+			}
+		})
+	}
+}
+
+func TestHasPermission(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       string
+		custom     []string
+		permission string
+		want       bool
+	}{
+		{name: "from the role", role: "TEACHER", permission: rbac.PermGradesWrite, want: true},
+		{name: "not held", role: "TEACHER", permission: rbac.PermAuditRead},
+		{name: "from a custom grant", role: "TEACHER", custom: []string{rbac.PermAuditRead}, permission: rbac.PermAuditRead, want: true},
+		{name: "super admin holds everything", role: "SUPER_ADMIN", permission: "anything:at-all", want: true},
+		{name: "no role", permission: rbac.PermGradesRead},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := fiber.New()
+			var got bool
+			app.Get("/", func(c *fiber.Ctx) error {
+				c.Locals("user_role", tt.role)
+				c.Locals("custom_permissions", tt.custom)
+				got = middleware.HasPermission(c, tt.permission)
+				return nil
+			})
+			resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/", nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if got != tt.want {
+				t.Errorf("HasPermission = %v, want %v", got, tt.want)
 			}
 		})
 	}

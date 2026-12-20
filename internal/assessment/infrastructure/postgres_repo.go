@@ -72,15 +72,19 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 			status, arrival_time, excuse_reason, remarks, created_at, updated_at
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
-		ON CONFLICT (school_id, student_id, date, COALESCE(period_id, ''))
+		ON CONFLICT (school_id, student_id, date, UPPER(attendance_mode), COALESCE(period_id, ''))
 		DO UPDATE SET
+			attendance_mode = EXCLUDED.attendance_mode,
 			status = EXCLUDED.status,
 			arrival_time = EXCLUDED.arrival_time,
 			excuse_reason = EXCLUDED.excuse_reason,
 			remarks = EXCLUDED.remarks,
-			taken_by_teacher_id = EXCLUDED.taken_by_teacher_id,
-			subject_id = EXCLUDED.subject_id,
+			taken_by_teacher_id = COALESCE(EXCLUDED.taken_by_teacher_id, attendance_records.taken_by_teacher_id),
+			subject_id = COALESCE(EXCLUDED.subject_id, attendance_records.subject_id),
 			updated_at = NOW()
+		WHERE UPPER(EXCLUDED.attendance_mode) <> 'PERIOD'
+		   OR EXCLUDED.taken_by_teacher_id IS NULL
+		   OR attendance_records.taken_by_teacher_id = EXCLUDED.taken_by_teacher_id
 	`
 
 	for _, rec := range records {
@@ -104,7 +108,7 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 		}
 		rec.UpdatedAt = now
 
-		_, err := tx.Exec(ctx, query,
+		tag, err := tx.Exec(ctx, query,
 			rec.ID, rec.SchoolID, rec.StudentID, rec.ClassID, rec.SectionID, rec.Date,
 			string(rec.AttendanceMode), periodID, subjectID, teacherID,
 			string(rec.Status), arrivalTime, rec.ExcuseReason, rec.Remarks,
@@ -112,6 +116,10 @@ func (r *PostgresAttendanceRepository) UpsertBatchAttendance(ctx context.Context
 		)
 		if err != nil {
 			return fmt.Errorf("failed inserting attendance record for student %s: %w", rec.StudentID, err)
+		}
+		// The WHERE above skipped the row: a teacher's PERIOD record keeps its taker.
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("attendance record of student %s was taken by another teacher: %w", rec.StudentID, domain.ErrOutOfScope)
 		}
 	}
 
@@ -153,7 +161,19 @@ func (r *PostgresAttendanceRepository) GetAttendanceRecord(ctx context.Context, 
 	return &rec, nil
 }
 
+// ListAttendanceRecords lists the school's records of the class and section (any when "") on date
+// (any when ""). The date is compared as a date so the (class, section, date) index applies; a date
+// that is not YYYY-MM-DD matches no record.
 func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*domain.AttendanceRecord, error) {
+	args := []any{schoolID, classID, sectionID, periodID}
+	dateFilter := ""
+	if date != "" {
+		if _, err := time.Parse("2006-01-02", date); err != nil {
+			return nil, nil
+		}
+		args = append(args, date)
+		dateFilter = "AND ar.date = $5::date"
+	}
 	query := `
 		SELECT 
 			ar.id, ar.school_id, ar.student_id, ar.class_id, ar.section_id,
@@ -165,11 +185,11 @@ func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context
 		WHERE ar.school_id = $1
 		  AND (ar.class_id = $2 OR $2 = '')
 		  AND (ar.section_id = $3 OR $3 = '')
-		  AND (TO_CHAR(ar.date, 'YYYY-MM-DD') = $4 OR $4 = '')
-		  AND (ar.period_id = $5 OR $5 = '' OR ($5 = 'DAILY' AND ar.period_id IS NULL))
+		  AND (ar.period_id = $4 OR $4 = '' OR ($4 = 'DAILY' AND UPPER(ar.attendance_mode) = 'DAILY'))
+		  ` + dateFilter + `
 		ORDER BY ar.student_id ASC, ar.created_at ASC
 	`
-	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, date, periodID)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list attendance records: %w", err)
 	}
@@ -192,7 +212,44 @@ func (r *PostgresAttendanceRepository) ListAttendanceRecords(ctx context.Context
 		rec.Status = domain.AttendanceStatus(statusStr)
 		list = append(list, &rec)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read attendance records: %w", err)
+	}
 	return list, nil
+}
+
+// ListRegisterStatuses reads the saved statuses of one register on the upsert's key, so the roster
+// shows exactly the rows a save would overwrite.
+func (r *PostgresAttendanceRepository) ListRegisterStatuses(ctx context.Context, schoolID string, date string, mode domain.AttendanceMode, periodID string, studentIDs []string) (map[string]domain.AttendanceStatus, error) {
+	statuses := make(map[string]domain.AttendanceStatus, len(studentIDs))
+	if len(studentIDs) == 0 {
+		return statuses, nil
+	}
+	query := `
+		SELECT student_id, status
+		FROM attendance_records
+		WHERE school_id = $1
+		  AND date = $2::date
+		  AND UPPER(attendance_mode) = UPPER($3)
+		  AND COALESCE(period_id, '') = $4
+		  AND student_id = ANY($5::varchar[])
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, date, string(mode), periodID, studentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list register statuses: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var studentID, status string
+		if err := rows.Scan(&studentID, &status); err != nil {
+			return nil, fmt.Errorf("failed to read a register status: %w", err)
+		}
+		statuses[studentID] = domain.AttendanceStatus(status)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list register statuses: %w", err)
+	}
+	return statuses, nil
 }
 
 func (r *PostgresAttendanceRepository) GetStudentAttendanceHistory(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) ([]*domain.AttendanceRecord, error) {
@@ -361,6 +418,94 @@ func (r *PostgresAttendanceRepository) GetLowAttendanceStudents(ctx context.Cont
 			a.AlertLevel = "WARNING"
 		}
 		alerts = append(alerts, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read low attendance alerts: %w", err)
+	}
+	return alerts, nil
+}
+
+// GetLowAttendanceStudentsInScope is GetLowAttendanceStudents for a teacher: it counts only the
+// records the grants let the teacher read (domain.Scope.CanReadAttendance) in the sections they may
+// see (domain.Scope.CanSeeSection), and only in the classes the grants name. A record counts when a
+// grant of its class is the head teacher of its section, or is a subject grant for its section (or
+// for every section) and the record is not PERIOD or is of that subject. Ties keep the classes in
+// grant order, then the pupil, then the first record. No grant reads nothing.
+func (r *PostgresAttendanceRepository) GetLowAttendanceStudentsInScope(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64, grants []domain.ScopeGrant) ([]*domain.LowAttendanceAlert, error) {
+	alerts := make([]*domain.LowAttendanceAlert, 0)
+	if len(grants) == 0 {
+		return alerts, nil
+	}
+	n := len(grants)
+	gClass, gSection, gSubject := make([]string, 0, n), make([]string, 0, n), make([]string, 0, n)
+	gHead := make([]bool, 0, n)
+	var classOrder []string
+	seen := make(map[string]struct{}, n)
+	for _, g := range grants {
+		gClass = append(gClass, g.ClassID)
+		gSection = append(gSection, g.SectionID)
+		gSubject = append(gSubject, g.SubjectID)
+		gHead = append(gHead, g.Source == domain.GrantSourceHeadTeacher)
+		if _, dup := seen[g.ClassID]; !dup {
+			seen[g.ClassID] = struct{}{}
+			classOrder = append(classOrder, g.ClassID)
+		}
+	}
+	query := `
+		WITH g AS (
+			SELECT * FROM unnest($5::varchar[], $6::varchar[], $7::varchar[], $8::bool[])
+				AS g(class_id, section_id, subject_id, head)
+		)
+		SELECT
+			ar.student_id,
+			ar.class_id,
+			ar.section_id,
+			COUNT(*) AS total_days,
+			COUNT(*) FILTER (WHERE ar.status = 'ABSENT') AS absent_days,
+			COUNT(*) FILTER (WHERE ar.status IN ('PRESENT', 'LATE')) AS present_days,
+			ROUND((COUNT(*) FILTER (WHERE ar.status IN ('PRESENT', 'LATE'))::NUMERIC / NULLIF(COUNT(*), 0)::NUMERIC) * 100, 2) AS attendance_pct
+		FROM attendance_records ar
+		WHERE ar.school_id = $1
+		  AND ar.class_id = ANY($9::varchar[])
+		  AND (ar.class_id = $2 OR $2 = '')
+		  AND (ar.section_id = $3 OR $3 = '')
+		  AND EXISTS (
+			SELECT 1 FROM g
+			WHERE g.class_id = ar.class_id
+			  AND (
+				(g.head AND g.section_id <> '' AND g.section_id = ar.section_id)
+				OR (NOT g.head AND g.subject_id <> ''
+					AND (g.section_id = '' OR g.section_id = ar.section_id)
+					AND (ar.attendance_mode <> 'PERIOD' OR g.subject_id = COALESCE(ar.subject_id, '')))
+			  )
+		  )
+		GROUP BY ar.student_id, ar.class_id, ar.section_id
+		HAVING (COUNT(*) FILTER (WHERE ar.status IN ('PRESENT', 'LATE'))::NUMERIC / NULLIF(COUNT(*), 0)::NUMERIC) * 100 < $4
+		ORDER BY attendance_pct ASC, array_position($9::varchar[], ar.class_id), ar.student_id ASC, MIN(ar.created_at) ASC, ar.section_id ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, classID, sectionID, threshold, gClass, gSection, gSubject, gHead, classOrder)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query scoped low attendance alerts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a domain.LowAttendanceAlert
+		var presentDays int
+		if err := rows.Scan(
+			&a.StudentID, &a.ClassID, &a.SectionID,
+			&a.TotalDays, &a.AbsentDays, &presentDays,
+			&a.AttendancePercentage,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan scoped low attendance alert: %w", err)
+		}
+		a.AlertLevel = "WARNING"
+		if a.AttendancePercentage < 75.0 {
+			a.AlertLevel = "CRITICAL"
+		}
+		alerts = append(alerts, &a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to read scoped low attendance alerts: %w", err)
 	}
 	return alerts, nil
 }

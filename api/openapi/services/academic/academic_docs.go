@@ -309,6 +309,12 @@ const docTemplateacademic = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -407,8 +413,20 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -456,6 +474,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -464,6 +488,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -502,6 +532,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -510,6 +546,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -564,6 +606,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -578,6 +626,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -614,6 +668,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -622,6 +682,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -636,7 +702,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve downloadable educational digital resources filtered by subject, class, or teacher",
+                "description": "Retrieve downloadable educational digital resources filtered by subject, class, or teacher. Students and parents get only published materials of their own or their children's classes (503 when enrolment cannot be checked)",
                 "produces": [
                     "application/json"
                 ],
@@ -677,8 +743,20 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -726,6 +804,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -734,6 +818,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -748,7 +838,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve study material details and increment download counter",
+                "description": "Retrieve study material details and increment download counter. Students and parents get only published materials of their own or their children's classes",
                 "produces": [
                     "application/json"
                 ],
@@ -772,6 +862,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -780,6 +876,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -834,6 +936,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -848,6 +956,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -884,6 +998,12 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -892,6 +1012,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1013,6 +1139,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1249,6 +1381,136 @@ const docTemplateacademic = `{
                 }
             }
         },
+        "/academic/teachers/me/dashboard": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Same as /academic/teachers/{teacherId}/dashboard for the staff ID of the token's user. A\nteacher with no staff row gets an empty dashboard; 503 when permissions cannot be checked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teachers"
+                ],
+                "summary": "Get the calling teacher's dashboard",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD, defaults to today)",
+                        "name": "date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.TeacherDashboard"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/teachers/me/scope": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "One entry per (class, section) the teacher may act on, with names, is_head_teacher,\ncan_take_daily, can_take_period and the subjects they teach there. The teacher comes from the\ntoken. Empty list when nothing is assigned; 503 when permissions cannot be checked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teachers"
+                ],
+                "summary": "Get the calling teacher's classes, sections and subjects",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.TeacherScopeView"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/academic/teachers/{teacherId}/dashboard": {
             "get": {
                 "security": [
@@ -1256,7 +1518,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve educator workspace overview: today's scheduled classes, current \u0026 next periods, syllabus completion rates, and quick action metrics",
+                "description": "Retrieve educator workspace overview: today's scheduled classes, current \u0026 next periods, syllabus completion rates, and quick action metrics\nA TEACHER may read only their own staff ID (else 403; use /academic/teachers/me/dashboard);\nSCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -1267,7 +1529,7 @@ const docTemplateacademic = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Teacher ID",
+                        "description": "Teacher staff ID",
                         "name": "teacherId",
                         "in": "path",
                         "required": true
@@ -1292,8 +1554,20 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1360,7 +1634,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a semester/term window with exam dates",
+                "description": "Define a semester/term window with exam dates. With is_current the year's previous current\nterm is cleared in the same transaction; other years keep theirs.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1936,6 +2210,12 @@ const docTemplateacademic = `{
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
                     }
                 }
             }
@@ -2042,6 +2322,81 @@ const docTemplateacademic = `{
                 }
             }
         },
+        "/academic/timetable/teachers/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Same as /academic/timetable/teachers/{teacherId} for the staff ID of the token's user. With\ndate, only the slots held that day: its weekday, the current academic year, and a term covering\nthe date when the slot has one; none when the date is in no term of the current year or the\nschool has no current year. A teacher with no staff row gets no slots; 503 when permissions\ncannot be checked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "timetable"
+                ],
+                "summary": "Get the calling teacher's timetable",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD): only the slots held that day",
+                        "name": "date",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.TeacherSchedule"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/academic/timetable/teachers/{teacherId}": {
             "get": {
                 "security": [
@@ -2049,7 +2404,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve weekly scheduled periods and total teaching load for a specific teacher",
+                "description": "Retrieve weekly scheduled periods and total teaching load for a specific teacher\nA TEACHER may read only their own staff ID (else 403; use /academic/timetable/teachers/me);\nSCHOOL_ADMIN any teacher of the school. 503 when a teacher's permissions cannot be checked.",
                 "produces": [
                     "application/json"
                 ],
@@ -2060,7 +2415,7 @@ const docTemplateacademic = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Teacher User ID",
+                        "description": "Teacher staff ID",
                         "name": "teacherId",
                         "in": "path",
                         "required": true
@@ -2085,6 +2440,12 @@ const docTemplateacademic = `{
                             ]
                         }
                     },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -2093,6 +2454,12 @@ const docTemplateacademic = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2157,7 +2524,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a new school academic year calendar session",
+                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2363,8 +2730,73 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/academic-years/current": {
+            "get": {
+                "description": "Start and end date of the current academic year of the school named by the service token;\nexists is false when the school has no current academic year. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] The school's current academic year dates",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handler.InternalCurrentYear"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2451,6 +2883,194 @@ const docTemplateacademic = `{
                     }
                 }
             }
+        },
+        "/internal/teachers/by-user/{userId}/assignments": {
+            "get": {
+                "description": "Returns the staff ID and teaching grants (class, section or \"\" for every section, subject,\nsource) of the user in the service token's school, plus the (class, subject) pairs held\nfor the whole class. A user with no staff row or nothing assigned gets empty lists. 503 when\nmember-service cannot resolve the staff ID. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Teacher scope of a platform user",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Platform user ID (from a verified user token)",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.TeacherScope"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/timetable/period-slots": {
+            "get": {
+                "description": "Returns the teachers of the current academic year's slots of the period in the class section\non the date's weekday (a class-wide slot counts for every section; a slot of a term counts only\nwhen the term covers the date). period_exists is false for an unknown period and for another\nschool's; empty slots means the period is free there. When the timetable cannot decide (no\ncurrent year, a date outside every term, or slots only of another year or term) the answer is\n409 with data.reason, never an empty list. Not routed by the API gateway.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Teachers of a timetable period in a class section on a date",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Timetable period ID",
+                        "name": "period_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Class ID",
+                        "name": "class_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Section ID (empty for a class with no sections)",
+                        "name": "section_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Date (YYYY-MM-DD)",
+                        "name": "date",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PeriodSlots"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.PeriodUndecidedError"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -2519,6 +3139,17 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.ClassSubject": {
+            "type": "object",
+            "properties": {
+                "class_id": {
+                    "type": "string"
+                },
+                "subject_id": {
                     "type": "string"
                 }
             }
@@ -2625,6 +3256,19 @@ const docTemplateacademic = `{
                 }
             }
         },
+        "domain.GrantSource": {
+            "type": "string",
+            "enum": [
+                "mapping",
+                "timetable",
+                "head_teacher"
+            ],
+            "x-enum-varnames": [
+                "GrantSourceMapping",
+                "GrantSourceTimetable",
+                "GrantSourceHeadTeacher"
+            ]
+        },
         "domain.LessonPlanStatus": {
             "type": "string",
             "enum": [
@@ -2672,6 +3316,28 @@ const docTemplateacademic = `{
                 "MaterialTypeExternalLink"
             ]
         },
+        "domain.PeriodSlot": {
+            "type": "object",
+            "properties": {
+                "teacher_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.PeriodSlots": {
+            "type": "object",
+            "properties": {
+                "period_exists": {
+                    "type": "boolean"
+                },
+                "slots": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.PeriodSlot"
+                    }
+                }
+            }
+        },
         "domain.PeriodType": {
             "type": "string",
             "enum": [
@@ -2683,6 +3349,27 @@ const docTemplateacademic = `{
                 "PeriodTypeLesson",
                 "PeriodTypeBreak",
                 "PeriodTypeAssembly"
+            ]
+        },
+        "domain.PeriodUndecidedError": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "$ref": "#/definitions/domain.PeriodUndecidedReason"
+                }
+            }
+        },
+        "domain.PeriodUndecidedReason": {
+            "type": "string",
+            "enum": [
+                "no_current_year",
+                "date_outside_terms",
+                "slot_other_term_or_year"
+            ],
+            "x-enum-varnames": [
+                "PeriodNoCurrentYear",
+                "PeriodDateOutsideTerms",
+                "PeriodSlotOtherTermOrYear"
             ]
         },
         "domain.Section": {
@@ -2785,6 +3472,96 @@ const docTemplateacademic = `{
                 "SubjectTypeLanguage"
             ]
         },
+        "domain.SyllabusSubjectProgress": {
+            "type": "object",
+            "properties": {
+                "class_id": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "completed_lesson_plans": {
+                    "type": "integer"
+                },
+                "completion_percentage": {
+                    "type": "number"
+                },
+                "subject_id": {
+                    "type": "string"
+                },
+                "subject_name": {
+                    "type": "string"
+                },
+                "total_lesson_plans": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.TeacherDashboard": {
+            "type": "object",
+            "properties": {
+                "current_period": {
+                    "$ref": "#/definitions/domain.TeacherScheduleSlot"
+                },
+                "date": {
+                    "type": "string"
+                },
+                "day_of_week": {
+                    "$ref": "#/definitions/domain.DayOfWeek"
+                },
+                "next_period": {
+                    "$ref": "#/definitions/domain.TeacherScheduleSlot"
+                },
+                "pending_ungraded_count": {
+                    "type": "integer"
+                },
+                "syllabus_progress": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.SyllabusSubjectProgress"
+                    }
+                },
+                "teacher_id": {
+                    "type": "string"
+                },
+                "teacher_name": {
+                    "type": "string"
+                },
+                "today_periods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TeacherScheduleSlot"
+                    }
+                },
+                "total_lesson_plans": {
+                    "type": "integer"
+                },
+                "total_study_materials": {
+                    "type": "integer"
+                },
+                "total_today_classes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "domain.TeacherGrant": {
+            "type": "object",
+            "properties": {
+                "class_id": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/domain.GrantSource"
+                },
+                "subject_id": {
+                    "type": "string"
+                }
+            }
+        },
         "domain.TeacherSchedule": {
             "type": "object",
             "properties": {
@@ -2799,6 +3576,133 @@ const docTemplateacademic = `{
                 },
                 "total_periods": {
                     "type": "integer"
+                }
+            }
+        },
+        "domain.TeacherScheduleSlot": {
+            "type": "object",
+            "properties": {
+                "class_id": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "day_of_week": {
+                    "$ref": "#/definitions/domain.DayOfWeek"
+                },
+                "end_time": {
+                    "type": "string"
+                },
+                "period_id": {
+                    "type": "string"
+                },
+                "period_name": {
+                    "type": "string"
+                },
+                "period_number": {
+                    "type": "integer"
+                },
+                "room_number": {
+                    "type": "string"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "slot_id": {
+                    "type": "string"
+                },
+                "start_time": {
+                    "type": "string"
+                },
+                "subject_code": {
+                    "type": "string"
+                },
+                "subject_id": {
+                    "type": "string"
+                },
+                "subject_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.TeacherScope": {
+            "type": "object",
+            "properties": {
+                "class_wide": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.ClassSubject"
+                    }
+                },
+                "grants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TeacherGrant"
+                    }
+                },
+                "staff_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.TeacherScopeClass": {
+            "type": "object",
+            "properties": {
+                "can_take_daily": {
+                    "type": "boolean"
+                },
+                "can_take_period": {
+                    "type": "boolean"
+                },
+                "class_id": {
+                    "type": "string"
+                },
+                "class_name": {
+                    "type": "string"
+                },
+                "is_head_teacher": {
+                    "type": "boolean"
+                },
+                "section_id": {
+                    "type": "string"
+                },
+                "section_name": {
+                    "type": "string"
+                },
+                "subjects": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TeacherScopeSubject"
+                    }
+                }
+            }
+        },
+        "domain.TeacherScopeSubject": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "name_km": {
+                    "type": "string"
+                },
+                "subject_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "domain.TeacherScopeView": {
+            "type": "object",
+            "properties": {
+                "classes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.TeacherScopeClass"
+                    }
                 }
             }
         },
@@ -2941,6 +3845,22 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handler.InternalCurrentYear": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "description": "YYYY-MM-DD",
+                    "type": "string"
+                },
+                "exists": {
+                    "type": "boolean"
+                },
+                "start_date": {
+                    "description": "YYYY-MM-DD",
                     "type": "string"
                 }
             }
@@ -3257,6 +4177,7 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "completion_percentage": {
+                    "description": "CompletionPercentage is nil when the request leaves it out: the stored progress is kept.",
                     "type": "integer"
                 },
                 "duration_periods": {

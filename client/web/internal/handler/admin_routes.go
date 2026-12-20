@@ -5,6 +5,7 @@ import "github.com/gofiber/fiber/v2"
 // setupAdminRoutes registers the school admin pages on a group that already requires the role.
 func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	adminGroup.Get("/", h.AdminOverview)
+	h.setupAdminNoticeRoutes(adminGroup)
 
 	adminGroup.Get("/students", h.AdminStudents)
 	adminGroup.Get("/students/table", h.AdminStudentsTable)
@@ -38,4 +39,6 @@ func (h *PageHandler) setupAdminRoutes(adminGroup fiber.Router) {
 	h.setupPayrollSalaryRoutes(adminGroup)
 	h.setupPayrollRunsRoutes(adminGroup)
 	h.setupPayrollRunDetailRoutes(adminGroup)
+	h.setupAdminExamsRoutes(adminGroup)
+	h.setupAdminExamMarksRoutes(adminGroup)
 }

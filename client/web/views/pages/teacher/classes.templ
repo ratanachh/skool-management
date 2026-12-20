@@ -6,10 +6,82 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// Classes shows that this teacher feature is not available yet; it has no figures, tables or forms (C3).
-templ Classes(lang string, userName ...string) {
-	@layouts.TeacherLayout(i18n.T(lang, "nav.myClasses"), "classes", lang, userName...) {
-		@ui.PageHeader(i18n.T(lang, "teacher.classes.title"), i18n.T(lang, "teacher.classes.subtitle"))
-		@ui.NotAvailable(lang, "teacher.notAvailable.classes")
+// ClassCardItem is one (class, section) card on /teacher/classes.
+type ClassCardItem struct {
+	Title          string
+	IsHeadTeacher  bool
+	Subjects       []string
+	AttendanceHref string
+	GradingHref    string
+}
+
+// ClassesProps is the view model for /teacher/classes.
+type ClassesProps struct {
+	Lang       string
+	UserName   string
+	SchoolName string
+	Failed     bool
+	Classes    []ClassCardItem
+}
+
+templ Classes(props ClassesProps) {
+	@layouts.TeacherLayout(i18n.T(props.Lang, "nav.myClasses"), "classes", props.Lang, props.UserName, props.SchoolName) {
+		@ClassesContent(props)
 	}
+}
+
+templ ClassesContent(props ClassesProps) {
+	<div class="space-y-6">
+		@ui.PageHeader(i18n.T(props.Lang, "teacher.classes.title"), i18n.T(props.Lang, "teacher.classes.subtitle"))
+		if props.Failed {
+			@ui.ListError(props.Lang, "/teacher/classes")
+		} else if len(props.Classes) == 0 {
+			@ui.ListEmpty(props.Lang, "teacher.classes.empty", nil)
+		} else {
+			<div class="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="teacher-classes-grid">
+				for _, cls := range props.Classes {
+					<div class="bg-zinc-900/60 border border-white/10 rounded-2xl p-5 flex flex-col justify-between gap-4 min-w-0" data-testid="teacher-class-card">
+						<div class="space-y-3 min-w-0">
+							<div class="flex items-start justify-between gap-2">
+								<h3 class="text-base font-semibold text-white truncate">{ cls.Title }</h3>
+								if cls.IsHeadTeacher {
+									<div class="shrink-0" data-testid="head-teacher-badge">
+										@ui.Badge(i18n.T(props.Lang, "teacher.classes.headTeacherBadge"), "emerald")
+									</div>
+								}
+							</div>
+							<div class="space-y-1.5">
+								<p class="text-xs font-medium uppercase tracking-wider text-zinc-400">{ i18n.T(props.Lang, "teacher.classes.subjectsLabel") }</p>
+								if len(cls.Subjects) == 0 {
+									<p class="text-xs text-zinc-400">{ i18n.T(props.Lang, "teacher.classes.noSubjects") }</p>
+								} else {
+									<div class="flex flex-wrap gap-1.5">
+										for _, sub := range cls.Subjects {
+											@ui.Badge(ui.SubjectName(props.Lang, sub), "neutral")
+										}
+									</div>
+								}
+							</div>
+						</div>
+						<div class="flex flex-wrap items-center gap-3 pt-2 border-t border-white/5">
+							<a
+								href={ templ.SafeURL(cls.AttendanceHref) }
+								class="inline-flex items-center justify-center min-h-11 px-4 py-2 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-xl transition-colors"
+								data-testid="class-attendance-link"
+							>
+								{ i18n.T(props.Lang, "teacher.classes.attendanceLink") }
+							</a>
+							<a
+								href={ templ.SafeURL(cls.GradingHref) }
+								class="inline-flex items-center justify-center min-h-11 px-4 py-2 text-sm font-medium text-zinc-200 bg-white/10 hover:bg-white/15 rounded-xl border border-white/10 transition-colors"
+								data-testid="class-grading-link"
+							>
+								{ i18n.T(props.Lang, "teacher.classes.gradingLink") }
+							</a>
+						</div>
+					</div>
+				}
+			</div>
+		}
+	</div>
 }

@@ -61,11 +61,13 @@ func (c *GatewayClient) postPublicAuth(ctx context.Context, path string, tenantI
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// Copies: the transport can still be sending these after a timeout, when the visitor's request,
+	// whose memory they may share, has ended.
 	if tenantID != "" {
-		req.Header.Set("X-Tenant-ID", tenantID)
+		req.Header.Set("X-Tenant-ID", strings.Clone(tenantID))
 	}
 	if subdomain != "" {
-		req.Header.Set("X-Tenant-Subdomain", subdomain)
+		req.Header.Set("X-Tenant-Subdomain", strings.Clone(subdomain))
 	}
 
 	resp, err := c.Do(req)
@@ -131,15 +133,16 @@ func (c *GatewayClient) ResolveLoginHint(ctx context.Context, tenantID string, s
 		return "", fmt.Errorf("failed to create login hint request: %w", err)
 	}
 	if tenantID != "" {
-		req.Header.Set("X-Tenant-ID", tenantID)
+		req.Header.Set("X-Tenant-ID", strings.Clone(tenantID))
 	}
 	if subdomain != "" {
-		req.Header.Set("X-Tenant-Subdomain", subdomain)
+		req.Header.Set("X-Tenant-Subdomain", strings.Clone(subdomain))
 	}
 
 	resp, err := c.Do(req)
 	if err != nil {
-		return "", err
+		// The URL carries the hint token: the error must not.
+		return "", fmt.Errorf("login hint lookup failed: %w", redactURLError(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {

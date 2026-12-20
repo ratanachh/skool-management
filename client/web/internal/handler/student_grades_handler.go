@@ -24,7 +24,7 @@ var gradesExamTypeKeys = map[string]string{
 }
 
 // StudentGrades lists the student's published exams and shows the results and report card of
-// the selected one, all from the portal endpoints (INC1-24, S-ST-GRADES).
+// the selected one, all from the portal endpoints (ui-spec S-ST-GRADES).
 // @Summary Student grades
 // @Description Renders the student's published exams; ?exam= selects one and shows its results and report card
 // @Tags student

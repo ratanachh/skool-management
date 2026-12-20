@@ -12,6 +12,9 @@ regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
   # A doc comment in pkg/servicetoken.
   '''token: HS256-signed''',
+  # member-service's development service-token key in .env.example; production refuses its
+  # public key (config.DevServiceTokenPublicKeys), like the other development keys there.
+  '''SERVICE_TOKEN_KEY_MEMBER_SERVICE=TQ4Pvir4wExUwp9JWjZYISC8rJ9MFseepCbOJVX6Z1I=''',
 ]
 # Test files use fixed, fake secrets on purpose.
 paths = ['''_test\.go$''']

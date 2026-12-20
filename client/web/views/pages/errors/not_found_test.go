@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-h/templ"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
@@ -103,4 +104,47 @@ func TestMaintenance_RenderEnglishAndKhmer(t *testing.T) {
 			t.Errorf("custom notice was not preserved in render: %s", html)
 		}
 	})
+}
+
+// The server-outage page says the service is down and to try again shortly; the PWA's offline page
+// keeps saying to check the internet connection. Each keeps its own text in en and km.
+func TestServiceUnavailableAndOffline_KeepSeparateTexts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		page    templ.Component
+		want    []string
+		notWant []string
+	}{
+		{name: "service unavailable, en", page: errors.ServiceUnavailable("en"),
+			want:    []string{"Service temporarily unavailable", "The service is temporarily unavailable. Please try again shortly.", "Try again"},
+			notWant: []string{"internet", "offline"}},
+		{name: "service unavailable, km", page: errors.ServiceUnavailable("km"),
+			want:    []string{"សេវាមិនអាចប្រើបានជាបណ្តោះអាសន្ន", "សូមព្យាយាមម្តងទៀតក្នុងពេលបន្តិចទៀត។", "ព្យាយាមម្តងទៀត"},
+			notWant: []string{"អ៊ីនធឺណិត"}},
+		{name: "offline, en", page: errors.Offline("en"),
+			want: []string{"You are offline", "Check your internet connection and try again."}},
+		{name: "offline, km", page: errors.Offline("km"),
+			want: []string{"អ្នកមិនមានអ៊ីនធឺណិតទេ", "សូមពិនិត្យការភ្ជាប់អ៊ីនធឺណិតរបស់អ្នក រួចព្យាយាមម្តងទៀត។"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var buf bytes.Buffer
+			if err := tt.page.Render(context.Background(), &buf); err != nil {
+				t.Fatalf("render: %v", err)
+			}
+			html := buf.String()
+			for _, want := range tt.want {
+				if !strings.Contains(html, want) {
+					t.Errorf("page lacks %q", want)
+				}
+			}
+			for _, notWant := range tt.notWant {
+				if strings.Contains(strings.ToLower(html), notWant) {
+					t.Errorf("page says %q", notWant)
+				}
+			}
+		})
+	}
 }

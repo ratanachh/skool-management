@@ -18,13 +18,15 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/middleware"
 )
 
-func unsignedJWT(role, userID string) string {
-	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+// forgedJWT is a token that names a signing algorithm but whose signature nobody made: the web
+// client decodes it for display, and the gateway refuses it.
+func forgedJWT(role, userID string) string {
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
 	payBytes, _ := json.Marshal(map[string]any{
 		"sub":              userID,
 		"role":             role,
 		"roles":            []string{role},
-		"tenant_id":        "tenant-sec30",
+		"tenant_id":        "tenant-isolation",
 		"tenant_subdomain": "alpha",
 		"exp":              time.Now().Add(time.Hour).Unix(),
 		"iat":              time.Now().Add(-time.Minute).Unix(),
@@ -35,7 +37,7 @@ func unsignedJWT(role, userID string) string {
 
 func newGatewayBackedApp(t *testing.T, gwHandler http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gwHandler)
+	srv := httptest.NewServer(acceptsSessions(gwHandler))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -47,7 +49,7 @@ func newGatewayBackedApp(t *testing.T, gwHandler http.Handler) *fiber.App {
 	return app
 }
 
-// TestPortalAndAdminPages_Backend500And503ShowNoErrorText verifies C-10: on every portal and admin page
+// TestPortalAndAdminPages_Backend500And503ShowNoErrorText verifies that on every portal and admin page
 // touched in increment 1, a backend 500 and 503 return a body containing zero Go error text.
 func TestPortalAndAdminPages_Backend500And503ShowNoErrorText(t *testing.T) {
 	pages := []struct {
@@ -64,6 +66,9 @@ func TestPortalAndAdminPages_Backend500And503ShowNoErrorText(t *testing.T) {
 		{"admin_payroll_salary", "SCHOOL_ADMIN", "/admin/payroll?tab=salary"},
 		{"admin_payroll_run_detail", "SCHOOL_ADMIN", "/admin/payroll/runs/run-1"},
 		{"admin_payroll_payslip_detail", "SCHOOL_ADMIN", "/admin/payroll/runs/run-1/payslips/ps-1"},
+		{"teacher_dashboard", "TEACHER", "/teacher/"},
+		{"teacher_classes", "TEACHER", "/teacher/classes"},
+		{"teacher_schedule", "TEACHER", "/teacher/schedule"},
 		{"teacher_payslips", "TEACHER", "/teacher/payslips"},
 		{"teacher_payslip_detail", "TEACHER", "/teacher/payslips/ps-1"},
 		{"parent_dashboard", "PARENT", "/parent/"},
@@ -88,7 +93,7 @@ func TestPortalAndAdminPages_Backend500And503ShowNoErrorText(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"success": true,
 					"data": map[string]any{
-						"username": "usr-sec30", "full_name": "Sec30 User", "tenant_id": "tenant-sec30", "subdomain": "alpha",
+						"username": "usr-isolation", "full_name": "Isolation User", "tenant_id": "tenant-isolation", "subdomain": "alpha",
 					},
 				})
 				return
@@ -101,7 +106,7 @@ func TestPortalAndAdminPages_Backend500And503ShowNoErrorText(t *testing.T) {
 		for _, p := range pages {
 			t.Run(fmt.Sprintf("%d/%s", status, p.name), func(t *testing.T) {
 				req := httptest.NewRequest(http.MethodGet, p.path, nil)
-				req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(p.role, "usr-sec30")})
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(p.role, "usr-isolation")})
 				resp, err := app.Test(req, 5000)
 				if err != nil {
 					t.Fatalf("GET %s: %v", p.path, err)
@@ -130,6 +135,9 @@ var backendErrorPages = []struct{ role, path string }{
 	{"SCHOOL_ADMIN", "/admin/payroll?tab=salary"},
 	{"SCHOOL_ADMIN", "/admin/payroll/runs/run-1"},
 	{"SCHOOL_ADMIN", "/admin/payroll/runs/run-1/payslips/ps-1"},
+	{"TEACHER", "/teacher/"},
+	{"TEACHER", "/teacher/classes"},
+	{"TEACHER", "/teacher/schedule"},
 	{"TEACHER", "/teacher/payslips"},
 	{"TEACHER", "/teacher/payslips/ps-1"},
 	{"PARENT", "/parent/"},
@@ -146,18 +154,18 @@ var backendErrorPages = []struct{ role, path string }{
 	{"STUDENT", "/student/grades"},
 }
 
-// TestPortalAndAdminPages_RenderAndReachFailingBackend guards the C-10 test against passing
+// TestPortalAndAdminPages_RenderAndReachFailingBackend guards the error-text test against passing
 // vacuously: each page must render (200, not a redirect or 404) and must call the failing
 // gateway at least once, so the "no Go error text" check really runs on an error path.
 func TestPortalAndAdminPages_RenderAndReachFailingBackend(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusServiceUnavailable} {
-		sentinel := fmt.Sprintf("qa30 pq: connection refused %d", status)
+		sentinel := fmt.Sprintf("probe pq: connection refused %d", status)
 		var hits atomic.Int32
 		gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			if r.URL.Path == "/api/v1/auth/me" {
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
-					"username": "usr-qa30", "tenant_id": "tenant-sec30", "subdomain": "alpha",
+					"username": "usr-probe", "tenant_id": "tenant-isolation", "subdomain": "alpha",
 				}})
 				return
 			}
@@ -170,7 +178,7 @@ func TestPortalAndAdminPages_RenderAndReachFailingBackend(t *testing.T) {
 			t.Run(fmt.Sprintf("%d%s", status, p.path), func(t *testing.T) {
 				hits.Store(0)
 				req := httptest.NewRequest(http.MethodGet, p.path, nil)
-				req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(p.role, "usr-qa30")})
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(p.role, "usr-probe")})
 				resp, err := app.Test(req, 5000)
 				if err != nil {
 					t.Fatalf("GET %s: %v", p.path, err)
@@ -181,9 +189,9 @@ func TestPortalAndAdminPages_RenderAndReachFailingBackend(t *testing.T) {
 					t.Errorf("GET %s = %d (Location %q), want a rendered 200 page", p.path, resp.StatusCode, resp.Header.Get("Location"))
 				}
 				if hits.Load() == 0 {
-					t.Errorf("GET %s made no data call, so the C-10 check is vacuous", p.path)
+					t.Errorf("GET %s made no data call, so the error-text check is vacuous", p.path)
 				}
-				if strings.Contains(string(raw), "qa30 pq:") || strings.Contains(string(raw), "connection refused") {
+				if strings.Contains(string(raw), "probe pq:") || strings.Contains(string(raw), "connection refused") {
 					t.Errorf("GET %s leaked backend error text", p.path)
 				}
 			})

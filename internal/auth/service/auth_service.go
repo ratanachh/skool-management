@@ -3,7 +3,9 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,6 +21,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/iamclaims"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
 )
@@ -42,6 +45,10 @@ type LoginRequestDTO struct {
 }
 
 type RefreshTokenDTO struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type LogoutRequestDTO struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
@@ -76,8 +83,10 @@ type AuthResponseDTO struct {
 	EnrollmentRequired bool   `json:"enrollment_required,omitempty"`
 	MFAChallenge       string `json:"mfa_challenge,omitempty"`
 	// SessionExpiresIn is how many seconds are left before the user must sign in again, when the
-	// security policy sets a limit. Tokens can outlive it, but refreshing them stops working.
+	// security policy or role window sets an absolute cap.
 	SessionExpiresIn int64 `json:"session_expires_in,omitempty"`
+	// SessionExpiresAt is the Unix timestamp of the absolute cap, when one applies.
+	SessionExpiresAt int64 `json:"session_expires_at,omitempty"`
 }
 
 // IdentityClient abstracts the external IAM provider's operations for loose coupling &
@@ -86,6 +95,7 @@ type AuthResponseDTO struct {
 type IdentityClient interface {
 	LoginDirectGrant(ctx context.Context, username string, password string) (*iamclaims.TokenResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*iamclaims.TokenResponse, error)
+	RevokeToken(ctx context.Context, refreshToken string) error
 	EnsureUser(ctx context.Context, username string, email string, firstName string, lastName string, password string, role string, attributes map[string]any) (string, error)
 	// ListUsers and GetUserMetadata are used together by SyncInitialUsers to discover which
 	// application users already exist in the IdP (cmd/bootstrap-service is what actually creates
@@ -132,13 +142,62 @@ type AuthService struct {
 	hints          *LoginHintSigner
 	sealer         *tokenSealer
 	// Set by UseAccessPolicies. Without policies, no school policy is enforced.
-	policies         TenantPolicySource
+	policies TenantPolicySource
+	// Set by UseSchoolStatus.
+	schools          SchoolStatusSource
 	guardians        GuardianDirectory
 	registrationMail RegistrationMailer
 	// Set by UseSecurityPolicy.
 	security SecurityPolicySource
 	// Set by UseFeatureFlags.
 	features FeatureFlagSource
+	// Set by UseRefreshTokenOwners. Without it, a sign-out that sends an access token is refused.
+	tokenOwners domain.RefreshTokenOwnerRepository
+}
+
+// RefreshTokenOwnerRetention is how long the owner of a refresh token is remembered. It matches the
+// IdP's absolute refresh token lifetime (deployments/docker-compose.yml), after which the token is
+// dead anyway.
+const RefreshTokenOwnerRetention = 90 * 24 * time.Hour
+
+// UseRefreshTokenOwners connects the store that remembers who each issued refresh token belongs
+// to. cmd/auth-service always calls it.
+func (s *AuthService) UseRefreshTokenOwners(owners domain.RefreshTokenOwnerRepository) {
+	s.tokenOwners = owners
+}
+
+// hashRefreshToken is the only form of a refresh token that is stored.
+func hashRefreshToken(refreshToken string) string {
+	sum := sha256.Sum256([]byte(refreshToken))
+	return hex.EncodeToString(sum[:])
+}
+
+// rememberRefreshTokenOwner records who a refresh token handed out belongs to. A failure does not
+// stop the sign-in: that token can still be revoked by a sign-out without an access token.
+func (s *AuthService) rememberRefreshTokenOwner(ctx context.Context, refreshToken string, externalID string) {
+	if s.tokenOwners == nil || refreshToken == "" || externalID == "" {
+		return
+	}
+	now := time.Now()
+	if err := s.tokenOwners.Record(ctx, hashRefreshToken(refreshToken), externalID, now, now.Add(-RefreshTokenOwnerRetention)); err != nil {
+		logger.Warn("Could not record the owner of a refresh token", zap.String("external_id", externalID), zap.Error(err))
+	}
+}
+
+// checkRefreshTokenOwner fails closed: unless the stored owner of refreshToken is callerID, the
+// token must not be revoked on this caller's behalf.
+func (s *AuthService) checkRefreshTokenOwner(ctx context.Context, refreshToken string, callerID string) error {
+	if s.tokenOwners == nil {
+		return domain.ErrRefreshTokenOwnerUnknown
+	}
+	owner, err := s.tokenOwners.FindOwner(ctx, hashRefreshToken(refreshToken))
+	if err != nil {
+		return err
+	}
+	if owner != callerID {
+		return domain.ErrPermissionDenied
+	}
+	return nil
 }
 
 // UseAccessPolicies connects the service to what enforcing school policies needs: 2FA for staff and
@@ -147,6 +206,34 @@ func (s *AuthService) UseAccessPolicies(policies TenantPolicySource, guardians G
 	s.policies = policies
 	s.guardians = guardians
 	s.registrationMail = registrationMail
+}
+
+// SchoolStatusSource reads whether a school may be used. Satisfied by *tenantclient.Client.
+type SchoolStatusSource interface {
+	GetStatus(ctx context.Context, tenantID string) (*tenantclient.Status, error)
+}
+
+// UseSchoolStatus has sign-in, token refresh and password reset refuse the users of a suspended or
+// deactivated school.
+func (s *AuthService) UseSchoolStatus(schools SchoolStatusSource) {
+	s.schools = schools
+}
+
+// checkSchoolInService refuses a user whose school is suspended or deactivated. Platform accounts
+// belong to no school and are never refused. A status that can't be read refuses the user too: an
+// unreachable tenant-service must not let a suspended school back in.
+func (s *AuthService) checkSchoolInService(ctx context.Context, user *domain.UserAccount) error {
+	if s.schools == nil || user.TenantID == "" || user.TenantID == rbac.PlatformTenantID || user.Role == rbac.RoleSuperAdmin {
+		return nil
+	}
+	status, err := s.schools.GetStatus(ctx, user.TenantID)
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrPolicyUnavailable, err)
+	}
+	if !status.InService {
+		return domain.ErrSchoolSuspended
+	}
+	return nil
 }
 
 func NewAuthService(
@@ -279,6 +366,11 @@ func (s *AuthService) LoginWithDirectGrant(ctx context.Context, req LoginRequest
 		return nil, domain.ErrAccountLocked
 	}
 
+	// Only someone who knows the password learns that the school is suspended.
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return nil, err
+	}
+
 	// 5. A school requiring 2FA gets a challenge instead of the tokens, which stay sealed until the
 	// user's code is verified.
 	mfaRequired, err := s.requiresMFA(ctx, user)
@@ -324,6 +416,14 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
 
+	s.rememberRefreshTokenOwner(ctx, tokenResp.RefreshToken, user.ExternalID)
+
+	sessionLeft := s.sessionSecondsLeft(ctx, user, user.LastLoginAt)
+	var sessionExpiresAt int64
+	if sessionLeft > 0 {
+		sessionExpiresAt = time.Now().Add(time.Duration(sessionLeft) * time.Second).Unix()
+	}
+
 	return &AuthResponseDTO{
 		AccessToken:  tokenResp.AccessToken,
 		RefreshToken: tokenResp.RefreshToken,
@@ -332,7 +432,8 @@ func (s *AuthService) finishLogin(ctx context.Context, user *domain.UserAccount,
 		User:         *user,
 		Permissions:  effectivePerms,
 
-		SessionExpiresIn: s.sessionSecondsLeft(ctx, user),
+		SessionExpiresIn: sessionLeft,
+		SessionExpiresAt: sessionExpiresAt,
 	}
 }
 
@@ -743,15 +844,38 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		}
 	}
 
-	// 3. The session limit counts from the last sign-in, however often the tokens are refreshed.
-	sessionLeft := s.sessionSecondsLeft(ctx, user)
+	if err := s.checkSchoolInService(ctx, user); err != nil {
+		return nil, err
+	}
+
+	// 3. The session limit counts from the original sign-in (auth_time or LastLoginAt), however
+	// often the tokens are refreshed. When the absolute cap has passed, revoke the token and refuse.
+	var authTime time.Time
+	if claims.AuthTime > 0 {
+		authTime = time.Unix(claims.AuthTime, 0)
+	}
+	sessionLeft := s.sessionSecondsLeft(ctx, user, authTime)
 	if sessionLeft < 0 {
+		tokenToRevoke := tokenResp.RefreshToken
+		if tokenToRevoke == "" {
+			tokenToRevoke = refreshToken
+		}
+		if err := s.identityClient.RevokeToken(ctx, tokenToRevoke); err != nil {
+			logger.Warn("Could not revoke expired refresh token", zap.String("user_id", user.ID), zap.Error(err))
+		}
 		return nil, domain.ErrInvalidRefreshToken
 	}
+
+	s.rememberRefreshTokenOwner(ctx, tokenResp.RefreshToken, claims.UserID)
 
 	// 4. Resolve Effective Permissions
 	effectivePerms := rbac.DefaultRolePermissions[user.Role]
 	effectivePerms = append(effectivePerms, user.CustomPermissions...)
+
+	var sessionExpiresAt int64
+	if sessionLeft > 0 {
+		sessionExpiresAt = time.Now().Add(time.Duration(sessionLeft) * time.Second).Unix()
+	}
 
 	return &AuthResponseDTO{
 		AccessToken:  tokenResp.AccessToken,
@@ -762,7 +886,40 @@ func (s *AuthService) RefreshToken(ctx context.Context, refreshToken string) (*A
 		Permissions:  effectivePerms,
 
 		SessionExpiresIn: sessionLeft,
+		SessionExpiresAt: sessionExpiresAt,
 	}, nil
+}
+
+// Logout revokes the given refresh token at the IdP (RFC 7009). If a valid Bearer token is also
+// supplied (either via bearerToken or authenticatedUserID), the refresh token must be recorded as
+// that user's own: ErrPermissionDenied if it belongs to someone else, ErrRefreshTokenOwnerUnknown
+// if its owner isn't known. Either way nothing is revoked. The IdP is not asked who owns the token:
+// Zitadel refuses introspection from this public client.
+func (s *AuthService) Logout(ctx context.Context, refreshToken string, bearerToken string, authenticatedUserID string) error {
+	cleanToken := strings.TrimSpace(refreshToken)
+	if cleanToken == "" {
+		return domain.ErrInvalidInput
+	}
+
+	bearerUserID := ""
+	if cleanBearer := strings.TrimSpace(bearerToken); cleanBearer != "" {
+		if claims, err := s.tokenVerifier.Verify(ctx, cleanBearer); err == nil && claims != nil {
+			bearerUserID = claims.UserID
+		}
+	} else if authenticatedUserID != "" {
+		bearerUserID = authenticatedUserID
+	}
+
+	if bearerUserID != "" {
+		if err := s.checkRefreshTokenOwner(ctx, cleanToken, bearerUserID); err != nil {
+			return err
+		}
+	}
+
+	if err := s.identityClient.RevokeToken(ctx, cleanToken); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrIdentityProvider, err)
+	}
+	return nil
 }
 
 // GrantCustomPermissions assigns granular permission overrides to a user

@@ -89,25 +89,21 @@ func (c *GatewayClient) CreateTenant(ctx context.Context, token string, tenantRe
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		// An *APIError, so the form can tell a refused value (4xx, with the API's message) from an
+		// outage. Only the JSON envelope's message is kept: a raw body may come from a proxy.
 		respBody, _ := io.ReadAll(resp.Body)
-		var apiErr struct {
-			Success bool   `json:"success"`
+		var envelope struct {
 			Error   string `json:"error"`
 			Message string `json:"message"`
 		}
-		if jsonErr := json.Unmarshal(respBody, &apiErr); jsonErr == nil {
-			if apiErr.Error != "" {
-				return nil, fmt.Errorf("%s", apiErr.Error)
-			}
-			if apiErr.Message != "" {
-				return nil, fmt.Errorf("%s", apiErr.Message)
+		apiErr := &APIError{Status: resp.StatusCode}
+		if jsonErr := json.Unmarshal(respBody, &envelope); jsonErr == nil {
+			apiErr.Message = envelope.Error
+			if apiErr.Message == "" {
+				apiErr.Message = envelope.Message
 			}
 		}
-		bodyStr := strings.TrimSpace(string(respBody))
-		if bodyStr != "" {
-			return nil, fmt.Errorf("%s", bodyStr)
-		}
-		return nil, fmt.Errorf("failed to create tenant with status: %d", resp.StatusCode)
+		return nil, apiErr
 	}
 
 	var res domain.SingleTenantResponse
@@ -535,7 +531,7 @@ func (c *GatewayClient) ListSuperAdminAuditLogs(ctx context.Context, token strin
 
 // GetClusterHealth probes the live microservice health and dependency endpoints via real GET /ready probes.
 func (c *GatewayClient) GetClusterHealth(ctx context.Context) ([]domain.ClusterServiceStatus, error) {
-	if c.cfg != nil && c.cfg.MockMode {
+	if c.cfg != nil && c.cfg.ServesMockData() {
 		return defaultClusterHealth("Healthy", "P99: 14ms", "success"), nil
 	}
 
@@ -979,7 +975,6 @@ func (c *GatewayClient) CancelTenantSubscription(ctx context.Context, token stri
 	}
 	return nil
 }
-
 
 // GetPlatformInfo reads the platform's public identity and display settings.
 func (c *GatewayClient) GetPlatformInfo(ctx context.Context) (*domain.PlatformInfo, error) {

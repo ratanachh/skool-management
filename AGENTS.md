@@ -1,3 +1,37 @@
+# skool-management — Agent Index
+
+Multi-tenant School Management SaaS: Go microservices (`cmd/`, `internal/`, `pkg/`), PostgreSQL
+migrations (`migrations/`), Templ + HTMX + Tailwind web client (`client/web`, its own Go module).
+
+## Start here (every agent, before any action)
+1. Read your role file in `.factory/roles/` (`architect`, `product-manager`, `team-leader`,
+   `senior-go-dev`, `senior-qa`). These are the only roles (decision 014); sources of truth: `.factory/ARCHITECTURE.md` §0.
+2. Target architecture: `.factory/ARCHITECTURE.md`. Audit: `.factory/AUDIT_REPORT.md`.
+3. Work board: `.factory/RELEASE_BOARD.md`. Milestones: `.factory/MILESTONES.md`. Specs: `.factory/TASKS.md`.
+4. Paused work: `.factory/checkpoints/<id>.md`. QA reports: `.factory/reports/qa-<id>.md`.
+5. In a fresh worktree run `scripts/link-shared.sh` (links the untracked `docs/`).
+
+## Branching
+- `develop` = integration. `feat/<id>-<slug>` and `fix/<id>-<slug>` branch from and merge back to `develop`.
+- `main` = protected production. Only via `release/vX.Y.Z` or `hotfix/<id>-<slug>` with explicit human approval.
+- Never push to `main` or `develop` yourself; only the Team lead merges (`.factory/scripts/merge-and-cleanup.sh`).
+
+## Gates
+`make generate` (templ + Tailwind) · `make check` (gofmt, vet, golangci-lint, race unit tests) · `make verify` (check + integration tests).
+
+## Hard rules
+- No sudo, no spending, no accounts, no GitHub settings, stay in this repo.
+- Never print, log or commit secrets or `.env`; read tokens from env vars only.
+- No Co-Authored-By or "generated with" trailers in commits.
+
+## Context rules
+- Search before you read; open only the part of a file you need.
+- Task specs point to files; do not paste them. Filter logs to failures.
+- Do not read `node_modules`, `bin/`, build output, `*_templ.go` or lock files.
+- Report in a paragraph plus file paths; keep NOTES.md for handoffs.
+
+---
+
 # Autonomous Engineering Pipeline (Developer ➔ Team Lead ➔ Tester)
 
 Whenever tasked with developing, implementing, modifying, or refactoring features in this codebase, the agent must **automatically and autonomously execute the following 3-stage lifecycle in sequence** before concluding any task.
@@ -32,6 +66,13 @@ Whenever tasked with developing, implementing, modifying, or refactoring feature
 - Design and update comprehensive test suites:
   1. **Table-Driven Unit Tests**: Test happy paths, edge cases, validation failures, and mock repository interactions in black-box test packages (`<pkg>_test`).
   2. **Real Testcontainers Integration Tests**: Test against real PostgreSQL Docker containers with migrations applied (`testcontainers-go`).
+- **Test File Placement**: every test lives in the test file of the source file it tests. Applies to all roles, QA and Security included.
+  1. `x.go` is tested in `x_test.go`; its database tests in `x_integration_test.go`. Same for every handler, service, repository and client.
+  2. Add to the existing test file first. Create one only if the source file has none, with that exact name. Never create a file per bug, story, finding, review round or behaviour.
+  3. A test that crosses several files goes with the file whose rule it proves (a form posted through a handler: that handler; a session check: the auth handler).
+  4. Shared helpers stay in an existing test file of the package; access to unexported names only through one `export_test.go` per package.
+  5. Where a package already keeps a topic in one older test file, add to it instead of starting another.
+  6. Names say the behaviour, never a story or finding id. A test-only PR that adds a new test file against these rules is a review failure.
 - **Lint Gate**: `make lint` must report 0 issues. It enforces package boundaries and bans `ParseUnverified` and `c.Context()`.
 - **Execute Verification**: Run `go test -v -race ./...` (or the affected package suite).
 - **Zero-Tolerance Quality Gate**: Zero race conditions, zero compilation errors, and 100% test pass rate required.
@@ -41,10 +82,3 @@ Whenever tasked with developing, implementing, modifying, or refactoring feature
 ## Autonomous Pipeline Execution Rule
 **Do not stop after Stage 1 or ask the user to manually trigger the next stage.**
 Seamlessly chain **Developer ➔ Team Lead Review & Auto-Fix ➔ Test Suite Execution & Verification** in a single continuous automated workflow.
-
----
-
-## AI Product Team (Orca)
-- Orca workers: read your role file in `team/roles/` first, then run `scripts/link-shared.sh` (links the untracked `docs/` into your worktree).
-- Workflow, gates and hard limits: `team/WORKFLOW.md`. Full guide: `docs/GUIDE.md`. Decisions: `docs/decisions/`.
-- Only the Team lead merges into `develop`; nobody pushes to `main` without a resolved release gate.

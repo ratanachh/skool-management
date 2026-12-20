@@ -14,6 +14,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/tenantclient"
 )
 
 // @title           Skool Assessment & Attendance Service API
@@ -52,8 +53,26 @@ func main() {
 		log.Fatalf("Failed to initialize PostgreSQL assessment repository: %v", err)
 	}
 
-	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox)
-	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox)
+	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
+	// Subject names live only in academic-service; portal responses resolve them at read time
+	// (docs/arch/adr/001-subject-names-read-time-lookup.md).
+	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
+
+	// Teacher scope (ADR-004): one resolver, used by every teacher read and write of class data.
+	// It asks academic-service on every request (no cache) and fails closed when it cannot.
+	teacherScope := service.NewTeacherScopeResolver(academicSvcClient, memberSvcClient)
+
+	// The attendance date window: "today" in the zone the school saved (tenant-service,
+	// Asia/Phnom_Penh when it cannot tell) and, for a school admin, the current academic year.
+	tenantSvcClient := tenantclient.NewClient(cfg.Services.TenantService.TargetURL("tenant-service", 8082), rt.ServiceTokenSigner())
+	attendanceCalendar := service.NewAttendanceCalendar(tenantSvcClient, academicSvcClient)
+
+	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox).
+		UseTeacherScope(teacherScope).
+		UseCalendar(attendanceCalendar)
+	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).
+		UseTeacherScope(teacherScope).
+		UseSubjectLookup(academicSvcClient)
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{
@@ -75,10 +94,6 @@ func main() {
 	assessmentHandler := handler.NewAssessmentHTTPHandler(assessmentSvc)
 	assessmentHandler.RegisterRoutes(api)
 
-	memberSvcClient := memberclient.NewClient(cfg.Services.MemberService.TargetURL("member-service", 8084), rt.ServiceTokenSigner())
-	// Subject names live only in academic-service; portal responses resolve them at read time
-	// (docs/arch/adr/001-subject-names-read-time-lookup.md).
-	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
 	portalSvc := service.NewPortalService(assessmentSvc, attendanceSvc, academicSvcClient)
 	portalHandler := handler.NewPortalHTTPHandler(assessmentSvc, portalSvc, memberSvcClient)
 	portalHandler.RegisterRoutes(api)

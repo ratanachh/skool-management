@@ -1,5 +1,7 @@
 package domain
 
+import "time"
+
 // Event type names published by assessment-service. Framework-free, no eventbus/pgx imports,
 // per the domain-purity rule.
 const (
@@ -16,6 +18,7 @@ const (
 
 	EventExamCreated         = "assessment.exam.created.v1"
 	EventExamUpdated         = "assessment.exam.updated.v1"
+	EventExamPublished       = "assessment.exam.published.v1"
 	EventExamScheduleCreated = "assessment.exam_schedule.created.v1"
 
 	EventMarksheetRecorded = "assessment.marksheet.recorded.v1"
@@ -23,12 +26,17 @@ const (
 
 // AttendanceRecordedPayload backs EventAttendanceRecorded.
 type AttendanceRecordedPayload struct {
-	SchoolID       string `json:"school_id"`
-	ClassID        string `json:"class_id"`
-	SectionID      string `json:"section_id"`
-	Date           string `json:"date"`
-	TotalProcessed int    `json:"total_processed"`
-	AbsentCount    int    `json:"absent_count"`
+	SchoolID         string         `json:"school_id"`
+	ClassID          string         `json:"class_id"`
+	SectionID        string         `json:"section_id"`
+	Date             string         `json:"date"`
+	AttendanceMode   AttendanceMode `json:"attendance_mode"`
+	PeriodID         string         `json:"period_id,omitempty"`
+	TotalProcessed   int            `json:"total_processed"`
+	AbsentCount      int            `json:"absent_count"`
+	AbsentStudentIDs []string       `json:"absent_student_ids,omitempty"`
+	LateStudentIDs   []string       `json:"late_student_ids,omitempty"`
+	RecordedAt       time.Time      `json:"recorded_at,omitempty"`
 }
 
 // AssignmentChangedPayload backs EventAssignmentCreated/Updated/Deleted.
@@ -69,6 +77,20 @@ type ExamChangedPayload struct {
 	SchoolID       string `json:"school_id"`
 	AcademicYearID string `json:"academic_year_id,omitempty"`
 	Name           string `json:"name,omitempty"`
+}
+
+// ExamPublishedSchedule identifies one scheduled class/subject paper of a published exam.
+// Exam schedules are whole-class, so no section ID is included.
+type ExamPublishedSchedule struct {
+	ClassID   string `json:"class_id"`
+	SubjectID string `json:"subject_id"`
+}
+
+// ExamPublishedPayload backs EventExamPublished.
+type ExamPublishedPayload struct {
+	SchoolID  string                  `json:"school_id"`
+	ExamID    string                  `json:"exam_id"`
+	Schedules []ExamPublishedSchedule `json:"schedules"`
 }
 
 // ExamScheduleCreatedPayload backs EventExamScheduleCreated.

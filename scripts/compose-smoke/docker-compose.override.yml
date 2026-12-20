@@ -1,0 +1,63 @@
+services:
+  postgres:
+    container_name: !reset null
+    ports: !reset []
+
+  nats:
+    container_name: !reset null
+    ports: !reset []
+
+  minio:
+    container_name: !reset null
+    ports: !reset []
+
+  minio-init-buckets:
+    container_name: !reset null
+
+  zitadel-api:
+    container_name: !reset null
+    ports: !reset []
+
+  zitadel-login:
+    container_name: !reset null
+    ports: !reset []
+
+  mailpit:
+    container_name: !reset null
+    ports: !reset []
+
+  bootstrap-service:
+    container_name: !reset null
+
+  api-gateway:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:${SMOKE_GATEWAY_PORT:-18790}:8080"
+
+  auth-service:
+    container_name: !reset null
+    ports: !reset []
+
+  tenant-service:
+    container_name: !reset null
+    ports: !reset []
+
+  academic-service:
+    container_name: !reset null
+    ports: !reset []
+
+  member-service:
+    container_name: !reset null
+    ports: !reset []
+
+  assessment-service:
+    container_name: !reset null
+    ports: !reset []
+
+  notification-service:
+    container_name: !reset null
+    ports: !reset []
+
+  finance-service:
+    container_name: !reset null
+    ports: !reset []

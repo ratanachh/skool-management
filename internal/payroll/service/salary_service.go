@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -82,15 +83,6 @@ func (s *SalaryService) CreateSalaryStructure(ctx context.Context, schoolID stri
 		return nil, err
 	}
 
-	// Only one salary structure may be active per staff member at a time; superseding one
-	// deactivates the previous so historical structures remain queryable for past payroll runs.
-	if existing, err := s.repo.GetActiveSalaryStructureByStaff(ctx, schoolID, dto.StaffID); err == nil {
-		existing.IsActive = false
-		if err := s.repo.UpdateSalaryStructure(ctx, existing); err != nil {
-			return nil, fmt.Errorf("failed to deactivate the previous salary structure: %w", err)
-		}
-	}
-
 	now := time.Now()
 	ss := &domain.SalaryStructure{
 		ID: uuid.New().String(), SchoolID: schoolID, StaffID: staff.ID,
@@ -100,7 +92,21 @@ func (s *SalaryService) CreateSalaryStructure(ctx context.Context, schoolID stri
 	if err := ss.Validate(); err != nil {
 		return nil, err
 	}
+	// Only one salary structure may be active per staff member at a time; superseding one
+	// deactivates the previous so historical structures remain queryable for past payroll runs.
+	// Deactivating the old one and inserting the new one share one transaction, after
+	// validation, so any failure leaves the old structure active.
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.PayrollRepository, tx pgx.Tx) error {
+		existing, err := txRepo.GetActiveSalaryStructureByStaff(ctx, schoolID, staff.ID)
+		switch {
+		case err == nil:
+			existing.IsActive = false
+			if err := txRepo.UpdateSalaryStructure(ctx, existing); err != nil {
+				return fmt.Errorf("failed to deactivate the previous salary structure: %w", err)
+			}
+		case !errors.Is(err, domain.ErrSalaryStructureNotFound):
+			return fmt.Errorf("failed to load the active salary structure: %w", err)
+		}
 		if err := txRepo.CreateSalaryStructure(ctx, ss); err != nil {
 			return fmt.Errorf("failed to create salary structure: %w", err)
 		}

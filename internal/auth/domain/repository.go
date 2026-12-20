@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type UserRepository interface {
 	FindByID(ctx context.Context, id string) (*UserAccount, error)
@@ -20,4 +23,14 @@ type UserRepository interface {
 type AuditLogRepository interface {
 	Record(ctx context.Context, log *AuditLog) error
 	ListByTenant(ctx context.Context, tenantID string, offset int, limit int) ([]*AuditLog, int64, error)
+}
+
+// RefreshTokenOwnerRepository remembers which IdP user each refresh token handed out belongs to.
+// Tokens are only ever passed in as hashes.
+type RefreshTokenOwnerRepository interface {
+	// Record notes that the token with tokenHash belongs to externalID. It never changes the owner
+	// of a hash already recorded, and drops records issued before prunedBefore.
+	Record(ctx context.Context, tokenHash string, externalID string, issuedAt time.Time, prunedBefore time.Time) error
+	// FindOwner returns the external ID the token belongs to, or ErrRefreshTokenOwnerUnknown.
+	FindOwner(ctx context.Context, tokenHash string) (string, error)
 }

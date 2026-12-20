@@ -119,10 +119,10 @@ func TestTenantSettingsPage_GatewayAnswers(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gateway := httptest.NewServer(acceptsSessions(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(tt.status)
 				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": tt.message})
-			}))
+			})))
 			defer gateway.Close()
 			cfg := &config.Config{GatewayURL: gateway.URL, DefaultTenant: "admin"}
 			app := fiber.New()

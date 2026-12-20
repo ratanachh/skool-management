@@ -23,7 +23,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/layouts"
 )
 
-// InvoiceDetailData is the view model for S-INVOICE-DETAIL (INC1-11).
+// InvoiceDetailData is the view model for S-INVOICE-DETAIL.
 type InvoiceDetailData struct {
 	Invoice            *domain.Invoice
 	Payments           []domain.Payment
@@ -1607,7 +1607,7 @@ func recordPaymentModal(lang string, data InvoiceDetailData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "\" @htmx:before-request=\"pending = true\" @htmx:after-request=\"pending = false\" class=\"space-y-4\" data-testid=\"record-payment-form\"><input type=\"hidden\" id=\"invoice-payment-token\" name=\"form_token\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 110, "\" @htmx:before:request=\"pending = true\" @htmx:finally:request=\"pending = false\" class=\"space-y-4\" data-testid=\"record-payment-form\"><input type=\"hidden\" id=\"invoice-payment-token\" name=\"form_token\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -2321,7 +2321,7 @@ func cancelInvoiceModal(lang string, data InvoiceDetailData) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 162, "\" hx-target=\"#invoice-cancel-error\" hx-swap=\"innerHTML\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button[type='submit']\" @htmx:before-request=\"cancelPending = true\" @htmx:after-request=\"cancelPending = false\" class=\"space-y-4\" data-testid=\"cancel-invoice-form\"><input type=\"hidden\" id=\"invoice-cancel-token\" name=\"form_token\" value=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 162, "\" hx-target=\"#invoice-cancel-error\" hx-swap=\"innerHTML\" hx-sync=\"this:drop\" hx-disabled-elt=\"find button[type='submit']\" @htmx:before:request=\"cancelPending = true\" @htmx:finally:request=\"cancelPending = false\" class=\"space-y-4\" data-testid=\"cancel-invoice-form\"><input type=\"hidden\" id=\"invoice-cancel-token\" name=\"form_token\" value=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

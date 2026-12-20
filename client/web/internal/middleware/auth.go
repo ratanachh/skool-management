@@ -2,11 +2,15 @@ package middleware
 
 import (
 	"context"
+	"errors"
+	"log"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/internal/i18n"
 	"github.com/ratanachh/skool-management/client/web/internal/session"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 )
@@ -21,6 +25,72 @@ type TokenRefresher interface {
 // come from the profile, since Zitadel access tokens don't carry them.
 type ProfileFetcher interface {
 	FetchProfile(ctx context.Context, token string) (*domain.UserAccount, error)
+}
+
+// TenantLooker resolves a school's subdomain to its public tenant record. When RequireAuth's
+// refresher also implements it (*client.GatewayClient does), the session's school name comes from
+// that lookup, as the manifest's does, since access tokens don't carry it.
+type TenantLooker interface {
+	LookupTenant(ctx context.Context, subdomain string) (*domain.TenantData, error)
+}
+
+// verifiedSchoolName returns the school name of the gateway-accepted profile's school, or "" when
+// it cannot be looked up.
+func verifiedSchoolName(ctx context.Context, tl TenantLooker, profile *domain.UserAccount, sess *session.UserSession) string {
+	subdomain := strings.TrimSpace(profile.Subdomain)
+	if subdomain == "" {
+		subdomain = strings.TrimSpace(sess.TenantSubdomain)
+	}
+	if subdomain == "" {
+		return ""
+	}
+	tenant, err := tl.LookupTenant(ctx, subdomain)
+	if err != nil || tenant == nil {
+		return ""
+	}
+	return strings.TrimSpace(tenant.SchoolName)
+}
+
+// refusedByGateway reports whether err is the gateway refusing the session (401), as opposed to the
+// gateway being unreachable or failing, which must not sign a valid user out.
+func refusedByGateway(err error) bool {
+	var status interface{ StatusCode() int }
+	return errors.As(err, &status) && status.StatusCode() == http.StatusUnauthorized
+}
+
+// redirectToSignIn sends a refused session to sign in. The access cookie goes, because /login sends a
+// browser that still has one back to /. The refresh cookie stays: the gateway also answers 401 when
+// it can't reach the identity provider, and the next page can then recover without a password.
+func redirectToSignIn(c *fiber.Ctx) error {
+	c.Cookie(&fiber.Cookie{
+		Name:     "access_token",
+		Value:    "",
+		Expires:  time.Now().Add(-time.Hour),
+		HTTPOnly: true,
+		Secure:   true,
+		SameSite: "Lax",
+		Path:     "/",
+	})
+	if c.Get("HX-Request") == "true" {
+		c.Set("HX-Redirect", "/login")
+		return c.SendStatus(fiber.StatusOK)
+	}
+	return c.Redirect("/login")
+}
+
+// sessionUnverified answers a page whose session the gateway could not verify, as when it is down:
+// 503 with the neutral service-unavailable page (the server is down, not the user's connection),
+// which shows nothing from the token. The cookies stay, so the page works again once the gateway
+// answers.
+func sessionUnverified(c *fiber.Ctx) error {
+	lang := c.Cookies("skool_lang", "en")
+	if lang != "km" {
+		lang = "en"
+	}
+	c.Status(fiber.StatusServiceUnavailable)
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	c.Set(fiber.HeaderContentType, fiber.MIMETextHTMLCharsetUTF8)
+	return errorPages.ServiceUnavailable(lang).Render(c.UserContext(), c.Response().BodyWriter())
 }
 
 // applyProfile overlays the gateway-verified profile onto the token-derived session. The role
@@ -66,11 +136,13 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			authResp, err := tr.RefreshToken(c.UserContext(), refreshToken)
 			if err == nil && authResp != nil && authResp.Success && authResp.Data != nil && authResp.Data.AccessToken != "" {
 				accessExpiry, refreshExpiry := authResp.Data.CookieLifetimes()
+				now := time.Now()
 
 				c.Cookie(&fiber.Cookie{
 					Name:     "access_token",
 					Value:    authResp.Data.AccessToken,
-					Expires:  time.Now().Add(accessExpiry),
+					Expires:  now.Add(accessExpiry),
+					MaxAge:   int(accessExpiry.Seconds()),
 					HTTPOnly: true,
 					Secure:   true,
 					SameSite: "Lax",
@@ -80,7 +152,8 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 					c.Cookie(&fiber.Cookie{
 						Name:     "refresh_token",
 						Value:    authResp.Data.RefreshToken,
-						Expires:  time.Now().Add(refreshExpiry),
+						Expires:  now.Add(refreshExpiry),
+						MaxAge:   int(refreshExpiry.Seconds()),
 						HTTPOnly: true,
 						Secure:   true,
 						SameSite: "Lax",
@@ -98,10 +171,32 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 			return c.Redirect("/login")
 		}
 
+		accepted := false
+		verifiedSchool := ""
 		if pf, ok := tr.(ProfileFetcher); ok {
-			if profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken); err == nil && profile != nil {
+			profile, err := pf.FetchProfile(c.UserContext(), sess.RawToken)
+			switch {
+			case refusedByGateway(err):
+				return redirectToSignIn(c)
+			case err != nil || profile == nil:
+				// The web server can't check the token's signature itself: a session the gateway did not
+				// accept is never shown, so no claim from the cookie reaches a page.
+				log.Printf("[web] session not verified, the gateway did not answer the profile: %v", err)
+				return sessionUnverified(c)
+			default:
 				applyProfile(sess, profile)
+				accepted = true
+				if tl, ok := tr.(TenantLooker); ok {
+					verifiedSchool = verifiedSchoolName(c.UserContext(), tl, profile, sess)
+				}
+				if verifiedSchool != "" {
+					sess.SchoolName = verifiedSchool
+				}
 			}
+		}
+		// A large form is read only for a session the gateway accepted: the token alone proves nothing.
+		if !accepted && largeForm(c) {
+			return TooLarge(c)
 		}
 
 		c.Locals("userSession", sess)
@@ -112,6 +207,12 @@ func RequireAuth(refresher ...TokenRefresher) fiber.Handler {
 		c.Locals("tenantID", sess.TenantID)
 		c.Locals("tenantSubdomain", sess.TenantSubdomain)
 		c.Locals("schoolName", sess.SchoolName)
+		// The installed app's title comes only from the school the gateway verified, never the token.
+		if verifiedSchool != "" {
+			if _, shortName := domain.FormatAppName(verifiedSchool); shortName != "" {
+				c.SetUserContext(i18n.WithAppShortName(c.UserContext(), shortName))
+			}
+		}
 		return c.Next()
 	}
 }
@@ -152,4 +253,3 @@ func RequireRole(allowedRoles ...string) fiber.Handler {
 		return errorPages.NotFound(lang, schoolName).Render(c.UserContext(), c.Response().BodyWriter())
 	}
 }
-

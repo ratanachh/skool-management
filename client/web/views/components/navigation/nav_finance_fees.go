@@ -2,7 +2,7 @@ package navigation
 
 import "github.com/ratanachh/skool-management/client/web/internal/i18n"
 
-// getFinanceFeesNav returns navigation items for fee structures and discounts (INC1-09).
+// getFinanceFeesNav returns navigation items for fee structures and discounts.
 func getFinanceFeesNav(activeID string, lang string) []NavItem {
 	return []NavItem{
 		{

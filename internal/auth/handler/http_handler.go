@@ -2,8 +2,11 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"mime"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -32,6 +35,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 	authGroup.Post("/parent-registration", h.RequestParentRegistration)
 	authGroup.Post("/parent-registration/confirm", h.ConfirmParentRegistration)
 	authGroup.Post("/refresh", h.RefreshToken)
+	authGroup.Post("/logout", h.Logout)
 	authGroup.Post("/forgot-password", h.ForgotPassword)
 	authGroup.Post("/reset-password", h.ResetPassword)
 	authGroup.Get("/login-hint", h.ResolveLoginHint)
@@ -59,6 +63,7 @@ func (h *AuthHandler) RegisterRoutes(router fiber.Router) {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login [post]
@@ -84,6 +89,8 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrInvalidCredentials.Error())
 	case errors.Is(err, domain.ErrAccountLocked):
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
 	default:
 		// Not 502/503: the web client's gateway transport answers those from its mock API, which
 		// would sign someone in with a mock session during a real login failure.
@@ -102,6 +109,8 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/refresh [post]
 func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
@@ -114,10 +123,50 @@ func (h *AuthHandler) RefreshToken(c *fiber.Ctx) error {
 	}
 
 	resp, err := h.svc.RefreshToken(ctx, dto.RefreshToken)
+	if errors.Is(err, domain.ErrSchoolSuspended) {
+		// The session is valid; the school isn't. Answered as sign-in answers it.
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
+	}
 	if err != nil {
 		return response.FromError(c, fiber.StatusUnauthorized, err)
 	}
 	return response.Success(c, resp)
+}
+
+// Logout godoc
+// @Summary      Logout and Revoke Refresh Token
+// @Description  Revokes a refresh token at the IdP (RFC 7009). If a Bearer token is also sent, the refresh token must have been issued to that user, or nothing is revoked (403).
+// @Tags         Authentication (Public)
+// @Accept       json
+// @Produce      json
+// @Param        payload body service.LogoutRequestDTO true "Refresh Token Payload"
+// @Success      204 "No Content"
+// @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse
+// @Router       /auth/logout [post]
+func (h *AuthHandler) Logout(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	var dto service.LogoutRequestDTO
+	if err := c.BodyParser(&dto); err != nil || strings.TrimSpace(dto.RefreshToken) == "" {
+		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
+	}
+
+	err := h.svc.Logout(ctx, dto.RefreshToken, c.Get("Authorization"), middleware.UserID(c))
+	switch {
+	case err == nil:
+		return c.SendStatus(fiber.StatusNoContent)
+	case errors.Is(err, domain.ErrInvalidInput):
+		return response.Error(c, fiber.StatusBadRequest, "refresh_token is required")
+	case errors.Is(err, domain.ErrPermissionDenied), errors.Is(err, domain.ErrRefreshTokenOwnerUnknown):
+		return response.FromError(c, fiber.StatusForbidden, err)
+	case errors.Is(err, domain.ErrIdentityProvider):
+		return response.FromError(c, fiber.StatusServiceUnavailable, err)
+	default:
+		return response.FromError(c, fiber.StatusServiceUnavailable, err)
+	}
 }
 
 // ProvisionUser godoc
@@ -347,6 +396,7 @@ func (h *AuthHandler) ForgotPassword(c *fiber.Ctx) error {
 // @Param        payload body service.ResetPasswordDTO true "Reset code and new password"
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Router       /auth/reset-password [post]
 func (h *AuthHandler) ResetPassword(c *fiber.Ctx) error {
@@ -447,6 +497,7 @@ func (h *AuthHandler) AdminRequestPasswordReset(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.AuthResponseDTO}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login/mfa [post]
 func (h *AuthHandler) CompleteMFALogin(c *fiber.Ctx) error {
@@ -474,6 +525,7 @@ func (h *AuthHandler) CompleteMFALogin(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=service.MFAEnrollment}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /auth/login/mfa/enroll [post]
@@ -502,6 +554,8 @@ func mfaErrorResponse(c *fiber.Ctx, err error) error {
 		return response.Error(c, fiber.StatusUnauthorized, domain.ErrAccountLocked.Error())
 	case errors.Is(err, domain.ErrMFAAlreadyEnrolled):
 		return response.Error(c, fiber.StatusConflict, domain.ErrMFAAlreadyEnrolled.Error())
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.Error(c, fiber.StatusForbidden, domain.ErrSchoolSuspended.Error())
 	default:
 		// Not 502/503, for the same reason as Login.
 		return response.Error(c, fiber.StatusInternalServerError, "Sign-in is temporarily unavailable. Please try again shortly.")
@@ -535,6 +589,12 @@ func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
 	return response.Success(c, fiber.Map{"message": "The user will set up a new authenticator at next sign-in."})
 }
 
+// hasJSONBody reports whether the request says its body is JSON. A request that doesn't say is refused.
+func hasJSONBody(c *fiber.Ctx) bool {
+	mediaType, _, err := mime.ParseMediaType(c.Get(fiber.HeaderContentType))
+	return (err == nil || errors.Is(err, mime.ErrInvalidMediaParameter)) && mediaType == fiber.MIMEApplicationJSON
+}
+
 // RequestParentRegistration godoc
 // @Summary      Request a parent account
 // @Description  Emails a registration link when the admission number, date of birth and guardian email match a student of the school. The answer is the same whether or not they match. Only for schools with parent self-registration on.
@@ -545,6 +605,7 @@ func (h *AuthHandler) ResetUserMFA(c *fiber.Ctx) error {
 // @Success      202 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      415 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -554,7 +615,7 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 	defer cancel()
 
 	var dto service.RequestParentRegistrationDTO
-	if err := c.BodyParser(&dto); err != nil {
+	if !hasJSONBody(c) || json.Unmarshal(c.Body(), &dto) != nil {
 		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
 	}
 	err := h.svc.RequestParentRegistration(ctx, middleware.TenantID(c), middleware.TenantSubdomain(c), dto)
@@ -580,6 +641,7 @@ func (h *AuthHandler) RequestParentRegistration(c *fiber.Ctx) error {
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      415 {object} response.APIResponse
 // @Failure      429 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
@@ -610,6 +672,8 @@ func passwordErrorResponse(c *fiber.Ctx, err error) error {
 	case errors.Is(err, domain.ErrInvalidInput), errors.Is(err, domain.ErrInvalidResetCode),
 		errors.Is(err, domain.ErrWeakPassword), errors.Is(err, domain.ErrInvalidPassword):
 		return response.FromError(c, fiber.StatusBadRequest, err)
+	case errors.Is(err, domain.ErrSchoolSuspended):
+		return response.FromError(c, fiber.StatusForbidden, err)
 	default:
 		return response.Error(c, fiber.StatusInternalServerError, "Could not update the password, please try again later")
 	}

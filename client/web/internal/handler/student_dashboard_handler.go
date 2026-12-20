@@ -14,14 +14,14 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/student"
 )
 
-// studentDueSoonWindow is how far ahead the dashboard "Due soon" list looks (flows INC1-22 step 3).
+// studentDueSoonWindow is how far ahead the dashboard "Due soon" list looks (flows.md, student dashboard step 3).
 const studentDueSoonWindow = 7 * 24 * time.Hour
 
 // studentDueDateLayout is the language-neutral calendar date shown for a due date.
 const studentDueDateLayout = "2006-01-02"
 
 // StudentOverview renders the student dashboard: the student's own name and class, an attendance
-// summary and the homework due soon, all from the student portal endpoints (INC1-22).
+// summary and the homework due soon, all from the student portal endpoints.
 // @Summary Student dashboard
 // @Description Renders the student dashboard with the student's own profile, attendance summary and homework due soon
 // @Tags student

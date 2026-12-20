@@ -160,30 +160,33 @@ func (s *FeeService) ListFeeStructures(ctx context.Context, schoolID string, aca
 	return s.repo.ListFeeStructures(ctx, schoolID, academicYearID, classID, activeOnly)
 }
 
+// UpdateFeeStructure replaces a fee structure's mutable fields. The read, validation and write
+// happen on the row-locked fee structure inside one transaction, so two updates at once queue and
+// the second builds on the first instead of writing back fields (is_active) it read before.
 func (s *FeeService) UpdateFeeStructure(ctx context.Context, schoolID string, id string, dto UpdateFeeStructureDTO) (*domain.FeeStructure, error) {
-	existing, err := s.repo.GetFeeStructure(ctx, schoolID, id)
-	if err != nil {
-		return nil, err
-	}
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		existing, err := txRepo.GetFeeStructureForUpdate(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
 
-	existing.Name = dto.Name
-	existing.FeeHeadType = dto.FeeHeadType
-	existing.Amount = dto.Amount
-	existing.Cycle = dto.Cycle
-	existing.DueDayOffset = dto.DueDayOffset
-	existing.LateFineType = dto.LateFineType
-	existing.LateFineValue = dto.LateFineValue
-	existing.LateFineGraceDays = dto.LateFineGraceDays
-	existing.EarlyBirdDiscountPercentage = dto.EarlyBirdDiscountPercentage
-	existing.EarlyBirdDiscountDeadlineDays = dto.EarlyBirdDiscountDeadlineDays
-	if dto.IsActive != nil {
-		existing.IsActive = *dto.IsActive
-	}
+		existing.Name = dto.Name
+		existing.FeeHeadType = dto.FeeHeadType
+		existing.Amount = dto.Amount
+		existing.Cycle = dto.Cycle
+		existing.DueDayOffset = dto.DueDayOffset
+		existing.LateFineType = dto.LateFineType
+		existing.LateFineValue = dto.LateFineValue
+		existing.LateFineGraceDays = dto.LateFineGraceDays
+		existing.EarlyBirdDiscountPercentage = dto.EarlyBirdDiscountPercentage
+		existing.EarlyBirdDiscountDeadlineDays = dto.EarlyBirdDiscountDeadlineDays
+		if dto.IsActive != nil {
+			existing.IsActive = *dto.IsActive
+		}
+		if err := existing.Validate(); err != nil {
+			return err
+		}
 
-	if err := existing.Validate(); err != nil {
-		return nil, err
-	}
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
 		if err := txRepo.UpdateFeeStructure(ctx, existing); err != nil {
 			return fmt.Errorf("failed to update fee structure: %w", err)
 		}
@@ -249,26 +252,28 @@ func (s *FeeService) ListStudentDiscounts(ctx context.Context, schoolID string, 
 	return s.repo.ListStudentDiscounts(ctx, schoolID, studentID, activeOnly)
 }
 
+// UpdateStudentDiscount replaces a student discount's mutable fields. Like UpdateFeeStructure, the
+// read, validation and write happen on the row-locked discount inside one transaction.
 func (s *FeeService) UpdateStudentDiscount(ctx context.Context, schoolID string, id string, dto UpdateStudentDiscountDTO) (*domain.StudentDiscount, error) {
-	existing, err := s.repo.GetStudentDiscount(ctx, schoolID, id)
-	if err != nil {
-		return nil, err
-	}
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
+		existing, err := txRepo.GetStudentDiscountForUpdate(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
 
-	existing.Name = dto.Name
-	existing.Type = dto.Type
-	existing.Value = dto.Value
-	existing.Reason = dto.Reason
-	existing.ApplicableFeeHeadType = dto.ApplicableFeeHeadType
-	existing.AcademicYearID = dto.AcademicYearID
-	if dto.IsActive != nil {
-		existing.IsActive = *dto.IsActive
-	}
+		existing.Name = dto.Name
+		existing.Type = dto.Type
+		existing.Value = dto.Value
+		existing.Reason = dto.Reason
+		existing.ApplicableFeeHeadType = dto.ApplicableFeeHeadType
+		existing.AcademicYearID = dto.AcademicYearID
+		if dto.IsActive != nil {
+			existing.IsActive = *dto.IsActive
+		}
+		if err := existing.Validate(); err != nil {
+			return err
+		}
 
-	if err := existing.Validate(); err != nil {
-		return nil, err
-	}
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.FinanceRepository, tx pgx.Tx) error {
 		if err := txRepo.UpdateStudentDiscount(ctx, existing); err != nil {
 			return fmt.Errorf("failed to update student discount: %w", err)
 		}

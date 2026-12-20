@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 )
 
@@ -24,6 +26,12 @@ func (r *PostgresPayrollRepository) CreatePayrollRun(ctx context.Context, run *d
 		run.TotalGrossAmount, run.TotalDeductions, run.TotalNetAmount, run.StaffCount, run.CreatedAt, run.UpdatedAt,
 	)
 	if err != nil {
+		// 23505: the partial unique index on the label; 23P01: the exclusion constraint on the dates
+		// (migrations/member/000007). Either means a second active run for the same period.
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "23505" || pgErr.Code == "23P01") {
+			return domain.ErrPayrollRunAlreadyExists
+		}
 		return fmt.Errorf("failed to insert payroll run: %w", err)
 	}
 	return nil
@@ -51,7 +59,17 @@ func (r *PostgresPayrollRepository) scanPayrollRun(row pgx.Row) (*domain.Payroll
 }
 
 func (r *PostgresPayrollRepository) GetPayrollRun(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
-	query := `SELECT ` + payrollRunColumns + ` FROM payroll_runs WHERE id = $1 AND school_id = $2`
+	return r.getPayrollRun(ctx, schoolID, id, "")
+}
+
+// GetPayrollRunForUpdate reads schoolID's payroll run and locks its row (SELECT ... FOR UPDATE)
+// until the surrounding transaction ends, so a status check holds until the write that follows.
+func (r *PostgresPayrollRepository) GetPayrollRunForUpdate(ctx context.Context, schoolID string, id string) (*domain.PayrollRun, error) {
+	return r.getPayrollRun(ctx, schoolID, id, " FOR UPDATE")
+}
+
+func (r *PostgresPayrollRepository) getPayrollRun(ctx context.Context, schoolID string, id string, lock string) (*domain.PayrollRun, error) {
+	query := `SELECT ` + payrollRunColumns + ` FROM payroll_runs WHERE id = $1 AND school_id = $2` + lock
 	run, err := r.scanPayrollRun(r.db.QueryRow(ctx, query, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -106,13 +124,29 @@ func (r *PostgresPayrollRepository) UpdatePayrollRun(ctx context.Context, run *d
 	return nil
 }
 
-func (r *PostgresPayrollRepository) ExistsPayrollRunForPeriod(ctx context.Context, schoolID string, periodLabel string) (bool, error) {
+// LockPayrollPeriods takes a transaction-scoped advisory lock keyed by school, so two run
+// creations of one school check for overlapping periods and insert one after the other. The
+// exclusion constraint on payroll_runs (migrations/member/000007) is the database backstop.
+func (r *PostgresPayrollRepository) LockPayrollPeriods(ctx context.Context, schoolID string) error {
+	if _, err := r.db.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('payroll_runs:' || $1::text, 0))`, schoolID); err != nil {
+		return fmt.Errorf("failed to lock payroll periods: %w", err)
+	}
+	return nil
+}
+
+// ExistsActivePayrollRunForPeriod reports whether schoolID has a run that is not CANCELLED with
+// the same label, or whose inclusive date range shares at least one day with [start, end].
+func (r *PostgresPayrollRepository) ExistsActivePayrollRunForPeriod(ctx context.Context, schoolID string, periodLabel string, start time.Time, end time.Time) (bool, error) {
 	var exists bool
 	err := r.db.QueryRow(ctx, `
-		SELECT EXISTS(SELECT 1 FROM payroll_runs WHERE school_id = $1 AND period_label = $2)
-	`, schoolID, periodLabel).Scan(&exists)
+		SELECT EXISTS(
+			SELECT 1 FROM payroll_runs
+			WHERE school_id = $1 AND status <> 'CANCELLED'
+			  AND (period_label = $2 OR daterange(period_start, period_end, '[]') && daterange($3::date, $4::date, '[]'))
+		)
+	`, schoolID, periodLabel, start, end).Scan(&exists)
 	if err != nil {
-		return false, fmt.Errorf("failed to check existing payroll run: %w", err)
+		return false, fmt.Errorf("failed to check for an overlapping payroll run: %w", err)
 	}
 	return exists, nil
 }

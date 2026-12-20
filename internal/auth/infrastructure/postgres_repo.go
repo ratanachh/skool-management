@@ -240,6 +240,42 @@ func (r *PostgresUserRepository) scanUser(row rowScanner) (*domain.UserAccount, 
 	return &u, nil
 }
 
+// PostgresRefreshTokenOwnerRepository implements domain.RefreshTokenOwnerRepository in PostgreSQL.
+type PostgresRefreshTokenOwnerRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPostgresRefreshTokenOwnerRepository(pool *pgxpool.Pool) *PostgresRefreshTokenOwnerRepository {
+	return &PostgresRefreshTokenOwnerRepository{pool: pool}
+}
+
+func (r *PostgresRefreshTokenOwnerRepository) Record(ctx context.Context, tokenHash string, externalID string, issuedAt time.Time, prunedBefore time.Time) error {
+	// A token handed out again (no rotation) keeps its record alive; its owner never changes.
+	_, err := r.pool.Exec(ctx, `
+	INSERT INTO refresh_token_owners (token_hash, external_id, issued_at) VALUES ($1, $2, $3)
+	ON CONFLICT (token_hash) DO UPDATE SET issued_at = EXCLUDED.issued_at
+	WHERE refresh_token_owners.external_id = EXCLUDED.external_id`, tokenHash, externalID, issuedAt)
+	if err != nil {
+		return fmt.Errorf("failed to record refresh token owner: %w", err)
+	}
+	if _, err := r.pool.Exec(ctx, `DELETE FROM refresh_token_owners WHERE issued_at < $1`, prunedBefore); err != nil {
+		return fmt.Errorf("failed to prune refresh token owners: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresRefreshTokenOwnerRepository) FindOwner(ctx context.Context, tokenHash string) (string, error) {
+	var externalID string
+	err := r.pool.QueryRow(ctx, `SELECT external_id FROM refresh_token_owners WHERE token_hash = $1`, tokenHash).Scan(&externalID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", domain.ErrRefreshTokenOwnerUnknown
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to read refresh token owner: %w", err)
+	}
+	return externalID, nil
+}
+
 // PostgresAuditLogRepository implements domain.AuditLogRepository in PostgreSQL
 type PostgresAuditLogRepository struct {
 	pool *pgxpool.Pool

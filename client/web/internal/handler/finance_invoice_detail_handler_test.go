@@ -407,8 +407,8 @@ func TestFinanceInvoiceDetail_RecordPaymentSuccessAndDoublePost(t *testing.T) {
 		if calls := gw.callsTo("POST /api/v1/invoices/inv-1/payments/offline"); len(calls) != 1 {
 			t.Fatalf("got %d calls, want 1", len(calls))
 		}
-		if !strings.Contains(secondBody, "This payment was already recorded") {
-			t.Errorf("second post must show already-recorded notice, got: %s", secondBody)
+		if !strings.Contains(secondBody, invoicePaymentRefusedEn) {
+			t.Errorf("second post must show the already-submitted notice, got: %s", secondBody)
 		}
 		if strings.Contains(secondBody, `"Payment recorded"`) {
 			t.Error("second post must not fire success toast")
@@ -448,6 +448,130 @@ func TestFinanceInvoiceDetail_RecordPaymentSuccessAndDoublePost(t *testing.T) {
 			t.Error("must not show success toast")
 		}
 	})
+}
+
+// The notice for a refused payment form token. The handler cannot tell a replayed token from an
+// expired, evicted or wrong-invoice one, so the notice names both causes and never says a payment
+// was recorded.
+const (
+	invoicePaymentRefusedEn = "This form was already submitted or has expired. Check the payment history below."
+	invoicePaymentRefusedKm = "ទម្រង់នេះត្រូវបានដាក់ស្នើរួចហើយ ឬបានផុតកំណត់។ សូមពិនិត្យប្រវត្តិការបង់ប្រាក់ខាងក្រោម។"
+)
+
+var invoicePaymentTokenRe = regexp.MustCompile(`id="invoice-payment-token"[^>]*value="([^"]+)"`)
+
+// postInvoicePaymentInLang posts the payment form as an htmx request in the given language.
+func postInvoicePaymentInLang(t *testing.T, app *fiber.App, lang string, invoiceID string, form url.Values) string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/admin/invoices/"+invoiceID+"/payments", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})
+	req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("school_admin", "user.school_admin", "Test school_admin", "Riverside Academy")})
+	resp, err := app.Test(req, 5000)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return string(body)
+}
+
+func TestFinanceInvoiceDetail_RefusedPaymentTokenNeverSaysAPaymentWasRecorded(t *testing.T) {
+	cases := []struct {
+		name string
+		// refusedToken returns a token that formtoken refuses for inv-1. It may swap the default
+		// store; the test restores it.
+		refusedToken func(t *testing.T, app *fiber.App) string
+		// freshTokenWorks says whether the fresh token in the answer can record a payment; a
+		// store swapped to force expiry or eviction cannot keep it.
+		freshTokenWorks bool
+	}{
+		{
+			name: "replayed token",
+			refusedToken: func(t *testing.T, app *fiber.App) string {
+				tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+				// Spend it on a refused amount: nothing is recorded, and the token is gone.
+				requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(tok, "0", "CASH", ""))
+				return tok
+			},
+			freshTokenWorks: true,
+		},
+		{
+			name: "token for another invoice",
+			refusedToken: func(t *testing.T, _ *fiber.App) string {
+				return formtoken.Issue(testAdminUserID, "invoice.payment", "inv-2")
+			},
+			freshTokenWorks: true,
+		},
+		{
+			name: "expired token",
+			refusedToken: func(t *testing.T, _ *fiber.App) string {
+				t.Cleanup(formtoken.UseStoreForTest(formtoken.NewStore(20*time.Millisecond, formtoken.DefaultMaxTokens)))
+				tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+				time.Sleep(30 * time.Millisecond)
+				return tok
+			},
+		},
+		{
+			name: "evicted token",
+			refusedToken: func(t *testing.T, _ *fiber.App) string {
+				t.Cleanup(formtoken.UseStoreForTest(formtoken.NewStore(time.Hour, 1)))
+				tok := formtoken.Issue(testAdminUserID, "invoice.payment", "inv-1")
+				// A full store makes room by dropping a token; with room for one, it drops tok.
+				formtoken.Issue("usr-other", "invoice.payment", "inv-1")
+				return tok
+			},
+		},
+	}
+	for _, tc := range cases {
+		for _, lang := range []struct{ code, want, oldText string }{
+			{"en", invoicePaymentRefusedEn, "This payment was already recorded"},
+			{"km", invoicePaymentRefusedKm, "ការបង់ប្រាក់នេះត្រូវបានកត់ត្រារួចហើយ"},
+		} {
+			t.Run(tc.name+" in "+lang.code, func(t *testing.T) {
+				gw := newInvoiceDetailGateway()
+				gw.payments["inv-1"] = []domain.Payment{{
+					ID: "pay-0", Amount: 5, Mode: domain.PaymentModeCash, TransactionRef: "RCPT-EARLIER",
+					Status: domain.PaymentStatusConfirmed, PaidAt: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC),
+				}}
+				app := testFinanceApp(t, gw)
+				tok := tc.refusedToken(t, app)
+
+				body := postInvoicePaymentInLang(t, app, lang.code, "inv-1", invoiceDetailPaymentForm(tok, "10.00", "CASH", "RCPT-NEW"))
+
+				if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 0 {
+					t.Fatalf("refused token reached the backend (%d calls)", n)
+				}
+				if !strings.Contains(body, lang.want) {
+					t.Errorf("answer missing the neutral notice %q: %s", lang.want, body)
+				}
+				if strings.Contains(body, lang.oldText) {
+					t.Errorf("answer says a payment was recorded although none was: %s", body)
+				}
+				if !strings.Contains(body, "RCPT-EARLIER") {
+					t.Error("answer must re-render the real payment history")
+				}
+				if strings.Contains(body, "RCPT-NEW") {
+					t.Error("answer must not show the refused payment in the history")
+				}
+				m := invoicePaymentTokenRe.FindStringSubmatch(body)
+				if len(m) < 2 || m[1] == tok {
+					t.Fatalf("answer must carry a fresh payment token, got %v", m)
+				}
+				if !tc.freshTokenWorks {
+					return
+				}
+				_, okBody := requestWithRole(t, app, "school_admin", http.MethodPost, "/admin/invoices/inv-1/payments", invoiceDetailPaymentForm(m[1], "10.00", "CASH", "RCPT-NEW"))
+				if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 1 {
+					t.Fatalf("fresh token recorded %d payments, want 1", n)
+				}
+				if !strings.Contains(okBody, "Payment recorded") {
+					t.Errorf("fresh token must record the payment, got: %s", okBody)
+				}
+			})
+		}
+	}
 }
 
 func TestFinanceInvoiceDetail_RecordPaymentValidationAndErrors(t *testing.T) {
@@ -650,7 +774,7 @@ func TestFinanceInvoiceDetail_RoleForbidden(t *testing.T) {
 
 const offlinePaymentKey = "POST /api/v1/invoices/inv-1/payments/offline"
 
-// invoiceDetailRequest sends an INC1-11 request as the school admin, with or without htmx.
+// invoiceDetailRequest sends an invoice detail request as the school admin, with or without htmx.
 func invoiceDetailRequest(t *testing.T, app *fiber.App, method string, path string, form url.Values, htmx bool) (*http.Response, string) {
 	t.Helper()
 	var reader io.Reader
@@ -1050,7 +1174,7 @@ func TestFinanceInvoiceDetail_CurrencyFailure(t *testing.T) {
 	})
 }
 
-// TD-02: the balance check and precision validation work on integer minor units.
+// The balance check and precision validation work on integer minor units.
 func TestFinanceInvoiceDetail_MinorUnitBoundary(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -1138,8 +1262,8 @@ func TestFinanceInvoiceDetail_MinorUnitBoundary(t *testing.T) {
 		if n := len(gw.callsTo(invoiceDetailOfflineKey)); n != 0 {
 			t.Fatalf("replayed consumed token reached backend (%d calls)", n)
 		}
-		if !strings.Contains(replayBody, "This payment was already recorded") {
-			t.Errorf("expected already-recorded notice on replayed token, got: %s", replayBody)
+		if !strings.Contains(replayBody, invoicePaymentRefusedEn) {
+			t.Errorf("expected already-submitted notice on replayed token, got: %s", replayBody)
 		}
 
 		// Retrying with the fresh tok2 succeeds once.
@@ -1177,7 +1301,7 @@ func TestFinanceInvoiceDetail_MinorUnitBoundary(t *testing.T) {
 
 var invoiceDetailRowHrefRe = regexp.MustCompile(`href="(/admin/invoices/inv-[0-9]+)"`)
 
-// INC1-10 AC6 to INC1-11: each invoice list row links to a detail page that renders.
+// Each invoice list row links to a detail page that renders.
 func TestFinanceInvoiceDetail_ListRowsLinkToDetail(t *testing.T) {
 	gw := newInvoiceDetailGateway()
 	gw.overrides["GET /api/v1/invoices"] = func(w http.ResponseWriter, _ *http.Request) {

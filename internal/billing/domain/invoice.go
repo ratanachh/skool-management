@@ -76,29 +76,55 @@ func (inv *PlatformInvoice) Validate() error {
 }
 
 // RecalculateTotals recomputes SubTotal/DiscountTotal/TotalAmount/AmountDue from LineItems and
-// AmountPaid, then re-derives Status. Call after mutating LineItems or AmountPaid.
+// AmountPaid, then re-derives Status. Call after mutating LineItems or AmountPaid. The sums are
+// exact: every amount is rounded to whole cents and added as int64 (see ToCents).
 func (inv *PlatformInvoice) RecalculateTotals() {
-	var subTotal, discountTotal float64
+	var subTotal, discountTotal int64
 	for i := range inv.LineItems {
 		li := &inv.LineItems[i]
-		if li.DiscountAmount > li.Amount {
-			li.DiscountAmount = li.Amount
+		amount, discount := ToCents(li.Amount), ToCents(li.DiscountAmount)
+		if discount > amount {
+			discount = amount
 		}
-		li.NetAmount = li.Amount - li.DiscountAmount
-		subTotal += li.Amount
-		discountTotal += li.DiscountAmount
+		li.Amount = FromCents(amount)
+		li.DiscountAmount = FromCents(discount)
+		li.NetAmount = FromCents(amount - discount)
+		subTotal += amount
+		discountTotal += discount
 	}
-	inv.SubTotal = subTotal
-	inv.DiscountTotal = discountTotal
-	inv.TotalAmount = subTotal - discountTotal
-	if inv.TotalAmount < 0 {
-		inv.TotalAmount = 0
-	}
-	inv.AmountDue = inv.TotalAmount - inv.AmountPaid
-	if inv.AmountDue < 0 {
-		inv.AmountDue = 0
-	}
+	total := max(subTotal-discountTotal, 0)
+	paid := ToCents(inv.AmountPaid)
+	inv.SubTotal = FromCents(subTotal)
+	inv.DiscountTotal = FromCents(discountTotal)
+	inv.TotalAmount = FromCents(total)
+	inv.AmountPaid = FromCents(paid)
+	inv.AmountDue = FromCents(max(total-paid, 0))
 	inv.refreshPaymentStatus()
+}
+
+// CheckPayable reports whether a payment of amount can be applied to the invoice as it stands:
+// a CANCELLED or PAID invoice takes no payment (ErrInvoiceNotPayable), and the amount must be
+// positive and no more than AmountDue, compared in whole cents (ErrPaymentExceedsDue).
+func (inv *PlatformInvoice) CheckPayable(amount float64) error {
+	if inv.Status == InvoiceStatusCancelled || inv.Status == InvoiceStatusPaid {
+		return ErrInvoiceNotPayable
+	}
+	cents := ToCents(amount)
+	if cents <= 0 || cents > ToCents(inv.AmountDue) {
+		return ErrPaymentExceedsDue
+	}
+	return nil
+}
+
+// ApplyPayment checks the payment with CheckPayable, adds it to AmountPaid in whole cents and
+// recalculates the totals and status.
+func (inv *PlatformInvoice) ApplyPayment(amount float64) error {
+	if err := inv.CheckPayable(amount); err != nil {
+		return err
+	}
+	inv.AmountPaid = FromCents(ToCents(inv.AmountPaid) + ToCents(amount))
+	inv.RecalculateTotals()
+	return nil
 }
 
 func (inv *PlatformInvoice) refreshPaymentStatus() {

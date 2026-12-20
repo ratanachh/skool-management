@@ -85,13 +85,14 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 	dto.SchoolName = strings.TrimSpace(dto.SchoolName)
 	dto.AdminEmail = strings.TrimSpace(dto.AdminEmail)
 	dto.Subdomain = strings.ToLower(strings.TrimSpace(dto.Subdomain))
-
-	exists, err := s.repo.ExistsBySubdomain(ctx, dto.Subdomain)
+	customDomain, err := domain.NormalizeCustomDomain(dto.CustomDomain)
 	if err != nil {
-		return nil, fmt.Errorf("failed to check subdomain availability: %w", err)
+		return nil, fmt.Errorf("validation failed: %w", err)
 	}
-	if exists {
-		return nil, domain.ErrSubdomainAlreadyTaken
+	dto.CustomDomain = customDomain
+
+	if err := s.checkNamesFree(ctx, dto.Subdomain, dto.CustomDomain); err != nil {
+		return nil, err
 	}
 
 	primaryColor := dto.PrimaryColor
@@ -144,7 +145,9 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		UpdatedAt:      time.Now(),
 	}
 
-	if err := tenant.Validate(); err != nil {
+	// The same rules as a settings save: a school registered with a value it can't save again would
+	// have every later settings save refused until someone fixed that value.
+	if err := tenant.ValidateRegistration(); err != nil {
 		return nil, fmt.Errorf("validation failed: %w", err)
 	}
 
@@ -169,6 +172,37 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 	return tenant, nil
 }
 
+// checkNamesFree refuses a subdomain or custom domain that any school already answers to, as either
+// kind of name. The database enforces the same (unique subdomain, unique custom domain, and a dot
+// only in custom domains), so a registration racing this check still cannot take a used name.
+func (s *TenantService) checkNamesFree(ctx context.Context, subdomain string, customDomain string) error {
+	taken, err := s.nameTaken(ctx, subdomain)
+	if err != nil {
+		return fmt.Errorf("failed to check subdomain availability: %w", err)
+	}
+	if taken {
+		return domain.ErrSubdomainAlreadyTaken
+	}
+	if customDomain == "" {
+		return nil
+	}
+	if taken, err = s.nameTaken(ctx, customDomain); err != nil {
+		return fmt.Errorf("failed to check custom domain availability: %w", err)
+	}
+	if taken {
+		return domain.ErrCustomDomainTaken
+	}
+	return nil
+}
+
+// nameTaken reports whether a school answers to name, as its subdomain or its custom domain.
+func (s *TenantService) nameTaken(ctx context.Context, name string) (bool, error) {
+	if taken, err := s.repo.ExistsBySubdomain(ctx, name); err != nil || taken {
+		return taken, err
+	}
+	return s.repo.ExistsByCustomDomain(ctx, name)
+}
+
 // CompleteOnboardingStep records a completed onboarding wizard step. The tenant row is read and
 // locked inside the transaction, so two concurrent requests cannot both pass the step-order check
 // against a stale step or lower it. The event is published only when the step or status changes.
@@ -182,6 +216,9 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 		current, err := txRepo.FindByIDForUpdate(ctx, tenantID)
 		if err != nil {
 			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+		}
+		if !current.Status.InService() {
+			return domain.ErrSchoolSuspended
 		}
 		prevStep, prevStatus := current.OnboardingStep, current.Status
 		if err := current.AdvanceOnboarding(step); err != nil {
@@ -205,24 +242,30 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 	return tenant, nil
 }
 
-// UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED)
+// UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED). The row is read
+// and locked inside the transaction and only the status is written, so a concurrent rename or
+// onboarding step is neither undone nor checked against a stale status.
 func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string, newStatus domain.TenantStatus) (*domain.SchoolTenant, error) {
-	tenant, err := s.repo.FindByID(ctx, tenantID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+	if !newStatus.IsKnown() {
+		return nil, domain.ErrUnknownStatus
 	}
 
-	if !tenant.CanTransitionTo(newStatus) {
-		return nil, fmt.Errorf("%w from %s to %s", domain.ErrInvalidStatusChange, tenant.Status, newStatus)
-	}
-
-	tenant.Status = newStatus
-	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
-		if err := txRepo.Update(ctx, tenant); err != nil {
+	var tenant *domain.SchoolTenant
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, tx pgx.Tx) error {
+		current, err := txRepo.FindByIDForUpdate(ctx, tenantID)
+		if err != nil {
+			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
+		}
+		if !current.CanTransitionTo(newStatus) {
+			return fmt.Errorf("%w from %s to %s", domain.ErrInvalidStatusChange, current.Status, newStatus)
+		}
+		if err := txRepo.UpdateStatus(ctx, current.ID, newStatus); err != nil {
 			return fmt.Errorf("failed to persist status transition: %w", err)
 		}
-		return s.publish(ctx, tx, domain.EventTenantStatusChanged, tenant.ID, domain.TenantStatusChangedPayload{
-			TenantID: tenant.ID, NewStatus: string(newStatus),
+		current.Status = newStatus
+		tenant = current
+		return s.publish(ctx, tx, domain.EventTenantStatusChanged, current.ID, domain.TenantStatusChangedPayload{
+			TenantID: current.ID, Subdomain: current.Subdomain, NewStatus: string(newStatus),
 		})
 	})
 	if err != nil {
@@ -246,6 +289,9 @@ func (s *TenantService) UpdateSettings(ctx context.Context, tenantID string, upd
 		if err != nil {
 			return fmt.Errorf("failed to find tenant %s: %w", tenantID, err)
 		}
+		if !current.Status.InService() {
+			return domain.ErrSchoolSuspended
+		}
 		if err := current.ApplySettings(update); err != nil {
 			return err
 		}
@@ -263,9 +309,17 @@ func (s *TenantService) UpdateSettings(ctx context.Context, tenantID string, upd
 	return tenant, nil
 }
 
-// GetTenantBySubdomain resolves public branding and tenant metadata
+// GetTenantBySubdomain resolves public branding and tenant metadata. A suspended or deactivated
+// school is not found: nobody can reach it by name until the platform reactivates it.
 func (s *TenantService) GetTenantBySubdomain(ctx context.Context, subdomain string) (*domain.SchoolTenant, error) {
-	return s.repo.FindBySubdomain(ctx, subdomain)
+	tenant, err := s.repo.FindBySubdomain(ctx, subdomain)
+	if err != nil {
+		return nil, err
+	}
+	if !tenant.Status.InService() {
+		return nil, domain.ErrTenantNotFound
+	}
+	return tenant, nil
 }
 
 // GetTenantByID retrieves tenant by UUID
@@ -273,14 +327,21 @@ func (s *TenantService) GetTenantByID(ctx context.Context, id string) (*domain.S
 	return s.repo.FindByID(ctx, id)
 }
 
-// ListTenants retrieves paginated tenants with optional status filter
-func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page int, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+// ListPaging returns the page and page size a tenant list really uses: page 1 for a page below 1,
+// and 20 for a page size outside 1-100.
+func ListPaging(page int, pageSize int) (int, int) {
 	if page < 1 {
 		page = 1
 	}
 	if pageSize < 1 || pageSize > 100 {
 		pageSize = 20
 	}
+	return page, pageSize
+}
+
+// ListTenants retrieves paginated tenants with optional status filter
+func (s *TenantService) ListTenants(ctx context.Context, status domain.TenantStatus, page int, pageSize int) ([]*domain.SchoolTenant, int64, error) {
+	page, pageSize = ListPaging(page, pageSize)
 	offset := (page - 1) * pageSize
 	return s.repo.List(ctx, status, offset, pageSize)
 }

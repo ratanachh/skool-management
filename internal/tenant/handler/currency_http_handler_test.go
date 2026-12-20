@@ -23,7 +23,8 @@ const (
 )
 
 // fakeCurrencyRepo serves FindByID only; any other repository call panics through the nil
-// embedded interface.
+// embedded interface. Like the Postgres repository it returns each tenant as read back from its
+// stored fields, so an empty regional value is one the school never saved.
 type fakeCurrencyRepo struct {
 	domain.TenantRepository
 	tenants map[string]*domain.SchoolTenant
@@ -34,10 +35,19 @@ func (r *fakeCurrencyRepo) FindByID(_ context.Context, id string) (*domain.Schoo
 	if r.err != nil {
 		return nil, r.err
 	}
-	if tenant, ok := r.tenants[id]; ok {
-		return tenant, nil
+	tenant, ok := r.tenants[id]
+	if !ok {
+		return nil, domain.ErrTenantNotFound
 	}
-	return nil, domain.ErrTenantNotFound
+	fields, err := tenant.ConfigFields()
+	if err != nil {
+		return nil, err
+	}
+	stored := *tenant
+	if err := stored.ApplyConfigFields(fields); err != nil {
+		return nil, err
+	}
+	return &stored, nil
 }
 
 func newCurrencyApp(repo domain.TenantRepository) *fiber.App {
@@ -60,8 +70,12 @@ func TestGetMyCurrency(t *testing.T) {
 	t.Parallel()
 	seeded := func() *fakeCurrencyRepo {
 		return &fakeCurrencyRepo{tenants: map[string]*domain.SchoolTenant{
-			currencySchoolA: {ID: currencySchoolA, Phone: "+855 12 345 678", Regional: domain.TenantRegional{Country: "KH", Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"}},
-			currencySchoolB: {ID: currencySchoolB, Regional: domain.TenantRegional{Country: "KH", Timezone: "UTC", DefaultLanguage: "en"}},
+			currencySchoolA:   {ID: currencySchoolA, Phone: "+855 12 345 678", Regional: domain.TenantRegional{Country: "KH", Currency: "KHR", Timezone: "Asia/Phnom_Penh", DefaultLanguage: "km"}},
+			currencySchoolB:   {ID: currencySchoolB, Regional: domain.TenantRegional{Country: "KH", Timezone: "Asia/Bangkok", DefaultLanguage: "en"}},
+			"school-bad-zone": {ID: "school-bad-zone", Regional: domain.TenantRegional{Currency: "USD", Timezone: "Mars/Olympus"}},
+			"school-local":    {ID: "school-local", Regional: domain.TenantRegional{Currency: "USD", Timezone: "Local"}},
+			"school-no-zone":  {ID: "school-no-zone", Regional: domain.TenantRegional{Currency: "KHR"}},
+			"school-utc":      {ID: "school-utc", Regional: domain.TenantRegional{Currency: "KHR", Timezone: "UTC"}},
 		}}
 	}
 	tests := []struct {
@@ -71,14 +85,19 @@ func TestGetMyCurrency(t *testing.T) {
 		repoErr      error
 		wantStatus   int
 		wantCurrency string
+		wantTimezone string
 		wantError    string
 	}{
-		{name: "parent reads own school", role: "PARENT", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR"},
-		{name: "student reads own school", role: "STUDENT", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR"},
-		{name: "teacher reads own school", role: "TEACHER", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR"},
-		{name: "school admin reads own school", role: "SCHOOL_ADMIN", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR"},
-		{name: "school B caller gets B's value, never A's", role: "PARENT", tenant: currencySchoolB, wantStatus: 200, wantCurrency: "USD"},
-		{name: "unset currency defaults to USD", role: "STUDENT", tenant: currencySchoolB, wantStatus: 200, wantCurrency: "USD"},
+		{name: "parent reads own school", role: "PARENT", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR", wantTimezone: "Asia/Phnom_Penh"},
+		{name: "student reads own school", role: "STUDENT", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR", wantTimezone: "Asia/Phnom_Penh"},
+		{name: "teacher reads own school", role: "TEACHER", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR", wantTimezone: "Asia/Phnom_Penh"},
+		{name: "school admin reads own school", role: "SCHOOL_ADMIN", tenant: currencySchoolA, wantStatus: 200, wantCurrency: "KHR", wantTimezone: "Asia/Phnom_Penh"},
+		{name: "school B caller gets B's value, never A's", role: "PARENT", tenant: currencySchoolB, wantStatus: 200, wantCurrency: "USD", wantTimezone: "Asia/Bangkok"},
+		{name: "unset currency defaults to USD", role: "STUDENT", tenant: currencySchoolB, wantStatus: 200, wantCurrency: "USD", wantTimezone: "Asia/Bangkok"},
+		{name: "invalid stored zone is returned empty", role: "PARENT", tenant: "school-bad-zone", wantStatus: 200, wantCurrency: "USD", wantTimezone: ""},
+		{name: "server-local zone is returned empty", role: "TEACHER", tenant: "school-local", wantStatus: 200, wantCurrency: "USD", wantTimezone: ""},
+		{name: "school that never saved a zone gets empty, not the UTC default", role: "PARENT", tenant: "school-no-zone", wantStatus: 200, wantCurrency: "KHR", wantTimezone: ""},
+		{name: "school that saved UTC gets UTC", role: "PARENT", tenant: "school-utc", wantStatus: 200, wantCurrency: "KHR", wantTimezone: "UTC"},
 		{name: "super admin is forbidden", role: "SUPER_ADMIN", tenant: currencySchoolA, wantStatus: 403},
 		{name: "super admin without tenant is forbidden", role: "SUPER_ADMIN", wantStatus: 403},
 		{name: "unknown role is forbidden", role: "JANITOR", tenant: currencySchoolA, wantStatus: 403},
@@ -129,9 +148,9 @@ func TestGetMyCurrency(t *testing.T) {
 				}
 				return
 			}
-			// The response is an allow-list: currency and nothing else from the school's settings.
-			if len(body.Data) != 1 {
-				t.Fatalf("data keys = %v, want exactly [currency]", keys(body.Data))
+			// The response is an allow-list: currency, time zone and nothing else from the school's settings.
+			if len(body.Data) != 2 {
+				t.Fatalf("data keys = %v, want exactly [currency timezone]", keys(body.Data))
 			}
 			var currency string
 			if err := json.Unmarshal(body.Data["currency"], &currency); err != nil {
@@ -139,6 +158,13 @@ func TestGetMyCurrency(t *testing.T) {
 			}
 			if currency != tt.wantCurrency {
 				t.Errorf("currency = %q, want %q", currency, tt.wantCurrency)
+			}
+			var timezone string
+			if err := json.Unmarshal(body.Data["timezone"], &timezone); err != nil {
+				t.Fatalf("timezone missing or not a string: %s", raw)
+			}
+			if timezone != tt.wantTimezone {
+				t.Errorf("timezone = %q, want %q", timezone, tt.wantTimezone)
 			}
 		})
 	}
@@ -153,7 +179,8 @@ func keys(m map[string]json.RawMessage) []string {
 }
 
 // TestGetMyCurrency_StrictAllowList confirms that even when all tenant regional,
-// branding, and policy fields are populated, only "currency" is exposed in the data payload.
+// branding, and policy fields are populated, only "currency" and "timezone" are exposed in the data
+// payload.
 func TestGetMyCurrency_StrictAllowList(t *testing.T) {
 	t.Parallel()
 	repo := &fakeCurrencyRepo{
@@ -212,12 +239,14 @@ func TestGetMyCurrency_StrictAllowList(t *testing.T) {
 		t.Errorf("expected success: true, got false")
 	}
 
-	// Exact key check: only "currency" must exist in Data.
-	if len(body.Data) != 1 {
-		t.Fatalf("expected data to contain exactly 1 key, got %d: %v", len(body.Data), keys(body.Data))
+	// Exact key check: only "currency" and "timezone" may exist in Data.
+	if len(body.Data) != 2 {
+		t.Fatalf("expected data to contain exactly 2 keys, got %d: %v", len(body.Data), keys(body.Data))
 	}
-	if _, ok := body.Data["currency"]; !ok {
-		t.Fatalf("expected 'currency' key in data map, got: %v", keys(body.Data))
+	for _, key := range []string{"currency", "timezone"} {
+		if _, ok := body.Data[key]; !ok {
+			t.Fatalf("expected %q key in data map, got: %v", key, keys(body.Data))
+		}
 	}
 
 	// Double check that none of the sensitive or extra settings were leaked in the JSON payload
@@ -225,7 +254,7 @@ func TestGetMyCurrency_StrictAllowList(t *testing.T) {
 		"Greenwood High", "admin@greenwood.edu", "+855 12 345 678",
 		"REG-2026-001", "https://assets.example.com/logo.png",
 		"#1E40AF", "#3B82F6", "Excellence in Education",
-		"Asia/Phnom_Penh", "require_staff_2fa", "parent_self_registration",
+		"require_staff_2fa", "parent_self_registration",
 	}
 	for _, leaked := range leakedStrings {
 		if string(raw) != "" && containsSubstring(string(raw), leaked) {

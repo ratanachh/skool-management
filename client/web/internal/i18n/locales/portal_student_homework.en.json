@@ -1,0 +1,17 @@
+{
+  "student.assignments.submit.text": "Your answer",
+  "student.assignments.submit.link": "Link (optional)",
+  "student.assignments.submit.linkHelp": "Must start with https://",
+  "student.assignments.submit.button": "Hand in",
+  "student.assignments.submit.update": "Update my work",
+  "student.assignments.submit.change": "Change my work",
+  "student.assignments.submit.done": "Your work was handed in.",
+  "student.assignments.submit.needContent": "Write an answer or add a link.",
+  "student.assignments.submit.linkHttps": "The link must start with https://",
+  "student.assignments.submit.alreadyGraded": "Your teacher has already graded this work, so it can't be changed.",
+  "student.assignments.submit.closed": "This homework is closed. You can no longer hand it in.",
+  "student.assignments.submit.linkTitle": "Link",
+  "student.assignments.submit.newTab": "(opens in a new tab)",
+  "student.assignments.submit.expired": "This form is out of date. Please try again.",
+  "student.assignments.submit.offline": "No internet connection. Your work is not saved yet. Keep this page open and try again when you are back online."
+}

@@ -21,7 +21,7 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// accessLogFields is exactly what an access-log line may carry (C-08).
+// accessLogFields is exactly what an access-log line may carry.
 var accessLogFields = []string{"method", "path", "request_id", "role", "status", "tenant_id", "time", "user_id"}
 
 const testRequestID = "0b6f7c1e-6a43-4c39-9a51-4f2f3c1d2e10"
@@ -120,8 +120,15 @@ func TestIsAccessLogged(t *testing.T) {
 		{"/api/v1/exams/e-1", true},
 		{"/api/v1/homework", true},
 		{"/api/v1/report-cards/r-1", true},
+		{"/api/v1/EXAMS/e-1/marksheet", true},
+		{"/api/v1/Assignments/a-1/submissions", true},
+		{"/API/V1/report-cards", true},
+		{"/api/v1/Student/me", true},
+		{"/api/v1/exams/", true},
 		{"/api/v1/tenants/me", false},
+		{"/api/v1/TENANTS/me", false},
 		{"/api/v1/studentsx", false},
+		{"/api/v1/EXAMSX", false},
 		{"/api/v1/auth/login", false},
 		{"/api/v1", false},
 		{"/students", false},
