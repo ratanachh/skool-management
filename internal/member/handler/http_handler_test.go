@@ -1307,3 +1307,64 @@ func TestGuardiansByStudents_OnlyNotificationServiceAndTheTokensSchool(t *testin
 		})
 	}
 }
+
+// failingCreateRepo fails CreateStaff, CreateStudent and CreateGuardian with err, the way the
+// repository does when the database refuses the insert.
+type failingCreateRepo struct {
+	*mockMemberRepository
+	err error
+}
+
+func (r failingCreateRepo) CreateStaff(context.Context, *domain.StaffMember) error { return r.err }
+func (r failingCreateRepo) CreateStudent(context.Context, *domain.Student) error   { return r.err }
+func (r failingCreateRepo) CreateGuardian(context.Context, *domain.Guardian) error { return r.err }
+
+// sqlStateErr stands in for a pgconn.PgError carrying a PostgreSQL error code.
+type sqlStateErr struct{ code string }
+
+func (e sqlStateErr) Error() string    { return "pg error " + e.code + ": secret constraint detail" }
+func (e sqlStateErr) SQLState() string { return e.code }
+
+// createFailureCase is one failed create request: the body sent, the error the repository
+// returns (nil when the request never reaches it), and the answer the client must get.
+type createFailureCase struct {
+	name       string
+	body       string
+	repoErr    error
+	wantStatus int
+	wantError  string
+}
+
+// createFailureCases are the repository failures every member create route must map the same way.
+func createFailureCases(validBody string) []createFailureCase {
+	return []createFailureCase{
+		{name: "a concurrent clash is 409", body: validBody,
+			repoErr:    fmt.Errorf("%w: %w", domain.ErrConcurrentRequest, errors.New("deadlock detected (SQLSTATE 40P01)")),
+			wantStatus: fiber.StatusConflict, wantError: domain.ErrConcurrentRequest.Error()},
+		{name: "a duplicate row is 409", body: validBody, repoErr: fmt.Errorf("insert: %w", sqlStateErr{code: "23505"}),
+			wantStatus: fiber.StatusConflict, wantError: "A record with these details already exists"},
+		{name: "a record not found is 404", body: validBody, repoErr: fmt.Errorf("insert: %w", domain.ErrStudentNotFound),
+			wantStatus: fiber.StatusNotFound, wantError: domain.ErrStudentNotFound.Error()},
+		{name: "an unexpected failure is a generic 500", body: validBody, repoErr: errors.New("connection reset: host db-internal:5432"),
+			wantStatus: fiber.StatusInternalServerError, wantError: "Something went wrong on our side, please try again"},
+	}
+}
+
+// assertCreateFailures posts each case to path and checks the status and the client-facing message.
+func assertCreateFailures(t *testing.T, path string, tests []createFailureCase) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app := setupTestMemberApp(failingCreateRepo{mockMemberRepository: newMockMemberRepository(), err: tt.repoErr})
+			status, body := doMemberCall(t, app, memberRequest{method: "POST", path: path, body: tt.body})
+			var answer struct {
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(body, &answer)
+			if status != tt.wantStatus || answer.Error != tt.wantError {
+				t.Errorf("POST %s = %d %q, want %d %q (body %s)", path, status, answer.Error, tt.wantStatus, tt.wantError, body)
+			}
+		})
+	}
+}

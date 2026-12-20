@@ -139,6 +139,7 @@ func pageParams(c *fiber.Ctx) (page int, pageSize int, offset int) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff [post]
@@ -154,7 +155,7 @@ func (h *MemberHTTPHandler) CreateStaff(c *fiber.Ctx) error {
 
 	staff, err := h.svc.CreateStaff(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, staff)
 }

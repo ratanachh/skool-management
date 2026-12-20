@@ -211,6 +211,7 @@ func (h *MemberHTTPHandler) UpdateStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /admissions [post]
@@ -226,7 +227,7 @@ func (h *MemberHTTPHandler) AdmitStudent(c *fiber.Ctx) error {
 
 	student, err := h.svc.AdmitStudent(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, student)
 }

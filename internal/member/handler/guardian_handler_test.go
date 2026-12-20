@@ -275,3 +275,15 @@ func TestLinkGuardian_AnotherSchoolsLinkIsNeverChanged(t *testing.T) {
 		t.Errorf("Greenwood's link after the attempt = %+v", l)
 	}
 }
+
+func TestCreateGuardian_FailureStatuses(t *testing.T) {
+	t.Parallel()
+	valid := `{"first_name":"Dara","last_name":"Lim","relationship":"FATHER"}`
+	tests := append([]createFailureCase{
+		{name: "a missing name is 400", body: `{"first_name":"Dara","relationship":"FATHER"}`,
+			wantStatus: fiber.StatusBadRequest, wantError: domain.ErrInvalidGuardianName.Error()},
+		{name: "a login already linked to a guardian is 409", body: valid, repoErr: domain.ErrGuardianLoginTaken,
+			wantStatus: fiber.StatusConflict, wantError: domain.ErrGuardianLoginTaken.Error()},
+	}, createFailureCases(valid)...)
+	assertCreateFailures(t, "/api/v1/guardians", tests)
+}
