@@ -427,7 +427,7 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 5. Test Automated Report Card Generation in Real Postgres
-	card, err := assessSvc.GenerateStudentReportCard(ctx, schoolID, exam.ID, "std-01")
+	card, err := assessSvc.GenerateStudentReportCard(ctx, adminCaller(schoolID), exam.ID, "std-01")
 	if err != nil {
 		t.Fatalf("GenerateStudentReportCard() failed in real postgres: %v", err)
 	}

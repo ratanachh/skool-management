@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -167,6 +168,7 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		return nil, err
 	}
 
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
 	scope, err := s.scope.resolve(ctx, caller)
 	if err != nil {
 		return nil, err
@@ -340,8 +342,37 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	}, nil
 }
 
-func (s *AttendanceService) ListAttendanceRecords(ctx context.Context, schoolID string, classID string, sectionID string, date string, periodID string) ([]*domain.AttendanceRecord, error) {
-	return s.repo.ListAttendanceRecords(ctx, schoolID, classID, sectionID, date, periodID)
+// ListAttendanceRecords returns the records the caller may read (domain.Scope.CanReadAttendance).
+// A teacher who names a class they hold no grant in, or a section they may not read, gets
+// domain.ErrClassNotFound.
+func (s *AttendanceService) ListAttendanceRecords(ctx context.Context, caller Caller, classID string, sectionID string, date string, periodID string) ([]*domain.AttendanceRecord, error) {
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.IsAdmin() && ((classID != "" && !scope.CanSeeClass(classID)) || (sectionID != "" && !scope.CanSeeSection(classID, sectionID))) {
+		return nil, domain.ErrClassNotFound
+	}
+	records, err := s.repo.ListAttendanceRecords(ctx, caller.SchoolID, classID, sectionID, date, periodID)
+	if err != nil {
+		return nil, fmt.Errorf("list attendance records: %w", err)
+	}
+	if scope.IsAdmin() {
+		return records, nil
+	}
+	return readableRecords(scope, records), nil
+}
+
+// readableRecords keeps the records the scope may read.
+func readableRecords(scope domain.Scope, records []*domain.AttendanceRecord) []*domain.AttendanceRecord {
+	out := make([]*domain.AttendanceRecord, 0, len(records))
+	for _, rec := range records {
+		if scope.CanReadAttendance(rec.ClassID, rec.SectionID, rec.AttendanceMode, rec.SubjectID) {
+			out = append(out, rec)
+		}
+	}
+	return out
 }
 
 // GetStudentAttendanceHistory returns the raw day-by-day attendance log for a single student within
@@ -353,16 +384,45 @@ func (s *AttendanceService) GetStudentAttendanceHistory(ctx context.Context, sch
 	return s.repo.GetStudentAttendanceHistory(ctx, schoolID, studentID, startDate, endDate)
 }
 
-func (s *AttendanceService) GetStudentAttendanceStats(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) (*domain.StudentAttendanceStats, error) {
+// GetStudentAttendanceStats returns a pupil's attendance statistics from the records the caller may
+// read. A teacher who may read none of the pupil's records gets domain.ErrStudentNotFound.
+func (s *AttendanceService) GetStudentAttendanceStats(ctx context.Context, caller Caller, studentID string, startDate string, endDate string) (*domain.StudentAttendanceStats, error) {
 	if studentID == "" {
 		return nil, domain.ErrInvalidStudentID
 	}
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	history, err := s.repo.GetStudentAttendanceHistory(ctx, caller.SchoolID, studentID, startDate, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("student attendance history: %w", err)
+	}
+	if !scope.IsAdmin() {
+		history = readableRecords(scope, history)
+		if len(history) == 0 {
+			return nil, domain.ErrStudentNotFound
+		}
+	}
+	return attendanceStats(studentID, history), nil
+}
 
+// studentAttendanceStats is the portal's read: PortalService has already applied its own-child and
+// self rules, so every record of the pupil counts.
+func (s *AttendanceService) studentAttendanceStats(ctx context.Context, schoolID string, studentID string, startDate string, endDate string) (*domain.StudentAttendanceStats, error) {
+	if studentID == "" {
+		return nil, domain.ErrInvalidStudentID
+	}
 	history, err := s.repo.GetStudentAttendanceHistory(ctx, schoolID, studentID, startDate, endDate)
 	if err != nil {
 		return nil, err
 	}
+	return attendanceStats(studentID, history), nil
+}
 
+// attendanceStats counts a pupil's records.
+func attendanceStats(studentID string, history []*domain.AttendanceRecord) *domain.StudentAttendanceStats {
 	var present, absent, late, excused int
 	for _, rec := range history {
 		switch rec.Status {
@@ -395,23 +455,46 @@ func (s *AttendanceService) GetStudentAttendanceStats(ctx context.Context, schoo
 		ExcusedDays:          excused,
 		AttendancePercentage: pct,
 		IsHighRisk:           isHighRisk,
-	}, nil
+	}
 }
 
 // GetSchoolAttendanceSummary returns a school's attendance for date (YYYY-MM-DD), per section and in
-// total. The caller names the date because "today" depends on the school's timezone.
-func (s *AttendanceService) GetSchoolAttendanceSummary(ctx context.Context, schoolID string, date string) (*domain.SchoolAttendanceSummary, error) {
+// total. The caller names the date because "today" depends on the school's timezone. A teacher sees
+// only the sections they may read (domain.Scope.CanSeeSection), and the total of those.
+func (s *AttendanceService) GetSchoolAttendanceSummary(ctx context.Context, caller Caller, date string) (*domain.SchoolAttendanceSummary, error) {
 	if _, err := time.Parse("2006-01-02", date); err != nil {
 		return nil, domain.ErrInvalidAttendanceDate
 	}
-	sections, err := s.repo.ListSectionAttendanceSummaries(ctx, schoolID, date)
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
+	scope, err := s.scope.resolve(ctx, caller)
 	if err != nil {
 		return nil, err
+	}
+	var sections []*domain.AttendanceSummary
+	if scope.IsAdmin() {
+		sections, err = s.repo.ListSectionAttendanceSummaries(ctx, caller.SchoolID, date)
+		if err != nil {
+			return nil, fmt.Errorf("section attendance summaries: %w", err)
+		}
+	}
+	if !scope.IsAdmin() {
+		// A teacher's sections count only the records they may read, so they are built here.
+		records, err := s.readableAttendance(ctx, scope, caller.SchoolID, "", "", date)
+		if err != nil {
+			return nil, err
+		}
+		visible := make([]*domain.AttendanceSummary, 0)
+		for _, section := range daySectionSummaries(caller.SchoolID, date, records) {
+			if scope.CanSeeSection(section.ClassID, section.SectionID) {
+				visible = append(visible, section)
+			}
+		}
+		sections = visible
 	}
 
 	summary := &domain.SchoolAttendanceSummary{
 		Date:     date,
-		Total:    domain.AttendanceSummary{SchoolID: schoolID, Date: date},
+		Total:    domain.AttendanceSummary{SchoolID: caller.SchoolID, Date: date},
 		Sections: sections,
 	}
 	for _, section := range sections {
@@ -426,18 +509,219 @@ func (s *AttendanceService) GetSchoolAttendanceSummary(ctx context.Context, scho
 	return summary, nil
 }
 
-func (s *AttendanceService) GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*domain.AttendanceSummary, error) {
+// GetSectionAttendanceSummary returns one class section's attendance for date (default today). A
+// teacher who may not read the section gets domain.ErrClassNotFound.
+func (s *AttendanceService) GetSectionAttendanceSummary(ctx context.Context, caller Caller, classID string, sectionID string, date string) (*domain.AttendanceSummary, error) {
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.CanSeeSection(classID, sectionID) {
+		return nil, domain.ErrClassNotFound
+	}
 	if date == "" {
 		date = time.Now().Format("2006-01-02")
 	}
-	return s.repo.GetSectionAttendanceSummary(ctx, schoolID, classID, sectionID, date)
+	if scope.IsAdmin() {
+		return s.repo.GetSectionAttendanceSummary(ctx, caller.SchoolID, classID, sectionID, date)
+	}
+	records, err := s.readableAttendance(ctx, scope, caller.SchoolID, classID, sectionID, date)
+	if err != nil {
+		return nil, err
+	}
+	return sectionSummary(caller.SchoolID, classID, sectionID, date, records), nil
 }
 
-func (s *AttendanceService) GetLowAttendanceAlerts(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*domain.LowAttendanceAlert, error) {
+// GetLowAttendanceAlerts lists pupils under threshold percent attendance in the sections the caller
+// may read. A teacher who names a class or section they may not read gets domain.ErrClassNotFound.
+func (s *AttendanceService) GetLowAttendanceAlerts(ctx context.Context, caller Caller, classID string, sectionID string, threshold float64) ([]*domain.LowAttendanceAlert, error) {
 	if threshold <= 0 {
 		threshold = 75.0
 	}
-	return s.repo.GetLowAttendanceStudents(ctx, schoolID, classID, sectionID, threshold)
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, err
+	}
+	if !scope.IsAdmin() && ((classID != "" && !scope.CanSeeClass(classID)) || (sectionID != "" && !scope.CanSeeSection(classID, sectionID))) {
+		return nil, domain.ErrClassNotFound
+	}
+	if scope.IsAdmin() {
+		alerts, err := s.repo.GetLowAttendanceStudents(ctx, caller.SchoolID, classID, sectionID, threshold)
+		if err != nil {
+			return nil, fmt.Errorf("low attendance students: %w", err)
+		}
+		return alerts, nil
+	}
+	// A teacher's alerts count only the records they may read, so they are built here.
+	records, err := s.readableAttendance(ctx, scope, caller.SchoolID, classID, sectionID, "")
+	if err != nil {
+		return nil, err
+	}
+	alerts := lowAttendanceAlerts(records, threshold)
+	out := make([]*domain.LowAttendanceAlert, 0, len(alerts))
+	for _, alert := range alerts {
+		if scope.CanSeeSection(alert.ClassID, alert.SectionID) {
+			out = append(out, alert)
+		}
+	}
+	return out, nil
+}
+
+// readableAttendance returns the records of the class section (any when "") on date (any when "")
+// that a non-admin scope may read. With no class it reads only the classes the scope holds a grant
+// in: records of other classes are never readable.
+func (s *AttendanceService) readableAttendance(ctx context.Context, scope domain.Scope, schoolID string, classID string, sectionID string, date string) ([]*domain.AttendanceRecord, error) {
+	classIDs := []string{classID}
+	if classID == "" {
+		classIDs = scope.ClassIDs()
+	}
+	var records []*domain.AttendanceRecord
+	for _, id := range classIDs {
+		list, err := s.repo.ListAttendanceRecords(ctx, schoolID, id, sectionID, date, "")
+		if err != nil {
+			return nil, fmt.Errorf("list attendance records: %w", err)
+		}
+		records = append(records, readableRecords(scope, list)...)
+	}
+	return records, nil
+}
+
+// countStatus adds one record's status to the summary's counts.
+func countStatus(summary *domain.AttendanceSummary, status domain.AttendanceStatus) {
+	summary.TotalStudents++
+	switch status {
+	case domain.StatusPresent:
+		summary.PresentCount++
+	case domain.StatusAbsent:
+		summary.AbsentCount++
+	case domain.StatusLate:
+		summary.LateCount++
+	case domain.StatusExcused:
+		summary.ExcusedCount++
+	case domain.StatusHalfDay:
+		summary.HalfDayCount++
+	}
+}
+
+// sectionSummary counts every given record, as the repository's section summary counts every
+// record of the section that day.
+func sectionSummary(schoolID string, classID string, sectionID string, date string, records []*domain.AttendanceRecord) *domain.AttendanceSummary {
+	summary := &domain.AttendanceSummary{SchoolID: schoolID, ClassID: classID, SectionID: sectionID, Date: date}
+	for _, rec := range records {
+		countStatus(summary, rec.Status)
+	}
+	summary.CalculatePercentage()
+	return summary
+}
+
+// daySectionSummaries summarises one day's records per section, counting each pupil once: their
+// DAILY record if there is one, otherwise their earliest PERIOD record (the repository's
+// ListSectionAttendanceSummaries rule). Sections are ordered by class, then section.
+func daySectionSummaries(schoolID string, date string, records []*domain.AttendanceRecord) []*domain.AttendanceSummary {
+	type pupilKey struct{ classID, sectionID, studentID string }
+	chosen := make(map[pupilKey]*domain.AttendanceRecord)
+	var order []pupilKey
+	for _, rec := range records {
+		key := pupilKey{rec.ClassID, rec.SectionID, rec.StudentID}
+		cur, ok := chosen[key]
+		if !ok {
+			chosen[key] = rec
+			order = append(order, key)
+			continue
+		}
+		if dayRecordFirst(rec, cur) {
+			chosen[key] = rec
+		}
+	}
+	type sectionKey struct{ classID, sectionID string }
+	bySection := make(map[sectionKey]*domain.AttendanceSummary)
+	var sections []*domain.AttendanceSummary
+	for _, key := range order {
+		sk := sectionKey{key.classID, key.sectionID}
+		summary, ok := bySection[sk]
+		if !ok {
+			summary = &domain.AttendanceSummary{SchoolID: schoolID, ClassID: key.classID, SectionID: key.sectionID, Date: date}
+			bySection[sk] = summary
+			sections = append(sections, summary)
+		}
+		countStatus(summary, chosen[key].Status)
+	}
+	for _, summary := range sections {
+		summary.CalculatePercentage()
+	}
+	sort.Slice(sections, func(i, j int) bool {
+		if sections[i].ClassID != sections[j].ClassID {
+			return sections[i].ClassID < sections[j].ClassID
+		}
+		return sections[i].SectionID < sections[j].SectionID
+	})
+	return sections
+}
+
+// dayRecordFirst reports whether a counts for its pupil's day before b: a DAILY record first, then
+// the earliest created, then the lower ID.
+func dayRecordFirst(a *domain.AttendanceRecord, b *domain.AttendanceRecord) bool {
+	aDaily, bDaily := a.AttendanceMode == domain.ModeDaily, b.AttendanceMode == domain.ModeDaily
+	if aDaily != bDaily {
+		return aDaily
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.Before(b.CreatedAt)
+	}
+	return a.ID < b.ID
+}
+
+// lowAttendanceAlerts groups the records per pupil and section and lists the pupils whose share of
+// PRESENT or LATE records is under threshold percent, lowest first (the repository's
+// GetLowAttendanceStudents rule).
+func lowAttendanceAlerts(records []*domain.AttendanceRecord, threshold float64) []*domain.LowAttendanceAlert {
+	type pupilKey struct{ studentID, classID, sectionID string }
+	type tally struct{ total, absent, present int }
+	tallies := make(map[pupilKey]*tally)
+	var order []pupilKey
+	for _, rec := range records {
+		key := pupilKey{rec.StudentID, rec.ClassID, rec.SectionID}
+		t, ok := tallies[key]
+		if !ok {
+			t = &tally{}
+			tallies[key] = t
+			order = append(order, key)
+		}
+		t.total++
+		switch rec.Status {
+		case domain.StatusAbsent:
+			t.absent++
+		case domain.StatusPresent, domain.StatusLate:
+			t.present++
+		}
+	}
+	alerts := make([]*domain.LowAttendanceAlert, 0)
+	for _, key := range order {
+		t := tallies[key]
+		pct := float64(t.present) / float64(t.total) * 100
+		if pct >= threshold {
+			continue
+		}
+		alert := &domain.LowAttendanceAlert{
+			StudentID:            key.studentID,
+			ClassID:              key.classID,
+			SectionID:            key.sectionID,
+			AttendancePercentage: math.Round(pct*100) / 100,
+			AbsentDays:           t.absent,
+			TotalDays:            t.total,
+			AlertLevel:           "WARNING",
+		}
+		if alert.AttendancePercentage < 75.0 {
+			alert.AlertLevel = "CRITICAL"
+		}
+		alerts = append(alerts, alert)
+	}
+	sort.SliceStable(alerts, func(i, j int) bool {
+		return alerts[i].AttendancePercentage < alerts[j].AttendancePercentage
+	})
+	return alerts
 }
 
 const maxEventBatchIDs = 2000
@@ -734,6 +1018,7 @@ func (s *AttendanceService) GetRoster(ctx context.Context, caller Caller, q Rost
 		return nil, err
 	}
 
+	// A scope failure is domain.ErrScopeUnavailable (503), never an allow.
 	scope, err := s.scope.resolve(ctx, caller)
 	if err != nil {
 		return nil, err

@@ -314,7 +314,7 @@ func TestAssessmentRoutes_RoleChecks(t *testing.T) {
 		{name: "student can't read low-attendance alerts", method: "GET", path: "/api/v1/attendance/alerts/low-attendance", role: "STUDENT", want: fiber.StatusForbidden},
 		{name: "student can't create an assignment", method: "POST", path: "/api/v1/assignments", role: "STUDENT", want: fiber.StatusForbidden},
 		{name: "student can't record marks", method: "POST", path: "/api/v1/exams/ex-1/marksheet", role: "STUDENT", want: fiber.StatusForbidden},
-		{name: "teacher reads attendance", method: "GET", path: "/api/v1/attendance", role: "TEACHER", want: fiber.StatusOK},
+		{name: "teacher passes the role check and fails closed without a scope source", method: "GET", path: "/api/v1/attendance", role: "TEACHER", want: fiber.StatusServiceUnavailable},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

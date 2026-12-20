@@ -1229,26 +1229,165 @@ func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, caller Cal
 	return len(results), nil
 }
 
-func (s *AssessmentService) ListExamResults(ctx context.Context, schoolID string, examID string, scheduleID string, studentID string) ([]*domain.ExamResult, error) {
-	return s.repo.ListExamResults(ctx, schoolID, examID, scheduleID, studentID)
+// ListExamResults returns the exam's results the caller may read (examReadScope, visibleResults).
+// Another school's exam is domain.ErrExamNotFound.
+func (s *AssessmentService) ListExamResults(ctx context.Context, caller Caller, examID string, scheduleID string, studentID string) ([]*domain.ExamResult, error) {
+	_, view, err := s.examReadScope(ctx, caller, examID)
+	if err != nil {
+		return nil, err
+	}
+	results, err := s.repo.ListExamResults(ctx, caller.SchoolID, examID, scheduleID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("list exam results: %w", err)
+	}
+	results, err = s.visibleResults(ctx, caller.SchoolID, view, results)
+	if err != nil {
+		return nil, err
+	}
+	if results == nil {
+		results = []*domain.ExamResult{}
+	}
+	return results, nil
+}
+
+// listExamResults is the portal's read of a pupil's results: PortalService has already applied
+// its own-child and self rules, so no teacher scope applies.
+func (s *AssessmentService) listExamResults(ctx context.Context, schoolID string, examID string, studentID string) ([]*domain.ExamResult, error) {
+	return s.repo.ListExamResults(ctx, schoolID, examID, "", studentID)
+}
+
+// examResultView is what one caller may read of an exam's results. For an admin every result; for a
+// teacher only the results of schedules whose subject they teach, for the pupils of the sections
+// they teach it in.
+type examResultView struct {
+	scope     domain.Scope
+	schedules map[string]*domain.ExamSchedule // visible schedules by ID (teachers only)
+	sections  map[string]map[string]string    // class ID -> pupil ID -> section ID, loaded on first use
+}
+
+// examReadScope resolves the caller's scope (503 when it cannot be resolved), loads the exam within
+// the caller's school (another school's is domain.ErrExamNotFound) and, for a teacher, keeps the
+// schedules they teach in at least one section. A teacher with none is domain.ErrExamNotFound.
+func (s *AssessmentService) examReadScope(ctx context.Context, caller Caller, examID string) (*domain.Exam, *examResultView, error) {
+	scope, err := s.scope.resolve(ctx, caller)
+	if err != nil {
+		return nil, nil, err
+	}
+	exam, err := s.repo.GetExam(ctx, caller.SchoolID, examID)
+	if err != nil {
+		return nil, nil, err
+	}
+	view := &examResultView{scope: scope}
+	if scope.IsAdmin() {
+		return exam, view, nil
+	}
+	schedules, err := s.repo.ListExamSchedules(ctx, caller.SchoolID, examID, "")
+	if err != nil {
+		return nil, nil, fmt.Errorf("list exam schedules: %w", err)
+	}
+	view.schedules = make(map[string]*domain.ExamSchedule, len(schedules))
+	view.sections = make(map[string]map[string]string)
+	for _, sched := range schedules {
+		if scope.CanTeachInAnySection(sched.ClassID, sched.SubjectID) {
+			view.schedules[sched.ID] = sched
+		}
+	}
+	if len(view.schedules) == 0 {
+		return nil, nil, domain.ErrExamNotFound
+	}
+	return exam, view, nil
+}
+
+// teachesInClass reports whether the view holds a visible schedule of classID.
+func (v *examResultView) teachesInClass(classID string) bool {
+	if v.scope.IsAdmin() {
+		return true
+	}
+	for _, sched := range v.schedules {
+		if sched.ClassID == classID {
+			return true
+		}
+	}
+	return false
+}
+
+// visibleResults keeps the results the view may read. For a teacher a result needs a visible
+// schedule and a pupil who is in the schedule's class, in a section the teacher teaches the
+// subject in. The pupils' sections come from member-service; a failure is domain.ErrScopeUnavailable.
+func (s *AssessmentService) visibleResults(ctx context.Context, schoolID string, view *examResultView, results []*domain.ExamResult) ([]*domain.ExamResult, error) {
+	if view.scope.IsAdmin() {
+		return results, nil
+	}
+	out := make([]*domain.ExamResult, 0, len(results))
+	for _, res := range results {
+		sched, ok := view.schedules[res.ExamScheduleID]
+		if !ok {
+			continue
+		}
+		sections, ok := view.sections[sched.ClassID]
+		if !ok {
+			var err error
+			sections, err = s.scope.StudentSections(ctx, schoolID, sched.ClassID)
+			if err != nil {
+				return nil, err
+			}
+			view.sections[sched.ClassID] = sections
+		}
+		sectionID, inClass := sections[res.StudentID]
+		if !inClass || !view.scope.CanTeach(sched.ClassID, sectionID, sched.SubjectID) {
+			continue
+		}
+		out = append(out, res)
+	}
+	return out, nil
 }
 
 // -------------------------------------------------------------
 // 6. Automated Report Cards
 // -------------------------------------------------------------
 
-func (s *AssessmentService) GenerateStudentReportCard(ctx context.Context, schoolID string, examID string, studentID string) (*domain.StudentReportCard, error) {
+// GenerateStudentReportCard builds a pupil's report card from the results the caller may read: an
+// admin's covers every subject, a teacher's only the subjects they teach the pupil. No readable
+// marks is domain.ErrNoMarksForStudent; another school's exam, or one the teacher has no subject
+// in, is domain.ErrExamNotFound.
+func (s *AssessmentService) GenerateStudentReportCard(ctx context.Context, caller Caller, examID string, studentID string) (*domain.StudentReportCard, error) {
+	exam, view, err := s.examReadScope(ctx, caller, examID)
+	if err != nil {
+		return nil, err
+	}
+	results, err := s.repo.GetStudentExamResults(ctx, caller.SchoolID, examID, studentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed fetching student exam results: %w", err)
+	}
+	results, err = s.visibleResults(ctx, caller.SchoolID, view, results)
+	if err != nil {
+		return nil, err
+	}
+	keep := func(rec *domain.AttendanceRecord) bool {
+		return view.scope.CanReadAttendance(rec.ClassID, rec.SectionID, rec.AttendanceMode, rec.SubjectID)
+	}
+	return s.buildStudentReportCard(ctx, caller.SchoolID, exam, studentID, results, keep)
+}
+
+// generateStudentReportCard is the portal's report card: PortalService has already applied its
+// own-child and self rules, so every result and attendance record of the pupil counts.
+func (s *AssessmentService) generateStudentReportCard(ctx context.Context, schoolID string, examID string, studentID string) (*domain.StudentReportCard, error) {
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
 		return nil, fmt.Errorf("exam not found: %w", err)
 	}
-
 	results, err := s.repo.GetStudentExamResults(ctx, schoolID, examID, studentID)
 	if err != nil {
 		return nil, fmt.Errorf("failed fetching student exam results: %w", err)
 	}
+	return s.buildStudentReportCard(ctx, schoolID, exam, studentID, results, nil)
+}
+
+// buildStudentReportCard computes the card from results. keepAttendance, when set, decides which of
+// the pupil's attendance records count towards the attendance percentage.
+func (s *AssessmentService) buildStudentReportCard(ctx context.Context, schoolID string, exam *domain.Exam, studentID string, results []*domain.ExamResult, keepAttendance func(*domain.AttendanceRecord) bool) (*domain.StudentReportCard, error) {
 	if len(results) == 0 {
-		return nil, apperr.New("no recorded marks found for student in this exam")
+		return nil, domain.ErrNoMarksForStudent
 	}
 
 	// Fetch Grading Scale
@@ -1292,20 +1431,24 @@ func (s *AssessmentService) GenerateStudentReportCard(ctx context.Context, schoo
 	attendancePct := 100.0
 	if s.attendanceRepo != nil {
 		stats, attErr := s.attendanceRepo.GetStudentAttendanceHistory(ctx, schoolID, studentID, exam.StartDate, exam.EndDate)
-		if attErr == nil && len(stats) > 0 {
-			presentCount := 0
-			for _, st := range stats {
-				if st.Status == domain.StatusPresent || st.Status == domain.StatusLate {
-					presentCount++
-				}
+		counted, presentCount := 0, 0
+		for _, st := range stats {
+			if attErr != nil || (keepAttendance != nil && !keepAttendance(st)) {
+				continue
 			}
-			attendancePct = (float64(presentCount) / float64(len(stats))) * 100.0
+			counted++
+			if st.Status == domain.StatusPresent || st.Status == domain.StatusLate {
+				presentCount++
+			}
+		}
+		if counted > 0 {
+			attendancePct = (float64(presentCount) / float64(counted)) * 100.0
 		}
 	}
 
 	return &domain.StudentReportCard{
 		SchoolID:             schoolID,
-		ExamID:               examID,
+		ExamID:               exam.ID,
 		ExamName:             exam.Name,
 		AcademicYearID:       exam.AcademicYearID,
 		StudentID:            studentID,
@@ -1321,21 +1464,31 @@ func (s *AssessmentService) GenerateStudentReportCard(ctx context.Context, schoo
 	}, nil
 }
 
-func (s *AssessmentService) GenerateClassReportCards(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.StudentReportCard, error) {
+// GenerateClassReportCards builds the report cards of a class from the results the caller may read
+// (see GenerateStudentReportCard); ranks are over those results. A teacher with no subject of the
+// exam in the class is domain.ErrClassNotFound.
+func (s *AssessmentService) GenerateClassReportCards(ctx context.Context, caller Caller, examID string, classID string) ([]*domain.StudentReportCard, error) {
+	schoolID := caller.SchoolID
+	exam, view, err := s.examReadScope(ctx, caller, examID)
+	if err != nil {
+		return nil, err
+	}
+	if !view.teachesInClass(classID) {
+		return nil, domain.ErrClassNotFound
+	}
 	classResults, err := s.repo.GetClassExamResults(ctx, schoolID, examID, classID)
 	if err != nil {
 		return nil, fmt.Errorf("failed fetching class exam results: %w", err)
+	}
+	classResults, err = s.visibleResults(ctx, schoolID, view, classResults)
+	if err != nil {
+		return nil, err
 	}
 
 	// Group results by student
 	studentResultsMap := make(map[string][]*domain.ExamResult)
 	for _, r := range classResults {
 		studentResultsMap[r.StudentID] = append(studentResultsMap[r.StudentID], r)
-	}
-
-	exam, err := s.repo.GetExam(ctx, schoolID, examID)
-	if err != nil {
-		return nil, err
 	}
 	scale, _ := s.repo.GetDefaultGradingScale(ctx, schoolID)
 
