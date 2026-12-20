@@ -767,9 +767,43 @@ func (r *PostgresAssessmentRepository) GetExamSchedule(ctx context.Context, scho
 
 // DeleteExamSchedule removes one schedule of the school's exam. The row must match the school and the
 // exam, so an id of another school or another exam deletes nothing and answers ErrExamScheduleNotFound.
+// A schedule with marks is kept and answers ErrExamScheduleHasMarks.
+//
+// exam_results.exam_schedule_id is ON DELETE CASCADE, so the marks check and the removal must not
+// race a mark being saved. One DELETE ... NOT EXISTS statement is not enough under READ COMMITTED:
+// when it waits for a mark insert that holds the FK lock on the schedule row, Postgres re-checks the
+// row after the insert commits but runs the subquery on the old snapshot, misses the mark and cascades
+// it away. So the schedule row is locked FOR UPDATE first (a mark insert in flight is waited for, a
+// later one waits on the lock and then fails its FK check), and the marks check then runs as its own
+// statement, which sees every mark committed before the lock was granted.
 func (r *PostgresAssessmentRepository) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error {
-	query := `DELETE FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3`
-	tag, err := r.db.Exec(ctx, query, id, examID, schoolID)
+	if _, inTx := r.db.(pgx.Tx); inTx {
+		return deleteExamScheduleLocked(ctx, r.db, schoolID, examID, id)
+	}
+	return r.RunInTx(ctx, func(ctx context.Context, _ domain.AssessmentRepository, tx pgx.Tx) error {
+		return deleteExamScheduleLocked(ctx, tx, schoolID, examID, id)
+	})
+}
+
+func deleteExamScheduleLocked(ctx context.Context, q Querier, schoolID string, examID string, id string) error {
+	lock := `SELECT id FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3 FOR UPDATE`
+	var locked string
+	if err := q.QueryRow(ctx, lock, id, examID, schoolID).Scan(&locked); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrExamScheduleNotFound
+		}
+		return fmt.Errorf("failed to lock exam schedule: %w", err)
+	}
+	hasMarks := `SELECT EXISTS (SELECT 1 FROM exam_results WHERE exam_schedule_id = $1 AND school_id = $2)`
+	var has bool
+	if err := q.QueryRow(ctx, hasMarks, id, schoolID).Scan(&has); err != nil {
+		return fmt.Errorf("failed to check exam schedule marks: %w", err)
+	}
+	if has {
+		return domain.ErrExamScheduleHasMarks
+	}
+	del := `DELETE FROM exam_schedules WHERE id = $1 AND exam_id = $2 AND school_id = $3`
+	tag, err := q.Exec(ctx, del, id, examID, schoolID)
 	if err != nil {
 		return fmt.Errorf("failed to delete exam schedule: %w", err)
 	}
@@ -777,16 +811,6 @@ func (r *PostgresAssessmentRepository) DeleteExamSchedule(ctx context.Context, s
 		return domain.ErrExamScheduleNotFound
 	}
 	return nil
-}
-
-// ExamScheduleHasResults reports whether marks are stored for the school's schedule.
-func (r *PostgresAssessmentRepository) ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error) {
-	query := `SELECT EXISTS (SELECT 1 FROM exam_results WHERE school_id = $1 AND exam_schedule_id = $2)`
-	var has bool
-	if err := r.db.QueryRow(ctx, query, schoolID, scheduleID).Scan(&has); err != nil {
-		return false, fmt.Errorf("failed to check exam schedule results: %w", err)
-	}
-	return has, nil
 }
 
 func (r *PostgresAssessmentRepository) ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*domain.ExamSchedule, error) {

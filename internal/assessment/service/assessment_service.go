@@ -776,7 +776,7 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 
 // DeleteExamSchedule removes one paper from the school's exam. Another school's exam or schedule and
 // unknown ids answer not found. A schedule that already has marks is kept (domain.ErrExamScheduleHasMarks),
-// because removing it would delete those marks with it.
+// because removing it would delete those marks with it; the repository checks and removes atomically.
 func (s *AssessmentService) DeleteExamSchedule(ctx context.Context, schoolID string, examID string, scheduleID string) error {
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
@@ -791,13 +791,6 @@ func (s *AssessmentService) DeleteExamSchedule(ctx context.Context, schoolID str
 	}
 	if sched.ExamID != examID {
 		return domain.ErrExamScheduleNotFound
-	}
-	hasMarks, err := s.repo.ExamScheduleHasResults(ctx, schoolID, scheduleID)
-	if err != nil {
-		return fmt.Errorf("check exam schedule marks: %w", err)
-	}
-	if hasMarks {
-		return domain.ErrExamScheduleHasMarks
 	}
 	if err := s.repo.DeleteExamSchedule(ctx, schoolID, examID, scheduleID); err != nil {
 		return fmt.Errorf("delete exam schedule: %w", err)

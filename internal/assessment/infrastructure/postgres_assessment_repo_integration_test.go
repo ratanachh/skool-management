@@ -352,3 +352,140 @@ func TestPortalExamQueries_Integration(t *testing.T) {
 		}
 	})
 }
+
+// TestDeleteExamScheduleNeverRemovesMarks covers removing a paper while a teacher saves a mark for
+// it. exam_results.exam_schedule_id is ON DELETE CASCADE, so a removal that does not see a mark saved
+// at the same moment would delete that mark with the schedule. A schedule with marks must be kept,
+// with its marks, and answer 409.
+func TestDeleteExamScheduleNeverRemovesMarks(t *testing.T) {
+	env := newSubmissionEnv(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	exam := &domain.Exam{
+		ID: "ex-del", SchoolID: submissionSchoolA, AcademicYearID: "ay-2026", Name: "Midterm",
+		ExamType: domain.ExamTypeMidTerm, StartDate: "2026-11-01", EndDate: "2026-11-05",
+		Status: domain.ExamStatusScheduled, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := env.repo.CreateExam(ctx, exam); err != nil {
+		t.Fatalf("CreateExam: %v", err)
+	}
+	schedule := func(id string) {
+		t.Helper()
+		sched := &domain.ExamSchedule{
+			ID: id, SchoolID: submissionSchoolA, ExamID: exam.ID, ClassID: "cls-1", SubjectID: "sub-" + id,
+			ExamDate: "2026-11-01", StartTime: "09:00", EndTime: "11:00", MaxMarks: 100, PassMarks: 40,
+			WeightagePercentage: 100, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := env.repo.CreateExamSchedule(ctx, sched); err != nil {
+			t.Fatalf("CreateExamSchedule(%s): %v", id, err)
+		}
+	}
+	const insertMark = `INSERT INTO exam_results (id, school_id, exam_id, exam_schedule_id, student_id, marks_obtained)
+		VALUES ($1, $2, $3, $4, 'stu-1', 75)`
+	count := func(t *testing.T, query string, id string) int {
+		t.Helper()
+		var n int
+		if err := env.pool.QueryRow(ctx, query, id).Scan(&n); err != nil {
+			t.Fatalf("count: %v", err)
+		}
+		return n
+	}
+	scheduleRows := func(t *testing.T, id string) int {
+		return count(t, `SELECT COUNT(*) FROM exam_schedules WHERE id = $1`, id)
+	}
+	markRows := func(t *testing.T, id string) int {
+		return count(t, `SELECT COUNT(*) FROM exam_results WHERE exam_schedule_id = $1`, id)
+	}
+
+	t.Run("a mark saved while the removal waits survives with its schedule", func(t *testing.T) {
+		schedule("sc-race")
+		markTx, err := env.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = markTx.Rollback(ctx) }()
+		// The mark is written but not yet committed when the removal starts: its FK check holds a
+		// lock on the schedule row, so the removal has to wait for the mark's transaction.
+		if _, err := markTx.Exec(ctx, insertMark, "res-race", submissionSchoolA, exam.ID, "sc-race"); err != nil {
+			t.Fatalf("insert mark: %v", err)
+		}
+
+		done := make(chan error, 1)
+		go func() { done <- env.assessSvc.DeleteExamSchedule(ctx, submissionSchoolA, exam.ID, "sc-race") }()
+
+		waitForLockWait(t, env.pool)
+		if err := markTx.Commit(ctx); err != nil {
+			t.Fatalf("commit mark: %v", err)
+		}
+		select {
+		case err := <-done:
+			if !errors.Is(err, domain.ErrExamScheduleHasMarks) {
+				t.Fatalf("DeleteExamSchedule err = %v, want ErrExamScheduleHasMarks", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("DeleteExamSchedule did not return after the mark was committed")
+		}
+		if n := scheduleRows(t, "sc-race"); n != 1 {
+			t.Errorf("schedule rows = %d, want 1 (a schedule with marks was removed)", n)
+		}
+		if n := markRows(t, "sc-race"); n != 1 {
+			t.Errorf("mark rows = %d, want 1 (the saved mark was deleted with the schedule)", n)
+		}
+	})
+
+	t.Run("a schedule with marks answers 409 and keeps its marks", func(t *testing.T) {
+		schedule("sc-marked")
+		if _, err := env.pool.Exec(ctx, insertMark, "res-marked", submissionSchoolA, exam.ID, "sc-marked"); err != nil {
+			t.Fatalf("insert mark: %v", err)
+		}
+		status, _ := env.call(t, submissionSchoolA, "DELETE", "/api/v1/exams/"+exam.ID+"/schedules/sc-marked", "")
+		if status != http.StatusConflict {
+			t.Errorf("status = %d, want 409", status)
+		}
+		if scheduleRows(t, "sc-marked") != 1 || markRows(t, "sc-marked") != 1 {
+			t.Error("a schedule with marks, or its mark, was removed")
+		}
+	})
+
+	t.Run("another school's schedule answers 404 and is kept", func(t *testing.T) {
+		schedule("sc-other")
+		status, _ := env.call(t, submissionSchoolB, "DELETE", "/api/v1/exams/"+exam.ID+"/schedules/sc-other", "")
+		if status != http.StatusNotFound {
+			t.Errorf("status = %d, want 404", status)
+		}
+		if scheduleRows(t, "sc-other") != 1 {
+			t.Error("another school removed the schedule")
+		}
+	})
+
+	t.Run("a schedule without marks is removed", func(t *testing.T) {
+		schedule("sc-empty")
+		status, _ := env.call(t, submissionSchoolA, "DELETE", "/api/v1/exams/"+exam.ID+"/schedules/sc-empty", "")
+		if status != http.StatusOK {
+			t.Errorf("status = %d, want 200", status)
+		}
+		if n := scheduleRows(t, "sc-empty"); n != 0 {
+			t.Errorf("schedule rows = %d, want 0", n)
+		}
+	})
+}
+
+// waitForLockWait waits until another session of this test database is blocked on a row lock.
+func waitForLockWait(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var waiting int
+		err := pool.QueryRow(context.Background(), `
+			SELECT COUNT(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting)
+		if err != nil {
+			t.Fatalf("read pg_stat_activity: %v", err)
+		}
+		if waiting > 0 {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("no session waited on the schedule row lock")
+}
