@@ -201,6 +201,7 @@ func (h *MemberHTTPHandler) UpdateStaff(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id} [delete]
 func (h *MemberHTTPHandler) DeleteStaff(c *fiber.Ctx) error {
@@ -211,7 +212,7 @@ func (h *MemberHTTPHandler) DeleteStaff(c *fiber.Ctx) error {
 	defer cancel()
 
 	if err := h.svc.DeleteStaff(ctx, schoolID, id); err != nil {
-		return response.FromError(c, fiber.StatusNotFound, err)
+		return response.FromError(c, failureStatus(err, fiber.StatusNotFound), err)
 	}
 	return response.Success(c, fiber.Map{"message": "Staff member deleted successfully"})
 }

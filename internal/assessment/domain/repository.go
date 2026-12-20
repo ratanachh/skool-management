@@ -68,10 +68,10 @@ type AssessmentRepository interface {
 	GetExamSchedule(ctx context.Context, schoolID string, id string) (*ExamSchedule, error)
 	ListExamSchedules(ctx context.Context, schoolID string, examID string, classID string) ([]*ExamSchedule, error)
 	ListExamSchedulesByExamIDs(ctx context.Context, schoolID string, examIDs []string) ([]*ExamSchedule, error)
-	// DeleteExamSchedule removes the school's schedule of examID; ErrExamScheduleNotFound when no row matched.
+	// DeleteExamSchedule removes the school's schedule of examID; ErrExamScheduleNotFound when no row
+	// matched, ErrExamScheduleHasMarks when marks are stored for it. The marks check and the removal
+	// are atomic, so a mark saved at the same moment is never removed with the schedule.
 	DeleteExamSchedule(ctx context.Context, schoolID string, examID string, id string) error
-	// ExamScheduleHasResults reports whether any marks are stored for the school's schedule.
-	ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error)
 	// ListPublishedExamsForClass returns the school's PUBLISHED exams that have at least one
 	// schedule for classID, newest start date first.
 	ListPublishedExamsForClass(ctx context.Context, schoolID string, classID string) ([]*Exam, error)

@@ -66,8 +66,9 @@ func callerContext(c *fiber.Ctx) (schoolID string, userID string) {
 // writeFailureStatus picks the status for a failed portal POST/PATCH. A caller
 // that is not a linked guardian of the student (another family's child, a child in another
 // school, or no guardian record at all) gets 403, as the matching GET handlers answer (C-02).
-// A record or staff member that does not exist in the caller's school gets 404. Anything else,
-// such as a validation error, keeps the 400 default.
+// A record or staff member that does not exist in the caller's school gets 404. A decided request
+// or a write the database aborted as a concurrent conflict gets 409, so the client can retry.
+// Anything else, such as a validation error, keeps the 400 default.
 func writeFailureStatus(err error) int {
 	switch {
 	case errors.Is(err, domain.ErrNotAuthorizedForStudent), errors.Is(err, domain.ErrGuardianNotFound):
@@ -76,7 +77,7 @@ func writeFailureStatus(err error) int {
 		errors.Is(err, domain.ErrLeaveRequestNotFound),
 		errors.Is(err, domain.ErrPTMAppointmentNotFound):
 		return fiber.StatusNotFound
-	case errors.Is(err, domain.ErrLeaveRequestAlreadyDecided):
+	case errors.Is(err, domain.ErrLeaveRequestAlreadyDecided), errors.Is(err, domain.ErrConcurrentRequest):
 		return fiber.StatusConflict
 	case errors.Is(err, domain.ErrTeacherScopeUnavailable):
 		return fiber.StatusServiceUnavailable

@@ -1203,19 +1203,13 @@ func (m *mockAssessmentRepository) DeleteExamSchedule(ctx context.Context, schoo
 	if !ok || es.SchoolID != schoolID || es.ExamID != examID {
 		return domain.ErrExamScheduleNotFound
 	}
-	delete(m.schedules, id)
-	return nil
-}
-
-func (m *mockAssessmentRepository) ExamScheduleHasResults(ctx context.Context, schoolID string, scheduleID string) (bool, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 	for _, r := range m.results {
-		if r.SchoolID == schoolID && r.ExamScheduleID == scheduleID {
-			return true, nil
+		if r.SchoolID == schoolID && r.ExamScheduleID == id {
+			return domain.ErrExamScheduleHasMarks
 		}
 	}
-	return false, nil
+	delete(m.schedules, id)
+	return nil
 }
 
 func (m *mockAssessmentRepository) PublishExam(ctx context.Context, schoolID string, id string) (bool, error) {

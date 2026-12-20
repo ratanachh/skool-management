@@ -377,6 +377,12 @@ func TestAdminRequestPasswordReset(t *testing.T) {
 	})
 }
 
+// changePasswordCurrent is the current password every TestChangePassword case sends. "$", " ", "!"
+// and "#" are outside the base64url alphabet and encoding/json leaves them as they are, so the value
+// can never turn up by chance in the event payload (its LoginHint is base64url), and the no-leak
+// check below cannot flake.
+const changePasswordCurrent = "Cur$ent Pa55!word#1"
+
 func TestChangePassword(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -385,12 +391,12 @@ func TestChangePassword(t *testing.T) {
 		idpErr  error
 		wantErr error
 	}{
-		{name: "success by internal id", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: "old", NewPassword: "N3w-Passw0rd!"}},
-		{name: "success by external id", userID: "kc-teacher-uuid-003", dto: service.ChangePasswordDTO{CurrentPassword: "old", NewPassword: "N3w-Passw0rd!"}},
+		{name: "success by internal id", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: changePasswordCurrent, NewPassword: "N3w-Passw0rd!"}},
+		{name: "success by external id", userID: "kc-teacher-uuid-003", dto: service.ChangePasswordDTO{CurrentPassword: changePasswordCurrent, NewPassword: "N3w-Passw0rd!"}},
 		{name: "missing fields", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{NewPassword: "x"}, wantErr: domain.ErrInvalidInput},
-		{name: "unknown user", userID: "nobody", dto: service.ChangePasswordDTO{CurrentPassword: "a", NewPassword: "b"}, wantErr: domain.ErrUserNotFound},
-		{name: "wrong current password", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: "bad", NewPassword: "N3w-Passw0rd!"}, idpErr: fmt.Errorf("w: %w", iamclaims.ErrInvalidCurrentPassword), wantErr: domain.ErrInvalidPassword},
-		{name: "weak new password", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: "old", NewPassword: "weak"}, idpErr: fmt.Errorf("w: %w", iamclaims.ErrPasswordPolicyViolation), wantErr: domain.ErrWeakPassword},
+		{name: "unknown user", userID: "nobody", dto: service.ChangePasswordDTO{CurrentPassword: changePasswordCurrent, NewPassword: "b"}, wantErr: domain.ErrUserNotFound},
+		{name: "wrong current password", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: changePasswordCurrent, NewPassword: "N3w-Passw0rd!"}, idpErr: fmt.Errorf("w: %w", iamclaims.ErrInvalidCurrentPassword), wantErr: domain.ErrInvalidPassword},
+		{name: "weak new password", userID: "usr-greenwood-teacher-003", dto: service.ChangePasswordDTO{CurrentPassword: changePasswordCurrent, NewPassword: "weak"}, idpErr: fmt.Errorf("w: %w", iamclaims.ErrPasswordPolicyViolation), wantErr: domain.ErrWeakPassword},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
