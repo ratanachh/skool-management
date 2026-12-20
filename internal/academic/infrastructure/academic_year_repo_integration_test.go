@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
 
@@ -242,7 +243,10 @@ func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
 	}
 	assertOnlySchool(t, "years", "b", ids)
 
-	if err := s.repo.SetActiveAcademicYear(ctx, "b", "a-year"); !errors.Is(err, domain.ErrAcademicYearNotFound) {
+	err = s.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+		return txRepo.SetActiveAcademicYear(ctx, "b", "a-year")
+	})
+	if !errors.Is(err, domain.ErrAcademicYearNotFound) {
 		t.Errorf("activate another school's year: %v, want not found", err)
 	}
 	if err := s.repo.ClearCurrentAcademicYear(ctx, "b"); err != nil {
@@ -463,5 +467,53 @@ func TestCreateAcademicTerm_DatesFitTheYearAndOtherTerms(t *testing.T) {
 				t.Errorf("answer = %d %s, want %d", status, answer, tt.want)
 			}
 		})
+	}
+}
+
+// Set-active guards itself instead of trusting its caller: outside a transaction it is refused and
+// changes nothing, and inside one it waits for the school's calendar lock even when the caller did
+// not take it. Under the one-current rule it clears the previous current year before setting the
+// target, so a switch succeeds.
+func TestSetActiveYear_GuardsItselfWithoutTheCallersLock(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	ctx := context.Background()
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = 'a-year'`)
+
+	if err := s.repo.SetActiveAcademicYear(ctx, "a", "a-year2"); err == nil || !strings.Contains(err.Error(), "transaction") {
+		t.Errorf("outside a transaction: %v, want a refusal", err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE id = 'a-year' AND is_current`); n != 1 {
+		t.Fatal("the refused set-active changed the current year")
+	}
+
+	holder, err := s.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.calendar:' || $1, 0))`, "a"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		done <- s.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+			return txRepo.SetActiveAcademicYear(ctx, "a", "a-year2")
+		})
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("set-active did not wait for the calendar lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("set-active after the lock was released: %v", err)
+	}
+	if got := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'a' AND is_current AND id = 'a-year2'`); got != 1 ||
+		s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'a' AND is_current`) != 1 {
+		t.Error("a-year2 is not the only current year")
 	}
 }

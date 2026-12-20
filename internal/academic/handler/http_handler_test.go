@@ -108,6 +108,9 @@ type mockAcademicRepository struct {
 	// lockedParents records every LockParents call; lockErr, when set, is its answer.
 	lockedParents []domain.ParentRefs
 	lockErr       error
+	// currentErr, when set, is the answer of every write of a current year or term, as the
+	// database's one-current rule answers.
+	currentErr error
 }
 
 // LockSchoolKey is a no-op: concurrency is tested on PostgreSQL, not on this mock.
@@ -140,6 +143,9 @@ func newMockAcademicRepository() *mockAcademicRepository {
 func (m *mockAcademicRepository) CreateAcademicYear(ctx context.Context, year *domain.AcademicYear) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if year.IsCurrent && m.currentErr != nil {
+		return m.currentErr
+	}
 	m.years[year.ID] = year
 	return nil
 }
@@ -181,6 +187,9 @@ func (m *mockAcademicRepository) ListAcademicYears(ctx context.Context, schoolID
 func (m *mockAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID, yearID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.currentErr != nil {
+		return m.currentErr
+	}
 	if y, ok := m.years[yearID]; !ok || y.SchoolID != schoolID {
 		return domain.ErrAcademicYearNotFound
 	}
@@ -217,6 +226,9 @@ func (m *mockAcademicRepository) ClearCurrentAcademicTerm(ctx context.Context, s
 func (m *mockAcademicRepository) CreateAcademicTerm(ctx context.Context, term *domain.AcademicTerm) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if term.IsCurrent && m.currentErr != nil {
+		return m.currentErr
+	}
 	m.terms[term.ID] = term
 	return nil
 }

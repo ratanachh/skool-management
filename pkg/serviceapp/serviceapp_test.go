@@ -20,6 +20,9 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/golang-migrate/migrate/v4"
+	"github.com/golang-migrate/migrate/v4/source/iofs"
+	"github.com/jackc/pgx/v5/pgxpool"
 	academicMigrations "github.com/ratanachh/skool-management/migrations/academic"
 	"github.com/ratanachh/skool-management/pkg/config"
 	"github.com/ratanachh/skool-management/pkg/database"
@@ -510,5 +513,81 @@ func TestNewServer_OnlyJSONReachesARoute(t *testing.T) {
 	// A malformed form is refused by its type, so nothing has tried to read it.
 	if status := rawRequest(t, addr, "POST /size HTTP/1.1\nHost: a\nContent-Type: multipart/form-data; boundary=x\nContent-Length: 5", []byte("wrong")); status != http.StatusUnsupportedMediaType {
 		t.Errorf("a malformed form: %d, want 415", status)
+	}
+}
+
+// An ordinary start applies the academic one-current migration (000006) to a database that already
+// has two current years and two current terms in one year. It keeps one of each and records the IDs
+// it cleared, so the flags can be restored by hand after a start nobody watched.
+func TestStart_AppliesTheOneCurrentRuleAndKeepsTheClearedIDs(t *testing.T) {
+	in := startInfra(t)
+	port := useEnv(t, in)
+	ctx := context.Background()
+
+	source, err := iofs.New(academicMigrations.MigrationFiles, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, in.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(5); err != nil {
+		t.Fatalf("migrate to 5: %v", err)
+	}
+	if srcErr, dbErr := m.Close(); srcErr != nil || dbErr != nil {
+		t.Fatal(srcErr, dbErr)
+	}
+	pool, err := pgxpool.New(ctx, in.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO academic_years (id, school_id, name, start_date, end_date, is_current, created_at, updated_at) VALUES
+			('chosen', 's', 'Chosen', '2026-09-01', '2027-08-31', TRUE, '2026-01-01', '2026-06-01'),
+			('stale', 's', 'Stale', '2025-09-01', '2026-08-31', TRUE, '2026-02-01', '2026-02-01');
+		INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date, is_current, created_at, updated_at) VALUES
+			('older', 's', 'chosen', 'T1', '2026-09-01', '2026-12-31', TRUE, '2026-01-01', '2027-01-01'),
+			('newer', 's', 'chosen', 'T2', '2027-01-01', '2027-05-31', TRUE, '2026-03-01', '2026-03-01');`); err != nil {
+		t.Fatal(err)
+	}
+
+	rt, err := serviceapp.Start(options())
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	server := rt.NewServer(fiber.Config{AppName: "test"})
+	served := make(chan error, 1)
+	go func() { served <- rt.Serve(server) }()
+	waitUntilReady(t, fmt.Sprintf("http://127.0.0.1:%d", port))
+
+	var current string
+	if err := pool.QueryRow(ctx, `SELECT (SELECT string_agg(id, ',') FROM academic_years WHERE is_current) || '/' ||
+		(SELECT string_agg(id, ',') FROM academic_terms WHERE is_current)`).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != "chosen/newer" {
+		t.Errorf("current year/term = %s, want chosen/newer", current)
+	}
+	var cleared string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(row_kind || ':' || school_id || ':' || row_id || '>' || kept_id, ',' ORDER BY row_kind DESC)
+		FROM academic_current_flags_cleared`).Scan(&cleared); err != nil {
+		t.Fatal(err)
+	}
+	if cleared != "year:s:stale>chosen,term:s:older>newer" {
+		t.Errorf("cleared IDs kept = %q, want the stale year and the older term", cleared)
+	}
+
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Errorf("Serve: %v", err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("Serve didn't return after SIGTERM")
 	}
 }

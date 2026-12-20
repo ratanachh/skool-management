@@ -16,6 +16,19 @@ import (
 // yearNameUnique is the index that keeps a year's name unique in its school (migration 000005).
 const yearNameUnique = "uq_academic_years_school_name"
 
+// The indexes that allow one current year per school and one current term per year (migration
+// 000006).
+const (
+	oneCurrentYear = "uq_academic_years_one_current"
+	oneCurrentTerm = "uq_academic_terms_one_current"
+)
+
+// currentConflict maps a write refused by a one-current index to ErrCurrentCalendarConflict.
+func currentConflict(err error) bool {
+	constraint, ok := uniqueViolation(err)
+	return ok && (constraint == oneCurrentYear || constraint == oneCurrentTerm)
+}
+
 // CreateAcademicYear inserts the year. A current year is stamped with the database clock, like
 // set-active, so that its updated_at records when it was chosen. It does not clear another current
 // year: the caller does that first, under the calendar lock (ClearCurrentAcademicYear).
@@ -31,6 +44,9 @@ func (r *PostgresAcademicRepository) CreateAcademicYear(ctx context.Context, yea
 	if err != nil {
 		if constraint, ok := uniqueViolation(err); ok && constraint == yearNameUnique {
 			return domain.ErrDuplicateAcademicYear
+		}
+		if currentConflict(err) {
+			return domain.ErrCurrentCalendarConflict
 		}
 		return fmt.Errorf("failed to insert academic year: %w", err)
 	}
@@ -100,20 +116,34 @@ func (r *PostgresAcademicRepository) ListAcademicYears(ctx context.Context, scho
 	return list, nil
 }
 
-// SetActiveAcademicYear sets the target year current, then clears every other current year of the
-// school. The target is written first, so an unknown or other school's ID returns not found before
-// anything is cleared. Cleared rows keep their updated_at. The calendar lock is the caller's: it
-// runs this in RunInTx after LockSchoolKey(domain.CalendarKey).
+// SetActiveAcademicYear makes the target year the school's only current year. An unknown or other
+// school's ID returns not found before anything is written. The previous current year is cleared
+// before the target is set, as the one-current index requires; cleared rows keep their updated_at.
+// It must run inside a transaction (RunInTx): it takes the calendar lock itself, which is a no-op
+// when the caller already holds it, so a caller that forgot the lock cannot race another writer, and
+// a failure after the clear rolls the clear back.
 func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
-	tag, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = TRUE, updated_at = NOW() WHERE id = $1 AND school_id = $2`, yearID, schoolID)
-	if err != nil {
-		return fmt.Errorf("failed to set active academic year: %w", err)
+	if _, ok := r.db.(pgx.Tx); !ok {
+		return errors.New("set active academic year: must run inside a transaction")
 	}
-	if tag.RowsAffected() == 0 {
+	if err := r.LockSchoolKey(ctx, schoolID, domain.CalendarKey); err != nil {
+		return fmt.Errorf("set active academic year: %w", err)
+	}
+	var found bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM academic_years WHERE id = $1 AND school_id = $2)`, yearID, schoolID).Scan(&found); err != nil {
+		return fmt.Errorf("failed to find the academic year to set active: %w", err)
+	}
+	if !found {
 		return domain.ErrAcademicYearNotFound
 	}
 	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1 AND id <> $2 AND is_current`, schoolID, yearID); err != nil {
 		return fmt.Errorf("failed to clear previous active academic year: %w", err)
+	}
+	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = TRUE, updated_at = NOW() WHERE id = $1 AND school_id = $2`, yearID, schoolID); err != nil {
+		if currentConflict(err) {
+			return domain.ErrCurrentCalendarConflict
+		}
+		return fmt.Errorf("failed to set active academic year: %w", err)
 	}
 	return nil
 }
@@ -140,6 +170,9 @@ func (r *PostgresAcademicRepository) CreateAcademicTerm(ctx context.Context, ter
 		term.ExamStartDate, term.ExamEndDate, term.IsCurrent, term.CreatedAt, term.UpdatedAt,
 	)
 	if err != nil {
+		if currentConflict(err) {
+			return domain.ErrCurrentCalendarConflict
+		}
 		return fmt.Errorf("failed to insert academic term: %w", err)
 	}
 	return nil

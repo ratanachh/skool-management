@@ -17,6 +17,10 @@ var (
 	ErrTermOutsideYear       = apperr.New("term dates must lie within the academic year")
 	ErrTermOverlap           = apperr.New("term dates overlap another term of this academic year")
 	ErrExamOutsideTerm       = apperr.New("exam dates must lie within the term")
+	// ErrCurrentCalendarConflict is a write refused by the one-current rule of the database (a
+	// second current year in a school, or a second current term in a year). Writers that hold the
+	// calendar lock never meet it; it is the backstop for any that do not.
+	ErrCurrentCalendarConflict = apperr.New("another current academic year or term was set at the same time; try again")
 )
 
 // AcademicYear represents a full school calendar session
