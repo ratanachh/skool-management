@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -348,4 +349,145 @@ func (s *parentStack) addSchool(t *testing.T, school string) {
 	s.exec(t, `INSERT INTO lesson_plans (id, school_id, teacher_id, academic_year_id, class_id, subject_id, title)
 		SELECT $1::text || '-plan' || p, $1, $1::text || '-staff', $1::text || '-year', $1::text || c, $1::text || s, 'Plan'
 		FROM (VALUES ('', '-class', '-subject'), ('2', '-class2', '-subject'), ('3', '-class', '-subject2')) v(p, c, s)`, school)
+}
+
+// seedStack is the academic service on real PostgreSQL, for the demo seed.
+func seedStack(t *testing.T) (*service.AcademicService, *pgxpool.Pool) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	pool, cleanup := testutil.SetupTestPostgres(t, academicMigrations.MigrationFiles)
+	t.Cleanup(cleanup)
+	repo, err := infrastructure.NewPostgresAcademicRepository(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return service.NewAcademicService(repo, repo, outbox.NewStore(), service.WithStaffDirectory(&mockStaffDirectory{})), pool
+}
+
+func countRows(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return n
+}
+
+// The seed's calendar is all or nothing: a failing term insert leaves no year, the error is returned,
+// and the next run seeds the whole calendar and the classes.
+func TestDemoSeed_FailedTermInsertLeavesNoYearAndTheRerunCompletes(t *testing.T) {
+	svc, pool := seedStack(t)
+	ctx := context.Background()
+	for _, sql := range []string{
+		`CREATE FUNCTION refuse_term() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'term refused'; END $$`,
+		`CREATE TRIGGER refuse_term BEFORE INSERT ON academic_terms FOR EACH ROW EXECUTE FUNCTION refuse_term()`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := svc.SyncInitialAcademicStructures(ctx, "seed"); err == nil {
+		t.Fatal("the seed returned no error")
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM academic_years WHERE school_id = 'seed'`); n != 0 {
+		t.Errorf("%d years kept after the failed seed, want 0", n)
+	}
+
+	if _, err := pool.Exec(ctx, `DROP TRIGGER refuse_term ON academic_terms`); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SyncInitialAcademicStructures(ctx, "seed"); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM academic_years WHERE school_id = 'seed' AND is_current`); n != 1 {
+		t.Errorf("%d current years after the rerun, want 1", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM academic_terms t JOIN academic_years y ON y.id = t.academic_year_id
+		WHERE t.school_id = 'seed' AND y.is_current AND t.is_current`); n != 1 {
+		t.Errorf("%d current terms in the current year, want 1", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM classes WHERE school_id = 'seed'`); n == 0 {
+		t.Error("the rerun seeded no class")
+	}
+}
+
+// A school with any academic year gets no seeded year or term. When its only year is not current it
+// keeps no current year: the seed never chooses for the admin.
+func TestDemoSeed_LeavesAnExistingCalendarAsItWas(t *testing.T) {
+	for _, current := range []bool{false, true} {
+		t.Run(map[bool]string{false: "year not current", true: "current year"}[current], func(t *testing.T) {
+			svc, pool := seedStack(t)
+			ctx := context.Background()
+			if _, err := pool.Exec(ctx, `INSERT INTO academic_years (id, school_id, name, start_date, end_date, is_current)
+				VALUES ('admin-year', 'seed', 'Admin', '2026-09-01', '2027-08-31', $1)`, current); err != nil {
+				t.Fatal(err)
+			}
+			state := func() string {
+				var got string
+				if err := pool.QueryRow(ctx, `SELECT string_agg(id || ':' || is_current || ':' || updated_at, ',') FROM academic_years`).Scan(&got); err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			before := state()
+			if err := svc.SyncInitialAcademicStructures(ctx, "seed"); err != nil {
+				t.Fatal(err)
+			}
+			if got := state(); got != before {
+				t.Errorf("years = %s, want %s", got, before)
+			}
+			if n := countRows(t, pool, `SELECT count(*) FROM academic_terms`); n != 0 {
+				t.Errorf("%d terms seeded, want 0", n)
+			}
+			_, err := svc.GetActiveAcademicYear(ctx, "seed")
+			if !current && !errors.Is(err, domain.ErrAcademicYearNotFound) {
+				t.Errorf("active year: %v, want none", err)
+			}
+			if current && err != nil {
+				t.Errorf("active year: %v", err)
+			}
+		})
+	}
+}
+
+// The seed waits for the school's calendar lock before it reads the school's years, so it cannot
+// add a calendar next to one an admin is creating. Removing its lock fails this test.
+func TestDemoSeed_WaitsForTheCalendarLock(t *testing.T) {
+	svc, pool := seedStack(t)
+	ctx := context.Background()
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('academic.calendar:' || $1, 0))`, "seed"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- svc.SyncInitialAcademicStructures(ctx, "seed") }()
+	deadline := time.Now().Add(8 * time.Second)
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			t.Fatalf("the seed did not wait: %v", err)
+		case <-time.After(5 * time.Millisecond):
+		}
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the seed neither finished nor waited")
+		}
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("after the lock: %v", err)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM academic_years WHERE school_id = 'seed' AND is_current`); n != 1 {
+		t.Errorf("%d current years, want 1", n)
+	}
 }

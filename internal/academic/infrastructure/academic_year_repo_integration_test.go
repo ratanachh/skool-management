@@ -43,6 +43,9 @@ func TestAcademicCreates_SlotAndSetActiveDoNotDeadlock(t *testing.T) {
 	}
 }
 
+// Every calendar writer behind a route (set-active, create year, current or not, and create term)
+// waits for the school's calendar lock while holding no year, and another school's writer does not
+// wait. Removing the lock from any of them fails its case.
 func TestAcademicYears_OneCalendarChangePerSchool(t *testing.T) {
 	s := newParentStack(t)
 	ctx := context.Background()
@@ -53,11 +56,20 @@ func TestAcademicYears_OneCalendarChangePerSchool(t *testing.T) {
 	}{
 		{"set-active", "/years/%s-year/set-active", nil},
 		{"create current year", "/years", newYear},
+		{"create year", "/years", map[string]any{"name": "Plain", "start_date": "2030-09-01T00:00:00Z", "end_date": "2031-08-31T00:00:00Z"}},
+		{"create current term", "/terms", nil},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			school, other := fmt.Sprintf("cal%d", i), fmt.Sprintf("calother%d", i)
 			s.addSchool(t, school)
 			s.addSchool(t, other)
+			body := func(school string) map[string]any {
+				if change.path != "/terms" {
+					return change.body
+				}
+				return map[string]any{"academic_year_id": school + "-year", "name": "New", "start_date": "2027-01-01T00:00:00Z",
+					"end_date": "2027-03-31T00:00:00Z", "is_current": true}
+			}
 			path := func(school string) string {
 				if strings.Contains(change.path, "%s") {
 					return fmt.Sprintf(change.path, school)
@@ -80,7 +92,7 @@ func TestAcademicYears_OneCalendarChangePerSchool(t *testing.T) {
 			}
 			done := make(chan result, 1)
 			go func() {
-				status, answer, err := s.send(school, "SCHOOL_ADMIN", path(school), change.body)
+				status, answer, err := s.send(school, "SCHOOL_ADMIN", path(school), body(school))
 				done <- result{status, answer, err}
 			}()
 			deadline := time.Now().Add(8 * time.Second)
@@ -115,7 +127,7 @@ func TestAcademicYears_OneCalendarChangePerSchool(t *testing.T) {
 			// The holder still has the school's lock: another school's change must not need it.
 			otherDone := make(chan result, 1)
 			go func() {
-				status, answer, err := s.send(other, "SCHOOL_ADMIN", path(other), change.body)
+				status, answer, err := s.send(other, "SCHOOL_ADMIN", path(other), body(other))
 				otherDone <- result{status, answer, err}
 			}()
 			select {
@@ -230,13 +242,11 @@ func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
 	}
 	assertOnlySchool(t, "years", "b", ids)
 
-	year, err := s.repo.GetAcademicYear(ctx, "a", "a-year")
-	if err != nil {
-		t.Fatal(err)
+	if err := s.repo.SetActiveAcademicYear(ctx, "b", "a-year"); !errors.Is(err, domain.ErrAcademicYearNotFound) {
+		t.Errorf("activate another school's year: %v, want not found", err)
 	}
-	year.SchoolID, year.Name = "b", "Taken over"
-	if err := s.repo.UpdateAcademicYear(ctx, year); !errors.Is(err, domain.ErrAcademicYearNotFound) {
-		t.Errorf("update another school's year: %v, want not found", err)
+	if err := s.repo.ClearCurrentAcademicYear(ctx, "b"); err != nil {
+		t.Fatal(err)
 	}
 
 	if _, err := s.repo.GetAcademicTerm(ctx, "b", "a-term"); !errors.Is(err, domain.ErrAcademicTermNotFound) {
@@ -254,30 +264,138 @@ func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
 	if terms, _ := s.repo.ListAcademicTerms(ctx, "b", "a-year"); len(terms) != 0 {
 		t.Errorf("school B lists %d terms of school A's year", len(terms))
 	}
-	term, err := s.repo.GetAcademicTerm(ctx, "a", "a-term")
-	if err != nil {
+	s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'a-term'`)
+	if err := s.repo.ClearCurrentAcademicTerm(ctx, "b", "a-year"); err != nil {
 		t.Fatal(err)
 	}
-	term.SchoolID, term.Name = "b", "Taken over"
-	if err := s.repo.UpdateAcademicTerm(ctx, term); !errors.Is(err, domain.ErrAcademicTermNotFound) {
-		t.Errorf("update another school's term: %v, want not found", err)
-	}
 	if n := s.count(t, `SELECT count(*) FROM academic_years y JOIN academic_terms t ON t.academic_year_id = y.id
-		WHERE y.id = 'a-year' AND y.name = 'a-year' AND y.is_current AND t.id = 'a-term' AND t.name = 'T'`); n != 1 {
+		WHERE y.id = 'a-year' AND y.name = 'a-year' AND y.is_current AND t.id = 'a-term' AND t.name = 'T' AND t.is_current`); n != 1 {
 		t.Error("school A's year or term was changed")
 	}
 }
 
-// Activating another school's year is refused and leaves both schools' active years as they were:
-// the clearing of school B's flag is rolled back with the failed activation.
+// Activating another school's year, or one that does not exist, is refused and leaves both schools'
+// active years as they were, flags and stamps.
 func TestSetActiveYear_AnotherSchoolsYearChangesNothing(t *testing.T) {
 	s := twoSchools(t)
-	status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/years/a-year/set-active", nil)
-	if status < 400 || status >= 500 || !strings.Contains(answer, "academic year not found") {
-		t.Errorf("answer = %d %s, want a refusal", status, answer)
+	before := s.count(t, `SELECT count(*) FROM academic_years WHERE is_current AND id IN ('a-year', 'b-year')`)
+	stamps := func() string {
+		var got string
+		if err := s.pool.QueryRow(context.Background(), `SELECT string_agg(id || ':' || is_current || ':' || updated_at, ',' ORDER BY id) FROM academic_years`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
 	}
-	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE is_current AND id IN ('a-year', 'b-year')`); n != 2 {
-		t.Errorf("%d of the two schools' active years are still active, want 2", n)
+	want := stamps()
+	for _, id := range []string{"a-year", "no-such-year"} {
+		status, answer := s.post(t, "b", "SCHOOL_ADMIN", "/years/"+id+"/set-active", nil)
+		if status < 400 || status >= 500 || !strings.Contains(answer, "academic year not found") {
+			t.Errorf("%s: answer = %d %s, want a refusal", id, status, answer)
+		}
+	}
+	if before != 2 {
+		t.Fatalf("%d active years before, want 2", before)
+	}
+	if got := stamps(); got != want {
+		t.Errorf("years changed:\n got %s\nwant %s", got, want)
+	}
+}
+
+// Two calendar writes of one school at the same moment never leave it with two current years, or a
+// year with two current terms: the second write waits for the first and wins. Another school's
+// current year is untouched.
+func TestCalendar_ConcurrentWritersLeaveOneCurrent(t *testing.T) {
+	const rounds = 25
+	s := newParentStack(t)
+	s.addSchool(t, "other")
+	s.exec(t, `UPDATE academic_years SET is_current = TRUE WHERE id = 'other-year'`)
+	s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'other-term'`)
+	var otherBefore string
+	if err := s.pool.QueryRow(context.Background(), `SELECT updated_at::text FROM academic_years WHERE id = 'other-year'`).Scan(&otherBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	createYear := func(school string, n int) (string, map[string]any) {
+		start := 2030 + n
+		return "/years", map[string]any{"name": fmt.Sprintf("Y%d", n), "start_date": fmt.Sprintf("%d-09-01T00:00:00Z", start),
+			"end_date": fmt.Sprintf("%d-08-31T00:00:00Z", start+1), "is_current": true}
+	}
+	setActive := func(school string, n int) (string, map[string]any) {
+		return "/years/" + school + []string{"-year", "-year2"}[n%2] + "/set-active", nil
+	}
+	createTerm := func(school string, n int) (string, map[string]any) {
+		return "/terms", map[string]any{"academic_year_id": school + "-year", "name": fmt.Sprintf("T%d", n),
+			"start_date": fmt.Sprintf("2027-%02d-01T00:00:00Z", n%8+1), "end_date": fmt.Sprintf("2027-%02d-02T00:00:00Z", n%8+1), "is_current": true}
+	}
+	type write func(school string, n int) (string, map[string]any)
+	for _, pair := range []struct {
+		name  string
+		first write
+		then  write
+	}{
+		{"create and create", createYear, createYear},
+		{"create and set-active", createYear, setActive},
+		{"set-active and set-active", setActive, setActive},
+		{"create term and create term", createTerm, createTerm},
+	} {
+		t.Run(pair.name, func(t *testing.T) {
+			school := strings.ReplaceAll(pair.name, " ", "-")
+			s.addSchool(t, school)
+			for round := range rounds {
+				if pair.name == "create term and create term" {
+					s.exec(t, `DELETE FROM academic_terms WHERE school_id = $1 AND id <> $1::text || '-term' AND id <> $1::text || '-term2'`, school)
+				}
+				var wg sync.WaitGroup
+				for i, w := range []write{pair.first, pair.then} {
+					wg.Go(func() {
+						path, body := w(school, 2*round+i)
+						status, answer, err := s.send(school, "SCHOOL_ADMIN", path, body)
+						if err != nil || status != http.StatusOK && status != http.StatusCreated {
+							t.Errorf("%s: %d %s %v", path, status, answer, err)
+						}
+					})
+				}
+				wg.Wait()
+				if n := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = $1 AND is_current`, school); n != 1 && pair.name != "create term and create term" {
+					t.Fatalf("round %d: %d current years, want 1", round, n)
+				}
+				if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE academic_year_id = $1::text || '-year' AND is_current`, school); n != 1 && pair.name == "create term and create term" {
+					t.Fatalf("round %d: the year has %d current terms, want 1", round, n)
+				}
+			}
+		})
+	}
+
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE id = 'other-year' AND is_current AND updated_at::text = $1`, otherBefore); n != 1 {
+		t.Error("another school's current year was changed")
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_terms WHERE school_id = 'other' AND is_current`); n != 1 {
+		t.Errorf("another school has %d current terms, want 1", n)
+	}
+}
+
+// Creating a current year clears the previous one without stamping it: its updated_at still says
+// when it was chosen. The new year is stamped by the database, like set-active.
+func TestCreateCurrentYear_ClearsThePreviousWithoutStampingIt(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years/a-year/set-active", nil); status != http.StatusOK {
+		t.Fatalf("set-active: %d %s", status, answer)
+	}
+	var stamp string
+	if err := s.pool.QueryRow(context.Background(), `SELECT updated_at::text FROM academic_years WHERE id = 'a-year'`).Scan(&stamp); err != nil {
+		t.Fatal(err)
+	}
+	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/years", map[string]any{"name": "Next", "start_date": "2027-09-01T00:00:00Z",
+		"end_date": "2028-08-31T00:00:00Z", "is_current": true})
+	if status != http.StatusCreated {
+		t.Fatalf("create: %d %s", status, answer)
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE id = 'a-year' AND NOT is_current AND updated_at::text = $1`, stamp); n != 1 {
+		t.Error("the previous current year was not cleared, or was stamped")
+	}
+	if n := s.count(t, `SELECT count(*) FROM academic_years WHERE school_id = 'a' AND is_current AND name = 'Next' AND updated_at > created_at - interval '1 minute'`); n != 1 {
+		t.Error("the new year is not the only current year")
 	}
 }
 

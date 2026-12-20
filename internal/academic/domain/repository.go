@@ -17,14 +17,20 @@ type AcademicRepository interface {
 	GetAcademicYear(ctx context.Context, schoolID string, id string) (*AcademicYear, error)
 	GetActiveAcademicYear(ctx context.Context, schoolID string) (*AcademicYear, error)
 	ListAcademicYears(ctx context.Context, schoolID string) ([]*AcademicYear, error)
-	UpdateAcademicYear(ctx context.Context, year *AcademicYear) error
+	// SetActiveAcademicYear makes yearID the school's only current year. An unknown or other school's
+	// ID is ErrAcademicYearNotFound and changes nothing. Call it under the calendar lock.
 	SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error
+	// ClearCurrentAcademicYear unsets the school's current year, if any, without touching its
+	// updated_at. Call it under the calendar lock, before inserting a current year.
+	ClearCurrentAcademicYear(ctx context.Context, schoolID string) error
 
 	// Academic Terms
 	CreateAcademicTerm(ctx context.Context, term *AcademicTerm) error
 	GetAcademicTerm(ctx context.Context, schoolID string, id string) (*AcademicTerm, error)
 	ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*AcademicTerm, error)
-	UpdateAcademicTerm(ctx context.Context, term *AcademicTerm) error
+	// ClearCurrentAcademicTerm unsets the current term of one year of the school, if any, without
+	// touching its updated_at. Call it under the calendar lock, before inserting a current term.
+	ClearCurrentAcademicTerm(ctx context.Context, schoolID string, academicYearID string) error
 
 	// Classes
 	CreateClass(ctx context.Context, class *GradeClass) error

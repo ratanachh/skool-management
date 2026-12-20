@@ -177,32 +177,39 @@ func (m *mockAcademicRepository) ListAcademicYears(ctx context.Context, schoolID
 	return list, nil
 }
 
-func (m *mockAcademicRepository) UpdateAcademicYear(ctx context.Context, year *domain.AcademicYear) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.years[year.ID]; !ok {
-		return domain.ErrAcademicYearNotFound
-	}
-	m.years[year.ID] = year
-	return nil
-}
-
+// SetActiveAcademicYear checks the target first, so an unknown or other school's ID changes nothing.
 func (m *mockAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID, yearID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	found := false
+	if y, ok := m.years[yearID]; !ok || y.SchoolID != schoolID {
+		return domain.ErrAcademicYearNotFound
+	}
 	for _, y := range m.years {
 		if y.SchoolID == schoolID {
-			if y.ID == yearID {
-				y.IsCurrent = true
-				found = true
-			} else {
-				y.IsCurrent = false
-			}
+			y.IsCurrent = y.ID == yearID
 		}
 	}
-	if !found {
-		return domain.ErrAcademicYearNotFound
+	return nil
+}
+
+func (m *mockAcademicRepository) ClearCurrentAcademicYear(ctx context.Context, schoolID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, y := range m.years {
+		if y.SchoolID == schoolID {
+			y.IsCurrent = false
+		}
+	}
+	return nil
+}
+
+func (m *mockAcademicRepository) ClearCurrentAcademicTerm(ctx context.Context, schoolID, academicYearID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.terms {
+		if t.SchoolID == schoolID && t.AcademicYearID == academicYearID {
+			t.IsCurrent = false
+		}
 	}
 	return nil
 }
@@ -234,16 +241,6 @@ func (m *mockAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID
 		}
 	}
 	return list, nil
-}
-
-func (m *mockAcademicRepository) UpdateAcademicTerm(ctx context.Context, term *domain.AcademicTerm) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.terms[term.ID]; !ok {
-		return domain.ErrAcademicTermNotFound
-	}
-	m.terms[term.ID] = term
-	return nil
 }
 
 func (m *mockAcademicRepository) CreateClass(ctx context.Context, class *domain.GradeClass) error {

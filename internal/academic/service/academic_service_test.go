@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -189,32 +190,39 @@ func (m *mockAcademicRepository) ListAcademicYears(ctx context.Context, schoolID
 	return list, nil
 }
 
-func (m *mockAcademicRepository) UpdateAcademicYear(ctx context.Context, year *domain.AcademicYear) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.years[year.ID]; !ok {
-		return domain.ErrAcademicYearNotFound
-	}
-	m.years[year.ID] = year
-	return nil
-}
-
+// SetActiveAcademicYear checks the target first, so an unknown or other school's ID changes nothing.
 func (m *mockAcademicRepository) SetActiveAcademicYear(ctx context.Context, schoolID, yearID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	found := false
+	if y, ok := m.years[yearID]; !ok || y.SchoolID != schoolID {
+		return domain.ErrAcademicYearNotFound
+	}
 	for _, y := range m.years {
 		if y.SchoolID == schoolID {
-			if y.ID == yearID {
-				y.IsCurrent = true
-				found = true
-			} else {
-				y.IsCurrent = false
-			}
+			y.IsCurrent = y.ID == yearID
 		}
 	}
-	if !found {
-		return domain.ErrAcademicYearNotFound
+	return nil
+}
+
+func (m *mockAcademicRepository) ClearCurrentAcademicYear(ctx context.Context, schoolID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, y := range m.years {
+		if y.SchoolID == schoolID {
+			y.IsCurrent = false
+		}
+	}
+	return nil
+}
+
+func (m *mockAcademicRepository) ClearCurrentAcademicTerm(ctx context.Context, schoolID, academicYearID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.terms {
+		if t.SchoolID == schoolID && t.AcademicYearID == academicYearID {
+			t.IsCurrent = false
+		}
 	}
 	return nil
 }
@@ -246,16 +254,6 @@ func (m *mockAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID
 		}
 	}
 	return list, nil
-}
-
-func (m *mockAcademicRepository) UpdateAcademicTerm(ctx context.Context, term *domain.AcademicTerm) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if _, ok := m.terms[term.ID]; !ok {
-		return domain.ErrAcademicTermNotFound
-	}
-	m.terms[term.ID] = term
-	return nil
 }
 
 func (m *mockAcademicRepository) CreateClass(ctx context.Context, class *domain.GradeClass) error {
@@ -1222,5 +1220,35 @@ func TestDemoSeedCurrentYearAndTermsCoverTheDemoPeriod(t *testing.T) {
 	}
 	if years, _ := svc.ListAcademicYears(ctx, "seed-school"); len(years) != 1 {
 		t.Errorf("%d years after seeding twice, want 1", len(years))
+	}
+}
+
+// The demo seed adds no year and no term to a school that already has a year, current or not. A school
+// whose only year is not current is left with no current year: the admin chooses one.
+func TestDemoSeed_SchoolWithAYearGetsNoSeededCalendar(t *testing.T) {
+	t.Parallel()
+	for _, current := range []bool{false, true} {
+		t.Run(fmt.Sprintf("current %v", current), func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			repo.years["admin"] = &domain.AcademicYear{ID: "admin", SchoolID: "seed-school", Name: "Admin's", IsCurrent: current}
+			svc := newAcademicServiceForTest(repo)
+			if err := svc.SyncInitialAcademicStructures(context.Background(), "seed-school"); err != nil {
+				t.Fatal(err)
+			}
+			if len(repo.years) != 1 || len(repo.terms) != 0 {
+				t.Errorf("%d years and %d terms after the seed, want the admin's year only", len(repo.years), len(repo.terms))
+			}
+			if repo.years["admin"].IsCurrent != current {
+				t.Errorf("the admin's year current = %v, want %v", repo.years["admin"].IsCurrent, current)
+			}
+			_, err := svc.GetActiveAcademicYear(context.Background(), "seed-school")
+			if !current && !errors.Is(err, domain.ErrAcademicYearNotFound) {
+				t.Errorf("active year: %v, want none", err)
+			}
+			if len(repo.classes) == 0 {
+				t.Error("classes were not seeded: they keep their own gate")
+			}
+		})
 	}
 }
