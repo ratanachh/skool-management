@@ -52,7 +52,7 @@
 	"finance.invoiceDetail.payment.submit": "កត់ត្រាការបង់ប្រាក់",
 	"finance.invoiceDetail.payment.saving": "កំពុងរក្សាទុក…",
 	"finance.invoiceDetail.payment.recorded": "បានកត់ត្រាការបង់ប្រាក់",
-	"finance.invoiceDetail.payment.alreadyRecorded": "ការបង់ប្រាក់នេះត្រូវបានកត់ត្រារួចហើយ",
+	"finance.invoiceDetail.payment.alreadySubmitted": "ទម្រង់នេះត្រូវបានដាក់ស្នើរួចហើយ ឬបានផុតកំណត់។ សូមពិនិត្យប្រវត្តិការបង់ប្រាក់ខាងក្រោម។",
 	"finance.invoiceDetail.payment.failed": "មិនអាចកត់ត្រាការបង់ប្រាក់បានទេ។ សូមព្យាយាមម្តងទៀត។",
 	"finance.invoiceDetail.payment.amount.positive": "សូមបញ្ចូលចំនួនទឹកប្រាក់ធំជាងសូន្យ",
 	"finance.invoiceDetail.payment.amount.precision": "សូមបញ្ចូលចំនួនទឹកប្រាក់ដែលមានទសភាគយ៉ាងច្រើន ២ ខ្ទង់",

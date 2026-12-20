@@ -258,3 +258,25 @@ func TestFormToken_ReleaseKeepsItsOwnCopyOfTheToken(t *testing.T) {
 		t.Fatal("the released token was stored under the overwritten buffer")
 	}
 }
+
+func TestFormToken_UseStoreForTestSwapsThePackageStoreAndRestoresIt(t *testing.T) {
+	before := formtoken.Issue("u1", "f1", "r1")
+
+	store := formtoken.NewStore(time.Hour, 1)
+	restore := formtoken.UseStoreForTest(store)
+	swapped := formtoken.Issue("u1", "f1", "r1")
+	if store.Len() != 1 {
+		t.Fatalf("package Issue wrote %d tokens to the swapped store, want 1", store.Len())
+	}
+	if formtoken.Consume("u1", "f1", "r1", before) {
+		t.Fatal("a token of the previous store was accepted while the swapped store is in use")
+	}
+	restore()
+
+	if formtoken.Consume("u1", "f1", "r1", swapped) {
+		t.Fatal("a token of the swapped store was accepted after restore")
+	}
+	if !formtoken.Consume("u1", "f1", "r1", before) {
+		t.Fatal("restore did not bring back the previous store and its tokens")
+	}
+}

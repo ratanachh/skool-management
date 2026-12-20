@@ -52,7 +52,7 @@
 	"finance.invoiceDetail.payment.submit": "Record payment",
 	"finance.invoiceDetail.payment.saving": "Saving…",
 	"finance.invoiceDetail.payment.recorded": "Payment recorded",
-	"finance.invoiceDetail.payment.alreadyRecorded": "This payment was already recorded",
+	"finance.invoiceDetail.payment.alreadySubmitted": "This form was already submitted or has expired. Check the payment history below.",
 	"finance.invoiceDetail.payment.failed": "Payment could not be recorded. Please try again.",
 	"finance.invoiceDetail.payment.amount.positive": "Enter an amount greater than zero",
 	"finance.invoiceDetail.payment.amount.precision": "Enter an amount with at most 2 decimal places",

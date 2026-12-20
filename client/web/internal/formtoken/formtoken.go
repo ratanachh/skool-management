@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -51,17 +52,33 @@ func NewStore(ttl time.Duration, maxTokens int) *Store {
 	}
 }
 
-var defaultStore = NewStore(DefaultTTL, DefaultMaxTokens)
+// defaultStore backs Issue, Consume and Claim. It is a pointer so that UseStoreForTest can swap it
+// without a data race.
+var defaultStore atomic.Pointer[Store]
+
+func init() {
+	defaultStore.Store(NewStore(DefaultTTL, DefaultMaxTokens))
+}
+
+// UseStoreForTest makes s the store behind Issue, Consume and Claim until the returned restore is
+// called, which puts the previous store back. It lets tests in other packages drive handlers
+// through an expired token (a store with a short TTL) or an evicted one (a store with a small
+// capacity). Production code never calls it. A test that uses it must not run in parallel with
+// other tests that issue tokens.
+func UseStoreForTest(s *Store) (restore func()) {
+	prev := defaultStore.Swap(s)
+	return func() { defaultStore.Store(prev) }
+}
 
 // Issue generates a one-time token bound to userID, form name, and resourceID.
 func Issue(userID string, form string, resourceID string) string {
-	return defaultStore.Issue(userID, form, resourceID)
+	return defaultStore.Load().Issue(userID, form, resourceID)
 }
 
 // Consume atomically verifies and consumes the token.
 // Returns true only once if the token exists, is unexpired, and matches user, form, and resourceID.
 func Consume(userID string, form string, resourceID string, token string) bool {
-	return defaultStore.Consume(userID, form, resourceID, token)
+	return defaultStore.Load().Consume(userID, form, resourceID, token)
 }
 
 // Claim takes the token as Consume does and returns a release that puts the same token back, with
@@ -70,7 +87,7 @@ func Consume(userID string, form string, resourceID string, token string) bool {
 // the token it holds; after a success it does not, and the token stays spent. Release does
 // nothing after its first call, or when the claim was refused.
 func Claim(userID string, form string, resourceID string, token string) (release func(), ok bool) {
-	return defaultStore.Claim(userID, form, resourceID, token)
+	return defaultStore.Load().Claim(userID, form, resourceID, token)
 }
 
 // Issue generates and stores a new token on this store instance.

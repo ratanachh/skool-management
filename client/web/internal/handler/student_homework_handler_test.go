@@ -369,7 +369,7 @@ func resourceForms() []resourceForm {
 			refused: "This form is out of date", ids: [2]string{"hw-future", "hw-second"}},
 		{name: "invoice payment", role: "school_admin", app: invoices, page: "/admin/invoices/%s", action: "/admin/invoices/%s/payments",
 			tokenRe: `id="invoice-payment-token"[^>]*value="([^"]+)"`, body: url.Values{"amount": {"0"}}, accepted: "Enter an amount greater than zero",
-			refused: "This payment was already recorded", ids: [2]string{"inv-1", "inv-2"}},
+			refused: "This form was already submitted or has expired", ids: [2]string{"inv-1", "inv-2"}},
 		{name: "invoice cancel", role: "school_admin", app: invoices, page: "/admin/invoices/%s", action: "/admin/invoices/%s/cancel",
 			tokenRe: `id="invoice-cancel-token"[^>]*value="([^"]+)"`, body: url.Values{}, accepted: "Invoice could not be cancelled",
 			refused: "This request was already sent", ids: [2]string{"inv-1", "inv-2"}},

@@ -99,7 +99,7 @@ func (h *PageHandler) AdminRecordInvoicePayment(c *fiber.Ctx) error {
 	}
 
 	if !formtoken.Consume(userID, invoicePaymentForm, invoiceID, c.FormValue("form_token")) {
-		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadyRecorded")
+		return h.renderInvoiceDetailAlreadySubmitted(ctx, c, req, invoiceID, "finance.invoiceDetail.payment.alreadySubmitted")
 	}
 
 	amount, err := parsePositivePaymentAmount(c.FormValue("amount"))
