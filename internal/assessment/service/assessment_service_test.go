@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -596,6 +597,62 @@ func (m *mockAttendanceRepository) GetLowAttendanceStudents(ctx context.Context,
 			})
 		}
 	}
+	return alerts, nil
+}
+
+// GetLowAttendanceStudentsInScope is the in-memory form of the repository's scoped aggregate: the
+// records the grants let a teacher read (Scope.CanReadAttendance) in the sections they may see, per
+// pupil and section, rounded to 2 places, lowest first.
+func (m *mockAttendanceRepository) GetLowAttendanceStudentsInScope(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64, grants []domain.ScopeGrant) ([]*domain.LowAttendanceAlert, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	scope := domain.NewTeacherScope("mock-staff", grants, nil)
+	var records []*domain.AttendanceRecord
+	for _, r := range m.records {
+		if r.SchoolID == schoolID && (classID == "" || r.ClassID == classID) && (sectionID == "" || r.SectionID == sectionID) &&
+			scope.CanReadAttendance(r.ClassID, r.SectionID, r.AttendanceMode, r.SubjectID) && scope.CanSeeSection(r.ClassID, r.SectionID) {
+			records = append(records, r)
+		}
+	}
+	alerts := make([]*domain.LowAttendanceAlert, 0)
+	type pupilKey struct{ studentID, classID, sectionID string }
+	type tally struct{ total, absent, present int }
+	tallies := make(map[pupilKey]*tally)
+	for _, rec := range records {
+		key := pupilKey{rec.StudentID, rec.ClassID, rec.SectionID}
+		t, ok := tallies[key]
+		if !ok {
+			t = &tally{}
+			tallies[key] = t
+		}
+		t.total++
+		switch rec.Status {
+		case domain.StatusAbsent:
+			t.absent++
+		case domain.StatusPresent, domain.StatusLate:
+			t.present++
+		}
+	}
+	for key, t := range tallies {
+		pct := float64(t.present) / float64(t.total) * 100
+		if pct >= threshold {
+			continue
+		}
+		alert := &domain.LowAttendanceAlert{
+			StudentID: key.studentID, ClassID: key.classID, SectionID: key.sectionID,
+			AttendancePercentage: math.Round(pct*100) / 100, AbsentDays: t.absent, TotalDays: t.total, AlertLevel: "WARNING",
+		}
+		if alert.AttendancePercentage < 75.0 {
+			alert.AlertLevel = "CRITICAL"
+		}
+		alerts = append(alerts, alert)
+	}
+	sort.Slice(alerts, func(i, j int) bool {
+		if alerts[i].AttendancePercentage != alerts[j].AttendancePercentage {
+			return alerts[i].AttendancePercentage < alerts[j].AttendancePercentage
+		}
+		return alerts[i].StudentID < alerts[j].StudentID
+	})
 	return alerts, nil
 }
 

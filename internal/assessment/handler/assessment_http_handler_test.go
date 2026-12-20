@@ -851,6 +851,19 @@ func (m *mockAttendanceRepository) GetSectionAttendanceSummary(ctx context.Conte
 }
 
 func (m *mockAttendanceRepository) GetLowAttendanceStudents(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*domain.LowAttendanceAlert, error) {
+	return m.lowAttendance(schoolID, classID, sectionID, threshold, func(*domain.AttendanceRecord) bool { return true })
+}
+
+// GetLowAttendanceStudentsInScope counts only the records the grants let a teacher read in the
+// sections they may see, as the repository's query does.
+func (m *mockAttendanceRepository) GetLowAttendanceStudentsInScope(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64, grants []domain.ScopeGrant) ([]*domain.LowAttendanceAlert, error) {
+	scope := domain.NewTeacherScope("mock-staff", grants, nil)
+	return m.lowAttendance(schoolID, classID, sectionID, threshold, func(r *domain.AttendanceRecord) bool {
+		return scope.CanReadAttendance(r.ClassID, r.SectionID, r.AttendanceMode, r.SubjectID) && scope.CanSeeSection(r.ClassID, r.SectionID)
+	})
+}
+
+func (m *mockAttendanceRepository) lowAttendance(schoolID string, classID string, sectionID string, threshold float64, readable func(*domain.AttendanceRecord) bool) ([]*domain.LowAttendanceAlert, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -862,7 +875,7 @@ func (m *mockAttendanceRepository) GetLowAttendanceStudents(ctx context.Context,
 	for _, r := range m.records {
 		if (schoolID == "" || r.SchoolID == schoolID) &&
 			(classID == "" || r.ClassID == classID) &&
-			(sectionID == "" || r.SectionID == sectionID) {
+			(sectionID == "" || r.SectionID == sectionID) && readable(r) {
 			studentTotals[r.StudentID]++
 			studentClass[r.StudentID] = r.ClassID
 			studentSection[r.StudentID] = r.SectionID

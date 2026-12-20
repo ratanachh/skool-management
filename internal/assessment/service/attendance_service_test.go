@@ -1061,3 +1061,85 @@ func TestTeacherAttendanceAggregatesCountOnlyReadableRecords(t *testing.T) {
 		})
 	}
 }
+
+// A teacher's school summary counts each pupil once a day: their DAILY record, otherwise the
+// earliest created PERIOD record, and between PERIOD records created at the same time the lower ID.
+func TestTeacherSchoolSummaryPicksOneRecordPerPupilDay(t *testing.T) {
+	t.Parallel()
+	const school, day = "school-tie", "2026-12-02"
+	at := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
+	rec := func(id string, mode domain.AttendanceMode, period string, status domain.AttendanceStatus, created time.Time) *domain.AttendanceRecord {
+		return &domain.AttendanceRecord{
+			ID: id, SchoolID: school, StudentID: "st1", ClassID: "c1", SectionID: "s1", Date: day,
+			AttendanceMode: mode, PeriodID: period, SubjectID: "m-" + period, Status: status, CreatedAt: created,
+		}
+	}
+	tests := []struct {
+		name    string
+		records []*domain.AttendanceRecord
+		want    domain.AttendanceStatus
+	}{
+		{
+			name: "same creation time: the lower ID counts",
+			records: []*domain.AttendanceRecord{
+				rec("r-b", domain.ModePeriod, "p1", domain.StatusPresent, at),
+				rec("r-a", domain.ModePeriod, "p2", domain.StatusAbsent, at),
+			},
+			want: domain.StatusAbsent,
+		},
+		{
+			name: "earlier creation counts before a lower ID",
+			records: []*domain.AttendanceRecord{
+				rec("r-a", domain.ModePeriod, "p1", domain.StatusAbsent, at.Add(time.Minute)),
+				rec("r-b", domain.ModePeriod, "p2", domain.StatusLate, at),
+			},
+			want: domain.StatusLate,
+		},
+		{
+			name: "DAILY counts before an earlier PERIOD record",
+			records: []*domain.AttendanceRecord{
+				rec("r-a", domain.ModePeriod, "p1", domain.StatusAbsent, at),
+				rec("r-b", domain.ModeDaily, "", domain.StatusExcused, at.Add(time.Hour)),
+			},
+			want: domain.StatusExcused,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAttendanceRepository()
+			for _, r := range tt.records {
+				repo.records[r.ID] = r
+			}
+			head := []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", Source: "head_teacher"}}
+			source := &fakeScopeSource{scope: &academicclient.TeacherScope{StaffID: "stf-1", Grants: head}}
+			svc := newAttendanceServiceForTest(repo).UseTeacherScope(service.NewTeacherScopeResolver(source, fakeStudents{}))
+			caller := service.Caller{SchoolID: school, UserID: "usr-1", Role: rbac.RoleTeacher}
+
+			summary, err := svc.GetSchoolAttendanceSummary(context.Background(), caller, day)
+			if err != nil {
+				t.Fatalf("school summary: %v", err)
+			}
+			want := domain.AttendanceSummary{TotalStudents: 1}
+			countStatusForTest(&want, tt.want)
+			got := summary.Total
+			if got.TotalStudents != want.TotalStudents || got.PresentCount != want.PresentCount || got.AbsentCount != want.AbsentCount ||
+				got.LateCount != want.LateCount || got.ExcusedCount != want.ExcusedCount {
+				t.Errorf("total = %+v, want the %s record counted once", got, tt.want)
+			}
+		})
+	}
+}
+
+func countStatusForTest(s *domain.AttendanceSummary, status domain.AttendanceStatus) {
+	switch status {
+	case domain.StatusPresent:
+		s.PresentCount++
+	case domain.StatusAbsent:
+		s.AbsentCount++
+	case domain.StatusLate:
+		s.LateCount++
+	case domain.StatusExcused:
+		s.ExcusedCount++
+	}
+}

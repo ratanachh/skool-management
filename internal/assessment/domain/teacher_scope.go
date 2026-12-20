@@ -229,6 +229,12 @@ func (s Scope) CanSeeClass(classID string) bool {
 	return false
 }
 
+// Grants returns a copy of the scope's grants, in grant order, so a repository can apply the read
+// rules in a query. An admin's scope has none: it is not bounded by grants.
+func (s Scope) Grants() []ScopeGrant {
+	return append([]ScopeGrant(nil), s.grants...)
+}
+
 // ClassIDs lists the classes the caller holds any grant in, once each, in grant order. An admin's
 // scope lists none: it is not bounded by grants.
 func (s Scope) ClassIDs() []string {
