@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -554,19 +553,12 @@ func (s *AttendanceService) GetLowAttendanceAlerts(ctx context.Context, caller C
 		}
 		return alerts, nil
 	}
-	// A teacher's alerts count only the records they may read, so they are built here.
-	records, err := s.readableAttendance(ctx, scope, caller.SchoolID, classID, sectionID, "")
+	// A teacher's alerts count only the records they may read; the query applies the grants.
+	alerts, err := s.repo.GetLowAttendanceStudentsInScope(ctx, caller.SchoolID, classID, sectionID, threshold, scope.Grants())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("scoped low attendance students: %w", err)
 	}
-	alerts := lowAttendanceAlerts(records, threshold)
-	out := make([]*domain.LowAttendanceAlert, 0, len(alerts))
-	for _, alert := range alerts {
-		if scope.CanSeeSection(alert.ClassID, alert.SectionID) {
-			out = append(out, alert)
-		}
-	}
-	return out, nil
+	return alerts, nil
 }
 
 // readableAttendance returns the records of the class section (any when "") on date (any when "")
@@ -671,57 +663,6 @@ func dayRecordFirst(a *domain.AttendanceRecord, b *domain.AttendanceRecord) bool
 		return a.CreatedAt.Before(b.CreatedAt)
 	}
 	return a.ID < b.ID
-}
-
-// lowAttendanceAlerts groups the records per pupil and section and lists the pupils whose share of
-// PRESENT or LATE records is under threshold percent, lowest first (the repository's
-// GetLowAttendanceStudents rule).
-func lowAttendanceAlerts(records []*domain.AttendanceRecord, threshold float64) []*domain.LowAttendanceAlert {
-	type pupilKey struct{ studentID, classID, sectionID string }
-	type tally struct{ total, absent, present int }
-	tallies := make(map[pupilKey]*tally)
-	var order []pupilKey
-	for _, rec := range records {
-		key := pupilKey{rec.StudentID, rec.ClassID, rec.SectionID}
-		t, ok := tallies[key]
-		if !ok {
-			t = &tally{}
-			tallies[key] = t
-			order = append(order, key)
-		}
-		t.total++
-		switch rec.Status {
-		case domain.StatusAbsent:
-			t.absent++
-		case domain.StatusPresent, domain.StatusLate:
-			t.present++
-		}
-	}
-	alerts := make([]*domain.LowAttendanceAlert, 0)
-	for _, key := range order {
-		t := tallies[key]
-		pct := float64(t.present) / float64(t.total) * 100
-		if pct >= threshold {
-			continue
-		}
-		alert := &domain.LowAttendanceAlert{
-			StudentID:            key.studentID,
-			ClassID:              key.classID,
-			SectionID:            key.sectionID,
-			AttendancePercentage: math.Round(pct*100) / 100,
-			AbsentDays:           t.absent,
-			TotalDays:            t.total,
-			AlertLevel:           "WARNING",
-		}
-		if alert.AttendancePercentage < 75.0 {
-			alert.AlertLevel = "CRITICAL"
-		}
-		alerts = append(alerts, alert)
-	}
-	sort.SliceStable(alerts, func(i, j int) bool {
-		return alerts[i].AttendancePercentage < alerts[j].AttendancePercentage
-	})
-	return alerts
 }
 
 const maxEventBatchIDs = 2000

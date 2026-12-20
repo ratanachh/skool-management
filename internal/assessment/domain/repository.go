@@ -18,6 +18,9 @@ type AttendanceRepository interface {
 	GetSectionAttendanceSummary(ctx context.Context, schoolID string, classID string, sectionID string, date string) (*AttendanceSummary, error)
 	ListSectionAttendanceSummaries(ctx context.Context, schoolID string, date string) ([]*AttendanceSummary, error)
 	GetLowAttendanceStudents(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64) ([]*LowAttendanceAlert, error)
+	// GetLowAttendanceStudentsInScope is GetLowAttendanceStudents counting only the records a teacher
+	// with grants may read (Scope.CanReadAttendance) in the sections they may see (Scope.CanSeeSection).
+	GetLowAttendanceStudentsInScope(ctx context.Context, schoolID string, classID string, sectionID string, threshold float64, grants []ScopeGrant) ([]*LowAttendanceAlert, error)
 	DeleteAttendanceRecord(ctx context.Context, schoolID string, id string) error
 }
 
