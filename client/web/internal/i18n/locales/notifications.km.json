@@ -15,15 +15,15 @@
   "notif.settings.title": "ការកំណត់ការជូនដំណឹង",
   "notif.device.title": "ឧបករណ៍នេះ",
   "notif.device.off": "បិទនៅលើឧបករណ៍នេះ",
-  "notif.settings.events": "អ្វីដែលត្រូវជូនដំណឹងខ្ញុំ",
+  "notif.settings.events": "អ្វីដែលអ្នកចង់ទទួលការជូនដំណឹង",
   "notif.settings.perUser": "ជម្រើសទាំងនេះអនុវត្តលើគ្រប់ឧបករណ៍ដែលអ្នកបានបើកការជូនដំណឹង។",
   "notif.event.absent.label": "កូនរបស់ខ្ញុំត្រូវបានកត់ថាអវត្តមាន",
-  "notif.event.absent.desc": "ម្ដងក្នុងមួយថ្ងៃសម្រាប់កូនម្នាក់ៗ បន្ទាប់ពីគ្រូរក្សាទុកវត្តមាន។",
+  "notif.event.absent.desc": "ម្តងក្នុងមួយថ្ងៃសម្រាប់កូនម្នាក់ៗ បន្ទាប់ពីគ្រូរក្សាទុកវត្តមាន។",
   "notif.event.late.label": "កូនរបស់ខ្ញុំត្រូវបានកត់ថាមកយឺត",
   "notif.event.results.label": "លទ្ធផលប្រឡងត្រូវបានផ្សព្វផ្សាយ",
   "notif.event.results.labelStudent": "លទ្ធផលប្រឡងរបស់ខ្ញុំត្រូវបានផ្សព្វផ្សាយ",
   "notif.event.invoice.label": "វិក្កយបត្រថ្មីបានរួចរាល់",
   "notif.event.overdue.label": "វិក្កយបត្រហួសកាលកំណត់",
-  "notif.event.overdue.desc": "យ៉ាងច្រើនរំលឹកម្ដងក្នុងមួយសប្ដាហ៍។",
+  "notif.event.overdue.desc": "យ៉ាងច្រើនរំលឹកម្តងក្នុងមួយសប្ដាហ៍។",
   "notif.event.notice.label": "សេចក្ដីជូនដំណឹងថ្មីពីសាលា"
 }
