@@ -1,0 +1,13 @@
+package handler
+
+import "github.com/gofiber/fiber/v2"
+
+// setupAdminAcademicRoutes registers the academic setup page on the school admin group, whose role
+// guard answers every other role with the not-found page.
+func (h *PageHandler) setupAdminAcademicRoutes(router fiber.Router) {
+	router.Get("/academic", h.AdminAcademic)
+	router.Post("/academic/years", h.AdminCreateAcademicYear)
+	router.Post("/academic/years/:id/current", h.AdminSetCurrentYear)
+	router.Post("/academic/years/:id/terms", h.AdminCreateAcademicTerm)
+	router.Post("/academic/subjects", h.AdminCreateSubject)
+}
