@@ -142,7 +142,7 @@ func TestGatewayNotice_NotHiddenByMockFallback(t *testing.T) {
 		mockUsed = true
 		_, _ = w.Write([]byte(`{"success":true,"data":{}}`))
 	})
-	gatewayClient := client.NewGatewayClient(&config.Config{GatewayURL: gateway.URL, MockFallback: true}, mockHandler)
+	gatewayClient := client.NewGatewayClient(&config.Config{GatewayURL: gateway.URL, Environment: "test", MockFallback: true}, mockHandler)
 
 	ctx, notice := client.WithGatewayNotice(context.Background())
 	if _, err := gatewayClient.GetPlatformInfo(ctx); err == nil {

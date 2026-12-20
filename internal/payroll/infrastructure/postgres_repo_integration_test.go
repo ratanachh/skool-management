@@ -44,14 +44,14 @@ func TestPayrollIntegration_WithTestcontainers(t *testing.T) {
 	staff := &memberDomain.StaffMember{
 		ID: uuid.NewString(), SchoolID: schoolID, EmployeeCode: "E-" + uuid.NewString()[:8], UserID: "user-" + uuid.NewString(),
 		FirstName: "Ann", LastName: "Lee", Email: "ann-" + uuid.NewString()[:6] + "@x.test", Role: memberDomain.StaffRoleTeacher,
-		Status: memberDomain.StaffStatusActive, BankAccountHolderName: "Ann Lee", BankAccountNumber: "12345", BankName: "ABA",
+		Status: memberDomain.StaffStatusActive, BankAccountHolderName: "Ann Lee", BankAccountNumber: "12345", BankName: "Demo Bank",
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := memberRepo.CreateStaff(ctx, staff); err != nil {
 		t.Fatalf("create staff: %v", err)
 	}
 	got, err := memberRepo.GetStaff(ctx, schoolID, staff.ID)
-	if err != nil || got.BankAccountNumber != "12345" || got.BankName != "ABA" {
+	if err != nil || got.BankAccountNumber != "12345" || got.BankName != "Demo Bank" {
 		t.Fatalf("bank columns did not round-trip: %v %+v", err, got)
 	}
 
@@ -217,7 +217,7 @@ func (e *payrollEnv) staffWithSalary(t *testing.T, schoolID string, base float64
 	s := &memberDomain.StaffMember{
 		ID: uuid.NewString(), SchoolID: schoolID, EmployeeCode: "E-" + uuid.NewString()[:8], UserID: "user-" + uuid.NewString(),
 		FirstName: "Staff", LastName: uuid.NewString()[:6], Email: uuid.NewString()[:8] + "@x.test", Role: memberDomain.StaffRoleTeacher,
-		Status: memberDomain.StaffStatusActive, BankAccountNumber: "000" + uuid.NewString()[:4], BankName: "ABA", CreatedAt: now, UpdatedAt: now,
+		Status: memberDomain.StaffStatusActive, BankAccountNumber: "000" + uuid.NewString()[:4], BankName: "Demo Bank", CreatedAt: now, UpdatedAt: now,
 	}
 	if err := e.members.CreateStaff(ctx, s); err != nil {
 		t.Fatalf("create staff: %v", err)

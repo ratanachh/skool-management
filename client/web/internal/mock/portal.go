@@ -125,7 +125,7 @@ func mockPortalPayslips() []domain.Payslip {
 			{Category: domain.LineItemDeduction, Name: "Social security (NSSF)", Amount: 18},
 		},
 		GrossAmount: 980, TotalAdditions: 80, TotalDeductions: 18, NetAmount: 962, Status: domain.PayrollRunStatusPaid,
-		BankName: "ABA Bank", BankAccountHolderName: "Sarah Jenkins", BankAccountNumber: "000 123 456",
+		BankName: "Demo Bank", BankAccountHolderName: "Sarah Jenkins", BankAccountNumber: "000 123 456",
 		CreatedAt: created, UpdatedAt: created,
 	}}
 }

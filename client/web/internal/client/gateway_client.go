@@ -119,8 +119,8 @@ func NewGatewayClient(cfg *config.Config, mockHandler http.Handler) *GatewayClie
 		Transport: &GatewayTransport{
 			Base:         http.DefaultTransport,
 			MockHandler:  mockHandler,
-			MockMode:     cfg.MockMode,
-			MockFallback: cfg.MockFallback,
+			MockMode:     cfg.ServesMockData(),
+			MockFallback: cfg.FallsBackToMockData(),
 		},
 	}
 	return &GatewayClient{

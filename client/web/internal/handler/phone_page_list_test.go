@@ -57,7 +57,7 @@ func routePattern(route string) *regexp.Regexp {
 // registered but missing from the list would never be checked, so a new route without a list entry
 // fails here instead of passing CI unchecked.
 func TestPhonePageList_CoversEveryParentStudentAndTeacherPage(t *testing.T) {
-	cfg := &config.Config{MockMode: true}
+	cfg := &config.Config{Environment: "test", MockMode: true}
 	app := fiber.New()
 	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg))).SetupRoutes(app)
 
@@ -99,7 +99,7 @@ func TestPhonePageList_CoversEveryParentStudentAndTeacherPage(t *testing.T) {
 // Every listed page must be a real route of its role: a typo in a path would make the check open a
 // not-found page and pass it.
 func TestPhonePageList_EveryListedPathIsARegisteredRoute(t *testing.T) {
-	cfg := &config.Config{MockMode: true}
+	cfg := &config.Config{Environment: "test", MockMode: true}
 	app := fiber.New()
 	handler.NewDashboardHandler(cfg, client.NewGatewayClient(cfg, mock.NewHandler(cfg))).SetupRoutes(app)
 

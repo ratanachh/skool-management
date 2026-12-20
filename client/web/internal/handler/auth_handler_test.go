@@ -474,6 +474,7 @@ func TestPostLogin_MockMode(t *testing.T) {
 		DefaultTenant: "skool.app",
 		DefaultColor:  "#16c589",
 		DefaultLogo:   "/api/v1/assets/public/school-logo.png",
+		Environment:   "test",
 		MockMode:      true,
 	}
 	mockHandler := mock.NewHandler(cfg)
@@ -524,6 +525,7 @@ func TestPostLogin_OfflineFallback(t *testing.T) {
 		DefaultColor:  "#16c589",
 		DefaultLogo:   "/api/v1/assets/public/school-logo.png",
 		MockMode:      false,
+		Environment:   "test",
 		MockFallback:  true,
 	}
 	gatewayClient := client.NewGatewayClient(cfg, nil)
@@ -705,7 +707,7 @@ func TestRequireAuth_ForgedCookieRendersNoBackendData(t *testing.T) {
 	for _, tc := range routes {
 		t.Run(tc.role+tc.path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(tc.role, "forged-user")})
+			req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(tc.role, "forged-user")})
 			resp, err := app.Test(req, 5000)
 			if err != nil {
 				t.Fatalf("GET %s: %v", tc.path, err)
@@ -732,7 +734,7 @@ func TestPostLogin_SessionCookieFlagsAndLogoutClears(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(domain.AuthResponse{
 				Success: true,
 				Data: &domain.AuthData{
-					AccessToken:  unsignedJWT("PARENT", "u-1"),
+					AccessToken:  forgedJWT("PARENT", "u-1"),
 					RefreshToken: "refresh-token-123",
 					ExpiresIn:    900,
 				},
@@ -883,12 +885,15 @@ func (g *sessionGateway) count(of *int) int {
 	return *of
 }
 
+// signedHeader is a JWT header naming a signing algorithm: the web client refuses unsigned tokens.
+var signedHeader = base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+
 func sessionToken(role string, school string, signature string) string {
 	payload, _ := json.Marshal(map[string]any{
 		"sub": "user", "role": role, "tenant_id": school, "tenant_subdomain": "alpha",
 		"iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix(),
 	})
-	return "h." + base64.RawURLEncoding.EncodeToString(payload) + "." + signature
+	return signedHeader + "." + base64.RawURLEncoding.EncodeToString(payload) + "." + signature
 }
 
 type keptDataFixture struct {
@@ -1063,7 +1068,7 @@ func TestRequireAuth_RefusedTokenWithWorkingRefreshEndsAtSignIn(t *testing.T) {
 	f := newKeptDataFixture(t)
 	expired := func() string {
 		payload, _ := json.Marshal(map[string]any{"sub": "user", "role": "SCHOOL_ADMIN", "exp": time.Now().Add(-time.Minute).Unix()})
-		return "h." + base64.RawURLEncoding.EncodeToString(payload) + ".old"
+		return signedHeader + "." + base64.RawURLEncoding.EncodeToString(payload) + ".old"
 	}()
 	for name, start := range map[string]string{"current": f.stranger, "expired": expired, "absent": ""} {
 		t.Run(name, func(t *testing.T) {
@@ -1532,6 +1537,7 @@ func TestPostLogin_SendsItsOwnCopyOfTheSchool(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	cfg := newTestConfig("http://gateway")
+	cfg.Environment = "test"
 	cfg.MockMode = true // the gateway call is answered in-process, so its header values are kept as they are
 	// Without Immutable, so it is the handler's own copies that are tested.
 	app := fiber.New(fiber.Config{DisableStartupMessage: true})

@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,6 +46,53 @@ func TestNewGatewayClient_Initialization(t *testing.T) {
 	gcCustom := client.NewGatewayClientWithHTTP(cfg, customHTTP)
 	if gcCustom.HTTPClient() != customHTTP {
 		t.Fatalf("expected custom HTTP client, got %+v", gcCustom.HTTPClient())
+	}
+}
+
+// A client built with mock settings outside development and test never asks the mock: every call,
+// read or write, goes to the gateway. In test the same settings answer from the mock.
+func TestNewGatewayClient_AsksTheMockOnlyInDevelopmentAndTest(t *testing.T) {
+	tests := []struct {
+		env        string
+		wantMocked bool
+	}{
+		{env: "production"},
+		{env: "staging"},
+		{env: ""},
+		{env: "test", wantMocked: true},
+	}
+	for _, tt := range tests {
+		t.Run("APP_ENV="+tt.env, func(t *testing.T) {
+			var gatewayCalls, mockCalls atomic.Int32
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gatewayCalls.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer gateway.Close()
+			mock := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mockCalls.Add(1)
+				w.WriteHeader(http.StatusOK)
+			})
+
+			gc := client.NewGatewayClient(&config.Config{GatewayURL: gateway.URL, Environment: tt.env, MockMode: true, MockFallback: true}, mock)
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				req, err := http.NewRequestWithContext(context.Background(), method, gateway.URL+"/api/v1/students", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp, err := gc.Do(req)
+				if err != nil {
+					t.Fatalf("%s: %v", method, err)
+				}
+				_ = resp.Body.Close()
+			}
+			if mocked := mockCalls.Load() == 2 && gatewayCalls.Load() == 0; mocked != tt.wantMocked {
+				t.Errorf("mock calls %d, gateway calls %d; mocked %v, want %v", mockCalls.Load(), gatewayCalls.Load(), mocked, tt.wantMocked)
+			}
+			if !tt.wantMocked && mockCalls.Load() != 0 {
+				t.Errorf("the mock answered %d calls outside development and test", mockCalls.Load())
+			}
+		})
 	}
 }
 

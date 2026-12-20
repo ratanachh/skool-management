@@ -153,3 +153,68 @@ func TestLoadConfig_TWAAssetLinks(t *testing.T) {
 		t.Errorf("TWASigningFingerprint = %q, want %q", cfg.TWASigningFingerprint, "14:6D:E9:83")
 	}
 }
+
+// The web client refuses to start with demo data (MOCK_API, MOCK_MODE or MOCK_FALLBACK) unless
+// APP_ENV names a development or test environment; production, staging and an unset APP_ENV
+// are refused.
+func TestLoadConfig_MockModeStartsOnlyInDevelopmentAndTest(t *testing.T) {
+	tests := []struct {
+		appEnv  string
+		mockKey string
+		wantErr error
+	}{
+		{appEnv: "production", mockKey: "MOCK_API", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: "production", mockKey: "MOCK_MODE", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: "production", mockKey: "MOCK_FALLBACK", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: " PROD ", mockKey: "MOCK_API", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: "staging", mockKey: "MOCK_API", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: "", mockKey: "MOCK_API", wantErr: ErrMockOutsideDevelopment},
+		{appEnv: "development", mockKey: "MOCK_API"},
+		{appEnv: "Dev", mockKey: "MOCK_MODE"},
+		{appEnv: "local", mockKey: "MOCK_FALLBACK"},
+		{appEnv: "test", mockKey: "MOCK_API"},
+		{appEnv: "production", mockKey: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.appEnv+"/"+tt.mockKey, func(t *testing.T) {
+			for _, key := range []string{"MOCK_API", "MOCK_MODE", "MOCK_FALLBACK"} {
+				t.Setenv(key, "")
+			}
+			t.Setenv("APP_ENV", tt.appEnv)
+			t.Setenv("DEBUG", "false")
+			if tt.mockKey != "" {
+				t.Setenv(tt.mockKey, "true")
+			}
+			err := LoadConfig().Validate()
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Validate() = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// Mock data is served only where the environment allows it, whatever the mock settings say.
+func TestConfig_ServesMockDataOnlyInDevelopmentAndTest(t *testing.T) {
+	tests := []struct {
+		cfg          Config
+		wantMock     bool
+		wantFallback bool
+	}{
+		{cfg: Config{Environment: "production", MockMode: true, MockFallback: true}},
+		{cfg: Config{Environment: "staging", MockMode: true, MockFallback: true}},
+		{cfg: Config{MockMode: true, MockFallback: true}},
+		{cfg: Config{Environment: "test"}},
+		{cfg: Config{Environment: "test", MockMode: true}, wantMock: true},
+		{cfg: Config{Environment: "development", MockFallback: true}, wantFallback: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.cfg.Environment, func(t *testing.T) {
+			if got := tt.cfg.ServesMockData(); got != tt.wantMock {
+				t.Errorf("ServesMockData() = %v, want %v", got, tt.wantMock)
+			}
+			if got := tt.cfg.FallsBackToMockData(); got != tt.wantFallback {
+				t.Errorf("FallsBackToMockData() = %v, want %v", got, tt.wantFallback)
+			}
+		})
+	}
+}

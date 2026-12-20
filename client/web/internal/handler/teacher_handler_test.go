@@ -15,7 +15,7 @@ func getTeacherPage(t *testing.T, app *fiber.App, role string, path string, lang
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	if role != "" {
-		req.AddCookie(&http.Cookie{Name: "access_token", Value: unsignedJWT(role, "teacher-user-1")})
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedJWT(role, "teacher-user-1")})
 	}
 	if lang != "" {
 		req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})

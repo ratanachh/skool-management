@@ -531,7 +531,7 @@ func (c *GatewayClient) ListSuperAdminAuditLogs(ctx context.Context, token strin
 
 // GetClusterHealth probes the live microservice health and dependency endpoints via real GET /ready probes.
 func (c *GatewayClient) GetClusterHealth(ctx context.Context) ([]domain.ClusterServiceStatus, error) {
-	if c.cfg != nil && c.cfg.MockMode {
+	if c.cfg != nil && c.cfg.ServesMockData() {
 		return defaultClusterHealth("Healthy", "P99: 14ms", "success"), nil
 	}
 

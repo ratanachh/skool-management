@@ -38,7 +38,7 @@ func refused(context.Context, string) (*domain.UserAccount, error) {
 
 func tokenOf(role string) string {
 	encode := base64.RawURLEncoding.EncodeToString
-	return encode([]byte(`{"alg":"none"}`)) + "." + encode(fmt.Appendf(nil, `{"sub":"u","role":%q,"exp":%d}`, role, time.Now().Add(time.Hour).Unix())) + ".x"
+	return encode([]byte(`{"alg":"RS256"}`)) + "." + encode(fmt.Appendf(nil, `{"sub":"u","role":%q,"exp":%d}`, role, time.Now().Add(time.Hour).Unix())) + ".x"
 }
 
 // headersOf builds the headers of a request with a body of length bytes, or a chunked one for -1.

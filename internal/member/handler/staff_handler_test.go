@@ -73,7 +73,7 @@ func TestStaffBankDetails_OnlyForMemberWrite(t *testing.T) {
 			repo := newMockMemberRepository()
 			if err := repo.CreateStaff(context.Background(), &domain.StaffMember{
 				ID: "st-1", SchoolID: "tenant-greenwood-uuid-001", EmployeeCode: "E1", FirstName: "A", LastName: "B", Email: "a@b.edu",
-				BankAccountNumber: "000-SECRET-111", BankName: "ABA", BankAccountHolderName: "A B",
+				BankAccountNumber: "000-SECRET-111", BankName: "Demo Bank", BankAccountHolderName: "A B",
 			}); err != nil {
 				t.Fatalf("CreateStaff failed: %v", err)
 			}

@@ -236,7 +236,7 @@ func (h *MockHandler) handleCurrentUser(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if tokenStr != "" {
-		if sess, err := session.ParseToken(tokenStr); err == nil && sess != nil {
+		if sess, err := session.ParseDemoToken(tokenStr); err == nil && sess != nil {
 			if sess.Username != "" {
 				username = sess.Username
 			}
