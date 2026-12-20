@@ -1,0 +1,24 @@
+# QA FU-I2-11 — mock mode refused outside development and test (PR #187, head 8405cd7)
+- **VERDICT**: PASS (Attempt 1/2)
+- **SECURITY**: PASS — SEC-55-01 and SEC-55-02 fixed. Two pre-existing LOWs outside scope (SEC-187-01, SEC-187-02). Details in docs/security/findings.md ("QA + security FU-I2-11").
+- **Diff & Acceptance Criteria**:
+  - Startup error with APP_ENV=production + MOCK_API=true: PASS (config_test + live binary exits 1; develop binary starts).
+  - Unset or empty APP_ENV with any MOCK_* flag is refused; staging and " Production " refused; development and " TEST " start: PASS (live).
+  - MOCK_API=1 with production starts, but mock is off (only `true` enables it); no mock data served: PASS.
+  - No direct MockMode/MockFallback read outside internal/config, internal/mock and the transport fields filled from the gates: PASS (grep).
+  - isSigned refuses alg none (any case), no alg, a bad header, an empty or missing signature, 4 segments: PASS (9 unit cases, live).
+  - AllowDemoTokens installed only under ServesMockData (main.go:203): PASS.
+  - INC2-24 "zero mock data paths": now MET outside development and test (W6 grep 0; the 4 named files are gated; handler nil). Mock code is still compiled in (no build tag).
+  - No "ABA Bank" anywhere, demo payslip says "Demo Bank", "ABA Payway" untouched: PASS.
+  - web-390 runs under APP_ENV=test (run.cjs): covered by the dev's check-390; not re-run here.
+- **Tests Run**: `make verify` exit 0 (lint 0 issues, no race, no failure). The new tests fail on develop (they need the new API). Coverage: config 93.8%, session 93.4%; all new functions 100% except parseToken at 87.5% (decode-error path, existing).
+- **Live Browser URL Tested**: http://127.0.0.1:8100/admin/ with a forged alg-none cookie → /login; after a real greenwood.admin login → /admin/ 200 with real data.
+- **Console / HTMX / Network Errors**: 0 seen. A curl rerun of the same flows logs no 5xx. The first browser session's web.log was deleted on stop before 3 lines that matched a 5xx/panic grep could be read.
+- **Visual Inspection**:
+  - Desktop forged → login (`.factory/reports/screenshots/FU-I2-11-forged-desktop.png`): PASS, login card styled, no forged name.
+  - Mobile forged → login (`FU-I2-11-forged-mobile.png`): PASS, card fits 390px, no overflow.
+  - Desktop normal (`FU-I2-11-desktop.png`): PASS, Robert Greenwood / Greenwood dashboard with real counts.
+  - Mobile normal (`FU-I2-11-mobile.png`): PASS, stacked cards, no horizontal overflow.
+- **Other bugs** (pre-existing, also on develop; for new rows):
+  - SEC-187-01 LOW: with the gateway unreachable, a forged HS256 token with a junk signature renders /admin/ shell (forged name, admin nav). Location: RequireAuth, auth.go:160-166.
+  - SEC-187-02 LOW/INFO: the web /api/v1 proxy dial error is sent to the client as `err.Error()` (it shows the internal gateway address) via fiber.DefaultErrorHandler, body_limit.go:330.
