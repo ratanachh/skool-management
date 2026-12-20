@@ -137,9 +137,39 @@ func rejectWith(status int, message string) http.HandlerFunc {
 	}
 }
 
+// acceptsSessions answers the profile call for a fake gateway that does not model it, so a test
+// about what a page does with the gateway's data has a session the gateway accepted. A fake that
+// answers the profile itself, with a profile or a 401, keeps its answer.
+func acceptsSessions(gateway http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/auth/me" {
+			gateway.ServeHTTP(w, r)
+			return
+		}
+		rec := httptest.NewRecorder()
+		gateway.ServeHTTP(rec, r)
+		var own struct {
+			Success bool            `json:"success"`
+			Data    json.RawMessage `json:"data"`
+		}
+		answered := rec.Code == http.StatusUnauthorized ||
+			rec.Code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &own) == nil && own.Success && bytes.HasPrefix(bytes.TrimSpace(own.Data), []byte("{"))
+		if answered {
+			for name, values := range rec.Header() {
+				w.Header()[name] = values
+			}
+			w.WriteHeader(rec.Code)
+			_, _ = w.Write(rec.Body.Bytes())
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"success":true,"data":{"id":"u"}}`))
+	})
+}
+
 func adminApp(t *testing.T, gateway http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()
@@ -238,7 +268,7 @@ func TestAdminPages_GatewayFailureSaysUnavailable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
-			app := adminApp(t, gateway)
+			app := adminApp(t, acceptsSessions(gateway))
 			resp, body := adminRequest(t, app, http.MethodGet, tt.path, nil)
 			if resp.StatusCode != tt.wantStatus {
 				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
@@ -614,7 +644,7 @@ func TestAdminPages_SchoolNameFromAPIBeatsStaleToken(t *testing.T) {
 }
 
 func TestAdminWrites_GatewayOutageIsNotFakedByMockFallback(t *testing.T) {
-	srv := httptest.NewServer(failingGateway(http.StatusServiceUnavailable))
+	srv := httptest.NewServer(acceptsSessions(failingGateway(http.StatusServiceUnavailable)))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	cfg.Environment = "test"

@@ -207,6 +207,50 @@ func TestGatewayProxy_WritesNeverFallBackToMock(t *testing.T) {
 	}
 }
 
+// When the gateway can't be reached, the caller gets 502 and a fixed message: the dial error names
+// the gateway's internal address and stays in the server log.
+func TestGatewayProxy_AnUnreachableGatewayIsNotNamed(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gatewayAddr := ln.Addr().String()
+	_ = ln.Close()
+	for _, tt := range []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "a read", method: http.MethodGet, path: "/api/v1/students"},
+		{name: "a write", method: http.MethodPost, path: "/api/v1/students"},
+		{name: "a stored file", method: http.MethodGet, path: "/api/v1/assets/private/t1/docs/page.html"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := newApp()
+			app.Use("/api/v1", gatewayProxy(&config.Config{GatewayURL: "http://" + gatewayAddr}, nil, newAssetClients()))
+			resp, err := app.Test(httptest.NewRequest(tt.method, tt.path, nil), 5000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusBadGateway {
+				t.Errorf("status = %d, want 502", resp.StatusCode)
+			}
+			host, port, _ := net.SplitHostPort(gatewayAddr)
+			for _, leak := range []string{host, port, "dial", "refused"} {
+				if strings.Contains(string(body), leak) {
+					t.Errorf("body %q names %q", body, leak)
+				}
+			}
+			var got map[string]any
+			if err := json.Unmarshal(body, &got); err != nil || got["success"] != false || got["error"] != gatewayUnreachableMessage {
+				t.Errorf("body = %s, want the fixed failure message", body)
+			}
+		})
+	}
+}
+
 func TestMockWarnings(t *testing.T) {
 	tests := []struct {
 		name     string

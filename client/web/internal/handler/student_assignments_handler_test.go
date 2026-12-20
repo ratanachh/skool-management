@@ -82,7 +82,7 @@ func (g *studentAssignmentsGateway) callCount(path string) int {
 
 func studentAssignmentsApp(t *testing.T, gateway http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()

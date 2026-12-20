@@ -312,7 +312,7 @@ const tokenAfterAction = `(?s)hx-post="%s".*?name="form_token" value="([^"]+)"`
 // pooledApp reuses its gateway connections: thousands of short ones would use up the local ports.
 func pooledApp(t *testing.T, gateway http.Handler) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 	transport := &http.Transport{MaxIdleConnsPerHost: 64}
 	t.Cleanup(transport.CloseIdleConnections)

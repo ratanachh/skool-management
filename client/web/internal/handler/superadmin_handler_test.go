@@ -23,7 +23,7 @@ var mockSchoolNames = []string{"Greenwood International School", "Oakridge STEM 
 // superAdminApp wires the dashboard to a fake gateway with no mock fallback.
 func superAdminApp(t *testing.T, gateway http.HandlerFunc, fallback bool) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gateway)
+	srv := httptest.NewServer(acceptsSessions(gateway))
 	t.Cleanup(srv.Close)
 
 	cfg := newTestConfig(srv.URL)

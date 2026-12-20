@@ -44,7 +44,7 @@ type manifestResp struct {
 
 func newManifestApp(t *testing.T, gwHandler http.HandlerFunc) *fiber.App {
 	t.Helper()
-	srv := httptest.NewServer(gwHandler)
+	srv := httptest.NewServer(acceptsSessions(gwHandler))
 	t.Cleanup(srv.Close)
 	cfg := newTestConfig(srv.URL)
 	app := fiber.New()

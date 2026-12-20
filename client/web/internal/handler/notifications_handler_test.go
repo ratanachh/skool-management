@@ -128,7 +128,7 @@ func sendFormAs(t *testing.T, app *fiber.App, role string, method string, path s
 
 func TestNotificationSettings_ParentSeesTheirEventsWithChoices(t *testing.T) {
 	gw := newFakeNotificationGateway("parent")
-	app := parentApp(t, gw)
+	app := parentApp(t, acceptsSessions(gw))
 
 	status, body := getAs(t, app, "parent", "/parent/notifications")
 	if status != http.StatusOK {
@@ -160,7 +160,7 @@ func TestNotificationSettings_ParentSeesTheirEventsWithChoices(t *testing.T) {
 
 func TestNotificationSettings_StudentSeesOnlyTheirEvents(t *testing.T) {
 	gw := newFakeNotificationGateway("student")
-	app := parentApp(t, gw)
+	app := parentApp(t, acceptsSessions(gw))
 
 	status, body := getAs(t, app, "student", "/student/notifications")
 	if status != http.StatusOK {
@@ -176,7 +176,7 @@ func TestNotificationSettings_StudentSeesOnlyTheirEvents(t *testing.T) {
 
 func TestNotificationSettings_OtherRolesHaveNoPage(t *testing.T) {
 	gw := newFakeNotificationGateway("parent")
-	app := parentApp(t, gw)
+	app := parentApp(t, acceptsSessions(gw))
 
 	for _, tt := range []struct{ role, path string }{
 		{"parent", "/student/notifications"},
@@ -195,7 +195,7 @@ func TestNotificationSettings_OtherRolesHaveNoPage(t *testing.T) {
 func TestNotificationSettings_NoEvents(t *testing.T) {
 	gw := newFakeNotificationGateway("parent")
 	gw.prefs = []domain.NotificationPreference{}
-	app := parentApp(t, gw)
+	app := parentApp(t, acceptsSessions(gw))
 
 	status, body := getAs(t, app, "parent", "/parent/notifications")
 	if status != http.StatusOK {
@@ -210,7 +210,7 @@ func TestNotificationSettings_BackendError(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			gw := newFakeNotificationGateway("parent")
 			gw.fail["GET /api/v1/notification/preferences"] = status
-			app := parentApp(t, gw)
+			app := parentApp(t, acceptsSessions(gw))
 
 			code, body := getAs(t, app, "parent", "/parent/notifications")
 			if code != http.StatusOK {
@@ -278,7 +278,7 @@ func TestNotificationSubscribe(t *testing.T) {
 			if tt.fail != 0 {
 				gw.fail["POST /api/v1/notification/push/subscriptions"] = tt.fail
 			}
-			app := parentApp(t, gw)
+			app := parentApp(t, acceptsSessions(gw))
 
 			status, body := sendFormAs(t, app, "parent", http.MethodPost, "/parent/notifications/subscription", tt.form, tt.header)
 			if status != tt.wantStatus {
@@ -319,7 +319,7 @@ func TestNotificationUnsubscribe(t *testing.T) {
 			if tt.fail != 0 {
 				gw.fail["DELETE /api/v1/notification/push/subscriptions"] = tt.fail
 			}
-			app := parentApp(t, gw)
+			app := parentApp(t, acceptsSessions(gw))
 
 			status, body := sendFormAs(t, app, "student", http.MethodDelete, "/student/notifications/subscription", url.Values{"endpoint": {tt.endpoint}}, nil)
 			if status != tt.wantStatus {
@@ -361,7 +361,7 @@ func TestNotificationPreferenceUpdate(t *testing.T) {
 			if tt.fail != 0 {
 				gw.fail["PUT /api/v1/notification/preferences"] = tt.fail
 			}
-			app := parentApp(t, gw)
+			app := parentApp(t, acceptsSessions(gw))
 
 			status, body := sendFormAs(t, app, "parent", http.MethodPut, "/parent/notifications/preferences", tt.form, nil)
 			if status != tt.wantStatus {

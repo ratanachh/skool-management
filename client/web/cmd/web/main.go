@@ -148,8 +148,22 @@ func gatewayProxy(cfg *config.Config, mockFiberHandler fiber.Handler, assets *as
 		if err != nil && cfg.FallsBackToMockData() && mockFiberHandler != nil && client.MockFallbackAllowed(c.Method()) {
 			return mockFiberHandler(c)
 		}
-		return err
+		if err != nil {
+			return gatewayUnreachable(c, err)
+		}
+		return nil
 	}
+}
+
+// gatewayUnreachableMessage is all a caller learns when the gateway can't be reached: the error
+// itself names the gateway's internal address.
+const gatewayUnreachableMessage = "The service is unavailable; try again shortly"
+
+// gatewayUnreachable logs why a proxied call failed and answers 502 with a fixed message.
+func gatewayUnreachable(c *fiber.Ctx, err error) error {
+	log.Printf("[web] gateway call %s %s failed: %v", c.Method(), c.Path(), err)
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"success": false, "error": gatewayUnreachableMessage})
 }
 
 // maxConnections is how many connections the web server serves at once. Over it, one is answered 503.

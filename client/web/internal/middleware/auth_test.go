@@ -102,9 +102,6 @@ func TestRequireAuth_AppTitleComesFromTheVerifiedSchool(t *testing.T) {
 		{name: "a failed lookup leaves the app unnamed",
 			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: greenwoodProfile}, lookupErr: errors.New("gateway down")},
 			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
-		{name: "a session the gateway did not accept is never looked up",
-			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{err: errors.New("gateway down")}, tenants: tenants},
-			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
 		{name: "a profile without a school leaves the app unnamed",
 			refresher: refresherWithTenant{refresherWithProfile: refresherWithProfile{profile: &domain.UserAccount{Username: "platform.admin"}}, tenants: tenants},
 			token:     zitadelToken(), wantShortName: "", wantSchoolName: ""},
@@ -155,8 +152,6 @@ func TestRequireAuth_DisplayIdentity(t *testing.T) {
 			wantFullName: "Robert Greenwood", wantUsername: "greenwood.admin", wantSubdomain: "greenwood"},
 		{name: "profile without a full name falls back to the username", refresher: refresherWithProfile{profile: &domain.UserAccount{Username: "greenwood.admin"}},
 			wantFullName: "greenwood.admin", wantUsername: "greenwood.admin"},
-		{name: "gateway failure keeps the token's values", refresher: refresherWithProfile{err: errors.New("gateway down")},
-			wantFullName: "397233649008771080", wantUsername: "397233649008771080"},
 		{name: "refresher without profile support keeps the token's values", refresher: refresherOnly{},
 			wantFullName: "397233649008771080", wantUsername: "397233649008771080"},
 	}
@@ -192,6 +187,77 @@ func TestRequireAuth_DisplayIdentity(t *testing.T) {
 				t.Errorf("role = %v; the role must come from the token, not the profile", got["role"])
 			}
 		})
+	}
+}
+
+// forgedToken is an HS256 token with a junk signature, which the web server can't check: only the
+// gateway can tell that it is forged.
+func forgedToken() string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	payload, _ := json.Marshal(map[string]any{
+		"sub": "forged-user", "exp": 4102444800, "iat": 1700000000,
+		"name": "Forged Admin", "preferred_username": "forged.admin", "email": "forged@example.com",
+		"school_name": "Forged School", "tenant_subdomain": "forged",
+		"urn:zitadel:iam:org:project:roles": map[string]any{
+			"SCHOOL_ADMIN": map[string]string{"397233381177360392": "zitadel.localhost"},
+		},
+	})
+	return fmt.Sprintf("%s.%s.junk-signature", header, base64.RawURLEncoding.EncodeToString(payload))
+}
+
+// A session the gateway could not verify, because it is down or failed, is never shown: no page
+// runs and nothing from the token is sent. The cookies stay, so the page works again later.
+func TestRequireAuth_AnUnverifiedSessionIsNeverShown(t *testing.T) {
+	tests := []struct {
+		name      string
+		refresher middleware.TokenRefresher
+	}{
+		{name: "gateway unreachable", refresher: refresherWithProfile{err: errors.New("dial tcp 10.0.0.7:8080: connect: connection refused")}},
+		{name: "gateway timeout", refresher: refresherWithProfile{err: context.DeadlineExceeded}},
+		{name: "gateway failure", refresher: refresherWithProfile{err: gatewayStatus(http.StatusInternalServerError)}},
+		{name: "gateway forbids", refresher: refresherWithProfile{err: gatewayStatus(http.StatusForbidden)}},
+		{name: "no profile and no error", refresher: refresherWithProfile{}},
+		{name: "a profile with an error", refresher: refresherWithProfile{profile: &domain.UserAccount{Username: "x"}, err: errors.New("fault")}},
+	}
+	for _, tt := range tests {
+		for _, htmx := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, htmx %v", tt.name, htmx), func(t *testing.T) {
+				reached := false
+				app := fiber.New()
+				app.Get("/admin/", middleware.RequireAuth(tt.refresher), func(c *fiber.Ctx) error {
+					reached = true
+					return c.SendString(fmt.Sprint(c.Locals("fullName")))
+				})
+				req := httptest.NewRequest(http.MethodGet, "/admin/", nil)
+				req.AddCookie(&http.Cookie{Name: "access_token", Value: forgedToken()})
+				req.AddCookie(&http.Cookie{Name: "refresh_token", Value: "r"})
+				if htmx {
+					req.Header.Set("HX-Request", "true")
+				}
+				resp, err := app.Test(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				if reached {
+					t.Fatal("the page ran for an unverified session")
+				}
+				if resp.StatusCode != http.StatusServiceUnavailable {
+					t.Errorf("status = %d, want 503", resp.StatusCode)
+				}
+				for _, claim := range []string{"Forged", "forged", "10.0.0.7"} {
+					if strings.Contains(string(body), claim) {
+						t.Errorf("the answer shows %q", claim)
+					}
+				}
+				if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control = %q, want no-store", got)
+				}
+				if cookies := resp.Header.Values("Set-Cookie"); len(cookies) != 0 {
+					t.Errorf("cookies changed: %v", cookies)
+				}
+			})
+		}
 	}
 }
 
@@ -333,8 +399,10 @@ func TestRequireAuth_LargeFormsNeedAnAcceptedSession(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := !tt.large || name == "accepted"
-			if reached != want || inGroup != want || (resp.StatusCode == http.StatusRequestEntityTooLarge) == want {
+			// A session the gateway was asked about and did not accept reaches nothing.
+			asked := name != "does not ask" && name != "no refresher" && name != "nil refresher"
+			want := name == "accepted" || (!asked && !tt.large)
+			if reached != want || inGroup != want || (!want && tt.large && !asked) != (resp.StatusCode == http.StatusRequestEntityTooLarge) {
 				t.Errorf("%s, %s: %d, reached %v, in the group %v, want %v", name, tt.what, resp.StatusCode, reached, inGroup, want)
 			}
 		}
