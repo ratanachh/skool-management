@@ -6,8 +6,10 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 type AcademicHTTPHandler struct {
@@ -33,6 +35,9 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	write := middleware.RequirePermission(rbac.PermAcademicWrite)
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
 	teacher := middleware.RequireRole(rbac.RoleTeacher)
+	// The edit routes are school-admin only by role as well as by permission: a teacher holding an
+	// academic:write grant and a super admin are refused too.
+	admin := schoolAdminOnly
 
 	academic := router.Group("/academic")
 
@@ -41,9 +46,11 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/years/active", read, h.GetActiveAcademicYear)
 	academic.Get("/years/:id", read, h.GetAcademicYear)
 	academic.Post("/years", write, h.CreateAcademicYear)
+	academic.Put("/years/:id", write, admin, h.UpdateAcademicYear)
 	academic.Post("/years/:id/set-active", write, h.SetActiveAcademicYear)
 	academic.Get("/terms", read, h.ListAcademicTerms)
 	academic.Post("/terms", write, h.CreateAcademicTerm)
+	academic.Put("/terms/:id", write, admin, h.UpdateAcademicTerm)
 
 	// Classes & Sections
 	academic.Get("/classes", read, h.ListClasses)
@@ -57,6 +64,7 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/subjects", read, h.ListSubjects)
 	academic.Get("/subjects/:id", read, h.GetSubject)
 	academic.Post("/subjects", write, h.CreateSubject)
+	academic.Put("/subjects/:id", write, admin, h.UpdateSubject)
 
 	// Curriculum / Class-Subject Mappings
 	academic.Get("/curriculum/mappings", read, h.ListClassSubjectMappings)
@@ -100,6 +108,19 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/teachers/:teacherId/dashboard", staff, h.GetTeacherDashboard)
 }
 
+// schoolAdminOnly lets only a signed-in SCHOOL_ADMIN through: 401 without a user, otherwise 403 for
+// every other role. Unlike middleware.RequireRole it does not let SUPER_ADMIN through, so no
+// superadmin request writes a school's academic structure.
+func schoolAdminOnly(c *fiber.Ctx) error {
+	if middleware.UserID(c) == "" {
+		return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
+	}
+	if middleware.UserRole(c) != rbac.RoleSchoolAdmin {
+		return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient role privileges")
+	}
+	return c.Next()
+}
+
 // createStatus maps the error of a create that may name a staff member: 503 when the staff lookup
 // could not answer, otherwise 400.
 func createStatus(err error) int {
@@ -110,14 +131,16 @@ func createStatus(err error) int {
 }
 
 // conflictStatus answers 409 for a request that clashes with a stored record (a double booking,
-// an overlapping term or year, a duplicate year name or subject code), otherwise fallback. A missing parent the request
+// an overlapping term or year, a duplicate year name or subject code, a year that would exclude its
+// terms), otherwise fallback. A missing parent the request
 // names stays fallback (a bad request), so use it for creates.
 func conflictStatus(err error, fallback int) int {
 	switch {
 	case errors.Is(err, domain.ErrTeacherConflict), errors.Is(err, domain.ErrRoomConflict),
 		errors.Is(err, domain.ErrClassSlotConflict), errors.Is(err, domain.ErrTermOverlap),
 		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict),
-		errors.Is(err, domain.ErrYearOverlap), errors.Is(err, domain.ErrDuplicateSubjectCode):
+		errors.Is(err, domain.ErrYearOverlap), errors.Is(err, domain.ErrDuplicateSubjectCode),
+		errors.Is(err, domain.ErrYearExcludesTerms):
 		return fiber.StatusConflict
 	default:
 		return fallback
@@ -134,6 +157,22 @@ func academicStatus(err error, fallback int) int {
 	default:
 		return conflictStatus(err, fallback)
 	}
+}
+
+// editStatus maps the error of an edit of an existing record: 404 when it is one of notFound (the
+// record named by the path), 409 on a clash, 400 for any other refusal the client can read (an
+// apperr), otherwise 500 (a lock wait past the context, a database failure).
+func editStatus(err error, notFound error) int {
+	if errors.Is(err, notFound) {
+		return fiber.StatusNotFound
+	}
+	if status := conflictStatus(err, 0); status != 0 {
+		return status
+	}
+	if _, ok := apperr.Message(err); ok {
+		return fiber.StatusBadRequest
+	}
+	return fiber.StatusInternalServerError
 }
 
 // callerOf is the verified user and role of the request, for the service's ownership checks.

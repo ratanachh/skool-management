@@ -53,6 +53,38 @@ type CreateTermDTO struct {
 	IsCurrent      bool       `json:"is_current"`
 }
 
+// UpdateAcademicYearDTO is the body of a year edit. It has no is_current or school field, so a body
+// that sends them changes nothing.
+type UpdateAcademicYearDTO struct {
+	Name      string    `json:"name"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+	// Terms are terms of this year edited with it, judged together on the end state. Unlisted terms
+	// are kept. Empty is the same as none.
+	Terms []UpdateYearTermDTO `json:"terms,omitempty"`
+}
+
+// UpdateYearTermDTO is one term of the year, named by ID, edited with the year.
+type UpdateYearTermDTO struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+}
+
+// UpdateTermDTO is the body of a term edit. It has no year, is_current, exam or school field.
+type UpdateTermDTO struct {
+	Name      string    `json:"name"`
+	StartDate time.Time `json:"start_date"`
+	EndDate   time.Time `json:"end_date"`
+}
+
+// UpdateSubjectDTO is the body of a subject edit: its code and name only.
+type UpdateSubjectDTO struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+}
+
 type CreateClassDTO struct {
 	Name        string `json:"name"`
 	Code        string `json:"code"`

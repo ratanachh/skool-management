@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/mail"
@@ -369,11 +368,7 @@ func (h *PageHandler) submitStep2(
 	// 1. Save the year and its terms, reusing what an earlier try of this step saved.
 	if err := h.saveOnboardingCalendar(ctx, req.token, yearName, startDate, endDate, terms); err != nil {
 		data.FormToken = formtoken.Issue(userID, formName, tenantID)
-		if errors.Is(err, errSavedYearDatesDiffer) {
-			data.Error = i18n.T(lang, "onboarding.form.savedYearDatesDiffer")
-		} else {
-			data.Error = formatFormError(lang, err)
-		}
+		data.Error = formatFormError(lang, err)
 		return Render(c, admin.Onboarding(req.page, data))
 	}
 
@@ -395,14 +390,10 @@ type onboardingTerm struct {
 	end   time.Time
 }
 
-// errSavedYearDatesDiffer is a step 2 retry whose year name is saved with other dates. Changing the
-// dates of a saved year needs the year edit route; until then the admin types the saved dates.
-var errSavedYearDatesDiffer = errors.New("saved academic year has other dates")
-
 // saveOnboardingCalendar saves the step 2 calendar so that the same submit, sent again after any
 // failure, continues from what was saved. A saved year of the same name (trimmed, case-insensitive)
-// is reused: only the typed terms whose name is missing are added and set-active is called only if
-// the year is not current. Otherwise one create saves the year as current with its terms, the first
+// is reused: its dates are edited to the typed ones if they differ, only the typed terms whose name is
+// missing are added and set-active is called only if the year is not current. Otherwise one create saves the year as current with its terms, the first
 // one current; create-as-current already replaces the school's current year.
 func (h *PageHandler) saveOnboardingCalendar(
 	ctx context.Context,
@@ -441,8 +432,15 @@ func (h *PageHandler) reuseOnboardingYear(
 	endDate time.Time,
 	terms []onboardingTerm,
 ) error {
+	// The edit keeps the saved name and never changes which year or term is current. A date that
+	// would leave out a saved term is refused by the backend with its own message; typing the dates
+	// back continues.
 	if !sameDay(year.StartDate, startDate) || !sameDay(year.EndDate, endDate) {
-		return errSavedYearDatesDiffer
+		if _, err := h.client.UpdateAcademicYear(ctx, token, year.ID, domain.UpdateAcademicYearRequest{
+			Name: year.Name, StartDate: startDate, EndDate: endDate,
+		}); err != nil {
+			return fmt.Errorf("update academic year: %w", err)
+		}
 	}
 	saved, err := h.client.ListAcademicTerms(ctx, token, year.ID)
 	if err != nil {

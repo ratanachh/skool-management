@@ -105,6 +105,39 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 	return subject, nil
 }
 
+// UpdateSubject replaces a subject's code and name, trimmed; no other field changes. A code another
+// subject of the school has is ErrDuplicateSubjectCode (the code rule is the database's unique key, so
+// an unchanged code never conflicts). An unknown or other school's ID is ErrSubjectNotFound.
+func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id string, dto UpdateSubjectDTO) (*domain.Subject, error) {
+	var saved *domain.Subject
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		old, err := txRepo.GetSubject(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		subject := *old
+		subject.Code = strings.TrimSpace(dto.Code)
+		subject.Name = strings.TrimSpace(dto.Name)
+		if err := subject.ValidateCodeName(); err != nil {
+			return err
+		}
+		if err := txRepo.UpdateSubjectCodeName(ctx, schoolID, id, subject.Code, subject.Name); err != nil {
+			return err
+		}
+		if err := s.publish(ctx, tx, domain.EventSubjectUpdated, schoolID, domain.SubjectUpdatedPayload{
+			SubjectID: id, SchoolID: schoolID,
+		}); err != nil {
+			return err
+		}
+		saved, err = txRepo.GetSubject(ctx, schoolID, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
 // -------------------------------------------------------------
 // Curriculum / Class-Subject Mappings
 // -------------------------------------------------------------

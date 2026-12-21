@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -239,6 +240,36 @@ func (g *onboardingFakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request
 		}
 		g.mu.Unlock()
 		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": year})
+
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/v1/academic/years/"):
+		// Like the backend: name and dates only, and a year may not shrink to leave out a term that
+		// was inside it.
+		id := strings.TrimPrefix(r.URL.Path, "/api/v1/academic/years/")
+		var req domain.UpdateAcademicYearRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		g.mu.Lock()
+		i := slices.IndexFunc(g.years, func(y domain.AcademicYear) bool { return y.ID == id })
+		if i < 0 {
+			g.mu.Unlock()
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "academic year not found"})
+			return
+		}
+		for _, term := range g.terms {
+			old := g.years[i]
+			inside := func(start, end time.Time) bool { return !term.StartDate.Before(start) && !term.EndDate.After(end) }
+			if g.termYear[term.ID] == id && inside(old.StartDate, old.EndDate) && !inside(req.StartDate, req.EndDate) {
+				g.mu.Unlock()
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(map[string]any{"success": false, "error": "academic year dates must contain its terms"})
+				return
+			}
+		}
+		g.years[i].Name, g.years[i].StartDate, g.years[i].EndDate = req.Name, req.StartDate, req.EndDate
+		year := g.years[i]
+		g.mu.Unlock()
+		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": year})
 
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/set-active"):
@@ -759,35 +790,81 @@ func TestAdminOnboarding_Step2_RetryOfTheSameSubmitCompletesTheStep(t *testing.T
 	}
 }
 
-// A retry whose year name is saved with other dates is refused with its own message and writes
-// nothing: the saved dates are not changed behind the admin's back.
-func TestAdminOnboarding_Step2_SavedYearWithOtherDatesIsRefused(t *testing.T) {
+// A retry whose year name is saved with other dates edits that year to the typed dates, keeping its
+// saved name and current flag, and completes the step without creating a second year.
+func TestAdminOnboarding_Step2_RetryWithOtherDatesEditsTheSavedYear(t *testing.T) {
+	gw := newOnboardingFakeGateway()
+	gw.schoolStep = 1
+	gw.years = []domain.AcademicYear{{ID: "year-1", Name: " 2026-2027 ", IsCurrent: true,
+		StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)}}
+	app := setupOnboardingTestApp(t, gw)
+
+	resp, _ := doOnboardingRequest(t, app, http.MethodPost, "/admin/onboarding", step2Form("2026-09-01"))
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("retry = %d, want a redirect to step 3", resp.StatusCode)
+	}
+	if n := gw.callCount("PUT /api/v1/academic/years/year-1"); n != 1 {
+		t.Errorf("%d year edits, want 1", n)
+	}
+	if n := gw.callCount("POST /api/v1/academic/years"); n != 0 {
+		t.Errorf("%d year creates or set-actives, want none: the year is saved and current", n)
+	}
+	year := gw.years[0]
+	if year.Name != " 2026-2027 " || !year.StartDate.Equal(time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("year = %+v, want the saved name with the typed start date", year)
+	}
+	assertOneOnboardingCalendar(t, gw, "Term 1")
+	if steps := gw.getOnboardingSteps(); len(steps) == 0 || steps[len(steps)-1] != 2 {
+		t.Errorf("onboarding steps = %v, want step 2 completed", steps)
+	}
+}
+
+// A retry whose dates would leave out a term already saved in the year shows the backend's refusal and
+// stays on step 2; typing the saved dates back continues.
+func TestAdminOnboarding_Step2_RetryThatWouldLeaveOutASavedTermIsRefused(t *testing.T) {
 	gw := newOnboardingFakeGateway()
 	gw.schoolStep = 1
 	gw.years = []domain.AcademicYear{{ID: "year-1", Name: "2026-2027", IsCurrent: true,
 		StartDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 6, 30, 0, 0, 0, 0, time.UTC)}}
+	gw.saveTerm("year-1", domain.AcademicTerm{Name: "Term 1", IsCurrent: true,
+		StartDate: time.Date(2026, 8, 15, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)})
 	app := setupOnboardingTestApp(t, gw)
 
-	resp, body := doOnboardingRequest(t, app, http.MethodPost, "/admin/onboarding", url.Values{
-		"form_token":        {formtoken.Issue(testUserID, "onboarding.step.2", testTenantID)},
-		"step":              {"2"},
-		"year_name":         {"2026-2027"},
-		"start_date":        {"2026-09-01"},
-		"end_date":          {"2027-06-30"},
-		"term_name[]":       {"Term 1"},
-		"term_start_date[]": {"2026-09-01"},
-		"term_end_date[]":   {"2027-01-31"},
-	})
+	resp, body := doOnboardingRequest(t, app, http.MethodPost, "/admin/onboarding", step2Form("2026-09-01"))
 	if resp.StatusCode == http.StatusSeeOther {
 		t.Fatal("moved on to step 3")
 	}
-	if !strings.Contains(body, "already saved with other dates") {
-		t.Errorf("body does not show the saved-dates message")
+	if !strings.Contains(body, "academic year dates must contain its terms") {
+		t.Error("body does not show the refusal")
 	}
 	for _, call := range []string{"POST /api/v1/academic/years", "POST /api/v1/academic/terms", "POST /api/v1/tenants/"} {
 		if gw.callCount(call) != 0 {
 			t.Errorf("%s called on a refused submit", call)
 		}
+	}
+	if !gw.years[0].StartDate.Equal(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("the refused edit changed the year: %+v", gw.years[0])
+	}
+
+	if resp, _ := doOnboardingRequest(t, app, http.MethodPost, "/admin/onboarding", step2Form("2026-08-01")); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("submit with the saved dates = %d, want a redirect to step 3", resp.StatusCode)
+	}
+	if n := gw.callCount("PUT /api/v1/academic/years/"); n != 1 {
+		t.Errorf("%d year edits, want only the refused one: the saved dates need no edit", n)
+	}
+}
+
+// step2Form is a step 2 submit of 2026-2027 from start to 2027-06-30 with one term, Term 1.
+func step2Form(start string) url.Values {
+	return url.Values{
+		"form_token":        {formtoken.Issue(testUserID, "onboarding.step.2", testTenantID)},
+		"step":              {"2"},
+		"year_name":         {"2026-2027"},
+		"start_date":        {start},
+		"end_date":          {"2027-06-30"},
+		"term_name[]":       {"Term 1"},
+		"term_start_date[]": {"2026-09-01"},
+		"term_end_date[]":   {"2027-01-31"},
 	}
 }
 

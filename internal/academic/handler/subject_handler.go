@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/response"
@@ -147,6 +148,42 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, subject)
+}
+
+// UpdateSubject godoc
+// @Summary      Edit a subject
+// @Description  Replace the subject's code and name; no other field changes. A code another subject of the school
+// @Description  has answers 409. School admins only.
+// @Tags         academic
+// @Accept       json
+// @Produce      json
+// @Param        id      path string                   true "Subject ID"
+// @Param        request body service.UpdateSubjectDTO true "New code and name"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.Subject}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects/{id} [put]
+func (h *AcademicHTTPHandler) UpdateSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	id := c.Params("id")
+	var dto service.UpdateSubjectDTO
+	if err := c.BodyParser(&dto); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subject, err := h.svc.UpdateSubject(ctx, schoolID, id, dto)
+	if err != nil {
+		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
+	}
+	return response.Success(c, subject)
 }
 
 // -------------------------------------------------------------

@@ -375,13 +375,51 @@ func (m *mockAcademicRepository) ListSubjectsByIDs(ctx context.Context, schoolID
 	return list, nil
 }
 
-func (m *mockAcademicRepository) UpdateSubject(ctx context.Context, subject *domain.Subject) error {
+// UpdateAcademicYearDates replaces the stored year with a copy carrying the new name and dates only.
+func (m *mockAcademicRepository) UpdateAcademicYearDates(_ context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.subjects[subject.ID]; !ok {
+	y, ok := m.years[id]
+	if !ok || y.SchoolID != schoolID {
+		return domain.ErrAcademicYearNotFound
+	}
+	edited := *y
+	edited.Name, edited.StartDate, edited.EndDate = name, start, end
+	m.years[id] = &edited
+	return nil
+}
+
+// UpdateAcademicTermDates replaces the stored term with a copy carrying the new name and dates only.
+func (m *mockAcademicRepository) UpdateAcademicTermDates(_ context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.terms[id]
+	if !ok || t.SchoolID != schoolID {
+		return domain.ErrAcademicTermNotFound
+	}
+	edited := *t
+	edited.Name, edited.StartDate, edited.EndDate = name, start, end
+	m.terms[id] = &edited
+	return nil
+}
+
+// UpdateSubjectCodeName replaces the stored subject with a copy carrying the new code and name; a code
+// another subject of the school has is refused like the unique key does.
+func (m *mockAcademicRepository) UpdateSubjectCodeName(_ context.Context, schoolID string, id string, code string, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.subjects[id]
+	if !ok || s.SchoolID != schoolID {
 		return domain.ErrSubjectNotFound
 	}
-	m.subjects[subject.ID] = subject
+	for _, other := range m.subjects {
+		if other.ID != id && other.SchoolID == schoolID && other.Code == code {
+			return domain.ErrDuplicateSubjectCode
+		}
+	}
+	edited := *s
+	edited.Code, edited.Name, edited.UpdatedAt = code, name, time.Now()
+	m.subjects[id] = &edited
 	return nil
 }
 

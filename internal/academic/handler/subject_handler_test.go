@@ -301,3 +301,40 @@ func TestCreateSubject_DefaultsMissingCreditsAndPeriods(t *testing.T) {
 		t.Errorf("answer = %d %s, want 1 credit hour and 4 weekly periods", status, body)
 	}
 }
+
+// A subject edit answers the stored subject with its new code and name; a code another subject of the
+// school has is 409, the same code in another school is none, and an empty code or name is 400.
+func TestEditRoutes_SubjectEditStatuses(t *testing.T) {
+	t.Parallel()
+	app, repo, outbox := newEditApp(t)
+	tests := []struct {
+		name, body string
+		status     int
+		message    string
+	}{
+		{"bad body", `{"code":`, 400, "Invalid request payload"},
+		{"empty code", `{"code":" ","name":"Math"}`, 400, "subject code and name are required"},
+		{"code of another subject of the school", `{"code":"SCI","name":"Math"}`, 409, "subject code already exists for this school"},
+	}
+	for _, tt := range tests {
+		if status, body := sendEdit(t, app, editAdminA, "/subjects/math-a", tt.body); status != tt.status || !strings.Contains(body, tt.message) {
+			t.Errorf("%s = %d %s, want %d %q", tt.name, status, body, tt.status, tt.message)
+		}
+	}
+	if repo.subjects["math-a"].Code != "MATH" || len(outbox.appended) != 0 {
+		t.Fatal("a refused subject edit changed the subject or stored an event")
+	}
+	status, body := sendEdit(t, app, editAdminA, "/subjects/math-a", `{"code":" MATH2 ","name":" Maths ","type":"ELECTIVE","school_id":"school-b"}`)
+	if status != fiber.StatusOK || !strings.Contains(body, `"code":"MATH2"`) || !strings.Contains(body, `"name":"Maths"`) {
+		t.Errorf("edit = %d %s, want 200 with the trimmed code and name", status, body)
+	}
+	if subject := repo.subjects["math-a"]; subject.SchoolID != fixSchoolA || subject.Type != "" {
+		t.Errorf("the edit changed other fields: %+v", subject)
+	}
+	if status, body := sendEdit(t, app, editAdminB, "/subjects/math-b", `{"code":"MATH2","name":"Maths"}`); status != fiber.StatusOK {
+		t.Errorf("school A's new code in school B = %d %s, want 200", status, body)
+	}
+	if len(outbox.appended) != 2 || outbox.appended[0].Type != domain.EventSubjectUpdated {
+		t.Errorf("events = %+v, want one subject update per edit", outbox.appended)
+	}
+}

@@ -1,6 +1,9 @@
 package domain
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // AcademicRepository defines data persistence operations for academic structures
 type AcademicRepository interface {
@@ -23,6 +26,10 @@ type AcademicRepository interface {
 	// ClearCurrentAcademicYear unsets the school's current year, if any, without touching its
 	// updated_at. Call it under the calendar lock, before inserting a current year.
 	ClearCurrentAcademicYear(ctx context.Context, schoolID string) error
+	// UpdateAcademicYearDates sets the name and dates of one year of the school, and nothing else
+	// (never is_current, the school or updated_at). An unknown or other school's ID is
+	// ErrAcademicYearNotFound. Call it under the calendar lock.
+	UpdateAcademicYearDates(ctx context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error
 
 	// Academic Terms
 	CreateAcademicTerm(ctx context.Context, term *AcademicTerm) error
@@ -31,6 +38,10 @@ type AcademicRepository interface {
 	// ClearCurrentAcademicTerm unsets the current term of one year of the school, if any, without
 	// touching its updated_at. Call it under the calendar lock, before inserting a current term.
 	ClearCurrentAcademicTerm(ctx context.Context, schoolID string, academicYearID string) error
+	// UpdateAcademicTermDates sets the name and dates of one term of the school, and nothing else
+	// (never is_current, the school, its year, exam dates or updated_at). An unknown or other
+	// school's ID is ErrAcademicTermNotFound. Call it under the calendar lock.
+	UpdateAcademicTermDates(ctx context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error
 
 	// Classes
 	CreateClass(ctx context.Context, class *GradeClass) error
@@ -51,7 +62,10 @@ type AcademicRepository interface {
 	// ListSubjectsByIDs returns the school's subjects among ids; unknown ids and other schools'
 	// subjects are left out.
 	ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*Subject, error)
-	UpdateSubject(ctx context.Context, subject *Subject) error
+	// UpdateSubjectCodeName sets the code and name of one subject of the school and stamps its
+	// updated_at, and nothing else. An unknown or other school's ID is ErrSubjectNotFound; a code
+	// another subject of the school has is ErrDuplicateSubjectCode.
+	UpdateSubjectCodeName(ctx context.Context, schoolID string, id string, code string, name string) error
 
 	// Curriculum / Class-Subject Mappings
 	CreateClassSubjectMapping(ctx context.Context, mapping *ClassSubjectMapping) error
