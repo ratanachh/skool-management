@@ -3,8 +3,10 @@ package client_test
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,6 +179,31 @@ func TestOnboardingClient_UpdateAcademicYear(t *testing.T) {
 				t.Fatalf("UpdateAcademicYear() = %+v, %v", year, err)
 			}
 		})
+	}
+}
+
+// A year edit that lists terms sends each by ID with its name and dates, and still no is_current.
+func TestOnboardingClient_UpdateAcademicYearSendsListedTerms(t *testing.T) {
+	day := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
+	want := `{"name":"2027","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z","terms":[{"id":"tm-1","name":"T1","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z"}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.Method != http.MethodPut || r.URL.EscapedPath() != "/api/v1/academic/years/yr%2F1" {
+			t.Errorf("request = %s %s", r.Method, r.URL.EscapedPath())
+		}
+		if got := strings.TrimSpace(string(body)); got != want {
+			t.Errorf("body = %s, want %s", got, want)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": domain.AcademicYear{ID: "yr/1"}})
+	}))
+	defer server.Close()
+
+	gc := client.NewGatewayClientWithHTTP(&config.Config{GatewayURL: server.URL}, server.Client())
+	if _, err := gc.UpdateAcademicYear(context.Background(), "tok", "yr/1", domain.UpdateAcademicYearRequest{
+		Name: "2027", StartDate: day, EndDate: day,
+		Terms: []domain.UpdateYearTermRequest{{ID: "tm-1", Name: "T1", StartDate: day, EndDate: day}},
+	}); err != nil {
+		t.Fatalf("UpdateAcademicYear() error = %v", err)
 	}
 }
 
