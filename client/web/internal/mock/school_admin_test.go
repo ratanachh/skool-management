@@ -20,6 +20,11 @@ func TestAcademicSetupWritesAreSavedOnlyInMockMode(t *testing.T) {
 		"/api/v1/academic/years/year-0/set-active",
 		"/api/v1/academic/subjects",
 	}
+	edits := []string{
+		"/api/v1/academic/years/year-0",
+		"/api/v1/academic/terms/term-1",
+		"/api/v1/academic/subjects/sub-1",
+	}
 	tests := []struct {
 		name string
 		cfg  config.Config
@@ -41,6 +46,17 @@ func TestAcademicSetupWritesAreSavedOnlyInMockMode(t *testing.T) {
 				}
 				if rec.Code != want {
 					t.Errorf("POST %s = %d, want %d", path, rec.Code, want)
+				}
+			}
+			for _, path := range edits {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, path, strings.NewReader(`{"name":"2027-2028"}`)))
+				want := tt.want
+				if want == http.StatusCreated {
+					want = http.StatusOK
+				}
+				if rec.Code != want {
+					t.Errorf("PUT %s = %d, want %d", path, rec.Code, want)
 				}
 			}
 		})

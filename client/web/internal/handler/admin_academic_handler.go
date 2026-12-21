@@ -17,18 +17,21 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
-// Academic setup page of the school admin (ui-spec S-AD-ACADEMIC, ADR-006 3.1): list, create and
-// set-current. The page checks only that fields parse; every date, overlap and name rule is the
+// Academic setup page of the school admin (ui-spec S-AD-ACADEMIC, ADR-006 3.1): list, create, edit
+// and set-current. The page checks only that fields parse; every date, overlap and name rule is the
 // backend's, under its calendar lock, and a refusal shows the backend's fixed message, mapped to an
-// en/km key, at the top of the dialog. Creates never send is_current: the current year changes only
-// through the confirmed "Set as current". Edit dialogs come later; there is no delete or
-// archive control.
+// en/km key, at the top of the dialog. No write sends is_current: the current year changes only
+// through the confirmed "Set as current". There is no delete or archive control.
 
 const (
 	academicYearForm    = "academic.year"
 	academicTermForm    = "academic.term"
 	academicCurrentForm = "academic.current"
 	academicSubjectForm = "academic.subject"
+
+	academicYearEditForm    = "academic.year.edit"
+	academicTermEditForm    = "academic.term.edit"
+	academicSubjectEditForm = "academic.subject.edit"
 
 	academicPath         = "/admin/academic"
 	academicSubjectsPath = "/admin/academic?tab=subjects"
@@ -40,6 +43,10 @@ var academicNotices = map[string]string{
 	"term":    "admin.academic.termCreated",
 	"current": "admin.academic.currentChanged",
 	"subject": "admin.academic.subjectCreated",
+
+	"year-saved":    "admin.academic.yearSaved",
+	"term-saved":    "admin.academic.termSaved",
+	"subject-saved": "admin.academic.subjectSaved",
 }
 
 // AdminAcademic renders the academic setup page.
@@ -69,7 +76,11 @@ func (h *PageHandler) AdminAcademic(c *fiber.Ctx) error {
 			logIfFailed("subjects", err)
 			data.LoadError = true
 		} else {
-			data.Subjects = subjects
+			for _, subject := range subjects {
+				data.Subjects = append(data.Subjects, admin.AcademicSubjectRow{
+					Subject: subject, EditToken: formtoken.Issue(userKey, academicSubjectEditForm, subject.ID),
+				})
+			}
 			data.NewToken = formtoken.Issue(userKey, academicSubjectForm, "")
 		}
 		return Render(c, admin.Academic(req.page, data))
@@ -91,7 +102,17 @@ func (h *PageHandler) AdminAcademic(c *fiber.Ctx) error {
 			data.Years, data.LoadError = nil, true
 			return Render(c, admin.Academic(req.page, data))
 		}
-		row := admin.AcademicYearRow{Year: year, Terms: terms, TermToken: formtoken.Issue(userKey, academicTermForm, year.ID)}
+		slices.SortStableFunc(terms, func(a domain.AcademicTerm, b domain.AcademicTerm) int {
+			return a.StartDate.Compare(b.StartDate)
+		})
+		row := admin.AcademicYearRow{
+			Year: year, Terms: terms,
+			TermToken: formtoken.Issue(userKey, academicTermForm, year.ID),
+			EditToken: formtoken.Issue(userKey, academicYearEditForm, year.ID),
+		}
+		for _, term := range terms {
+			row.TermEditTokens = append(row.TermEditTokens, formtoken.Issue(userKey, academicTermEditForm, term.ID))
+		}
 		if !year.IsCurrent {
 			row.CurrentToken = formtoken.Issue(userKey, academicCurrentForm, year.ID)
 		}
@@ -208,16 +229,114 @@ func (h *PageHandler) AdminSetCurrentYear(c *fiber.Ctx) error {
 func (h *PageHandler) AdminCreateSubject(c *fiber.Ctx) error {
 	return h.academicWrite(c, academicSubjectForm, "", academicSubjectsPath+"&notice=subject",
 		func(ctx context.Context, token string, lang string) string {
-			code := strings.TrimSpace(c.FormValue("code"))
-			name := strings.TrimSpace(c.FormValue("name"))
-			if code == "" || utf8.RuneCountInString(code) > domain.SubjectCodeMaxLength {
-				return i18n.T(lang, "admin.academic.invalid.code")
-			}
-			if name == "" || utf8.RuneCountInString(name) > domain.AcademicNameMaxLength {
-				return i18n.T(lang, "admin.academic.invalid.name")
+			code, name, invalid := parseSubjectFields(c, lang)
+			if invalid != "" {
+				return invalid
 			}
 			if err := h.client.CreateSubject(ctx, token, domain.CreateSubjectRequest{Code: code, Name: name}); err != nil {
 				return academicSaveError(lang, "create subject", err)
+			}
+			return ""
+		})
+}
+
+// AdminUpdateAcademicYear changes a year's name and dates together with the name and dates of its
+// listed terms, in one request (ADR-006 rule 8(a)).
+// @Summary      Edit academic year
+// @Description  Changes an academic year's name and dates and those of its terms; it never changes the current year
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id              path     string   true  "Academic year ID"
+// @Param        name            formData string   true  "Year name"
+// @Param        start_date      formData string   true  "Start date (YYYY-MM-DD)"
+// @Param        end_date        formData string   true  "End date (YYYY-MM-DD)"
+// @Param        term_id         formData []string false "IDs of the year's terms, one per term row"
+// @Param        term_name       formData []string false "Term names, in the order of term_id"
+// @Param        term_start_date formData []string false "Term start dates (YYYY-MM-DD), in the order of term_id"
+// @Param        term_end_date   formData []string false "Term end dates (YYYY-MM-DD), in the order of term_id"
+// @Param        form_token      formData string   true  "One-time form token"
+// @Success      200 {string} string "HX-Redirect to the page, or the form error"
+// @Success      303 {string} string "Redirect to the page"
+// @Failure      404 {string} string "Not-found page for any role but school admin"
+// @Router       /admin/academic/years/{id} [post]
+func (h *PageHandler) AdminUpdateAcademicYear(c *fiber.Ctx) error {
+	yearID := strings.Clone(c.Params("id"))
+	return h.academicWrite(c, academicYearEditForm, yearID, academicPath+"?notice=year-saved",
+		func(ctx context.Context, token string, lang string) string {
+			name, start, end, invalid := parseAcademicPeriod(c, lang)
+			if invalid != "" {
+				return invalid
+			}
+			terms, invalid := parseAcademicYearTerms(c, lang)
+			if invalid != "" {
+				return invalid
+			}
+			_, err := h.client.UpdateAcademicYear(ctx, token, yearID, domain.UpdateAcademicYearRequest{
+				Name: name, StartDate: start, EndDate: end, Terms: terms,
+			})
+			if err != nil {
+				return academicSaveError(lang, "update academic year", err)
+			}
+			return ""
+		})
+}
+
+// AdminUpdateAcademicTerm changes a term's name and dates; its exam dates are kept.
+// @Summary      Edit academic term
+// @Description  Changes a term's name and dates; it never changes the current term or the term's year
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id         path     string true "Academic term ID"
+// @Param        name       formData string true "Term name"
+// @Param        start_date formData string true "Start date (YYYY-MM-DD)"
+// @Param        end_date   formData string true "End date (YYYY-MM-DD)"
+// @Param        form_token formData string true "One-time form token"
+// @Success      200 {string} string "HX-Redirect to the page, or the form error"
+// @Success      303 {string} string "Redirect to the page"
+// @Failure      404 {string} string "Not-found page for any role but school admin"
+// @Router       /admin/academic/terms/{id} [post]
+func (h *PageHandler) AdminUpdateAcademicTerm(c *fiber.Ctx) error {
+	termID := strings.Clone(c.Params("id"))
+	return h.academicWrite(c, academicTermEditForm, termID, academicPath+"?notice=term-saved",
+		func(ctx context.Context, token string, lang string) string {
+			name, start, end, invalid := parseAcademicPeriod(c, lang)
+			if invalid != "" {
+				return invalid
+			}
+			err := h.client.UpdateAcademicTerm(ctx, token, termID, domain.UpdateAcademicTermRequest{Name: name, StartDate: start, EndDate: end})
+			if err != nil {
+				return academicSaveError(lang, "update academic term", err)
+			}
+			return ""
+		})
+}
+
+// AdminUpdateSubject changes a subject's code and name.
+// @Summary      Edit subject
+// @Description  Changes a subject's code and name; a code the school already uses shows an error
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id         path     string true "Subject ID"
+// @Param        code       formData string true "Subject code"
+// @Param        name       formData string true "Subject name (English)"
+// @Param        form_token formData string true "One-time form token"
+// @Success      200 {string} string "HX-Redirect to the page, or the form error"
+// @Success      303 {string} string "Redirect to the page"
+// @Failure      404 {string} string "Not-found page for any role but school admin"
+// @Router       /admin/academic/subjects/{id} [post]
+func (h *PageHandler) AdminUpdateSubject(c *fiber.Ctx) error {
+	subjectID := strings.Clone(c.Params("id"))
+	return h.academicWrite(c, academicSubjectEditForm, subjectID, academicSubjectsPath+"&notice=subject-saved",
+		func(ctx context.Context, token string, lang string) string {
+			code, name, invalid := parseSubjectFields(c, lang)
+			if invalid != "" {
+				return invalid
+			}
+			if err := h.client.UpdateSubject(ctx, token, subjectID, domain.UpdateSubjectRequest{Code: code, Name: name}); err != nil {
+				return academicSaveError(lang, "update subject", err)
 			}
 			return ""
 		})
@@ -246,8 +365,14 @@ func (h *PageHandler) academicWrite(c *fiber.Ctx, form string, resourceID string
 }
 
 // academicMessages maps the academic service's fixed refusal texts (pkg/apperr, ADR-006 1.3) to
-// en/km keys. The year overlap refusal is not built yet; its key is ready.
+// en/km keys.
 var academicMessages = map[string]string{
+	"academic year dates must contain its terms":                                "admin.academic.error.yearExcludesTerms",
+	"each term may be listed once":                                              "admin.academic.error.termListed",
+	"too many terms":                                                            "admin.academic.error.tooManyTerms",
+	"academic term not found":                                                   "admin.academic.error.termNotFound",
+	"subject not found":                                                         "admin.academic.error.subjectNotFound",
+	"start and end dates are required":                                          "admin.academic.invalid.dates",
 	"invalid date range: end date must be after start date":                     "admin.academic.error.dateOrder",
 	"academic year with this name already exists for the school":                "admin.academic.error.duplicateYear",
 	"academic year dates overlap another academic year":                         "admin.academic.error.yearOverlap",
@@ -262,7 +387,7 @@ var academicMessages = map[string]string{
 }
 
 // academicSaveError is the message of a failed write: the mapped key of a known refusal, a duplicate
-// subject code for any 409 of the subject create (the backend answered it with a generic text before), the backend's
+// subject code for any 409 of a subject create or edit (the backend answered it with a generic text before), the backend's
 // own message for another refusal (apperr) and the generic message otherwise.
 func academicSaveError(lang string, action string, err error) string {
 	var apiErr *client.APIError
@@ -270,7 +395,7 @@ func academicSaveError(lang string, action string, err error) string {
 		if key, ok := academicMessages[apiErr.Message]; ok {
 			return i18n.T(lang, key)
 		}
-		if apiErr.Status == http.StatusConflict && action == "create subject" {
+		if apiErr.Status == http.StatusConflict && (action == "create subject" || action == "update subject") {
 			return i18n.T(lang, "admin.academic.subject.duplicateCode")
 		}
 	}
@@ -314,4 +439,49 @@ func parseAcademicPeriod(c *fiber.Ctx, lang string) (name string, start time.Tim
 		return "", start, end, i18n.T(lang, "admin.academic.invalid.dates")
 	}
 	return name, start, end, ""
+}
+
+// maxYearTerms is the most terms a year edit may list (the backend's limit, api-contract I3-C2).
+const maxYearTerms = 20
+
+// parseAcademicYearTerms reads the term rows of a year edit form: one term_id, term_name,
+// term_start_date and term_end_date per row, in the same order. Which IDs belong to the year, and
+// every date rule, is the backend's.
+func parseAcademicYearTerms(c *fiber.Ctx, lang string) ([]domain.UpdateYearTermRequest, string) {
+	args := c.Request().PostArgs()
+	ids := args.PeekMulti("term_id")
+	names := args.PeekMulti("term_name")
+	starts := args.PeekMulti("term_start_date")
+	ends := args.PeekMulti("term_end_date")
+	if len(ids) > maxYearTerms || len(names) != len(ids) || len(starts) != len(ids) || len(ends) != len(ids) {
+		return nil, i18n.T(lang, "admin.academic.invalid.terms")
+	}
+	terms := make([]domain.UpdateYearTermRequest, 0, len(ids))
+	for i := range ids {
+		name := strings.TrimSpace(string(names[i]))
+		if name == "" || utf8.RuneCountInString(name) > domain.AcademicNameMaxLength {
+			return nil, i18n.T(lang, "admin.academic.invalid.name")
+		}
+		start, startErr := time.Parse(time.DateOnly, strings.TrimSpace(string(starts[i])))
+		end, endErr := time.Parse(time.DateOnly, strings.TrimSpace(string(ends[i])))
+		if startErr != nil || endErr != nil {
+			return nil, i18n.T(lang, "admin.academic.invalid.dates")
+		}
+		terms = append(terms, domain.UpdateYearTermRequest{ID: strings.TrimSpace(string(ids[i])), Name: name, StartDate: start, EndDate: end})
+	}
+	return terms, ""
+}
+
+// parseSubjectFields reads the code and name of a subject form, or returns the localized message of
+// the first unreadable field.
+func parseSubjectFields(c *fiber.Ctx, lang string) (code string, name string, invalid string) {
+	code = strings.TrimSpace(c.FormValue("code"))
+	name = strings.TrimSpace(c.FormValue("name"))
+	if code == "" || utf8.RuneCountInString(code) > domain.SubjectCodeMaxLength {
+		return "", "", i18n.T(lang, "admin.academic.invalid.code")
+	}
+	if name == "" || utf8.RuneCountInString(name) > domain.AcademicNameMaxLength {
+		return "", "", i18n.T(lang, "admin.academic.invalid.name")
+	}
+	return code, name, ""
 }

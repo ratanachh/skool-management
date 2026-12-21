@@ -10,8 +10,9 @@ import (
 )
 
 // Academic setup page (ui-spec S-AD-ACADEMIC, ADR-006 3.1). CSP-safe: no inline script, the Alpine
-// component "academicSetup" lives in /static/js/app.js. No dialog has a current checkbox; the edit
-// dialogs come later, and there is no delete or archive control.
+// component "academicSetup" lives in /static/js/app.js. Every year, term and subject has an edit dialog
+// filled with its saved values; the year's dialog also holds its terms (ADR-006 rule 8(a)). No dialog
+// has a current checkbox, and there is no delete or archive control.
 
 const academicInputClass = inputClass + " min-h-[44px] text-base"
 
@@ -70,11 +71,19 @@ templ academicYears(lang string, data AcademicData) {
 			@academicYearCard(lang, row, i)
 		}
 		@academicModal("new", i18n.T(lang, "admin.academic.newYear")) {
-			@academicPeriodForm(lang, "new", "/admin/academic/years", data.NewToken)
+			@academicPeriodForm(lang, "new", "/admin/academic/years", data.NewToken, academicPeriod{})
 		}
 		for i, row := range data.Years {
 			@academicModal(academicModalID("term", i), i18n.T(lang, "admin.academic.addTerm")+" – "+row.Year.Name) {
-				@academicPeriodForm(lang, academicModalID("term", i), "/admin/academic/years/"+row.Year.ID+"/terms", row.TermToken)
+				@academicPeriodForm(lang, academicModalID("term", i), "/admin/academic/years/"+row.Year.ID+"/terms", row.TermToken, academicPeriod{})
+			}
+			@academicModal(academicModalID("edit-year", i), i18n.T(lang, "admin.academic.editYear")+" – "+row.Year.Name) {
+				@academicYearEditForm(lang, row, i)
+			}
+			for j, term := range row.Terms {
+				@academicModal(academicTermModalID(i, j), i18n.T(lang, "admin.academic.editTerm")+" – "+term.Name) {
+					@academicPeriodForm(lang, academicTermModalID(i, j), "/admin/academic/terms/"+term.ID, row.termEditToken(j), periodOfTerm(term))
+				}
 			}
 			if !row.Year.IsCurrent {
 				@academicModal(academicModalID("current", i), i18n.T(lang, "admin.academic.setCurrent")) {
@@ -92,22 +101,26 @@ templ academicYearCard(lang string, row AcademicYearRow, index int) {
 				<h3 id={ academicModalID("year-name", index) } class="text-base font-semibold text-white break-words">{ row.Year.Name }</h3>
 				<p class="text-sm text-zinc-400">{ AcademicPeriod(lang, row.Year.StartDate, row.Year.EndDate) }</p>
 			</div>
-			if row.Year.IsCurrent {
-				<div>
+			<div class="flex flex-wrap items-center gap-2">
+				if row.Year.IsCurrent {
 					@ui.Badge(i18n.T(lang, "admin.academic.current"), "success")
-				</div>
-			} else {
-				<button type="button" @click="open" data-modal={ academicModalID("current", index) } aria-haspopup="dialog" class={ examSecondaryButton }>{ i18n.T(lang, "admin.academic.setCurrent") }</button>
-			}
+				} else {
+					<button type="button" @click="open" data-modal={ academicModalID("current", index) } aria-haspopup="dialog" class={ examSecondaryButton }>{ i18n.T(lang, "admin.academic.setCurrent") }</button>
+				}
+				@academicEditButton(lang, academicModalID("edit-year", index), row.Year.Name)
+			</div>
 		</div>
 		if len(row.Terms) == 0 {
 			<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.academic.terms.empty") }</p>
 		} else {
 			<ul role="list" class="space-y-3">
-				for _, term := range row.Terms {
-					<li class="text-sm text-zinc-300 break-words">
-						<p class="font-medium text-white">{ term.Name }</p>
-						<p class="text-sm text-zinc-400">{ AcademicPeriod(lang, term.StartDate, term.EndDate) }</p>
+				for j, term := range row.Terms {
+					<li class="flex items-center justify-between gap-3 text-sm text-zinc-300">
+						<div class="min-w-0 break-words">
+							<p class="font-medium text-white">{ term.Name }</p>
+							<p class="text-sm text-zinc-400">{ AcademicPeriod(lang, term.StartDate, term.EndDate) }</p>
+						</div>
+						@academicEditButton(lang, academicTermModalID(index, j), term.Name)
 					</li>
 				}
 			</ul>
@@ -129,13 +142,17 @@ templ academicSubjects(lang string, data AcademicData) {
 						<tr>
 							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.code") }</th>
 							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.nameEn") }</th>
+							<th scope="col" class="px-4 py-3"><span class="sr-only">{ i18n.T(lang, "admin.academic.actions") }</span></th>
 						</tr>
 					</thead>
 					<tbody>
-						for _, subject := range data.Subjects {
+						for i, row := range data.Subjects {
 							<tr class="border-b border-white/5 last:border-0">
-								<td class="px-4 py-3 text-zinc-300 font-mono break-all">{ subject.Code }</td>
-								<td class="px-4 py-3 text-white break-words">{ subject.Name }</td>
+								<td class="px-4 py-3 text-zinc-300 font-mono break-all">{ row.Subject.Code }</td>
+								<td class="px-4 py-3 text-white break-words">{ row.Subject.Name }</td>
+								<td class="pl-2 pr-4 py-2 text-right">
+									@academicEditButton(lang, academicModalID("edit-subject", i), row.Subject.Name)
+								</td>
 							</tr>
 						}
 					</tbody>
@@ -143,12 +160,12 @@ templ academicSubjects(lang string, data AcademicData) {
 			</div>
 		}
 		@academicModal("new", i18n.T(lang, "admin.academic.newSubject")) {
-			<form action="/admin/academic/subjects" method="POST" hx-post="/admin/academic/subjects" hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
-				@academicErrorSlot(data.NewToken)
-				@academicTextField("subject-code", "code", i18n.T(lang, "admin.academic.subject.code"), domain.SubjectCodeMaxLength)
-				@academicTextField("subject-name", "name", i18n.T(lang, "admin.academic.subject.nameEn"), domain.AcademicNameMaxLength)
-				@academicFormActions(lang, i18n.T(lang, "common.save"))
-			</form>
+			@academicSubjectForm(lang, "subject", "/admin/academic/subjects", data.NewToken, domain.Subject{})
+		}
+		for i, row := range data.Subjects {
+			@academicModal(academicModalID("edit-subject", i), i18n.T(lang, "admin.academic.editSubject")+" – "+row.Subject.Name) {
+				@academicSubjectForm(lang, academicModalID("edit-subject", i), "/admin/academic/subjects/"+row.Subject.ID, row.EditToken, row.Subject)
+			}
 		}
 	}
 }
@@ -173,16 +190,64 @@ templ academicModal(id string, title string) {
 	</div>
 }
 
-templ academicPeriodForm(lang string, id string, action string, token string) {
+// academicPeriodForm creates a year or term, or edits a term, with the saved values filled in.
+templ academicPeriodForm(lang string, id string, action string, token string, saved academicPeriod) {
 	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
 		@academicErrorSlot(token)
-		@academicTextField(id+"-name", "name", i18n.T(lang, "admin.academic.field.name"), domain.AcademicNameMaxLength)
-		<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-			@academicDateField(id+"-start", "start_date", i18n.T(lang, "admin.exams.field.startDate"))
-			@academicDateField(id+"-end", "end_date", i18n.T(lang, "admin.exams.field.endDate"))
-		</div>
+		@academicPeriodFields(lang, id, "", saved)
 		@academicFormActions(lang, i18n.T(lang, "common.save"))
 	</form>
+}
+
+// academicPeriodFields are the name and dates of a year or term; prefix names the fields of a term
+// row inside the year's dialog.
+templ academicPeriodFields(lang string, id string, prefix string, saved academicPeriod) {
+	@academicTextField(id+"-name", prefix+"name", i18n.T(lang, "admin.academic.field.name"), domain.AcademicNameMaxLength, saved.Name)
+	<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+		@academicDateField(id+"-start", prefix+"start_date", i18n.T(lang, "admin.exams.field.startDate"), saved.Start)
+		@academicDateField(id+"-end", prefix+"end_date", i18n.T(lang, "admin.exams.field.endDate"), saved.End)
+	</div>
+}
+
+// academicYearEditForm edits a year and, below it, every term of the year: they are saved together, so
+// a year can move with its terms in one step (ADR-006 rule 8(a)). Terms are neither added nor removed
+// here.
+templ academicYearEditForm(lang string, row AcademicYearRow, index int) {
+	{{ id := academicModalID("edit-year", index) }}
+	{{ action := "/admin/academic/years/" + row.Year.ID }}
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(row.EditToken)
+		@academicPeriodFields(lang, id, "", periodOfYear(row.Year))
+		if len(row.Terms) > 0 {
+			<div class="space-y-3 pt-2 border-t border-white/5">
+				<h4 class="text-sm font-semibold text-white pt-3">{ i18n.T(lang, "admin.academic.editYear.terms") }</h4>
+				<p class="text-sm text-zinc-400">{ i18n.T(lang, "admin.academic.editYear.termsHint") }</p>
+				for j, term := range row.Terms {
+					<fieldset class="space-y-3 rounded-2xl border border-white/5 p-3">
+						<legend class="px-1 text-sm font-medium text-zinc-300 break-words">{ term.Name }</legend>
+						<input type="hidden" name="term_id" value={ term.ID }/>
+						@academicPeriodFields(lang, id+"-term-"+strconv.Itoa(j), "term_", periodOfTerm(term))
+					</fieldset>
+				}
+			</div>
+		}
+		@academicFormActions(lang, i18n.T(lang, "common.save"))
+	</form>
+}
+
+// academicSubjectForm creates or edits a subject, with the saved values filled in.
+templ academicSubjectForm(lang string, id string, action string, token string, saved domain.Subject) {
+	<form action={ templ.SafeURL(action) } method="POST" hx-post={ action } hx-target="find [data-form-error]" hx-disabled-elt="find button[type=submit]" class="space-y-4">
+		@academicErrorSlot(token)
+		@academicTextField(id+"-code", "code", i18n.T(lang, "admin.academic.subject.code"), domain.SubjectCodeMaxLength, saved.Code)
+		@academicTextField(id+"-name", "name", i18n.T(lang, "admin.academic.subject.nameEn"), domain.AcademicNameMaxLength, saved.Name)
+		@academicFormActions(lang, i18n.T(lang, "common.save"))
+	</form>
+}
+
+// academicEditButton opens an edit dialog; its accessible name says what it edits.
+templ academicEditButton(lang string, modal string, name string) {
+	<button type="button" @click="open" data-modal={ modal } aria-haspopup="dialog" aria-label={ i18n.T(lang, "admin.academic.edit") + " – " + name } class={ examSecondaryButton + " shrink-0" }>{ i18n.T(lang, "admin.academic.edit") }</button>
 }
 
 // academicCurrentConfirm asks before the current year changes. Focus starts on Cancel.
@@ -209,17 +274,17 @@ templ AcademicFormError(message string, freshToken string) {
 	<input type="hidden" name="form_token" value={ freshToken }/>
 }
 
-templ academicTextField(id string, name string, label string, maxLength int) {
+templ academicTextField(id string, name string, label string, maxLength int, value string) {
 	<div>
 		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
-		<input id={ "academic-" + id } type="text" name={ name } required maxlength={ strconv.Itoa(maxLength) } autocomplete="off" class={ academicInputClass }/>
+		<input id={ "academic-" + id } type="text" name={ name } value={ value } required maxlength={ strconv.Itoa(maxLength) } autocomplete="off" class={ academicInputClass }/>
 	</div>
 }
 
-templ academicDateField(id string, name string, label string) {
+templ academicDateField(id string, name string, label string, value string) {
 	<div>
 		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
-		<input id={ "academic-" + id } type="date" name={ name } required class={ academicInputClass }/>
+		<input id={ "academic-" + id } type="date" name={ name } value={ value } required class={ academicInputClass }/>
 	</div>
 }
 

@@ -180,6 +180,11 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 		echoMockBody(w, r, "term-new")
 	case strings.HasPrefix(path, "/academic/years/") && strings.HasSuffix(path, "/set-active") && post:
 		writeMockData(w, http.StatusOK, nil, nil)
+	case r.Method == http.MethodPut && (strings.HasPrefix(path, "/academic/years/") || strings.HasPrefix(path, "/academic/terms/") || strings.HasPrefix(path, "/academic/subjects/")):
+		saved := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&saved)
+		saved["id"] = path[strings.LastIndex(path, "/")+1:]
+		writeMockData(w, http.StatusOK, saved, nil)
 	case path == "/academic/years/active" && get:
 		writeMockData(w, http.StatusOK, domain.AcademicYear{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)}, nil)
 	case path == "/academic/terms" && get:

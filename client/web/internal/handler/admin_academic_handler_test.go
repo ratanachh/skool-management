@@ -35,13 +35,30 @@ func newFakeAcademicGateway() *fakeExamGateway {
 	for _, path := range []string{"years", "terms", "subjects", "years/yr-25/set-active"} {
 		g.overrides["POST /api/v1/academic/"+path] = academicReply(http.StatusCreated, map[string]string{"id": "new"})
 	}
+	g.overrides["GET /api/v1/academic/terms"] = func(w http.ResponseWriter, r *http.Request) {
+		academicReply(http.StatusOK, map[string][]domain.AcademicTerm{
+			// Listed out of order: the page shows terms by start date.
+			"yr-26": {
+				{ID: "tm-2", Name: "Term 2", StartDate: academicDate(2027, 3, 1), EndDate: academicDate(2027, 8, 31)},
+				{ID: "tm-1", Name: "Term 1", IsCurrent: true, StartDate: academicDate(2026, 11, 1), EndDate: academicDate(2027, 2, 28)},
+			},
+			"yr-25": {{ID: "tm-old", Name: "Term 1", StartDate: academicDate(2025, 11, 1), EndDate: academicDate(2026, 8, 31)}},
+		}[r.URL.Query().Get("year_id")])(w, r)
+	}
+	for _, path := range []string{"years/yr-26", "terms/tm-1", "subjects/sub-math"} {
+		g.overrides["PUT /api/v1/academic/"+path] = academicReply(http.StatusOK, map[string]string{"id": "saved"})
+	}
 	return g
 }
 
 func academicFormValues(target string) url.Values {
 	switch {
-	case strings.HasSuffix(target, "/subjects"):
+	case strings.HasSuffix(target, "/subjects"), strings.Contains(target, "/subjects/"):
 		return url.Values{"code": {" KHM "}, "name": {" Khmer "}}
+	case strings.HasSuffix(target, "/years/yr-26"):
+		return url.Values{"name": {" New period "}, "start_date": {"2027-11-01"}, "end_date": {"2028-08-31"},
+			"term_id": {"tm-1", "tm-2"}, "term_name": {" Term A ", "Term B"},
+			"term_start_date": {"2027-11-01", "2028-03-01"}, "term_end_date": {"2028-02-28", "2028-08-31"}}
 	case strings.HasSuffix(target, "/current"):
 		return url.Values{}
 	default:
@@ -61,7 +78,22 @@ var academicWrites = []struct {
 		"", "/admin/academic?notice=current"},
 	{"subject", "/admin/academic?tab=subjects", "/admin/academic/subjects", "POST /api/v1/academic/subjects",
 		`{"code":"KHM","name":"Khmer"}`, "/admin/academic?tab=subjects&notice=subject"},
+	{"year edit", "/admin/academic", "/admin/academic/years/yr-26", "PUT /api/v1/academic/years/yr-26",
+		`{"name":"New period","start_date":"2027-11-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z","terms":[` +
+			`{"id":"tm-1","name":"Term A","start_date":"2027-11-01T00:00:00Z","end_date":"2028-02-28T00:00:00Z"},` +
+			`{"id":"tm-2","name":"Term B","start_date":"2028-03-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}]}`,
+		"/admin/academic?notice=year-saved"},
+	{"term edit", "/admin/academic", "/admin/academic/terms/tm-1", "PUT /api/v1/academic/terms/tm-1",
+		`{"name":"New period","start_date":"2027-11-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}`, "/admin/academic?notice=term-saved"},
+	{"subject edit", "/admin/academic?tab=subjects", "/admin/academic/subjects/sub-math", "PUT /api/v1/academic/subjects/sub-math",
+		`{"code":"KHM","name":"Khmer"}`, "/admin/academic?tab=subjects&notice=subject-saved"},
 }
+
+// Indexes of academicWrites.
+const (
+	writeYear, writeTerm, writeCurrent, writeSubject = 0, 1, 2, 3
+	writeYearEdit, writeTermEdit, writeSubjectEdit   = 4, 5, 6
+)
 
 func TestAcademicWritesSendOnlyWhatTheFormHolds(t *testing.T) {
 	for _, w := range academicWrites {
@@ -160,7 +192,8 @@ func TestAcademicWriteShowsBackendMessageAndAllowsRetry(t *testing.T) {
 // Each fixed refusal text of the academic service shows its own en/km message in the dialog's error
 // slot, which sits at the top of the form; an unknown refusal shows the backend's text as it is.
 func TestAcademicRefusalsShowTheirMappedMessageAtTheTopOfTheDialog(t *testing.T) {
-	const year, term, current, subject = 0, 1, 2, 3
+	const year, term, current, subject = writeYear, writeTerm, writeCurrent, writeSubject
+	const yearEdit, termEdit, subjectEdit = writeYearEdit, writeTermEdit, writeSubjectEdit
 	for _, tt := range []struct {
 		name    string
 		write   int
@@ -186,6 +219,38 @@ func TestAcademicRefusalsShowTheirMappedMessageAtTheTopOfTheDialog(t *testing.T)
 			"A subject with this code already exists.", "មានមុខវិជ្ជាដែលប្រើកូដនេះរួចហើយ។"},
 		{"unknown refusal", year, http.StatusBadRequest, "some new rule of the backend",
 			"some new rule of the backend", "some new rule of the backend"},
+		{"edit: inverted year dates", yearEdit, http.StatusBadRequest, "invalid date range: end date must be after start date",
+			"The end date must be after the start date.", "ថ្ងៃបញ្ចប់ត្រូវតែនៅក្រោយថ្ងៃចាប់ផ្តើម។"},
+		{"edit: duplicate year name", yearEdit, http.StatusConflict, "academic year with this name already exists for the school",
+			"An academic year with this name already exists.", "មានឆ្នាំសិក្សាដែលមានឈ្មោះនេះរួចហើយ។"},
+		{"edit: overlapping year", yearEdit, http.StatusConflict, "academic year dates overlap another academic year",
+			"These dates overlap another academic year.", "កាលបរិច្ឆេទទាំងនេះជាន់គ្នាជាមួយឆ្នាំសិក្សាមួយផ្សេងទៀត។"},
+		{"edit: year shrunk past its terms", yearEdit, http.StatusConflict, "academic year dates must contain its terms",
+			"The year&#39;s dates must still contain all of its terms.", "កាលបរិច្ឆេទឆ្នាំត្រូវតែនៅតែគ្របដណ្តប់ឆមាសទាំងអស់របស់វា។"},
+		{"edit: listed term outside the year", yearEdit, http.StatusBadRequest, "term dates must lie within the academic year",
+			"The term dates must be inside the academic year.", "កាលបរិច្ឆេទឆមាសត្រូវតែនៅក្នុងឆ្នាំសិក្សា។"},
+		{"edit: listed terms overlap", yearEdit, http.StatusConflict, "term dates overlap another term of this academic year",
+			"These dates overlap another term of this academic year.", "កាលបរិច្ឆេទទាំងនេះជាន់គ្នាជាមួយឆមាសមួយផ្សេងទៀតនៃឆ្នាំសិក្សានេះ។"},
+		{"edit: listed term not of the year", yearEdit, http.StatusBadRequest, "academic term not found",
+			"This term was not found.", "រកមិនឃើញឆមាសនេះទេ។"},
+		{"edit: term listed twice", yearEdit, http.StatusBadRequest, "each term may be listed once",
+			"Each term may be listed only once.", "ឆមាសនីមួយៗអាចដាក់បានតែម្តងប៉ុណ្ណោះ។"},
+		{"edit: too many terms", yearEdit, http.StatusBadRequest, "too many terms",
+			"A year can have at most 20 terms.", "ឆ្នាំសិក្សាមួយអាចមានឆមាសបានច្រើនបំផុត ២០ ប៉ុណ្ណោះ។"},
+		{"edit: year gone", yearEdit, http.StatusNotFound, "academic year not found",
+			"This academic year was not found", "រកមិនឃើញឆ្នាំសិក្សានេះទេ"},
+		{"edit: inverted term dates", termEdit, http.StatusBadRequest, "invalid date range: end date must be after start date",
+			"The end date must be after the start date.", "ថ្ងៃបញ្ចប់ត្រូវតែនៅក្រោយថ្ងៃចាប់ផ្តើម។"},
+		{"edit: term outside its year", termEdit, http.StatusBadRequest, "term dates must lie within the academic year",
+			"The term dates must be inside the academic year.", "កាលបរិច្ឆេទឆមាសត្រូវតែនៅក្នុងឆ្នាំសិក្សា។"},
+		{"edit: overlapping term", termEdit, http.StatusConflict, "term dates overlap another term of this academic year",
+			"These dates overlap another term of this academic year.", "កាលបរិច្ឆេទទាំងនេះជាន់គ្នាជាមួយឆមាសមួយផ្សេងទៀតនៃឆ្នាំសិក្សានេះ។"},
+		{"edit: term gone", termEdit, http.StatusNotFound, "academic term not found",
+			"This term was not found.", "រកមិនឃើញឆមាសនេះទេ។"},
+		{"edit: duplicate subject code", subjectEdit, http.StatusConflict, "subject code already exists for this school",
+			"A subject with this code already exists.", "មានមុខវិជ្ជាដែលប្រើកូដនេះរួចហើយ។"},
+		{"edit: subject gone", subjectEdit, http.StatusNotFound, "subject not found",
+			"This subject was not found.", "រកមិនឃើញមុខវិជ្ជានេះទេ។"},
 	} {
 		for _, lang := range []string{"en", "km"} {
 			t.Run(tt.name+" "+lang, func(t *testing.T) {
@@ -207,24 +272,32 @@ func TestAcademicRefusalsShowTheirMappedMessageAtTheTopOfTheDialog(t *testing.T)
 				if want != tt.message {
 					assertNotContains(t, body, tt.message)
 				}
+				// Only the error slot is swapped: the dialog's form, and what was typed in it, stays.
+				assertNotContains(t, body, "<form", `name="name"`)
 			})
 		}
 	}
 }
 
 func TestDuplicateSubjectCodeShowsItsOwnMessage(t *testing.T) {
-	gateway := newFakeAcademicGateway()
-	gateway.overrides["POST /api/v1/academic/subjects"] = examFail(http.StatusConflict, "A record with these details already exists")
-	app := payrollApp(t, gateway)
-	form := academicFormValues("/admin/academic/subjects")
-	form.Set("form_token", examFormToken(t, app, "/admin/academic?tab=subjects", "/admin/academic/subjects"))
-	_, body := examRequest(t, app, "school_admin", http.MethodPost, "/admin/academic/subjects", form, true)
-	assertContains(t, body, "A subject with this code already exists.")
-	assertNotContains(t, body, "A record with these details")
+	for _, w := range []int{writeSubject, writeSubjectEdit} {
+		w := academicWrites[w]
+		t.Run(w.name, func(t *testing.T) {
+			gateway := newFakeAcademicGateway()
+			gateway.overrides[w.call] = examFail(http.StatusConflict, "A record with these details already exists")
+			app := payrollApp(t, gateway)
+			form := academicFormValues(w.target)
+			form.Set("form_token", examFormToken(t, app, w.page, w.target))
+			_, body := examRequest(t, app, "school_admin", http.MethodPost, w.target, form, true)
+			assertContains(t, body, "A subject with this code already exists.")
+			assertNotContains(t, body, "A record with these details")
+		})
+	}
 }
 
 func TestAcademicFormsRejectUnreadableFieldsBeforeTheBackend(t *testing.T) {
-	const year, term, subject = 0, 1, 3
+	const year, term, subject = writeYear, writeTerm, writeSubject
+	const yearEdit, termEdit, subjectEdit = writeYearEdit, writeTermEdit, writeSubjectEdit
 	for _, tt := range []struct {
 		name         string
 		write        int
@@ -241,13 +314,26 @@ func TestAcademicFormsRejectUnreadableFieldsBeforeTheBackend(t *testing.T) {
 		{"subject code too long", subject, "code", strings.Repeat("x", 51), "Enter a code"},
 		{"subject without name", subject, "name", "", "Enter a name"},
 		{"subject name too long", subject, "name", strings.Repeat("x", 101), "Enter a name"},
+		{"year edit without name", yearEdit, "name", " ", "Enter a name"},
+		{"year edit bad start", yearEdit, "start_date", "2027-13-01", "Enter a start date"},
+		{"year edit term without name", yearEdit, "term_name", " ", "Enter a name"},
+		{"year edit term bad end", yearEdit, "term_end_date", "", "Enter a start date"},
+		{"year edit term rows that do not line up", yearEdit, "term_id", "tm-1", "The terms of this form could not be read"},
+		{"term edit without name", termEdit, "name", "", "Enter a name"},
+		{"term edit bad end", termEdit, "end_date", "soon", "Enter a start date"},
+		{"subject edit without code", subjectEdit, "code", "", "Enter a code"},
+		{"subject edit name too long", subjectEdit, "name", strings.Repeat("x", 101), "Enter a name"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := academicWrites[tt.write]
 			gateway := newFakeAcademicGateway()
 			app := payrollApp(t, gateway)
 			form := academicFormValues(w.target)
-			form.Set(tt.field, tt.value)
+			if values := form[tt.field]; len(values) > 1 && tt.field != "term_id" {
+				values[0] = tt.value // one term row of several
+			} else {
+				form.Set(tt.field, tt.value)
+			}
 			form.Set("form_token", examFormToken(t, app, w.page, w.target))
 			_, body := examRequest(t, app, "school_admin", http.MethodPost, w.target, form, true)
 			assertContains(t, body, tt.want)
@@ -260,7 +346,9 @@ func TestAcademicFormsRejectUnreadableFieldsBeforeTheBackend(t *testing.T) {
 
 // The order of the dates is the backend's rule: the page must pass inverted dates on to show its message.
 func TestInvertedDatesAreLeftToTheBackend(t *testing.T) {
-	for _, w := range academicWrites[:2] {
+	for _, w := range []struct{ name, page, target, call, body, redirect string }{
+		academicWrites[writeYear], academicWrites[writeTerm], academicWrites[writeYearEdit], academicWrites[writeTermEdit],
+	} {
 		gateway := newFakeAcademicGateway()
 		app := payrollApp(t, gateway)
 		form := academicFormValues(w.target)
@@ -315,6 +403,40 @@ func TestAcademicYearsPageShowsYearsNewestFirstWithTerms(t *testing.T) {
 	assertNotContains(t, body, `hx-delete`, `hx-put`, `name="name_km"`)
 }
 
+// Every year, term and subject has an edit dialog that starts from its saved values; the year's dialog
+// holds one row per term of the year (rule 8(a)), and no dialog offers a current checkbox.
+func TestAcademicEditDialogsStartFromTheSavedValues(t *testing.T) {
+	app := payrollApp(t, newFakeAcademicGateway())
+	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic", nil, false)
+	year := body[strings.Index(body, `hx-post="/admin/academic/years/yr-26"`):]
+	year = year[:strings.Index(year, "</form>")]
+	assertContains(t, year, `value="2026-2027"`, `value="2026-11-01"`, `value="2027-08-31"`,
+		`name="term_id" value="tm-1"`, `name="term_id" value="tm-2"`, `name="term_name"`, `value="Term 1"`, `value="Term 2"`,
+		`name="term_start_date"`, `value="2027-03-01"`, `name="term_end_date"`, `value="2027-02-28"`)
+	if strings.Index(year, `value="tm-1"`) > strings.Index(year, `value="tm-2"`) {
+		t.Error("the year's term rows are not by start date")
+	}
+	term := body[strings.Index(body, `hx-post="/admin/academic/terms/tm-old"`):]
+	term = term[:strings.Index(term, "</form>")]
+	assertContains(t, term, `value="Term 1"`, `value="2025-11-01"`, `value="2026-08-31"`)
+	assertNotContains(t, term, "term_id")
+	for _, action := range []string{"/admin/academic/years/yr-25", "/admin/academic/terms/tm-1", "/admin/academic/terms/tm-2"} {
+		assertContains(t, body, `hx-post="`+action+`"`)
+	}
+	assertContains(t, body, "Edit academic year – 2026-2027", "Edit term – Term 2", `aria-label="Edit – 2025-2026"`)
+	if strings.Index(body, ">Term 1<") > strings.Index(body, ">Term 2<") {
+		t.Error("the terms are not shown by start date")
+	}
+	assertNotContains(t, body, `type="checkbox"`, "is_current")
+
+	_, body = examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
+	subject := body[strings.Index(body, `hx-post="/admin/academic/subjects/sub-math"`):]
+	subject = subject[:strings.Index(subject, "</form>")]
+	assertContains(t, subject, `value="MTH"`, `value="Mathematics"`, `name="form_token"`)
+	assertContains(t, body, "Edit subject – Mathematics")
+	assertNotContains(t, body, `type="checkbox"`)
+}
+
 func TestAcademicSubjectsPageShowsCodeAndName(t *testing.T) {
 	app := payrollApp(t, newFakeAcademicGateway())
 	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
@@ -359,7 +481,7 @@ func TestAcademicNamesAreEscaped(t *testing.T) {
 }
 
 func TestAcademicPagesAndWritesAreNotFoundForOtherRoles(t *testing.T) {
-	for _, role := range []string{"teacher", "parent", "student"} {
+	for _, role := range []string{"super_admin", "teacher", "parent", "student"} {
 		gateway := newFakeAcademicGateway()
 		app := payrollApp(t, gateway)
 		check := func(method string, target string, form url.Values, htmx bool) {
@@ -390,12 +512,12 @@ func TestAcademicPagesAreKhmerForAKhmerSchool(t *testing.T) {
 	gateway.overrides["GET /api/v1/tenants/me"] = academicReply(http.StatusOK,
 		domain.SchoolTenant{ID: "t-1", Name: "Riverside Academy", Regional: domain.TenantRegional{Currency: "USD", DefaultLanguage: "km"}})
 	app := payrollApp(t, gateway)
-	for target, want := range map[string]string{
-		"/admin/academic":              "កំណត់ 2025-2026 ជាឆ្នាំបច្ចុប្បន្នឬ?",
-		"/admin/academic?tab=subjects": "មុខវិជ្ជាថ្មី",
+	for target, want := range map[string][]string{
+		"/admin/academic":              {"កំណត់ 2025-2026 ជាឆ្នាំបច្ចុប្បន្នឬ?", "កែប្រែឆ្នាំសិក្សា – 2025-2026", "ឆមាសនៃឆ្នាំនេះ"},
+		"/admin/academic?tab=subjects": {"មុខវិជ្ជាថ្មី", "កែប្រែមុខវិជ្ជា – Mathematics"},
 	} {
 		_, body := examRequest(t, app, "school_admin", http.MethodGet, target, nil, false)
-		assertContains(t, body, want)
+		assertContains(t, body, want...)
 		assertNotContains(t, body, "admin.academic.", "nav.academic", "{year}")
 	}
 }

@@ -31,5 +31,21 @@
   "admin.academic.error.yearOverlap": "កាលបរិច្ឆេទទាំងនេះជាន់គ្នាជាមួយឆ្នាំសិក្សាមួយផ្សេងទៀត។",
   "admin.academic.error.termOutsideYear": "កាលបរិច្ឆេទឆមាសត្រូវតែនៅក្នុងឆ្នាំសិក្សា។",
   "admin.academic.error.termOverlap": "កាលបរិច្ឆេទទាំងនេះជាន់គ្នាជាមួយឆមាសមួយផ្សេងទៀតនៃឆ្នាំសិក្សានេះ។",
-  "admin.academic.error.currentConflict": "ឆ្នាំ ឬឆមាសបច្ចុប្បន្នមួយផ្សេងទៀតត្រូវបានកំណត់ក្នុងពេលតែមួយ។ សូមព្យាយាមម្តងទៀត។"
+  "admin.academic.error.currentConflict": "ឆ្នាំ ឬឆមាសបច្ចុប្បន្នមួយផ្សេងទៀតត្រូវបានកំណត់ក្នុងពេលតែមួយ។ សូមព្យាយាមម្តងទៀត។",
+  "admin.academic.edit": "កែប្រែ",
+  "admin.academic.actions": "សកម្មភាព",
+  "admin.academic.editYear": "កែប្រែឆ្នាំសិក្សា",
+  "admin.academic.editTerm": "កែប្រែឆមាស",
+  "admin.academic.editSubject": "កែប្រែមុខវិជ្ជា",
+  "admin.academic.editYear.terms": "ឆមាសនៃឆ្នាំនេះ",
+  "admin.academic.editYear.termsHint": "ឆមាសត្រូវបានរក្សាទុកជាមួយឆ្នាំ ដូច្នេះអ្នកអាចផ្លាស់ប្តូរឆ្នាំ និងឆមាសរបស់វាព្រមគ្នា។",
+  "admin.academic.yearSaved": "បានរក្សាទុកឆ្នាំសិក្សា",
+  "admin.academic.termSaved": "បានរក្សាទុកឆមាស",
+  "admin.academic.subjectSaved": "បានរក្សាទុកមុខវិជ្ជា",
+  "admin.academic.invalid.terms": "មិនអាចអានឆមាសនៃទម្រង់នេះបានទេ។ សូមបើកទំព័រឡើងវិញ ហើយព្យាយាមម្តងទៀត។",
+  "admin.academic.error.yearExcludesTerms": "កាលបរិច្ឆេទឆ្នាំត្រូវតែនៅតែគ្របដណ្តប់ឆមាសទាំងអស់របស់វា។ សូមកែឆមាសខាងក្រោមផងដែរ។",
+  "admin.academic.error.termListed": "ឆមាសនីមួយៗអាចដាក់បានតែម្តងប៉ុណ្ណោះ។ សូមបើកទំព័រឡើងវិញ ហើយព្យាយាមម្តងទៀត។",
+  "admin.academic.error.tooManyTerms": "ឆ្នាំសិក្សាមួយអាចមានឆមាសបានច្រើនបំផុត ២០ ប៉ុណ្ណោះ។",
+  "admin.academic.error.termNotFound": "រកមិនឃើញឆមាសនេះទេ។ សូមបើកទំព័រឡើងវិញ ហើយព្យាយាមម្តងទៀត។",
+  "admin.academic.error.subjectNotFound": "រកមិនឃើញមុខវិជ្ជានេះទេ។ សូមបើកទំព័រឡើងវិញ ហើយព្យាយាមម្តងទៀត។"
 }
