@@ -154,6 +154,10 @@ func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *Assessment
 // they teach (for the whole class when no section is given), and is recorded as its teacher.
 func (s *AssessmentService) CreateAssignment(ctx context.Context, caller Caller, dto CreateAssignmentDTO) (*domain.Assignment, error) {
 	schoolID := caller.SchoolID
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
+	if dto.SubjectID == "" {
+		return nil, domain.ErrSubjectRequired
+	}
 	scope, err := s.scope.resolve(ctx, caller)
 	if err != nil {
 		return nil, err
@@ -734,6 +738,7 @@ func (s *AssessmentService) requireSchoolGradingScale(ctx context.Context, schoo
 // the school first: another school's exam and an unknown id both answer domain.ErrExamNotFound and
 // nothing is written.
 func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID string, examID string, dto CreateExamScheduleDTO) (*domain.ExamSchedule, error) {
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
 		return nil, err
@@ -1104,11 +1109,12 @@ func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID str
 // another school or malformed, is domain.ErrSubjectUnknown (400); an archived one is
 // domain.ErrSubjectArchived, the same 400 as academic-service. It asks academic-service on every call
 // (no cache); a missing lookup or a failed call is domain.ErrSubjectUnavailable (503), never an allow.
-// An empty id needs no check.
+// An empty or whitespace id is domain.ErrSubjectRequired (400): every caller needs a subject, and a
+// caller whose subject is optional (DAILY attendance) skips this check when none is given.
 func requireActiveSubject(ctx context.Context, subjects SubjectLookup, schoolID string, subjectID string) error {
 	subjectID = strings.TrimSpace(subjectID)
 	if subjectID == "" {
-		return nil
+		return domain.ErrSubjectRequired
 	}
 	if subjects == nil {
 		return fmt.Errorf("%w: subject lookup is not configured", domain.ErrSubjectUnavailable)

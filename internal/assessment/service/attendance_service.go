@@ -171,6 +171,11 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	if dto.AttendanceMode == domain.ModeDaily && dto.PeriodID != "" {
 		return nil, domain.ErrDailyWithPeriod
 	}
+	// A PERIOD record needs its subject, from an admin as from a teacher; DAILY names none.
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
+	if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
+		return nil, domain.ErrPeriodSubjectRequired
+	}
 	if _, err := s.checkDate(ctx, caller, dto.Date); err != nil {
 		return nil, err
 	}
@@ -192,9 +197,6 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		}
 	}
 	if !scope.IsAdmin() {
-		if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
-			return nil, domain.ErrPeriodSubjectRequired
-		}
 		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
 			return nil, domain.ErrOutOfScope
 		}
@@ -217,9 +219,11 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 			}
 		}
 	}
-	// A record naming an archived subject is refused (FU-I3-3); daily records name none.
-	if err := requireActiveSubject(ctx, s.subjects, schoolID, dto.SubjectID); err != nil {
-		return nil, err
+	// A record naming an archived subject is refused (FU-I3-3); a daily record may name none.
+	if dto.SubjectID != "" {
+		if err := requireActiveSubject(ctx, s.subjects, schoolID, dto.SubjectID); err != nil {
+			return nil, err
+		}
 	}
 
 	var entities []*domain.AttendanceRecord

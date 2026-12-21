@@ -1475,7 +1475,8 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 // An assignment, exam paper or mark for a subject academic-service has archived is refused with
 // "subject is archived", and one it does not return for the school (unknown, or another school's)
 // with domain.ErrSubjectUnknown; nothing is written. A lookup that fails, or none at all, refuses the
-// create too (domain.ErrSubjectUnavailable): it is never read as "not archived".
+// create too (domain.ErrSubjectUnavailable): it is never read as "not archived". An empty or
+// whitespace subject is domain.ErrSubjectRequired and nothing is written.
 func TestCreatesRefuseAnArchivedOrUnknownSubjectAndFailClosed(t *testing.T) {
 	t.Parallel()
 	const schoolID = "tenant-archived-subject"
@@ -1491,6 +1492,8 @@ func TestCreatesRefuseAnArchivedOrUnknownSubjectAndFailClosed(t *testing.T) {
 		{name: "another school's subject is refused like an unknown one", subjectID: foreignSubjectID, lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
 		{name: "a failed lookup refuses", subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
 		{name: "no lookup refuses", subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
+		{name: "an empty subject is refused", subjectID: "", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectRequired},
+		{name: "a whitespace subject is refused", subjectID: "  \t", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectRequired},
 	}
 	creates := []struct {
 		kind string

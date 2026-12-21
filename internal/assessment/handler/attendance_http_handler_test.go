@@ -63,6 +63,69 @@ func TestAttendanceHTTPHandler_BatchAndQueryEndpoints(t *testing.T) {
 	}
 }
 
+// Over HTTP an admin's PERIOD batch needs a real subject: an empty or whitespace subject_id answers
+// 400 "subject_id is required for period attendance", an archived one 400 "subject is archived", and
+// an unknown or another school's subject the same 400 body; nothing is written. A DAILY batch names
+// no subject and is recorded.
+func TestBatchAttendanceOverHTTPRefusesAMissingOrInactivePeriodSubject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		mode       domain.AttendanceMode
+		subjectID  string
+		wantStatus int
+		wantText   string
+	}{
+		{name: "period with an active subject", mode: domain.ModePeriod, subjectID: "sub-math", wantStatus: fiber.StatusOK},
+		{name: "period with an empty subject", mode: domain.ModePeriod, subjectID: "", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required for period attendance"},
+		{name: "period with a whitespace subject", mode: domain.ModePeriod, subjectID: "  \t", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required for period attendance"},
+		{name: "period with an archived subject", mode: domain.ModePeriod, subjectID: "sub-archived", wantStatus: fiber.StatusBadRequest, wantText: "subject is archived"},
+		{name: "period with an unknown subject", mode: domain.ModePeriod, subjectID: "sub-unknown", wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		{name: "period with another school's subject", mode: domain.ModePeriod, subjectID: foreignSubjectID, wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		{name: "daily without a subject", mode: domain.ModeDaily, wantStatus: fiber.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			attRepo := newMockAttendanceRepository()
+			app := setupTestAssessmentApp(attRepo, newMockAssessmentRepository())
+			periodID := ""
+			if tt.mode == domain.ModePeriod {
+				periodID = "period-02"
+			}
+			payload, _ := json.Marshal(service.RecordBatchAttendanceDTO{
+				ClassID: "cls-10", SectionID: "sec-10a", Date: "2026-08-31", AttendanceMode: tt.mode,
+				PeriodID: periodID, SubjectID: tt.subjectID,
+				Records: []service.BatchStudentStatusDTO{{StudentID: "std-01", Status: domain.StatusPresent}},
+			})
+			req := httptest.NewRequest("POST", "/api/v1/attendance/batch", bytes.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
+			}
+			wantStored := 1
+			if tt.wantText != "" {
+				wantStored = 0
+				want, _ := json.Marshal(response.APIResponse{Success: false, Error: tt.wantText})
+				if !bytes.Equal(body, want) {
+					t.Errorf("body = %s, want %s", body, want)
+				}
+			}
+			attRepo.mu.RLock()
+			stored := len(attRepo.records)
+			attRepo.mu.RUnlock()
+			if stored != wantStored {
+				t.Errorf("stored records = %d, want %d", stored, wantStored)
+			}
+		})
+	}
+}
+
 func TestGetSchoolAttendanceSummary(t *testing.T) {
 	tests := []struct {
 		name string
