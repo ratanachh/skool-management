@@ -306,22 +306,7 @@ func newEditApp(t *testing.T) (*fiber.App, *mockAcademicRepository, *mockOutboxA
 // sendEdit makes one PUT to the academic route path as who and returns the status and body.
 func sendEdit(t *testing.T, app *fiber.App, who editCaller, path string, body string) (int, string) {
 	t.Helper()
-	req := httptest.NewRequest("PUT", "/api/v1/academic"+path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Tenant-ID", who.school)
-	req.Header.Set("X-Test-User", who.user)
-	req.Header.Set("X-Test-Role", who.role)
-	req.Header.Set("X-Test-Grants", strings.Join(who.grants, ","))
-	resp, err := app.Test(req, -1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp.StatusCode, string(raw)
+	return sendAs(t, app, who, "PUT", path, body)
 }
 
 const (

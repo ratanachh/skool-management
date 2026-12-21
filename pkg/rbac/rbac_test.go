@@ -48,13 +48,16 @@ func TestIsGrantable(t *testing.T) {
 	t.Parallel()
 
 	grantable := []string{
-		rbac.PermTenantRead, rbac.PermTenantWrite, rbac.PermAcademicRead, rbac.PermAcademicWrite, rbac.PermAttendanceWrite,
+		rbac.PermTenantRead, rbac.PermTenantWrite, rbac.PermAcademicRead, rbac.PermAttendanceWrite,
 		rbac.PermMemberRead, rbac.PermMemberWrite, rbac.PermAuditRead, rbac.PermSettingsWrite,
 	}
 	for _, permission := range grantable {
 		if !rbac.IsGrantable(permission) || !rbac.IsPermission(permission) {
 			t.Errorf("%q should be grantable", permission)
 		}
+	}
+	if rbac.IsGrantable(rbac.PermAcademicWrite) {
+		t.Error("academic:write must not be grantable: its routes are school-admin only by role")
 	}
 	for _, permission := range []string{rbac.PermGradesRead, rbac.PermGradesWrite, rbac.PermAttendanceRead, rbac.PermTenantDelete, "wizard:fly", ""} {
 		if rbac.IsGrantable(permission) {
@@ -97,6 +100,9 @@ func TestGrantableMatchesWhatRoutesCheck(t *testing.T) {
 	if len(checked) == 0 {
 		t.Fatal("found no permission checks: has the handler pattern changed?")
 	}
+	// academic:write is checked, but its routes also require the SCHOOL_ADMIN role, so a grant opens
+	// nothing and it is not grantable.
+	delete(checked, rbac.PermAcademicWrite)
 	for name, permission := range values {
 		if rbac.IsGrantable(permission) != checked[permission] {
 			t.Errorf("%s: grantable = %v, but checked by a route = %v", name, rbac.IsGrantable(permission), checked[permission])

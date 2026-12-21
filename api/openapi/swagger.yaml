@@ -3620,6 +3620,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -3730,6 +3739,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -3761,6 +3779,15 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -4269,6 +4296,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4375,6 +4411,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4461,7 +4506,8 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Forbidden
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -4667,6 +4713,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4721,7 +4776,8 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Forbidden
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -4846,6 +4902,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -4873,6 +4938,15 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -4951,6 +5025,15 @@ paths:
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -5041,6 +5124,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -5072,6 +5164,15 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -5276,6 +5377,15 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -5364,7 +5474,8 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
-          description: Forbidden
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -5402,6 +5513,15 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: 'Not a school admin: other roles, a super admin and a stored
+            academic:write grant are refused'
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":

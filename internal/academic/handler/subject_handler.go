@@ -130,6 +130,8 @@ func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.Subject}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects [post]
@@ -163,7 +165,7 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.Subject}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -226,6 +228,8 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.ClassSubjectMapping}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -255,6 +259,8 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 // @Param        id path string true "Mapping ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings/{id} [delete]

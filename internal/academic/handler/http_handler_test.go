@@ -3,9 +3,11 @@ package handler_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -1146,5 +1148,137 @@ func TestAcademicRoutes_TeacherWritesOnlyPlansAndMaterials(t *testing.T) {
 				t.Errorf("teacher %s %s = %d (teacher may write: %v): %s", tt.method, tt.path, status, tt.teacherMay, body)
 			}
 		})
+	}
+}
+
+// sendAs makes one request to the academic route path as who, with who's stored grants set as the
+// JWT middleware sets them, and returns the status and body of the answer.
+func sendAs(t *testing.T, app *fiber.App, who editCaller, method string, path string, body string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(method, "/api/v1/academic"+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", who.school)
+	req.Header.Set("X-Test-User", who.user)
+	req.Header.Set("X-Test-Role", who.role)
+	req.Header.Set("X-Test-Grants", strings.Join(who.grants, ","))
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(raw)
+}
+
+// structureWriteRoutes is every academic structure write, with a body a school admin of school A
+// may send on newStructureApp. Lesson plans and study materials are not structure: teachers write them.
+var structureWriteRoutes = []struct{ method, path, body string }{
+	{"POST", "/years", yearBody},
+	{"PUT", "/years/y-a", yearEditBody},
+	{"POST", "/years/y-a/set-active", ""},
+	{"POST", "/terms", termBody},
+	{"PUT", "/terms/t-a", termEditBody},
+	{"POST", "/classes", `{"name":"Grade 3","code":"G3"}`},
+	{"POST", "/sections", `{"class_id":"c-a","name":"B"}`},
+	{"POST", "/subjects", `{"code":"ART","name":"Art","pass_marks":0,"max_marks":100}`},
+	{"PUT", "/subjects/math-a", subjectEditBody},
+	{"POST", "/curriculum/mappings", `{"class_id":"c-a","subject_id":"sci-a","teacher_id":"stf-a2"}`},
+	{"DELETE", "/curriculum/mappings/map-a", ""},
+	{"POST", "/timetable/periods", `{"name":"P2","period_number":2,"start_time":"09:00","end_time":"09:50","type":"LESSON","day_of_week":"ALL"}`},
+	{"PUT", "/timetable/periods/p-a", `{"name":"First","end_time":"08:45"}`},
+	{"DELETE", "/timetable/periods/p-a2", ""},
+	{"POST", "/timetable/slots", slotBody("c-a2", "stf-a1", "R2", "TUESDAY")},
+	{"DELETE", "/timetable/slots/slot-a1", ""},
+}
+
+// newStructureApp is newEditApp with what the structure write routes change in school A: a
+// mapping, two periods (p-a2 unused), a second class and a slot.
+func newStructureApp(t *testing.T) (*fiber.App, *mockAcademicRepository, *mockOutboxAppender) {
+	t.Helper()
+	app, repo, outbox := newEditApp(t)
+	repo.mappings["map-a"] = &domain.ClassSubjectMapping{ID: "map-a", SchoolID: fixSchoolA, ClassID: "c-a", SubjectID: "math-a"}
+	for _, p := range []*domain.TimetablePeriod{
+		{ID: "p-a", SchoolID: fixSchoolA, Name: "P1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll},
+		{ID: "p-a2", SchoolID: fixSchoolA, Name: "P9", PeriodNumber: 9, StartTime: "15:00", EndTime: "15:50", Type: domain.PeriodTypeLesson, DayOfWeek: domain.DayAll},
+	} {
+		repo.periods[p.ID] = p
+	}
+	repo.classes["c-a2"] = &domain.GradeClass{ID: "c-a2", SchoolID: fixSchoolA, Name: "Grade 2", Code: "G2"}
+	repo.slots["slot-a1"] = &domain.TimetableSlot{ID: "slot-a1", SchoolID: fixSchoolA, AcademicYearID: "y-a", ClassID: "c-a",
+		SubjectID: "math-a", TeacherID: "stf-a1", PeriodID: "p-a", DayOfWeek: domain.DayMonday, RoomNumber: "R1"}
+	return app, repo, outbox
+}
+
+// structureState is every academic structure row of repo, to tell whether a request changed one.
+func structureState(t *testing.T, repo *mockAcademicRepository) string {
+	t.Helper()
+	repo.mu.RLock()
+	defer repo.mu.RUnlock()
+	state, err := json.Marshal([]any{repo.years, repo.terms, repo.classes, repo.sections, repo.subjects, repo.mappings, repo.periods, repo.slots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(state)
+}
+
+// Only a school admin writes the academic structure, since it decides a teacher's scope. The role is
+// checked as well as academic:write, so a teacher, student or parent holding a stored academic:write
+// grant and a super admin get 403 on every structure write and change nothing; no user gets 401.
+func TestAcademicStructureWrites_OnlySchoolAdmin(t *testing.T) {
+	t.Parallel()
+	granted := []string{"academic:write"}
+	refused := []struct {
+		name   string
+		who    editCaller
+		status int
+	}{
+		{"teacher", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER"}, fiber.StatusForbidden},
+		{"teacher granted academic:write", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER", grants: granted}, fiber.StatusForbidden},
+		{"student granted academic:write", editCaller{school: fixSchoolA, user: "u-st", role: "STUDENT", grants: granted}, fiber.StatusForbidden},
+		{"parent granted academic:write", editCaller{school: fixSchoolA, user: "u-pa", role: "PARENT", grants: granted}, fiber.StatusForbidden},
+		{"super admin", editCaller{school: fixSchoolA, user: "u-root", role: "SUPER_ADMIN"}, fiber.StatusForbidden},
+		{"no user", editCaller{school: fixSchoolA, role: "SCHOOL_ADMIN"}, fiber.StatusUnauthorized},
+	}
+	for _, route := range structureWriteRoutes {
+		t.Run(route.method+" "+route.path, func(t *testing.T) {
+			t.Parallel()
+			app, repo, outbox := newStructureApp(t)
+			before := structureState(t, repo)
+			for _, c := range refused {
+				if status, body := sendAs(t, app, c.who, route.method, route.path, route.body); status != c.status {
+					t.Errorf("%s = %d %s, want %d", c.name, status, body, c.status)
+				}
+			}
+			if structureState(t, repo) != before || len(outbox.appended) != 0 {
+				t.Fatal("a refused request changed a row or stored an event")
+			}
+			if status, body := sendAs(t, app, editAdminA, route.method, route.path, route.body); status < 200 || status > 299 {
+				t.Errorf("school admin = %d %s, want success", status, body)
+			}
+		})
+	}
+}
+
+// Every academic write route is either a structure write, guarded above, or a lesson plan or study
+// material route: a new write route must join one of the two.
+func TestAcademicStructureWrites_ListCoversEveryWriteRoute(t *testing.T) {
+	t.Parallel()
+	app, _, _ := newStructureApp(t)
+	listed := map[string]bool{}
+	for _, route := range structureWriteRoutes {
+		listed[route.method+" "+regexp.MustCompile(`/(y-a|t-a|math-a|map-a|p-a2?|slot-a1)\b`).ReplaceAllString(route.path, "/:id")] = true
+	}
+	for _, route := range app.GetRoutes(true) {
+		path, ok := strings.CutPrefix(route.Path, "/api/v1/academic")
+		if !ok || route.Method == fiber.MethodGet || route.Method == fiber.MethodHead ||
+			strings.HasPrefix(path, "/lesson-plans") || strings.HasPrefix(path, "/materials") {
+			continue
+		}
+		if !listed[route.Method+" "+path] {
+			t.Errorf("%s %s writes the academic structure but is not in structureWriteRoutes", route.Method, path)
+		}
 	}
 }
