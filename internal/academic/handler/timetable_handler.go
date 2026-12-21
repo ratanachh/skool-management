@@ -213,6 +213,7 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // AssignSlot godoc
 // @Summary      Assign timetable slot
 // @Description  Schedule a class period slot with automatic teacher and room conflict detection
+// @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         timetable
 // @Accept       json
 // @Produce      json

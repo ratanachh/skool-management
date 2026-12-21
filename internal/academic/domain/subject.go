@@ -16,6 +16,9 @@ var (
 	ErrInvalidCreditHours    = apperr.New("credit hours and weekly periods must be positive")
 	ErrMappingNotFound       = apperr.New("curriculum mapping not found")
 	ErrSubjectNameKmTooLong  = apperr.New("khmer name must be at most 100 characters")
+	// ErrSubjectArchived refuses a new academic use (mapping, slot, lesson plan, study material) of an
+	// archived subject. Existing uses stay as they are.
+	ErrSubjectArchived = apperr.New("subject is archived")
 )
 
 type SubjectType string
@@ -40,8 +43,11 @@ type Subject struct {
 	PassMarks     float64     `json:"pass_marks"` // e.g. 50.0
 	MaxMarks      float64     `json:"max_marks"`  // e.g. 100.0
 	Description   string      `json:"description,omitempty"`
-	CreatedAt     time.Time   `json:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	// ArchivedAt is when the subject was archived, null while it is active. An archived subject keeps
+	// every existing use and stays readable, but no new academic record may name it.
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // ClassSubjectMapping connects a subject to a class/section with an assigned designated teacher

@@ -251,7 +251,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Map a subject and optional teacher to a class or section",
+                "description": "Map a subject and optional teacher to a class or section\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -439,7 +439,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new structured curriculum lesson plan with learning objectives and planned activities",
+                "description": "Add a new structured curriculum lesson plan with learning objectives and planned activities\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -769,7 +769,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Publish a new digital learning resource (PDF, presentation, worksheet, or video link)",
+                "description": "Publish a new digital learning resource (PDF, presentation, worksheet, or video link)\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1217,7 +1217,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries\nname_km, its Khmer name (\"\" when none).",
+                "description": "Get the school's active academic subjects, course codes, credit hours, and pass marks. Each subject\ncarries name_km, its Khmer name (\"\" when none), and archived_at (null while active). Archived subjects\nare left out unless archived=include (the setup page); any other value of archived is ignored.",
                 "produces": [
                     "application/json"
                 ],
@@ -1225,6 +1225,17 @@ const docTemplateacademic = `{
                     "academic"
                 ],
                 "summary": "List subject catalog",
+                "parameters": [
+                    {
+                        "enum": [
+                            "include"
+                        ],
+                        "type": "string",
+                        "description": "include: list archived subjects too",
+                        "name": "archived",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1460,6 +1471,146 @@ const docTemplateacademic = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/subjects/{id}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Archive the subject: it leaves the subject list (unless archived=include) and no new class mapping,\ntimetable slot, lesson plan or study material may name it (400 \"subject is archived\"). Existing uses,\nmarks and history stay as they are, and the subject stays readable by ID. Idempotent: archiving an\narchived subject answers 200 and publishes no event. No body. School admins only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Archive a subject",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subject ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Subject"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/subjects/{id}/restore": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Make an archived subject active again: it is listed and may be used by new records. Idempotent:\nrestoring an active subject answers 200 and publishes no event. No body. School admins only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Restore an archived subject",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subject ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Subject"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2338,7 +2489,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Schedule a class period slot with automatic teacher and room conflict detection",
+                "description": "Schedule a class period slot with automatic teacher and room conflict detection\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3699,6 +3850,10 @@ const docTemplateacademic = `{
         "domain.Subject": {
             "type": "object",
             "properties": {
+                "archived_at": {
+                    "description": "ArchivedAt is when the subject was archived, null while it is active. An archived subject keeps\nevery existing use and stays readable, but no new academic record may name it.",
+                    "type": "string"
+                },
                 "code": {
                     "description": "e.g. \"MATH-101\"",
                     "type": "string"

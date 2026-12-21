@@ -17,7 +17,8 @@ var (
 )
 
 // ParentRefs names the existing records a new academic record points to. An empty ID means the new
-// record does not point to one.
+// record does not point to one. SubjectID is set only by a create that makes a new use of the
+// subject; LockParents refuses it for an archived subject.
 type ParentRefs struct {
 	AcademicYearID string
 	TermID         string

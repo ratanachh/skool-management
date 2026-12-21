@@ -350,16 +350,37 @@ func (m *mockAcademicRepository) GetSubject(ctx context.Context, schoolID string
 	return s, nil
 }
 
-func (m *mockAcademicRepository) ListSubjects(ctx context.Context, schoolID string) ([]*domain.Subject, error) {
+func (m *mockAcademicRepository) ListSubjects(ctx context.Context, schoolID string, includeArchived bool) ([]*domain.Subject, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var list []*domain.Subject
 	for _, s := range m.subjects {
-		if s.SchoolID == schoolID || schoolID == "" {
+		if (s.SchoolID == schoolID || schoolID == "") && (includeArchived || s.ArchivedAt == nil) {
 			list = append(list, s)
 		}
 	}
 	return list, nil
+}
+
+// SetSubjectArchived replaces the stored subject with a copy archived or restored, when that changes it.
+func (m *mockAcademicRepository) SetSubjectArchived(_ context.Context, schoolID string, id string, archived bool) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.subjects[id]
+	if !ok || s.SchoolID != schoolID {
+		return false, domain.ErrSubjectNotFound
+	}
+	if (s.ArchivedAt != nil) == archived {
+		return false, nil
+	}
+	edited := *s
+	edited.ArchivedAt = nil
+	if archived {
+		now := time.Now()
+		edited.ArchivedAt = &now
+	}
+	m.subjects[id] = &edited
+	return true, nil
 }
 
 func (m *mockAcademicRepository) ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.Subject, error) {
@@ -1038,7 +1059,7 @@ func (brokenRepo) GetAcademicYear(context.Context, string, string) (*domain.Acad
 func (brokenRepo) ListAcademicTerms(context.Context, string, string) ([]*domain.AcademicTerm, error) {
 	return nil, errDatabaseDown
 }
-func (brokenRepo) ListSubjects(context.Context, string) ([]*domain.Subject, error) {
+func (brokenRepo) ListSubjects(context.Context, string, bool) ([]*domain.Subject, error) {
 	return nil, errDatabaseDown
 }
 func (brokenRepo) GetSubject(context.Context, string, string) (*domain.Subject, error) {

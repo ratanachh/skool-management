@@ -70,7 +70,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 6. Test Subjects Catalog
-	subjects, err := svc.ListSubjects(ctx, schoolID)
+	subjects, err := svc.ListSubjects(ctx, schoolID, false)
 	if err != nil || len(subjects) == 0 {
 		t.Fatalf("Expected seeded subjects, got %d (err: %v)", len(subjects), err)
 	}
