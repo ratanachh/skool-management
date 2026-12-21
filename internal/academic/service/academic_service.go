@@ -79,10 +79,12 @@ type UpdateTermDTO struct {
 	EndDate   time.Time `json:"end_date"`
 }
 
-// UpdateSubjectDTO is the body of a subject edit: its code and name only.
+// UpdateSubjectDTO is the body of a subject edit: its code, name and Khmer name only. NameKm absent
+// (nil) keeps the stored Khmer name; "" clears it.
 type UpdateSubjectDTO struct {
-	Code string `json:"code"`
-	Name string `json:"name"`
+	Code   string  `json:"code"`
+	Name   string  `json:"name"`
+	NameKm *string `json:"name_km,omitempty"`
 }
 
 type CreateClassDTO struct {
@@ -103,6 +105,7 @@ type CreateSectionDTO struct {
 type CreateSubjectDTO struct {
 	Code          string             `json:"code"`
 	Name          string             `json:"name"`
+	NameKm        string             `json:"name_km"` // optional Khmer name, trimmed
 	Type          domain.SubjectType `json:"type"`
 	CreditHours   float64            `json:"credit_hours"`
 	WeeklyPeriods int                `json:"weekly_periods"`

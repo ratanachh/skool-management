@@ -180,7 +180,7 @@ func (s *TeacherScopeService) MyScope(ctx context.Context, schoolID string, user
 				}
 				seenSubject[g.SubjectID] = struct{}{}
 				entry.Subjects = append(entry.Subjects, domain.TeacherScopeSubject{
-					SubjectID: g.SubjectID, Name: subjectNames[g.SubjectID],
+					SubjectID: g.SubjectID, Name: subjectNames[g.SubjectID].Name, NameKm: subjectNames[g.SubjectID].NameKm,
 				})
 			}
 			if !entry.IsHeadTeacher && len(entry.Subjects) == 0 {
@@ -222,7 +222,13 @@ func (s *TeacherScopeService) classNames(ctx context.Context, schoolID string) (
 	return names, nil
 }
 
-func (s *TeacherScopeService) subjectNames(ctx context.Context, schoolID string, grants []domain.TeacherGrant) (map[string]string, error) {
+// subjectName is a subject's display names, in English and in Khmer ("" when none).
+type subjectName struct {
+	Name   string
+	NameKm string
+}
+
+func (s *TeacherScopeService) subjectNames(ctx context.Context, schoolID string, grants []domain.TeacherGrant) (map[string]subjectName, error) {
 	var ids []string
 	seen := make(map[string]struct{})
 	for _, g := range grants {
@@ -232,7 +238,7 @@ func (s *TeacherScopeService) subjectNames(ctx context.Context, schoolID string,
 		seen[g.SubjectID] = struct{}{}
 		ids = append(ids, g.SubjectID)
 	}
-	names := make(map[string]string, len(ids))
+	names := make(map[string]subjectName, len(ids))
 	if len(ids) == 0 {
 		return names, nil
 	}
@@ -242,7 +248,7 @@ func (s *TeacherScopeService) subjectNames(ctx context.Context, schoolID string,
 	}
 	for _, sub := range subjects {
 		if sub.SchoolID == schoolID {
-			names[sub.ID] = sub.Name
+			names[sub.ID] = subjectName{Name: sub.Name, NameKm: sub.NameKm}
 		}
 	}
 	return names, nil

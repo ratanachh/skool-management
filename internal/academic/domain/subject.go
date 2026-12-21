@@ -3,6 +3,7 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/pkg/apperr"
 )
@@ -14,6 +15,7 @@ var (
 	ErrInvalidMarksThreshold = apperr.New("invalid marks: maximum marks must be greater than or equal to pass marks, and pass marks cannot be negative")
 	ErrInvalidCreditHours    = apperr.New("credit hours and weekly periods must be positive")
 	ErrMappingNotFound       = apperr.New("curriculum mapping not found")
+	ErrSubjectNameKmTooLong  = apperr.New("khmer name must be at most 100 characters")
 )
 
 type SubjectType string
@@ -29,9 +31,10 @@ const (
 type Subject struct {
 	ID            string      `json:"id"`
 	SchoolID      string      `json:"school_id"`
-	Code          string      `json:"code"` // e.g. "MATH-101"
-	Name          string      `json:"name"` // e.g. "Mathematics"
-	Type          SubjectType `json:"type"` // CORE, ELECTIVE, etc.
+	Code          string      `json:"code"`    // e.g. "MATH-101"
+	Name          string      `json:"name"`    // e.g. "Mathematics"
+	NameKm        string      `json:"name_km"` // Khmer name, "" when none
+	Type          SubjectType `json:"type"`    // CORE, ELECTIVE, etc.
 	CreditHours   float64     `json:"credit_hours"`
 	WeeklyPeriods int         `json:"weekly_periods"`
 	PassMarks     float64     `json:"pass_marks"` // e.g. 50.0
@@ -43,20 +46,22 @@ type Subject struct {
 
 // ClassSubjectMapping connects a subject to a class/section with an assigned designated teacher
 type ClassSubjectMapping struct {
-	ID          string    `json:"id"`
-	SchoolID    string    `json:"school_id"`
-	ClassID     string    `json:"class_id"`
-	ClassName   string    `json:"class_name,omitempty"`
-	SectionID   *string   `json:"section_id,omitempty"`
-	SectionName string    `json:"section_name,omitempty"`
-	SubjectID   string    `json:"subject_id"`
-	SubjectCode string    `json:"subject_code,omitempty"`
-	SubjectName string    `json:"subject_name,omitempty"`
-	TeacherID   *string   `json:"teacher_id,omitempty"`
-	TeacherName string    `json:"teacher_name,omitempty"`
-	IsElective  bool      `json:"is_elective"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID          string  `json:"id"`
+	SchoolID    string  `json:"school_id"`
+	ClassID     string  `json:"class_id"`
+	ClassName   string  `json:"class_name,omitempty"`
+	SectionID   *string `json:"section_id,omitempty"`
+	SectionName string  `json:"section_name,omitempty"`
+	SubjectID   string  `json:"subject_id"`
+	SubjectCode string  `json:"subject_code,omitempty"`
+	SubjectName string  `json:"subject_name,omitempty"`
+	// SubjectNameKm is the subject's Khmer name, "" when it has none.
+	SubjectNameKm string    `json:"subject_name_km"`
+	TeacherID     *string   `json:"teacher_id,omitempty"`
+	TeacherName   string    `json:"teacher_name,omitempty"`
+	IsElective    bool      `json:"is_elective"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // Validate validates subject constraints
@@ -70,14 +75,29 @@ func (s *Subject) Validate() error {
 	if s.CreditHours <= 0 || s.WeeklyPeriods <= 0 {
 		return ErrInvalidCreditHours
 	}
+	if err := s.validateNameKm(); err != nil {
+		return err
+	}
 	return checkLengths(field{"code", s.Code, maxCodeLen}, field{"name", s.Name, maxNameLen},
 		field{"type", string(s.Type), maxCodeLen}, field{"description", s.Description, maxTextLen})
 }
 
-// ValidateCodeName checks the fields a subject edit replaces: a code and a name, within their lengths.
-func (s *Subject) ValidateCodeName() error {
+// validateNameKm refuses a Khmer name longer than subjects.name_km (in characters).
+func (s *Subject) validateNameKm() error {
+	if utf8.RuneCountInString(s.NameKm) > maxNameLen {
+		return ErrSubjectNameKmTooLong
+	}
+	return nil
+}
+
+// ValidateEdit checks the fields a subject edit replaces: a code and a name, within their lengths,
+// and the Khmer name's length.
+func (s *Subject) ValidateEdit() error {
 	if strings.TrimSpace(s.Code) == "" || strings.TrimSpace(s.Name) == "" {
 		return ErrInvalidSubjectCode
+	}
+	if err := s.validateNameKm(); err != nil {
+		return err
 	}
 	return checkLengths(field{"code", s.Code, maxCodeLen}, field{"name", s.Name, maxNameLen})
 }

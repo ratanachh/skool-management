@@ -62,10 +62,10 @@ type AcademicRepository interface {
 	// ListSubjectsByIDs returns the school's subjects among ids; unknown ids and other schools'
 	// subjects are left out.
 	ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*Subject, error)
-	// UpdateSubjectCodeName sets the code and name of one subject of the school and stamps its
-	// updated_at, and nothing else. An unknown or other school's ID is ErrSubjectNotFound; a code
+	// UpdateSubjectNames sets the code, name and Khmer name of one subject of the school and stamps
+	// its updated_at, and nothing else. An unknown or other school's ID is ErrSubjectNotFound; a code
 	// another subject of the school has is ErrDuplicateSubjectCode.
-	UpdateSubjectCodeName(ctx context.Context, schoolID string, id string, code string, name string) error
+	UpdateSubjectNames(ctx context.Context, schoolID string, id string, code string, name string, nameKm string) error
 
 	// Curriculum / Class-Subject Mappings
 	CreateClassSubjectMapping(ctx context.Context, mapping *ClassSubjectMapping) error

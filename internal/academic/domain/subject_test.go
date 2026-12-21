@@ -51,6 +51,9 @@ func TestSubjectValidate_LengthsMatchTheColumns(t *testing.T) {
 		{"a 50-character code and 100-character name are valid", subject(strings.Repeat("c", 50), strings.Repeat("n", 100)), ""},
 		{"a 51-character code is refused", subject(strings.Repeat("c", 51), "M"), "code must be at most 50"},
 		{"a 101-character name is refused", subject("M", strings.Repeat("n", 101)), "name must be at most 100"},
+		{"a 100-character Khmer name is valid", withNameKm(subject("M", "M"), strings.Repeat("ក", 100)), ""},
+		{"a 101-character Khmer name is refused", withNameKm(subject("M", "M"), strings.Repeat("ក", 101)), "khmer name must be at most 100 characters"},
+		{"no Khmer name is valid", subject("M", "M"), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -59,8 +62,14 @@ func TestSubjectValidate_LengthsMatchTheColumns(t *testing.T) {
 	}
 }
 
-// A subject edit judges its code and name only: marks and credit hours are not part of it.
-func TestSubject_ValidateCodeNameJudgesCodeAndNameOnly(t *testing.T) {
+func withNameKm(s domain.Subject, nameKm string) domain.Subject {
+	s.NameKm = nameKm
+	return s
+}
+
+// A subject edit judges its code, name and Khmer name only: marks and credit hours are not part of it.
+// The Khmer name counts characters, not bytes (a Khmer letter is 3 bytes).
+func TestSubject_ValidateEditJudgesCodeAndNamesOnly(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -71,9 +80,11 @@ func TestSubject_ValidateCodeNameJudgesCodeAndNameOnly(t *testing.T) {
 		{"blank code", domain.Subject{Code: " ", Name: "Math"}, false},
 		{"blank name", domain.Subject{Code: "MATH", Name: ""}, false},
 		{"code too long", domain.Subject{Code: strings.Repeat("C", 300), Name: "Math"}, false},
+		{"100-character Khmer name", domain.Subject{Code: "MATH", Name: "Math", NameKm: strings.Repeat("ក", 100)}, true},
+		{"101-character Khmer name", domain.Subject{Code: "MATH", Name: "Math", NameKm: strings.Repeat("ក", 101)}, false},
 	}
 	for _, tt := range tests {
-		if err := tt.subject.ValidateCodeName(); (err == nil) != tt.ok {
+		if err := tt.subject.ValidateEdit(); (err == nil) != tt.ok {
 			t.Errorf("%s: %v, want ok %v", tt.name, err, tt.ok)
 		}
 	}

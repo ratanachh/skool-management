@@ -35,9 +35,9 @@ func setupInternalAcademicApp(t *testing.T, repo domain.AcademicRepository) *fib
 
 func seedInternalSubjects(repo *mockAcademicRepository) {
 	for _, s := range []*domain.Subject{
-		{ID: "sub-math", SchoolID: internalSchoolA, Code: "MATH-101", Name: "Mathematics", Description: "secret-ish", PassMarks: 40, MaxMarks: 100},
+		{ID: "sub-math", SchoolID: internalSchoolA, Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា", Description: "secret-ish", PassMarks: 40, MaxMarks: 100},
 		{ID: "sub-sci", SchoolID: internalSchoolA, Code: "SCI-101", Name: "Science"},
-		{ID: "sub-b", SchoolID: internalSchoolB, Code: "HIST-101", Name: "History"},
+		{ID: "sub-b", SchoolID: internalSchoolB, Code: "HIST-101", Name: "History", NameKm: "ប្រវត្តិវិទ្យា"},
 	} {
 		repo.subjects[s.ID] = s
 	}
@@ -173,8 +173,12 @@ func TestInternalSubjectLookup(t *testing.T) {
 					keys = append(keys, k)
 				}
 				slices.Sort(keys)
-				if !slices.Equal(keys, []string{"code", "id", "name"}) {
-					t.Errorf("subject keys = %v, want exactly [code id name]", keys)
+				if !slices.Equal(keys, []string{"code", "id", "name", "name_km"}) {
+					t.Errorf("subject keys = %v, want exactly [code id name name_km]", keys)
+				}
+				// The Khmer name is always present: the subject's own, "" when it has none.
+				if want := map[string]string{"sub-math": "គណិតវិទ្យា", "sub-sci": "", "sub-b": "ប្រវត្តិវិទ្យា"}[item["id"].(string)]; item["name_km"] != want {
+					t.Errorf("%s name_km = %v, want %q", item["id"], item["name_km"], want)
 				}
 				gotIDs = append(gotIDs, item["id"].(string))
 			}

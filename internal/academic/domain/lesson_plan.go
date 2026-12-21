@@ -73,6 +73,7 @@ type LessonPlan struct {
 	SectionName          string           `json:"section_name,omitempty"`
 	SubjectID            string           `json:"subject_id"`
 	SubjectName          string           `json:"subject_name,omitempty"`
+	SubjectNameKm        string           `json:"subject_name_km"` // Khmer name, "" when none
 	Title                string           `json:"title"`
 	UnitChapter          string           `json:"unit_chapter,omitempty"`
 	Topic                string           `json:"topic,omitempty"`
@@ -132,6 +133,7 @@ type StudyMaterial struct {
 	SectionName   string         `json:"section_name,omitempty"`
 	SubjectID     string         `json:"subject_id"`
 	SubjectName   string         `json:"subject_name,omitempty"`
+	SubjectNameKm string         `json:"subject_name_km"` // Khmer name, "" when none
 	LessonPlanID  string         `json:"lesson_plan_id,omitempty"`
 	Title         string         `json:"title"`
 	Description   string         `json:"description,omitempty"`
@@ -215,6 +217,7 @@ func (m *StudyMaterial) InLearnerClasses(classes []LearnerClass) bool {
 type SyllabusSubjectProgress struct {
 	SubjectID            string  `json:"subject_id"`
 	SubjectName          string  `json:"subject_name"`
+	SubjectNameKm        string  `json:"subject_name_km"` // Khmer name, "" when none
 	ClassID              string  `json:"class_id"`
 	ClassName            string  `json:"class_name"`
 	TotalLessonPlans     int     `json:"total_lesson_plans"`

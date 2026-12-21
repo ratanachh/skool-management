@@ -29,14 +29,15 @@ func (h *AcademicHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 
 // InternalSubject is the allow-listed view of a subject sent to other services.
 type InternalSubject struct {
-	ID   string `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	NameKm string `json:"name_km"` // Khmer name, "" when none
 }
 
 // LookupSubjects answers assessment-service's subject-name lookup.
 // @Summary      [Internal] Look up subject codes and names by ID
-// @Description  Returns the id, code and name of the school's subjects among the given ids; unknown ids
+// @Description  Returns the id, code, name and Khmer name (name_km, "" when none) of the school's subjects among the given ids; unknown ids
 // @Description  are left out. At most 100 ids per call. Used by assessment-service to show subject names.
 // @Description  The school comes from the service token.
 // @Tags         internal
@@ -70,14 +71,15 @@ func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
 	}
 	out := make([]InternalSubject, 0, len(subjects))
 	for _, s := range subjects {
-		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name})
+		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name, NameKm: s.NameKm})
 	}
 	return response.Success(c, out)
 }
 
 // ListSubjects godoc
 // @Summary      List subject catalog
-// @Description  Get all academic subjects, course codes, credit hours, and pass marks
+// @Description  Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries
+// @Description  name_km, its Khmer name ("" when none).
 // @Tags         academic
 // @Produce      json
 // @Security     BearerAuth
@@ -98,7 +100,7 @@ func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
 
 // GetSubject godoc
 // @Summary      Get subject by ID
-// @Description  Retrieve details of an academic subject
+// @Description  Retrieve details of an academic subject, with its Khmer name (name_km, "" when none)
 // @Tags         academic
 // @Produce      json
 // @Param        id path string true "Subject ID"
@@ -123,6 +125,7 @@ func (h *AcademicHTTPHandler) GetSubject(c *fiber.Ctx) error {
 // CreateSubject godoc
 // @Summary      Create a subject
 // @Description  Add a new subject to the school catalog. A code another subject of the school has answers 409.
+// @Description  name_km (optional Khmer name) is trimmed; over 100 characters answers 400.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
@@ -153,12 +156,13 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 // UpdateSubject godoc
 // @Summary      Edit a subject
 // @Description  Replace the subject's code and name; no other field changes. A code another subject of the school
-// @Description  has answers 409. School admins only.
+// @Description  has answers 409. name_km (Khmer name, trimmed, at most 100 characters, else 400): absent keeps the
+// @Description  stored value, "" clears it. School admins only.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
 // @Param        id      path string                   true "Subject ID"
-// @Param        request body service.UpdateSubjectDTO true "New code and name"
+// @Param        request body service.UpdateSubjectDTO true "New code, name and optional Khmer name"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.Subject}
 // @Failure      400 {object} response.APIResponse

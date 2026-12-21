@@ -77,6 +77,7 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 		SchoolID:      schoolID,
 		Code:          dto.Code,
 		Name:          dto.Name,
+		NameKm:        strings.TrimSpace(dto.NameKm),
 		Type:          dto.Type,
 		CreditHours:   dto.CreditHours,
 		WeeklyPeriods: dto.WeeklyPeriods,
@@ -105,7 +106,8 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 	return subject, nil
 }
 
-// UpdateSubject replaces a subject's code and name, trimmed; no other field changes. A code another
+// UpdateSubject replaces a subject's code and name, trimmed, and its Khmer name when the body names
+// it (trimmed; "" clears it); no other field changes. A code another
 // subject of the school has is ErrDuplicateSubjectCode (the code rule is the database's unique key, so
 // an unchanged code never conflicts). An unknown or other school's ID is ErrSubjectNotFound.
 func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id string, dto UpdateSubjectDTO) (*domain.Subject, error) {
@@ -118,10 +120,13 @@ func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id
 		subject := *old
 		subject.Code = strings.TrimSpace(dto.Code)
 		subject.Name = strings.TrimSpace(dto.Name)
-		if err := subject.ValidateCodeName(); err != nil {
+		if dto.NameKm != nil {
+			subject.NameKm = strings.TrimSpace(*dto.NameKm)
+		}
+		if err := subject.ValidateEdit(); err != nil {
 			return err
 		}
-		if err := txRepo.UpdateSubjectCodeName(ctx, schoolID, id, subject.Code, subject.Name); err != nil {
+		if err := txRepo.UpdateSubjectNames(ctx, schoolID, id, subject.Code, subject.Name, subject.NameKm); err != nil {
 			return err
 		}
 		if err := s.publish(ctx, tx, domain.EventSubjectUpdated, schoolID, domain.SubjectUpdatedPayload{
