@@ -592,8 +592,10 @@ func TestCalendarEdits_NeverChangeCurrentSchoolYearOrUpdatedAt(t *testing.T) {
 			t.Errorf("%s changed protected columns:\nbefore %s\nafter  %s", e.name, before, after)
 		}
 	}
-	if n := s.count(t, `SELECT count(*) FROM outbox_events WHERE event_type IN ('academic.academic_year.updated.v1', 'academic.academic_term.updated.v1')`); n != 5 {
-		t.Errorf("%d update events, want one per edited row (5)", n)
+	// The third edit sends the year as the second left it, so only its listed term changes: one event
+	// per changed row, 4 in all.
+	if n := s.count(t, `SELECT count(*) FROM outbox_events WHERE event_type IN ('academic.academic_year.updated.v1', 'academic.academic_term.updated.v1')`); n != 4 {
+		t.Errorf("%d update events, want one per changed row (4)", n)
 	}
 }
 

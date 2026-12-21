@@ -365,8 +365,6 @@ func (m *mockAcademicRepository) ListSubjects(ctx context.Context, schoolID stri
 }
 
 // SetSubjectArchived replaces the stored subject with a copy archived or restored, when that changes it.
-// Every copy is stored under its own ID, never under id: id is a Fiber path parameter whose bytes
-// the next request overwrites, which would rename the map key.
 func (m *mockAcademicRepository) SetSubjectArchived(_ context.Context, schoolID string, id string, archived bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -383,7 +381,7 @@ func (m *mockAcademicRepository) SetSubjectArchived(_ context.Context, schoolID 
 		now := time.Now()
 		edited.ArchivedAt = &now
 	}
-	m.subjects[edited.ID] = &edited
+	m.subjects[s.ID] = &edited
 	return true, nil
 }
 
@@ -410,7 +408,7 @@ func (m *mockAcademicRepository) UpdateAcademicYearDates(_ context.Context, scho
 	}
 	edited := *y
 	edited.Name, edited.StartDate, edited.EndDate = name, start, end
-	m.years[edited.ID] = &edited
+	m.years[y.ID] = &edited
 	return nil
 }
 
@@ -424,7 +422,7 @@ func (m *mockAcademicRepository) UpdateAcademicTermDates(_ context.Context, scho
 	}
 	edited := *t
 	edited.Name, edited.StartDate, edited.EndDate = name, start, end
-	m.terms[edited.ID] = &edited
+	m.terms[t.ID] = &edited
 	return nil
 }
 
@@ -444,7 +442,8 @@ func (m *mockAcademicRepository) UpdateSubjectNames(_ context.Context, schoolID 
 	}
 	edited := *s
 	edited.Code, edited.Name, edited.NameKm, edited.UpdatedAt = code, name, nameKm, time.Now()
-	m.subjects[edited.ID] = &edited
+	// Keyed by the stored ID: id may be a route parameter whose bytes Fiber reuses for a later request.
+	m.subjects[s.ID] = &edited
 	return nil
 }
 

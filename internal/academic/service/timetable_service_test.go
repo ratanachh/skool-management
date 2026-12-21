@@ -27,7 +27,7 @@ func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
 		DayOfWeek:    domain.DayAll,
 	}
 
-	period, err := svc.CreatePeriod(ctx, schoolID, pDTO)
+	period, err := svc.CreatePeriod(ctx, schoolID, "actor-1", pDTO)
 	if err != nil {
 		t.Fatalf("CreatePeriod() failed: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestAcademicService_TimetablePeriodsManagement(t *testing.T) {
 		StartTime: "09:00",
 		EndTime:   "08:00",
 	}
-	_, err = svc.CreatePeriod(ctx, schoolID, invalidDTO)
+	_, err = svc.CreatePeriod(ctx, schoolID, "actor-1", invalidDTO)
 	if !errors.Is(err, domain.ErrInvalidTimeRange) {
 		t.Errorf("Expected ErrInvalidTimeRange, got %v", err)
 	}
@@ -61,19 +61,19 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	schoolID := "tenant-greenwood-uuid-001"
 
 	// Setup prerequisites: Class, Section, Subject, Period, Year
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
+	year, _ := svc.CreateAcademicYear(ctx, schoolID, "actor-1", service.CreateAcademicYearDTO{
 		Name:      "2026-2027",
 		StartDate: time.Now(),
 		EndDate:   time.Now().AddDate(1, 0, 0),
 		IsCurrent: true,
 	})
-	classA, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	classB, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
-	secA, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: classA.ID, Name: "A"})
-	secB, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: classB.ID, Name: "B"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
+	classA, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
+	classB, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
+	secA, _ := svc.CreateSection(ctx, schoolID, "actor-1", service.CreateSectionDTO{ClassID: classA.ID, Name: "A"})
+	secB, _ := svc.CreateSection(ctx, schoolID, "actor-1", service.CreateSectionDTO{ClassID: classB.ID, Name: "B"})
+	subj, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
 
-	period1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{
+	period1, _ := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{
 		Name:         "Period 1",
 		PeriodNumber: 1,
 		StartTime:    "08:00",
@@ -84,7 +84,7 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	room101 := "Room 101"
 
 	// 1. Assign first slot successfully
-	slot1, err := svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	slot1, err := svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        classA.ID,
 		SectionID:      secA.ID,
@@ -102,7 +102,7 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	}
 
 	// 2. Conflict Test: Teacher Clash (trying to assign same teacher to Class B at same period & day)
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, err = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        classB.ID,
 		SectionID:      secB.ID,
@@ -117,7 +117,7 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	}
 
 	// 3. Conflict Test: Room Clash (trying to book Room 101 for Class B at same period & day)
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, err = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        classB.ID,
 		SectionID:      secB.ID,
@@ -132,8 +132,8 @@ func TestAcademicService_TimetableSlotAssignmentAndConflicts(t *testing.T) {
 	}
 
 	// 4. Conflict Test: Class Double-Booking (trying to assign another subject to Class A at same period & day)
-	subjMath, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "MATH-102", Name: "Math"})
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	subjMath, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "MATH-102", Name: "Math"})
+	_, err = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        classA.ID, // Same class
 		SectionID:      secA.ID,
@@ -154,22 +154,22 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
+	year, _ := svc.CreateAcademicYear(ctx, schoolID, "actor-1", service.CreateAcademicYearDTO{
 		Name:      "2026-2027",
 		StartDate: time.Now(),
 		EndDate:   time.Now().AddDate(1, 0, 0),
 		IsCurrent: true,
 	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 12", Code: "G12", GradeLevel: 12})
-	sec, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "PHY-101", Name: "Physics"})
+	class, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 12", Code: "G12", GradeLevel: 12})
+	sec, _ := svc.CreateSection(ctx, schoolID, "actor-1", service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
+	subj, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "PHY-101", Name: "Physics"})
 
-	p1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
-	p2, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
+	p1, _ := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
+	p2, _ := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
 
 	teacherID := "usr-teacher-einstein"
 
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, _ = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        class.ID,
 		SectionID:      sec.ID,
@@ -180,7 +180,7 @@ func TestAcademicService_TimetableGridAndTeacherSchedule(t *testing.T) {
 		RoomNumber:     "Lab 1",
 	})
 
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, _ = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        class.ID,
 		SectionID:      sec.ID,
@@ -259,7 +259,7 @@ func TestUpdatePeriod_LocksDaysInSortedOrder(t *testing.T) {
 			book("s4", "p1", "c4", domain.DayWednesday)
 			book("other-period", "p2", "c5", domain.DayThursday)
 
-			if _, err := svc.UpdatePeriod(context.Background(), schoolID, "p1", tt.dto); err != nil {
+			if _, err := svc.UpdatePeriod(context.Background(), schoolID, "actor-1", "p1", tt.dto); err != nil {
 				t.Fatalf("UpdatePeriod() failed: %v", err)
 			}
 			if !slices.Equal(repo.lockedKeys, tt.want) {
@@ -333,6 +333,45 @@ func TestGetTeacherScheduleOnListsOnlySlotsHeldThatDay(t *testing.T) {
 			slices.Sort(ids)
 			if !slices.Equal(ids, tt.want) || got.TotalPeriods != len(tt.want) || got.Slots == nil {
 				t.Errorf("slots = %v (total %d), want %v", ids, got.TotalPeriods, tt.want)
+			}
+		})
+	}
+}
+
+// A period edit publishes academic.period.updated.v1 only when a stored value changes; a resent period
+// writes nothing and publishes nothing.
+func TestUpdatePeriod_PublishesOnlyWhenAValueChanges(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		dto  service.UpdatePeriodDTO
+		want int
+	}{
+		{"empty edit", service.UpdatePeriodDTO{}, 0},
+		{"resent as stored", service.UpdatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"}, 0},
+		{"renamed", service.UpdatePeriodDTO{Name: "First period"}, 1},
+		{"moved later", service.UpdatePeriodDTO{StartTime: "08:10", EndTime: "08:55"}, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAcademicRepository()
+			events := &mockOutboxAppender{}
+			svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(&mockStaffDirectory{}))
+			period, err := svc.CreatePeriod(context.Background(), "s", "actor-1", service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			events.appended = nil
+			saved, err := svc.UpdatePeriod(context.Background(), "s", "actor-1", period.ID, tt.dto)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(events.events()); n != tt.want {
+				t.Errorf("%d events, want %d", n, tt.want)
+			}
+			if saved == nil || saved.ID != period.ID {
+				t.Errorf("answer = %+v, want the period", saved)
 			}
 		})
 	}
