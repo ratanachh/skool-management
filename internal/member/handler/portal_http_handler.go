@@ -97,6 +97,7 @@ func writeFailureStatus(err error) int {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.PortalStudent}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/me [get]
@@ -121,6 +122,7 @@ func (h *PortalHTTPHandler) GetMyStudentProfile(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /student/leave-requests [get]
@@ -151,6 +153,7 @@ func (h *PortalHTTPHandler) ListMyLeaveRequestsAsStudent(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.PortalStudent}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children [get]
@@ -175,6 +178,7 @@ func (h *PortalHTTPHandler) ListMyChildren(c *fiber.Ctx) error {
 // @Param        studentId path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.PortalStudent}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId} [get]
@@ -206,6 +210,7 @@ func (h *PortalHTTPHandler) GetMyChild(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse "Invalid payload or leave request"
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Caller is not a linked guardian of the student"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -235,6 +240,7 @@ func (h *PortalHTTPHandler) ApplyStudentLeave(c *fiber.Ctx) error {
 // @Param        studentId path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/children/{studentId}/leave-requests [get]
@@ -269,6 +275,7 @@ func (h *PortalHTTPHandler) ListChildLeaveRequests(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (PENDING, APPROVED, REJECTED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Router       /leave-requests [get]
@@ -295,6 +302,7 @@ func (h *PortalHTTPHandler) ListLeaveRequestsForReview(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Leave request not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -331,6 +339,7 @@ func (h *PortalHTTPHandler) ReviewStudentLeaveRequest(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse "Invalid payload or PTM request"
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Caller is not a linked guardian of the student"
 // @Failure      404 {object} response.APIResponse "Staff member not found in this school"
 // @Failure      409 {object} response.APIResponse
@@ -361,6 +370,7 @@ func (h *PortalHTTPHandler) RequestPTMAppointment(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /parent/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
@@ -387,6 +397,7 @@ func (h *PortalHTTPHandler) ListMyPTMAppointments(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/ptm-appointments [get]
 func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
@@ -413,6 +424,7 @@ func (h *PortalHTTPHandler) ListStaffPTMAppointments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "PTM appointment not found in this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -444,6 +456,7 @@ func (h *PortalHTTPHandler) RespondPTMAppointment(c *fiber.Ctx) error {
 // @Description  Requires an X-Service-Token from another internal service; the school comes from that token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        user_id query string true "Platform User ID (JWT sub claim)"
 // @Success      200 {object} response.APIResponse

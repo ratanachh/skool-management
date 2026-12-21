@@ -49,6 +49,7 @@ func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices [get]
 func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
@@ -69,6 +70,7 @@ func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id} [get]
@@ -93,6 +95,7 @@ func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/cancel [post]
@@ -117,6 +120,7 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/refresh-overdue [post]
@@ -145,6 +149,7 @@ func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments/offline [post]
@@ -175,6 +180,7 @@ func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments/online [post]
@@ -203,6 +209,7 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/payments/{id}/confirm [patch]
@@ -228,6 +235,7 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 // @Param        id path string true "Payment ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/payments/{id} [get]
@@ -249,6 +257,7 @@ func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/invoices/{id}/payments [get]
 func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {

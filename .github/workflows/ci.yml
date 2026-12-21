@@ -39,6 +39,22 @@ jobs:
       - name: Tests with race detection
         run: go test -race -count=1 -timeout 15m ./...
 
+  openapi:
+    # Drift guard: api/openapi must match the handler annotations (make openapi-check).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Install swag at the version go.mod pins
+        run: |
+          version="$(go list -m -f '{{.Version}}' github.com/swaggo/swag)"
+          test -n "$version"
+          go install "github.com/swaggo/swag/cmd/swag@${version}"
+      - name: OpenAPI specs match the annotations
+        run: make openapi-check
+
   web:
     runs-on: ubuntu-latest
     defaults:

@@ -145,6 +145,7 @@ func isSettingsValidationError(err error) bool {
 // @Description  Access policies of the school named by the service token. Callers are limited by servicetoken.AllowedCallers.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=domain.TenantPolicies}
 // @Failure      400 {object} response.APIResponse
@@ -182,6 +183,7 @@ type TenantStatus struct {
 // @Description  Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=TenantStatus}
 // @Failure      400 {object} response.APIResponse
@@ -221,6 +223,7 @@ type TenantRegional struct {
 // @Description  The IANA time zone the school named by the service token saved, or "" when it saved none. Callers are limited by servicetoken.AllowedCallers.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=TenantRegional}
 // @Failure      400 {object} response.APIResponse

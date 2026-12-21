@@ -26,6 +26,7 @@ import (
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -58,6 +59,7 @@ func (h *MemberHTTPHandler) CreateReview(c *fiber.Ctx) error {
 // @Param        id path string true "Staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id}/reviews [get]
 func (h *MemberHTTPHandler) ListReviews(c *fiber.Ctx) error {

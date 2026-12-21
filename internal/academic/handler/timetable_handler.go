@@ -47,6 +47,7 @@ func (h *AcademicHTTPHandler) ListPeriods(c *fiber.Ctx) error {
 // @Param        id path string true "Period ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetablePeriod}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [get]
@@ -172,6 +173,7 @@ func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
 // @Param        day query string false "Day of week filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.TimetableSlot}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots [get]
 func (h *AcademicHTTPHandler) ListSlots(c *fiber.Ctx) error {
@@ -199,6 +201,7 @@ func (h *AcademicHTTPHandler) ListSlots(c *fiber.Ctx) error {
 // @Param        id path string true "Slot ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetableSlot}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots/{id} [get]
@@ -290,6 +293,7 @@ func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetableGrid}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/grid [get]
@@ -322,6 +326,7 @@ func (h *AcademicHTTPHandler) GetClassTimetableGrid(c *fiber.Ctx) error {
 // @Param        teacherId path string true "Teacher staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TeacherSchedule}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse

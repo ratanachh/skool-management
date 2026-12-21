@@ -60,6 +60,7 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -165,6 +166,7 @@ func (h *AttendanceHTTPHandler) GetRoster(c *fiber.Ctx) error {
 // @Param        period_id query string false "Period ID filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -198,6 +200,7 @@ func (h *AttendanceHTTPHandler) ListAttendanceRecords(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -263,6 +266,7 @@ func (h *AttendanceHTTPHandler) GetSchoolAttendanceSummary(c *fiber.Ctx) error {
 // @Param        date query string false "Date (YYYY-MM-DD, defaults to today)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -294,6 +298,7 @@ func (h *AttendanceHTTPHandler) GetSectionAttendanceSummary(c *fiber.Ctx) error 
 // @Param        threshold query number false "Threshold percentage (default 75.0)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse

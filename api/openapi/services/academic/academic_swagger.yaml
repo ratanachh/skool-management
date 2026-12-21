@@ -946,6 +946,10 @@ paths:
                     $ref: '#/definitions/domain.GradeClass'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1025,6 +1029,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.GradeClass'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1065,6 +1073,10 @@ paths:
                     $ref: '#/definitions/domain.ClassSubjectMapping'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1195,6 +1207,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1236,6 +1252,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1273,6 +1293,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1308,6 +1332,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
@@ -1357,6 +1385,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
@@ -1413,6 +1445,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1454,6 +1490,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1489,6 +1529,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
@@ -1527,6 +1571,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "403":
@@ -1578,6 +1626,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -1625,6 +1677,10 @@ paths:
                     $ref: '#/definitions/domain.Section'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1709,6 +1765,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.Section'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1749,6 +1809,10 @@ paths:
                     $ref: '#/definitions/domain.Subject'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1831,6 +1895,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.Subject'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -2022,6 +2090,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -2143,6 +2215,10 @@ paths:
                     $ref: '#/definitions/domain.AcademicTerm'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -2295,6 +2371,10 @@ paths:
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -2452,6 +2532,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.TimetablePeriod'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -2557,6 +2641,10 @@ paths:
                     $ref: '#/definitions/domain.TimetableSlot'
                   type: array
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -2679,6 +2767,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.TimetableSlot'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -2716,6 +2808,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.TeacherSchedule'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "403":
           description: Forbidden
           schema:
@@ -2891,6 +2987,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.AcademicYear'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -3029,6 +3129,10 @@ paths:
                 data:
                   $ref: '#/definitions/domain.AcademicYear'
               type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -3077,6 +3181,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] The school''s current academic year dates'
       tags:
       - internal
@@ -3127,6 +3233,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Look up subject codes and names by ID'
       tags:
       - internal
@@ -3176,6 +3284,8 @@ paths:
           description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Teacher scope of a platform user'
       tags:
       - internal
@@ -3225,6 +3335,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Look up term dates by ID'
       tags:
       - internal
@@ -3303,6 +3415,8 @@ paths:
           description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Teachers of a timetable period in a class section on a
         date'
       tags:
@@ -3315,5 +3429,11 @@ securityDefinitions:
     description: Type "Bearer" followed by a space and a valid JWT access token.
     in: header
     name: Authorization
+    type: apiKey
+  ServiceToken:
+    description: Service-to-service token (pkg/servicetoken) that services send on
+      /internal/* calls. User tokens are not accepted here.
+    in: header
+    name: X-Service-Token
     type: apiKey
 swagger: "2.0"

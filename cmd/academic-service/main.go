@@ -25,6 +25,10 @@ import (
 // @in header
 // @name Authorization
 // @description Type "Bearer" followed by a space and a valid JWT access token.
+// @securityDefinitions.apikey ServiceToken
+// @in header
+// @name X-Service-Token
+// @description Service-to-service token (pkg/servicetoken) that services send on /internal/* calls. User tokens are not accepted here.
 
 func main() {
 	rt, err := serviceapp.Start(serviceapp.Options{

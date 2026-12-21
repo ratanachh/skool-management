@@ -54,6 +54,7 @@ func (h *PlanHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans [post]
@@ -79,6 +80,7 @@ func (h *PlanHTTPHandler) CreatePlan(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active plans"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans [get]
 func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
@@ -99,6 +101,7 @@ func (h *PlanHTTPHandler) ListPlans(c *fiber.Ctx) error {
 // @Param        id path string true "Plan ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [get]
@@ -123,6 +126,7 @@ func (h *PlanHTTPHandler) GetPlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [put]
@@ -148,6 +152,7 @@ func (h *PlanHTTPHandler) UpdatePlan(c *fiber.Ctx) error {
 // @Param        id path string true "Plan ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /plans/{id} [delete]
@@ -175,6 +180,7 @@ func (h *PlanHTTPHandler) DeletePlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons [post]
@@ -200,6 +206,7 @@ func (h *PlanHTTPHandler) CreateCoupon(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active coupons"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons [get]
 func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
@@ -220,6 +227,7 @@ func (h *PlanHTTPHandler) ListCoupons(c *fiber.Ctx) error {
 // @Param        code path string true "Coupon Code"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{code} [get]
@@ -244,6 +252,7 @@ func (h *PlanHTTPHandler) GetCouponByCode(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [put]
@@ -269,6 +278,7 @@ func (h *PlanHTTPHandler) UpdateCoupon(c *fiber.Ctx) error {
 // @Param        id path string true "Coupon ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /coupons/{id} [delete]

@@ -23,6 +23,7 @@ import (
 // @Param        id path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -53,6 +54,7 @@ func (h *MemberHTTPHandler) ListStudentGuardians(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /students/{id}/guardians [post]
@@ -82,6 +84,7 @@ func (h *MemberHTTPHandler) LinkGuardian(c *fiber.Ctx) error {
 // @Param        id path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -110,6 +113,7 @@ func (h *MemberHTTPHandler) GetStudentSiblings(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -140,6 +144,7 @@ func (h *MemberHTTPHandler) CreateGuardian(c *fiber.Ctx) error {
 // @Param        search query string false "Search query (name, email, phone)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Router       /guardians [get]
@@ -166,6 +171,7 @@ func (h *MemberHTTPHandler) ListGuardians(c *fiber.Ctx) error {
 // @Param        id path string true "Guardian ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse

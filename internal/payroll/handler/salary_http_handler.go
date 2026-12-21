@@ -44,6 +44,7 @@ func (h *SalaryHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures [post]
@@ -74,6 +75,7 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active structures"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures [get]
 func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
@@ -95,6 +97,7 @@ func (h *SalaryHTTPHandler) ListSalaryStructures(c *fiber.Ctx) error {
 // @Param        id path string true "Salary Structure ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [get]
@@ -120,6 +123,7 @@ func (h *SalaryHTTPHandler) GetSalaryStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [put]
@@ -149,6 +153,7 @@ func (h *SalaryHTTPHandler) UpdateSalaryStructure(c *fiber.Ctx) error {
 // @Param        id path string true "Salary Structure ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /salary-structures/{id} [delete]

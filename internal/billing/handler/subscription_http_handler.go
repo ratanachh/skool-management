@@ -48,6 +48,7 @@ func (h *SubscriptionHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [post]
@@ -74,6 +75,7 @@ func (h *SubscriptionHTTPHandler) CreateSubscription(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions [get]
 func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
@@ -94,6 +96,7 @@ func (h *SubscriptionHTTPHandler) ListSubscriptions(c *fiber.Ctx) error {
 // @Param        id path string true "Subscription ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id} [get]
@@ -119,6 +122,7 @@ func (h *SubscriptionHTTPHandler) GetSubscription(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/change-plan [post]
@@ -147,6 +151,7 @@ func (h *SubscriptionHTTPHandler) ChangePlan(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /subscriptions/{id}/cancel [post]
@@ -173,6 +178,7 @@ func (h *SubscriptionHTTPHandler) CancelSubscription(c *fiber.Ctx) error {
 // @Param        tenantId path string true "Tenant ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/tenants/{tenantId}/usage [get]
 func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
@@ -193,6 +199,7 @@ func (h *SubscriptionHTTPHandler) GetUsageSnapshot(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-renewals [post]
@@ -214,6 +221,7 @@ func (h *SubscriptionHTTPHandler) ProcessRenewals(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /billing/process-dunning [post]

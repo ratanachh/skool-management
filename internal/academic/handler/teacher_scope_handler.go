@@ -44,6 +44,7 @@ func teacherScopeStatus(err error, fallback int) int {
 // @Description  member-service cannot resolve the staff ID. Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        userId path string true "Platform user ID (from a verified user token)"
 // @Success      200 {object} response.APIResponse{data=domain.TeacherScope}
@@ -76,6 +77,7 @@ func (h *AcademicHTTPHandler) LookupTeacherScope(c *fiber.Ctx) error {
 // @Description  409 with data.reason, never an empty list. Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        period_id query string true "Timetable period ID"
 // @Param        class_id query string true "Class ID"

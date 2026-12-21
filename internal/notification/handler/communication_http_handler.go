@@ -410,6 +410,7 @@ func (h *CommunicationHTTPHandler) DeleteCalendarEvent(c *fiber.Ctx) error {
 // @Description  Returns standard RFC 5545 iCalendar (.ics) stream for Apple/Google Calendar
 // @Tags         events
 // @Produce      text/calendar
+// @Security     BearerAuth
 // @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse

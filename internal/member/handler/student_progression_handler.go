@@ -25,6 +25,7 @@ import (
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Unknown student"
 // @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
@@ -59,6 +60,7 @@ func (h *MemberHTTPHandler) PromoteStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse "No source class"
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "A named student is not in the source class of this school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -92,6 +94,7 @@ func (h *MemberHTTPHandler) BatchPromoteStudents(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Unknown student"
 // @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
@@ -126,6 +129,7 @@ func (h *MemberHTTPHandler) RetainStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Unknown student"
 // @Failure      409 {object} response.APIResponse "The student has left the school, or is already promoted for that year"
 // @Failure      500 {object} response.APIResponse
@@ -158,6 +162,7 @@ func (h *MemberHTTPHandler) WithdrawStudent(c *fiber.Ctx) error {
 // @Param        id path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
