@@ -780,15 +780,15 @@ func TestAcademicService_CreatesThatNameStaff(t *testing.T) {
 	const school = "school-1"
 	creates := map[string]func(*service.AcademicService, string) error{
 		"section": func(svc *service.AcademicService, staffID string) error {
-			_, err := svc.CreateSection(context.Background(), school, service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: staffID})
+			_, err := svc.CreateSection(context.Background(), school, "actor-1", service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: staffID})
 			return err
 		},
 		"mapping": func(svc *service.AcademicService, staffID string) error {
-			_, err := svc.AssignClassSubject(context.Background(), school, service.AssignClassSubjectDTO{ClassID: "c", SubjectID: "s", TeacherID: &staffID})
+			_, err := svc.AssignClassSubject(context.Background(), school, "actor-1", service.AssignClassSubjectDTO{ClassID: "c", SubjectID: "s", TeacherID: &staffID})
 			return err
 		},
 		"slot": func(svc *service.AcademicService, staffID string) error {
-			_, err := svc.AssignSlot(context.Background(), school, service.AssignSlotDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", PeriodID: "p", TeacherID: staffID})
+			_, err := svc.AssignSlot(context.Background(), school, "actor-1", service.AssignSlotDTO{AcademicYearID: "y", ClassID: "c", SubjectID: "s", PeriodID: "p", TeacherID: staffID})
 			return err
 		},
 		"lesson plan": func(svc *service.AcademicService, staffID string) error {
@@ -892,7 +892,7 @@ func TestAcademicService_SectionHeadTeacherMayBeNamedByUserID(t *testing.T) {
 				tt.change(staff)
 			}
 			svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, events, service.WithStaffDirectory(staff))
-			section, err := svc.CreateSection(context.Background(), school, service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: tt.id})
+			section, err := svc.CreateSection(context.Background(), school, "actor-1", service.CreateSectionDTO{ClassID: "c", Name: "A", HeadTeacherID: tt.id})
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
@@ -916,7 +916,7 @@ func TestAcademicService_SectionHeadTeacherMayBeNamedByUserID(t *testing.T) {
 func TestAcademicCreates_StaffAnswerForAnotherIDIsNotUsed(t *testing.T) {
 	repo := newMockAcademicRepository()
 	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, &mockOutboxAppender{}, service.WithStaffDirectory(otherStaffDirectory{}))
-	_, err := svc.CreateSection(context.Background(), "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-staff"})
+	_, err := svc.CreateSection(context.Background(), "b", "actor-1", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-staff"})
 	if !errors.Is(err, domain.ErrStaffNotFound) || len(repo.sections) != 0 {
 		t.Errorf("err = %v, sections = %d, want %v and none", err, len(repo.sections), domain.ErrStaffNotFound)
 	}
@@ -948,7 +948,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateAcademicYear (not current) emits academic.academic_year.created.v1 only", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{
 			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
 		})
 		if err != nil {
@@ -963,7 +963,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateAcademicYear (current) emits exactly one created event capturing is_current", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+		year, err := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{
 			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0), IsCurrent: true,
 		})
 		if err != nil {
@@ -978,11 +978,11 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("SetActiveAcademicYear emits academic.academic_year.activated.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{
 			Name: "2027-2028", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
 		})
 		outboxMock.appended = nil
-		if err := svc.SetActiveAcademicYear(context.Background(), eventsTestSchoolID, year.ID); err != nil {
+		if err := svc.SetActiveAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", year.ID); err != nil {
 			t.Fatalf("SetActiveAcademicYear() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventAcademicYearActivated, func(payload domain.AcademicYearChangedPayload) {
@@ -994,11 +994,11 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateAcademicTerm emits academic.academic_term.created.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{
 			Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0),
 		})
 		outboxMock.appended = nil
-		term, err := svc.CreateAcademicTerm(context.Background(), eventsTestSchoolID, service.CreateTermDTO{
+		term, err := svc.CreateAcademicTerm(context.Background(), eventsTestSchoolID, "actor-1", service.CreateTermDTO{
 			AcademicYearID: year.ID, Name: "Term 1", StartDate: time.Now(), EndDate: time.Now().AddDate(0, 4, 0),
 		})
 		if err != nil {
@@ -1013,7 +1013,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateClass emits academic.class.created.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		class, err := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		class, err := svc.CreateClass(context.Background(), eventsTestSchoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
 		if err != nil {
 			t.Fatalf("CreateClass() failed: %v", err)
 		}
@@ -1026,9 +1026,9 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateSection emits academic.section.created.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
 		outboxMock.appended = nil
-		section, err := svc.CreateSection(context.Background(), eventsTestSchoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "10A"})
+		section, err := svc.CreateSection(context.Background(), eventsTestSchoolID, "actor-1", service.CreateSectionDTO{ClassID: class.ID, Name: "10A"})
 		if err != nil {
 			t.Fatalf("CreateSection() failed: %v", err)
 		}
@@ -1041,7 +1041,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("CreateSubject emits academic.subject.created.v1", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		subject, err := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "MATH-101", Name: "Mathematics"})
+		subject, err := svc.CreateSubject(context.Background(), eventsTestSchoolID, "actor-1", service.CreateSubjectDTO{Code: "MATH-101", Name: "Mathematics"})
 		if err != nil {
 			t.Fatalf("CreateSubject() failed: %v", err)
 		}
@@ -1054,11 +1054,11 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("AssignClassSubject then DeleteClassSubjectMapping emit assigned/unassigned events", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
-		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "SCI-101", Name: "Science"})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, "actor-1", service.CreateSubjectDTO{Code: "SCI-101", Name: "Science"})
 		outboxMock.appended = nil
 
-		mapping, err := svc.AssignClassSubject(context.Background(), eventsTestSchoolID, service.AssignClassSubjectDTO{ClassID: class.ID, SubjectID: subject.ID})
+		mapping, err := svc.AssignClassSubject(context.Background(), eventsTestSchoolID, "actor-1", service.AssignClassSubjectDTO{ClassID: class.ID, SubjectID: subject.ID})
 		if err != nil {
 			t.Fatalf("AssignClassSubject() failed: %v", err)
 		}
@@ -1069,7 +1069,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if err := svc.DeleteClassSubjectMapping(context.Background(), eventsTestSchoolID, mapping.ID); err != nil {
+		if err := svc.DeleteClassSubjectMapping(context.Background(), eventsTestSchoolID, "actor-1", mapping.ID); err != nil {
 			t.Fatalf("DeleteClassSubjectMapping() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventClassSubjectUnassigned, func(payload domain.ClassSubjectMappingPayload) {
@@ -1081,7 +1081,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("Period lifecycle emits created/updated/deleted events", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		period, err := svc.CreatePeriod(context.Background(), eventsTestSchoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+		period, err := svc.CreatePeriod(context.Background(), eventsTestSchoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
 		if err != nil {
 			t.Fatalf("CreatePeriod() failed: %v", err)
 		}
@@ -1092,7 +1092,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if _, err := svc.UpdatePeriod(context.Background(), eventsTestSchoolID, period.ID, service.UpdatePeriodDTO{Name: "Period 1 (renamed)"}); err != nil {
+		if _, err := svc.UpdatePeriod(context.Background(), eventsTestSchoolID, "actor-1", period.ID, service.UpdatePeriodDTO{Name: "Period 1 (renamed)"}); err != nil {
 			t.Fatalf("UpdatePeriod() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventPeriodUpdated, func(payload domain.PeriodChangedPayload) {
@@ -1102,7 +1102,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if err := svc.DeletePeriod(context.Background(), eventsTestSchoolID, period.ID); err != nil {
+		if err := svc.DeletePeriod(context.Background(), eventsTestSchoolID, "actor-1", period.ID); err != nil {
 			t.Fatalf("DeletePeriod() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventPeriodDeleted, func(payload domain.PeriodChangedPayload) {
@@ -1114,13 +1114,13 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("AssignSlot then DeleteSlot emit assigned/deleted events", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
-		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
-		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
-		period, _ := svc.CreatePeriod(context.Background(), eventsTestSchoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, "actor-1", service.CreateSubjectDTO{Code: "ENG-101", Name: "English"})
+		period, _ := svc.CreatePeriod(context.Background(), eventsTestSchoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
 		outboxMock.appended = nil
 
-		slot, err := svc.AssignSlot(context.Background(), eventsTestSchoolID, service.AssignSlotDTO{
+		slot, err := svc.AssignSlot(context.Background(), eventsTestSchoolID, "actor-1", service.AssignSlotDTO{
 			AcademicYearID: year.ID, ClassID: class.ID, SubjectID: subject.ID, PeriodID: period.ID, DayOfWeek: domain.DayMonday,
 		})
 		if err != nil {
@@ -1133,7 +1133,7 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 		})
 
 		outboxMock.appended = nil
-		if err := svc.DeleteSlot(context.Background(), eventsTestSchoolID, slot.ID); err != nil {
+		if err := svc.DeleteSlot(context.Background(), eventsTestSchoolID, "actor-1", slot.ID); err != nil {
 			t.Fatalf("DeleteSlot() failed: %v", err)
 		}
 		assertSingleEvent(t, outboxMock, domain.EventSlotDeleted, func(payload domain.SlotChangedPayload) {
@@ -1145,9 +1145,9 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 
 	t.Run("Lesson plan lifecycle emits created/updated/deleted events", func(t *testing.T) {
 		svc, outboxMock := newSvc()
-		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
-		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
-		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, service.CreateSubjectDTO{Code: "HIS-101", Name: "History"})
+		year, _ := svc.CreateAcademicYear(context.Background(), eventsTestSchoolID, "actor-1", service.CreateAcademicYearDTO{Name: "2026-2027", StartDate: time.Now(), EndDate: time.Now().AddDate(1, 0, 0)})
+		class, _ := svc.CreateClass(context.Background(), eventsTestSchoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+		subject, _ := svc.CreateSubject(context.Background(), eventsTestSchoolID, "actor-1", service.CreateSubjectDTO{Code: "HIS-101", Name: "History"})
 		outboxMock.appended = nil
 
 		plan, err := svc.CreateLessonPlan(context.Background(), eventsTestSchoolID, asAdmin, service.CreateLessonPlanDTO{
@@ -1217,6 +1217,94 @@ func TestAcademicService_EventsAppendedForEveryWiredAction(t *testing.T) {
 			}
 		})
 	})
+}
+
+// Every academic structure write (year, term, subject with archive and restore, class, section,
+// mapping, period and slot) names, in its event, the user who made it; each write's event type is seen.
+func TestAcademicService_StructureWriteEventsCarryTheActingUser(t *testing.T) {
+	const actor = "usr-admin-7"
+	ctx := context.Background()
+	repo := newMockAcademicRepository()
+	outboxMock := &mockOutboxAppender{}
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outboxMock, service.WithStaffDirectory(&mockStaffDirectory{}))
+	must := func(step string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+	}
+
+	year, err := svc.CreateAcademicYear(ctx, eventsTestSchoolID, actor, service.CreateAcademicYearDTO{
+		Name: "2026-2027", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-08-31"),
+		Terms: []service.CreateYearTermDTO{{Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-01-31")}},
+	})
+	must("create year", err)
+	must("activate year", svc.SetActiveAcademicYear(ctx, eventsTestSchoolID, actor, year.ID))
+	term2, err := svc.CreateAcademicTerm(ctx, eventsTestSchoolID, actor, service.CreateTermDTO{
+		AcademicYearID: year.ID, Name: "Term 2", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-06-30"),
+	})
+	must("create term", err)
+	_, err = svc.UpdateAcademicYear(ctx, eventsTestSchoolID, actor, year.ID, service.UpdateAcademicYearDTO{
+		Name: "2026-27", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-08-31"),
+		Terms: []service.UpdateYearTermDTO{{ID: term2.ID, Name: "Term 2", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-07-15")}},
+	})
+	must("update year", err)
+	_, err = svc.UpdateAcademicTerm(ctx, eventsTestSchoolID, actor, term2.ID, service.UpdateTermDTO{
+		Name: "Spring", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-07-15"),
+	})
+	must("update term", err)
+
+	class, err := svc.CreateClass(ctx, eventsTestSchoolID, actor, service.CreateClassDTO{Name: "Grade 10", Code: "G10"})
+	must("create class", err)
+	_, err = svc.CreateSection(ctx, eventsTestSchoolID, actor, service.CreateSectionDTO{ClassID: class.ID, Name: "10A"})
+	must("create section", err)
+	subject, err := svc.CreateSubject(ctx, eventsTestSchoolID, actor, service.CreateSubjectDTO{Code: "MATH", Name: "Mathematics"})
+	must("create subject", err)
+	_, err = svc.UpdateSubject(ctx, eventsTestSchoolID, actor, subject.ID, service.UpdateSubjectDTO{Code: "MATH", Name: "Maths"})
+	must("update subject", err)
+	_, err = svc.ArchiveSubject(ctx, eventsTestSchoolID, actor, subject.ID)
+	must("archive subject", err)
+	_, err = svc.RestoreSubject(ctx, eventsTestSchoolID, actor, subject.ID)
+	must("restore subject", err)
+	mapping, err := svc.AssignClassSubject(ctx, eventsTestSchoolID, actor, service.AssignClassSubjectDTO{ClassID: class.ID, SubjectID: subject.ID})
+	must("assign subject", err)
+	must("unassign subject", svc.DeleteClassSubjectMapping(ctx, eventsTestSchoolID, actor, mapping.ID))
+
+	period, err := svc.CreatePeriod(ctx, eventsTestSchoolID, actor, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45"})
+	must("create period", err)
+	_, err = svc.UpdatePeriod(ctx, eventsTestSchoolID, actor, period.ID, service.UpdatePeriodDTO{Name: "First period"})
+	must("update period", err)
+	slot, err := svc.AssignSlot(ctx, eventsTestSchoolID, actor, service.AssignSlotDTO{
+		AcademicYearID: year.ID, ClassID: class.ID, SubjectID: subject.ID, PeriodID: period.ID, DayOfWeek: domain.DayMonday,
+	})
+	must("assign slot", err)
+	must("delete slot", svc.DeleteSlot(ctx, eventsTestSchoolID, actor, slot.ID))
+	must("delete period", svc.DeletePeriod(ctx, eventsTestSchoolID, actor, period.ID))
+
+	seen := map[string]bool{}
+	for _, evt := range outboxMock.events() {
+		var payload struct {
+			ActorUserID string `json:"actor_user_id"`
+		}
+		if err := json.Unmarshal(evt.Payload, &payload); err != nil {
+			t.Fatalf("%s payload: %v", evt.Type, err)
+		}
+		if payload.ActorUserID != actor {
+			t.Errorf("%s actor_user_id = %q, want %q", evt.Type, payload.ActorUserID, actor)
+		}
+		seen[evt.Type] = true
+	}
+	for _, want := range []string{
+		domain.EventAcademicYearCreated, domain.EventAcademicYearActivated, domain.EventAcademicTermCreated,
+		domain.EventAcademicYearUpdated, domain.EventAcademicTermUpdated, domain.EventClassCreated, domain.EventSectionCreated,
+		domain.EventSubjectCreated, domain.EventSubjectUpdated, domain.EventSubjectArchived, domain.EventSubjectRestored,
+		domain.EventClassSubjectAssigned, domain.EventClassSubjectUnassigned, domain.EventPeriodCreated, domain.EventPeriodUpdated,
+		domain.EventPeriodDeleted, domain.EventSlotAssigned, domain.EventSlotDeleted,
+	} {
+		if !seen[want] {
+			t.Errorf("no %s event", want)
+		}
+	}
 }
 
 // assertSingleEvent fails the test unless exactly one event of wantType was appended, then

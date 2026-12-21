@@ -32,7 +32,7 @@ func (s *AcademicService) GetActiveAcademicYear(ctx context.Context, schoolID st
 // lock. Checks, in order: the year's name and dates, each term's name and dates, at most one current
 // term, terms inside the year, the year name, year overlap, terms overlapping each other. The first
 // failure answers and nothing is written.
-func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID string, dto CreateAcademicYearDTO) (*domain.AcademicYear, error) {
+func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID string, actorID string, dto CreateAcademicYearDTO) (*domain.AcademicYear, error) {
 	now := time.Now()
 	year := &domain.AcademicYear{
 		ID:        uuid.New().String(),
@@ -73,12 +73,14 @@ func (s *AcademicService) CreateAcademicYear(ctx context.Context, schoolID strin
 		}
 		if err := s.publish(ctx, tx, domain.EventAcademicYearCreated, schoolID, domain.AcademicYearChangedPayload{
 			AcademicYearID: year.ID, SchoolID: schoolID, Name: year.Name, IsCurrent: dto.IsCurrent,
+			ActorUserID: actorID,
 		}); err != nil {
 			return err
 		}
 		for _, term := range termsByID(terms) {
 			if err := s.publish(ctx, tx, domain.EventAcademicTermCreated, schoolID, domain.AcademicTermCreatedPayload{
 				AcademicTermID: term.ID, SchoolID: schoolID, AcademicYearID: year.ID, Name: term.Name,
+				ActorUserID: actorID,
 			}); err != nil {
 				return err
 			}
@@ -186,7 +188,7 @@ func termsByID(terms []*domain.AcademicTerm) []*domain.AcademicTerm {
 	return sorted
 }
 
-func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID string, yearID string) error {
+func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID string, actorID string, yearID string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := lockCalendar(ctx, txRepo, schoolID); err != nil {
 			return err
@@ -196,6 +198,7 @@ func (s *AcademicService) SetActiveAcademicYear(ctx context.Context, schoolID st
 		}
 		return s.publish(ctx, tx, domain.EventAcademicYearActivated, schoolID, domain.AcademicYearChangedPayload{
 			AcademicYearID: yearID, SchoolID: schoolID, IsCurrent: true,
+			ActorUserID: actorID,
 		})
 	})
 }
@@ -204,7 +207,7 @@ func (s *AcademicService) ListAcademicTerms(ctx context.Context, schoolID string
 	return s.repo.ListAcademicTerms(ctx, schoolID, academicYearID)
 }
 
-func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID string, dto CreateTermDTO) (*domain.AcademicTerm, error) {
+func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID string, actorID string, dto CreateTermDTO) (*domain.AcademicTerm, error) {
 	term := &domain.AcademicTerm{
 		ID:             uuid.New().String(),
 		SchoolID:       schoolID,
@@ -240,6 +243,7 @@ func (s *AcademicService) CreateAcademicTerm(ctx context.Context, schoolID strin
 		}
 		return s.publish(ctx, tx, domain.EventAcademicTermCreated, schoolID, domain.AcademicTermCreatedPayload{
 			AcademicTermID: term.ID, SchoolID: schoolID, AcademicYearID: term.AcademicYearID, Name: term.Name,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -310,7 +314,8 @@ func insertAcademicTerm(ctx context.Context, txRepo domain.AcademicRepository, t
 // names and dates, edited terms inside the year, the year name, year overlap, edited terms overlapping
 // another term, then year shrink (a term that was inside the year must stay inside). The first failure
 // answers and nothing is written. No edit changes is_current, the school, a term's year or updated_at.
-func (s *AcademicService) UpdateAcademicYear(ctx context.Context, schoolID string, id string, dto UpdateAcademicYearDTO) (*domain.AcademicYear, error) {
+// Only the year and listed terms whose name or dates change are written and get an update event.
+func (s *AcademicService) UpdateAcademicYear(ctx context.Context, schoolID string, actorID string, id string, dto UpdateAcademicYearDTO) (*domain.AcademicYear, error) {
 	if dto.StartDate.IsZero() || dto.EndDate.IsZero() {
 		return nil, domain.ErrDatesRequired
 	}
@@ -349,23 +354,32 @@ func (s *AcademicService) UpdateAcademicYear(ctx context.Context, schoolID strin
 			return err
 		}
 
-		if err := txRepo.UpdateAcademicYearDates(ctx, schoolID, id, year.Name, year.StartDate, year.EndDate); err != nil {
-			return err
+		// Only rows whose stored values change are written and get an update event: an unchanged year
+		// or listed term is left as it is.
+		yearChanged := !year.SameEdit(old)
+		if yearChanged {
+			if err := txRepo.UpdateAcademicYearDates(ctx, schoolID, id, year.Name, year.StartDate, year.EndDate); err != nil {
+				return err
+			}
 		}
-		ordered := termsByID(edited)
+		ordered := changedTerms(stored, termsByID(edited))
 		for _, term := range ordered {
 			if err := txRepo.UpdateAcademicTermDates(ctx, schoolID, term.ID, term.Name, term.StartDate, term.EndDate); err != nil {
 				return err
 			}
 		}
-		if err := s.publish(ctx, tx, domain.EventAcademicYearUpdated, schoolID, domain.AcademicYearUpdatedPayload{
-			AcademicYearID: id, SchoolID: schoolID,
-		}); err != nil {
-			return err
+		if yearChanged {
+			if err := s.publish(ctx, tx, domain.EventAcademicYearUpdated, schoolID, domain.AcademicYearUpdatedPayload{
+				AcademicYearID: id, SchoolID: schoolID,
+				ActorUserID: actorID,
+			}); err != nil {
+				return err
+			}
 		}
 		for _, term := range ordered {
 			if err := s.publish(ctx, tx, domain.EventAcademicTermUpdated, schoolID, domain.AcademicTermUpdatedPayload{
 				AcademicTermID: term.ID, SchoolID: schoolID, AcademicYearID: id,
+				ActorUserID: actorID,
 			}); err != nil {
 				return err
 			}
@@ -417,6 +431,21 @@ func listedTerms(stored []*domain.AcademicTerm, dtos []UpdateYearTermDTO) ([]*do
 		edited = append(edited, &term)
 	}
 	return edited, nil
+}
+
+// changedTerms keeps, in order, the edited terms whose name or dates differ from the stored term.
+func changedTerms(stored []*domain.AcademicTerm, edited []*domain.AcademicTerm) []*domain.AcademicTerm {
+	byID := make(map[string]*domain.AcademicTerm, len(stored))
+	for _, term := range stored {
+		byID[term.ID] = term
+	}
+	changed := make([]*domain.AcademicTerm, 0, len(edited))
+	for _, term := range edited {
+		if old, ok := byID[term.ID]; !ok || !term.SameEdit(old) {
+			changed = append(changed, term)
+		}
+	}
+	return changed
 }
 
 // checkYearEdit judges a year edit on its end state, in the check order of UpdateAcademicYear, after
@@ -490,8 +519,9 @@ func checkYearEdit(
 // UpdateAcademicTerm replaces a term's name and dates in one transaction under the calendar lock. When
 // the dates change, the term must lie inside its year and share no day with another term of the year;
 // a name-only edit is not judged by those rules. The term's year, is_current, exam dates and
-// updated_at are never changed. An unknown or other school's ID is ErrAcademicTermNotFound.
-func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID string, id string, dto UpdateTermDTO) (*domain.AcademicTerm, error) {
+// updated_at are never changed. An edit that changes neither name nor dates writes nothing and publishes
+// no event. An unknown or other school's ID is ErrAcademicTermNotFound.
+func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID string, actorID string, id string, dto UpdateTermDTO) (*domain.AcademicTerm, error) {
 	if dto.StartDate.IsZero() || dto.EndDate.IsZero() {
 		return nil, domain.ErrDatesRequired
 	}
@@ -516,11 +546,17 @@ func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID strin
 				return err
 			}
 		}
+		if term.SameEdit(old) {
+			// Nothing stored changes: no write and no update event.
+			saved = old
+			return nil
+		}
 		if err := txRepo.UpdateAcademicTermDates(ctx, schoolID, id, term.Name, term.StartDate, term.EndDate); err != nil {
 			return err
 		}
 		if err := s.publish(ctx, tx, domain.EventAcademicTermUpdated, schoolID, domain.AcademicTermUpdatedPayload{
 			AcademicTermID: id, SchoolID: schoolID, AcademicYearID: term.AcademicYearID,
+			ActorUserID: actorID,
 		}); err != nil {
 			return err
 		}

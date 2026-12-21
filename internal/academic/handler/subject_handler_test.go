@@ -340,7 +340,18 @@ func TestEditRoutes_SubjectEditStatuses(t *testing.T) {
 		t.Errorf("school A's new code in school B = %d %s, want 200", status, body)
 	}
 	if len(outbox.appended) != 2 || outbox.appended[0].Type != domain.EventSubjectUpdated {
-		t.Errorf("events = %+v, want one subject update per edit", outbox.appended)
+		t.Fatalf("events = %+v, want one subject update per edit", outbox.appended)
+	}
+	for i, want := range []string{editAdminA.user, editAdminB.user} {
+		var payload struct {
+			ActorUserID string `json:"actor_user_id"`
+		}
+		if err := json.Unmarshal(outbox.appended[i].Payload, &payload); err != nil || payload.ActorUserID != want {
+			t.Errorf("event %d actor = %q (%v), want the caller's user ID %q", i, payload.ActorUserID, err, want)
+		}
+	}
+	if status, body := sendEdit(t, app, editAdminA, "/subjects/math-a", `{"code":"MATH2","name":"Maths"}`); status != fiber.StatusOK || len(outbox.appended) != 2 {
+		t.Errorf("a resent subject = %d %s with %d events, want 200 and no new event", status, body, len(outbox.appended))
 	}
 }
 
