@@ -17,11 +17,12 @@ import (
 	"github.com/ratanachh/skool-management/client/web/views/pages/admin"
 )
 
-// Academic setup page of the school admin (ui-spec S-AD-ACADEMIC, ADR-006 3.1): list, create, edit
-// and set-current. The page checks only that fields parse; every date, overlap and name rule is the
-// backend's, under its calendar lock, and a refusal shows the backend's fixed message, mapped to an
-// en/km key, at the top of the dialog. No write sends is_current: the current year changes only
-// through the confirmed "Set as current". There is no delete or archive control.
+// Academic setup page of the school admin (ui-spec S-AD-ACADEMIC, ADR-006 3.1): list, create, edit,
+// set-current, and archive and restore of a subject. The page checks only that fields parse; every
+// date, overlap and name rule is the backend's, under its calendar lock, and a refusal shows the
+// backend's fixed message, mapped to an en/km key, at the top of the dialog. No write sends
+// is_current: the current year changes only through the confirmed "Set as current". A subject is
+// archived, never deleted (ADR-006 2): there is no delete control.
 
 const (
 	academicYearForm    = "academic.year"
@@ -32,6 +33,9 @@ const (
 	academicYearEditForm    = "academic.year.edit"
 	academicTermEditForm    = "academic.term.edit"
 	academicSubjectEditForm = "academic.subject.edit"
+
+	academicSubjectArchiveForm = "academic.subject.archive"
+	academicSubjectRestoreForm = "academic.subject.restore"
 
 	academicPath         = "/admin/academic"
 	academicSubjectsPath = "/admin/academic?tab=subjects"
@@ -47,11 +51,14 @@ var academicNotices = map[string]string{
 	"year-saved":    "admin.academic.yearSaved",
 	"term-saved":    "admin.academic.termSaved",
 	"subject-saved": "admin.academic.subjectSaved",
+
+	"subject-archived": "admin.academic.subjectArchived",
+	"subject-restored": "admin.academic.subjectRestored",
 }
 
 // AdminAcademic renders the academic setup page.
 // @Summary      Academic setup
-// @Description  Lists the school's academic years with their terms, or its subjects, depending on the tab
+// @Description  Lists the school's academic years with their terms, or its subjects (active, then archived), depending on the tab
 // @Tags         SchoolAdmin
 // @Produce      text/html
 // @Security     BearerAuth
@@ -71,14 +78,22 @@ func (h *PageHandler) AdminAcademic(c *fiber.Ctx) error {
 	}
 
 	if data.SubjectsTab {
-		subjects, err := h.client.ListSubjects(ctx, req.token)
+		subjects, err := h.client.ListSubjectsWithArchived(ctx, req.token)
 		if err != nil {
 			logIfFailed("subjects", err)
 			data.LoadError = true
 		} else {
 			for _, subject := range subjects {
+				if subject.ArchivedAt != nil {
+					data.ArchivedSubjects = append(data.ArchivedSubjects, admin.AcademicSubjectRow{
+						Subject: subject, RestoreToken: formtoken.Issue(userKey, academicSubjectRestoreForm, subject.ID),
+					})
+					continue
+				}
 				data.Subjects = append(data.Subjects, admin.AcademicSubjectRow{
-					Subject: subject, EditToken: formtoken.Issue(userKey, academicSubjectEditForm, subject.ID),
+					Subject:      subject,
+					EditToken:    formtoken.Issue(userKey, academicSubjectEditForm, subject.ID),
+					ArchiveToken: formtoken.Issue(userKey, academicSubjectArchiveForm, subject.ID),
 				})
 			}
 			data.NewToken = formtoken.Issue(userKey, academicSubjectForm, "")
@@ -344,6 +359,53 @@ func (h *PageHandler) AdminUpdateSubject(c *fiber.Ctx) error {
 		})
 }
 
+// AdminArchiveSubject archives a subject, after the page's confirm dialog. Nothing is removed: the
+// subject leaves every picker, new academic uses of it are refused, and its marks and history stay.
+// @Summary      Archive subject
+// @Description  Archives a subject (ADR-006 2): hidden from pickers and refused for new classes and timetables until restored
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id         path     string true "Subject ID"
+// @Param        form_token formData string true "One-time form token"
+// @Success      200 {string} string "HX-Redirect to the page, or the form error"
+// @Success      303 {string} string "Redirect to the page"
+// @Failure      404 {string} string "Not-found page for any role but school admin"
+// @Router       /admin/academic/subjects/{id}/archive [post]
+func (h *PageHandler) AdminArchiveSubject(c *fiber.Ctx) error {
+	subjectID := strings.Clone(c.Params("id"))
+	return h.academicWrite(c, academicSubjectArchiveForm, subjectID, academicSubjectsPath+"&notice=subject-archived",
+		func(ctx context.Context, token string, lang string) string {
+			if err := h.client.ArchiveSubject(ctx, token, subjectID); err != nil {
+				return academicSaveError(lang, "archive subject", err)
+			}
+			return ""
+		})
+}
+
+// AdminRestoreSubject makes an archived subject active again.
+// @Summary      Restore subject
+// @Description  Restores an archived subject: it is shown in pickers and may be used again
+// @Tags         SchoolAdmin
+// @Produce      text/html
+// @Security     BearerAuth
+// @Param        id         path     string true "Subject ID"
+// @Param        form_token formData string true "One-time form token"
+// @Success      200 {string} string "HX-Redirect to the page, or the form error"
+// @Success      303 {string} string "Redirect to the page"
+// @Failure      404 {string} string "Not-found page for any role but school admin"
+// @Router       /admin/academic/subjects/{id}/restore [post]
+func (h *PageHandler) AdminRestoreSubject(c *fiber.Ctx) error {
+	subjectID := strings.Clone(c.Params("id"))
+	return h.academicWrite(c, academicSubjectRestoreForm, subjectID, academicSubjectsPath+"&notice=subject-restored",
+		func(ctx context.Context, token string, lang string) string {
+			if err := h.client.RestoreSubject(ctx, token, subjectID); err != nil {
+				return academicSaveError(lang, "restore subject", err)
+			}
+			return ""
+		})
+}
+
 // academicWrite runs one write of the page: the form's one-time token is consumed first, a failure
 // message fills the form's error slot (values kept) with a fresh token, and success reloads the page.
 func (h *PageHandler) academicWrite(c *fiber.Ctx, form string, resourceID string, successPath string, save func(ctx context.Context, token string, lang string) string) error {
@@ -386,6 +448,7 @@ var academicMessages = map[string]string{
 	"term name is required":                                                     "admin.academic.invalid.name",
 	"subject code already exists for this school":                               "admin.academic.subject.duplicateCode",
 	"subject code and name are required":                                        "admin.academic.invalid.code",
+	"subject is archived":                                                       "admin.academic.error.subjectArchived",
 }
 
 // academicSaveError is the message of a failed write: the mapped key of a known refusal, a duplicate

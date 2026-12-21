@@ -50,5 +50,16 @@
   "admin.academic.error.subjectNotFound": "This subject was not found. Reload the page and try again.",
   "admin.academic.subject.nameKm": "Name (Khmer)",
   "admin.academic.subject.nameKmOptional": "Name (Khmer, optional)",
-  "admin.academic.invalid.nameKm": "Enter a Khmer name of at most 100 characters."
+  "admin.academic.invalid.nameKm": "Enter a Khmer name of at most 100 characters.",
+  "admin.academic.archive": "Archive",
+  "admin.academic.archiveSubject": "Archive subject",
+  "admin.academic.subject.archiveConfirm": "Archive {name}? It is no longer offered when choosing a subject and can't be added to a class or timetable. Its marks and history stay. You can restore it later.",
+  "admin.academic.subjectArchived": "Subject archived",
+  "admin.academic.subjects.archived": "Archived subjects",
+  "admin.academic.subjects.archivedHint": "Archived subjects keep their marks and history. Restore one to use it again.",
+  "admin.academic.restore": "Restore",
+  "admin.academic.restoreSubject": "Restore subject",
+  "admin.academic.subject.restoreConfirm": "Restore {name}? It is offered again when choosing a subject.",
+  "admin.academic.subjectRestored": "Subject restored",
+  "admin.academic.error.subjectArchived": "This subject has been archived. Restore it on the Academic setup page before using it."
 }

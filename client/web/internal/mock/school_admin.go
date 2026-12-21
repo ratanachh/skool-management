@@ -33,8 +33,11 @@ var (
 		// Long codes and names like real data, so the 390 px check sees a subject table as wide as a school's.
 		{ID: "sub-cs", Code: "CS-101", Name: "Computer Science & Coding", NameKm: "វិទ្យាសាស្ត្រកុំព្យូទ័រ"},
 		{ID: "sub-ent", Code: "ENT-101", Name: "Entrepreneurship & Microeconomics", NameKm: "សហគ្រិនភាព និងមីក្រូសេដ្ឋកិច្ច"},
+		// Archived: only the academic setup page lists it (?archived=include), under "Archived".
+		{ID: "sub-geo", Code: "GEO-OLD", Name: "Geography & Environmental Studies", NameKm: "ភូមិវិទ្យា និងបរិស្ថាន", ArchivedAt: &mockArchivedAt},
 	}
-	mockStudents = []domain.Student{
+	mockArchivedAt = time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	mockStudents   = []domain.Student{
 		{ID: "stu-1", AdmissionNumber: "ADM-2026-001", FirstName: "Alex", LastName: "Morgan", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Mary Morgan", GuardianEmail: "mary@example.com", Status: "ENROLLED"},
 		{ID: "stu-2", AdmissionNumber: "ADM-2026-002", FirstName: "Sophia", LastName: "Lauren", Gender: "FEMALE", ClassID: "cls-11", SectionID: "sec-11a", GuardianName: "David Lauren", Status: "ENROLLED"},
 		{ID: "stu-3", AdmissionNumber: "ADM-2026-003", FirstName: "Ethan", LastName: "Kim", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Grace Kim", Status: "SUSPENDED"},
@@ -172,7 +175,9 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 	case path == "/academic/sections" && post:
 		echoMockBody(w, r, "sec-new")
 	case path == "/academic/subjects" && get:
-		writeMockData(w, http.StatusOK, mockSubjects, nil)
+		writeMockData(w, http.StatusOK, mockSubjectList(r.URL.Query().Get("archived") == "include"), nil)
+	case strings.HasPrefix(path, "/academic/subjects/") && (strings.HasSuffix(path, "/archive") || strings.HasSuffix(path, "/restore")) && post:
+		writeMockData(w, http.StatusOK, mockSubjects[0], nil)
 	case path == "/academic/subjects" && post:
 		echoMockBody(w, r, "sub-new")
 	case path == "/academic/years" && get:
@@ -210,6 +215,21 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// mockSubjectList is the subject list as the academic service answers it: archived subjects only
+// when asked for.
+func mockSubjectList(withArchived bool) []domain.Subject {
+	if withArchived {
+		return mockSubjects
+	}
+	active := make([]domain.Subject, 0, len(mockSubjects))
+	for _, subject := range mockSubjects {
+		if subject.ArchivedAt == nil {
+			active = append(active, subject)
+		}
+	}
+	return active
 }
 
 // updateMockSchool applies a partial settings change to the in-memory school.

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,21 @@ func academicReply(status int, data any) http.HandlerFunc {
 // newFakeAcademicGateway is the shared fake gateway with dated years and the academic writes.
 func newFakeAcademicGateway() *fakeExamGateway {
 	g := newFakeExamGateway()
-	g.subjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}}
+	archivedAt := academicDate(2026, 9, 1)
+	g.subjects = []domain.Subject{
+		{ID: "sub-math", Code: "MTH", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
+		{ID: "sub-art", Code: "ART", Name: "Visual Arts", NameKm: "សិល្បៈ", ArchivedAt: &archivedAt},
+	}
+	// The academic service lists archived subjects only when asked (?archived=include).
+	g.overrides["GET /api/v1/academic/subjects"] = func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		subjects := g.subjects
+		g.mu.Unlock()
+		if r.URL.Query().Get("archived") != "include" {
+			subjects = slices.DeleteFunc(slices.Clone(subjects), func(s domain.Subject) bool { return s.ArchivedAt != nil })
+		}
+		academicReply(http.StatusOK, subjects)(w, r)
+	}
 	g.overrides["GET /api/v1/academic/years"] = academicReply(http.StatusOK, []domain.AcademicYear{
 		{ID: "yr-25", Name: "2025-2026", StartDate: academicDate(2025, 11, 1), EndDate: academicDate(2026, 8, 31)},
 		{ID: "yr-26", Name: "2026-2027", IsCurrent: true, StartDate: academicDate(2026, 11, 1), EndDate: academicDate(2027, 8, 31)},
@@ -48,11 +63,16 @@ func newFakeAcademicGateway() *fakeExamGateway {
 	for _, path := range []string{"years/yr-26", "terms/tm-1", "subjects/sub-math"} {
 		g.overrides["PUT /api/v1/academic/"+path] = academicReply(http.StatusOK, map[string]string{"id": "saved"})
 	}
+	for _, path := range []string{"subjects/sub-math/archive", "subjects/sub-art/restore"} {
+		g.overrides["POST /api/v1/academic/"+path] = academicReply(http.StatusOK, map[string]string{"id": "saved"})
+	}
 	return g
 }
 
 func academicFormValues(target string) url.Values {
 	switch {
+	case strings.HasSuffix(target, "/archive"), strings.HasSuffix(target, "/restore"):
+		return url.Values{}
 	case strings.HasSuffix(target, "/subjects"), strings.Contains(target, "/subjects/"):
 		return url.Values{"code": {" KHM "}, "name": {" Khmer "}, "name_km": {" ភាសាខ្មែរ "}}
 	case strings.HasSuffix(target, "/years/yr-26"):
@@ -87,12 +107,17 @@ var academicWrites = []struct {
 		`{"name":"New period","start_date":"2027-11-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}`, "/admin/academic?notice=term-saved"},
 	{"subject edit", "/admin/academic?tab=subjects", "/admin/academic/subjects/sub-math", "PUT /api/v1/academic/subjects/sub-math",
 		`{"code":"KHM","name":"Khmer","name_km":"ភាសាខ្មែរ"}`, "/admin/academic?tab=subjects&notice=subject-saved"},
+	{"subject archive", "/admin/academic?tab=subjects", "/admin/academic/subjects/sub-math/archive", "POST /api/v1/academic/subjects/sub-math/archive",
+		"", "/admin/academic?tab=subjects&notice=subject-archived"},
+	{"subject restore", "/admin/academic?tab=subjects", "/admin/academic/subjects/sub-art/restore", "POST /api/v1/academic/subjects/sub-art/restore",
+		"", "/admin/academic?tab=subjects&notice=subject-restored"},
 }
 
 // Indexes of academicWrites.
 const (
 	writeYear, writeTerm, writeCurrent, writeSubject = 0, 1, 2, 3
 	writeYearEdit, writeTermEdit, writeSubjectEdit   = 4, 5, 6
+	writeSubjectArchive, writeSubjectRestore         = 7, 8
 )
 
 func TestAcademicWritesSendOnlyWhatTheFormHolds(t *testing.T) {
@@ -250,6 +275,13 @@ func TestAcademicRefusalsShowTheirMappedMessageAtTheTopOfTheDialog(t *testing.T)
 		{"edit: duplicate subject code", subjectEdit, http.StatusConflict, "subject code already exists for this school",
 			"A subject with this code already exists.", "មានមុខវិជ្ជាដែលប្រើកូដនេះរួចហើយ។"},
 		{"edit: subject gone", subjectEdit, http.StatusNotFound, "subject not found",
+			"This subject was not found.", "រកមិនឃើញមុខវិជ្ជានេះទេ។"},
+		{"edit: subject archived meanwhile", subjectEdit, http.StatusBadRequest, "subject is archived",
+			"This subject has been archived. Restore it on the Academic setup page before using it.",
+			"មុខវិជ្ជានេះស្ថិតក្នុងបណ្ណសារ។ សូមស្តារវាវិញនៅទំព័រការរៀបចំឆ្នាំសិក្សា មុននឹងប្រើវា។"},
+		{"archive: subject gone", writeSubjectArchive, http.StatusNotFound, "subject not found",
+			"This subject was not found.", "រកមិនឃើញមុខវិជ្ជានេះទេ។"},
+		{"restore: subject gone", writeSubjectRestore, http.StatusNotFound, "subject not found",
 			"This subject was not found.", "រកមិនឃើញមុខវិជ្ជានេះទេ។"},
 	} {
 		for _, lang := range []string{"en", "km"} {
@@ -463,6 +495,68 @@ func TestAcademicSubjectsPageShowsCodeAndNames(t *testing.T) {
 	assertContains(t, body, `value="គណិតវិទ្យា"`)
 }
 
+// Active subjects have Edit and Archive; archived ones are listed below under their own heading with
+// Restore only. The page asks for archived subjects, and nothing on it deletes.
+func TestAcademicSubjectsPageListsArchivedSubjectsBelowWithRestore(t *testing.T) {
+	gateway := newFakeAcademicGateway()
+	var query string
+	list := gateway.overrides["GET /api/v1/academic/subjects"]
+	gateway.overrides["GET /api/v1/academic/subjects"] = func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		list(w, r)
+	}
+	app := payrollApp(t, gateway)
+	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects&notice=subject-archived", nil, false)
+	if query != "archived=include" {
+		t.Errorf("subjects listed with %q, want archived=include", query)
+	}
+	assertContains(t, body, "Subject archived", `aria-label="Archive – Mathematics"`, `aria-label="Restore – Visual Arts"`,
+		`data-testid="archived-subjects-table"`, "Archived subjects", "Restore subject – Visual Arts", "Archive subject – Mathematics")
+
+	active := body[strings.Index(body, `data-testid="subjects-table"`):]
+	active = active[:strings.Index(active, "</table>")]
+	assertContains(t, active, "Mathematics", `data-modal="edit-subject-0"`, `data-modal="archive-subject-0"`)
+	assertNotContains(t, active, "Visual Arts", "Restore")
+	archived := body[strings.Index(body, `data-testid="archived-subjects-table"`):]
+	archived = archived[:strings.Index(archived, "</table>")]
+	assertContains(t, archived, "ART", "Visual Arts", `<td lang="km" class="px-4 py-3 text-white break-words">សិល្បៈ</td>`, `data-modal="restore-subject-0"`)
+	assertNotContains(t, archived, "Mathematics", "Edit", "Archive –")
+	// The archived subject has no edit dialog, and an active one no restore dialog.
+	assertNotContains(t, body, `hx-post="/admin/academic/subjects/sub-art"`, `/sub-math/restore`, `/sub-art/archive`)
+	assertNotContains(t, body, "Delete", "hx-delete", "inUse", "deleteConfirm")
+
+	gateway.mu.Lock()
+	gateway.subjects = gateway.subjects[:1]
+	gateway.mu.Unlock()
+	_, body = examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
+	assertNotContains(t, body, "Archived subjects", "archived-subjects-table")
+}
+
+// Archive and Restore each ask first in a dialog with only the form token and Cancel before the
+// action, so focus starts on Cancel (the dialog controller focuses the first field or button).
+func TestSubjectArchiveAndRestoreAskFirstWithFocusOnCancel(t *testing.T) {
+	app := payrollApp(t, newFakeAcademicGateway())
+	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
+	for action, tt := range map[string]struct{ question, submit string }{
+		"/admin/academic/subjects/sub-math/archive": {"Archive Mathematics? It is no longer offered when choosing a subject", ">Archive</button>"},
+		"/admin/academic/subjects/sub-art/restore":  {"Restore Visual Arts? It is offered again when choosing a subject.", ">Restore</button>"},
+	} {
+		start := strings.Index(body, `hx-post="`+action+`"`)
+		if start < 0 {
+			t.Fatalf("no confirm posting to %s", action)
+		}
+		form := body[start:]
+		form = form[:strings.Index(form, "</form>")]
+		assertContains(t, form, tt.question, `name="form_token"`, tt.submit)
+		if strings.Count(form, "<input") != 1 || strings.Count(form, "<button") != 2 {
+			t.Errorf("%s: the confirm has fields besides its token", action)
+		}
+		if strings.Index(form, ">Cancel</button>") > strings.Index(form, tt.submit) {
+			t.Errorf("%s: Cancel is not the first button", action)
+		}
+	}
+}
+
 func TestAcademicSubjectsPageRendersAScriptLikeKhmerNameAsText(t *testing.T) {
 	gateway := newFakeAcademicGateway()
 	hostile := `<script>alert(1)</script>" onfocus="alert(2)`
@@ -574,11 +668,12 @@ func TestAcademicPagesAreKhmerForAKhmerSchool(t *testing.T) {
 		domain.SchoolTenant{ID: "t-1", Name: "Riverside Academy", Regional: domain.TenantRegional{Currency: "USD", DefaultLanguage: "km"}})
 	app := payrollApp(t, gateway)
 	for target, want := range map[string][]string{
-		"/admin/academic":              {"កំណត់ 2025-2026 ជាឆ្នាំបច្ចុប្បន្នឬ?", "កែប្រែឆ្នាំសិក្សា – 2025-2026", "ឆមាសនៃឆ្នាំនេះ"},
-		"/admin/academic?tab=subjects": {"មុខវិជ្ជាថ្មី", "កែប្រែមុខវិជ្ជា – Mathematics"},
+		"/admin/academic": {"កំណត់ 2025-2026 ជាឆ្នាំបច្ចុប្បន្នឬ?", "កែប្រែឆ្នាំសិក្សា – 2025-2026", "ឆមាសនៃឆ្នាំនេះ"},
+		"/admin/academic?tab=subjects": {"មុខវិជ្ជាថ្មី", "កែប្រែមុខវិជ្ជា – Mathematics", "មុខវិជ្ជាក្នុងបណ្ណសារ",
+			"ដាក់ Mathematics ក្នុងបណ្ណសារឬ?", "ស្តារ Visual Arts វិញឬ?", ">ស្តារ</button>", ">ដាក់ក្នុងបណ្ណសារ</button>"},
 	} {
 		_, body := examRequest(t, app, "school_admin", http.MethodGet, target, nil, false)
 		assertContains(t, body, want...)
-		assertNotContains(t, body, "admin.academic.", "nav.academic", "{year}")
+		assertNotContains(t, body, "admin.academic.", "nav.academic", "{year}", "{name}")
 	}
 }
