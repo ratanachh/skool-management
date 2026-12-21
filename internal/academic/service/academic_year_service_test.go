@@ -306,6 +306,60 @@ func TestCreateAcademicYear_OverlapIgnoresOtherSchools(t *testing.T) {
 }
 
 // A year or term edit publishes an update event only for a row whose stored values change: a resent
+// A term edit, alone or listed with its year, that moves the term's own exam window from inside to
+// outside the term is refused with ErrExamOutsideTerm and writes nothing; a window already outside, a
+// window still inside and a name-only edit pass.
+func TestTermEdits_KeepTheTermsOwnExamWindow(t *testing.T) {
+	t.Parallel()
+	termEdit := func(svc *service.AcademicService, end string) error {
+		_, err := svc.UpdateAcademicTerm(context.Background(), "s", "actor-1", "t1", service.UpdateTermDTO{Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd(end)})
+		return err
+	}
+	yearEdit := func(svc *service.AcademicService, end string) error {
+		_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", service.UpdateAcademicYearDTO{Name: "2026-2027", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-08-31"),
+			Terms: []service.UpdateYearTermDTO{{ID: "t1", Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd(end)}}})
+		return err
+	}
+	tests := []struct {
+		name               string
+		examStart, examEnd string
+		newEnd             string
+		wantErr            error
+	}{
+		{"window moved outside", "2027-01-10", "2027-01-20", "2027-01-15", domain.ErrExamOutsideTerm},
+		{"window still inside, on the new last day", "2027-01-10", "2027-01-20", "2027-01-20", nil},
+		{"window already outside", "2027-03-01", "2027-03-10", "2027-01-15", nil},
+		{"dates unchanged", "2027-01-10", "2027-01-20", "2027-01-31", nil},
+	}
+	for _, edit := range []struct {
+		name string
+		run  func(svc *service.AcademicService, end string) error
+	}{{"term edit", termEdit}, {"year edit with terms", yearEdit}} {
+		for _, tt := range tests {
+			t.Run(edit.name+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				svc, repo, events := newYearRulesService(t)
+				repo.terms["t1"] = &domain.AcademicTerm{ID: "t1", SchoolID: "s", AcademicYearID: "y1", Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-01-31"),
+					ExamStartDate: ymdPtr(tt.examStart), ExamEndDate: ymdPtr(tt.examEnd)}
+				err := edit.run(svc, tt.newEnd)
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("edit = %v, want %v", err, tt.wantErr)
+				}
+				wantEnd := ymd(tt.newEnd)
+				if tt.wantErr != nil {
+					wantEnd = ymd("2027-01-31")
+					if len(events.appended) != 0 {
+						t.Errorf("a refused edit stored %d events", len(events.appended))
+					}
+				}
+				if got := repo.terms["t1"]; !got.EndDate.Equal(wantEnd) || !got.ExamEndDate.Equal(ymd(tt.examEnd)) {
+					t.Errorf("term t1 ends %v with exam end %v, want %v and the exam dates kept", got.EndDate, got.ExamEndDate, wantEnd)
+				}
+			})
+		}
+	}
+}
+
 // year, or a term listed as stored, gets none, and a change of case in a name is a change.
 func TestCalendarEdits_PublishOnlyForChangedRows(t *testing.T) {
 	t.Parallel()

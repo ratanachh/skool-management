@@ -25,6 +25,7 @@ import (
 // @Param        status query string false "Status filter (PUBLISHED, DRAFT, SCHEDULED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -54,6 +55,7 @@ func (h *AcademicHTTPHandler) ListStudyMaterials(c *fiber.Ctx) error {
 // @Param        id path string true "Study Material ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -84,6 +86,7 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -117,6 +120,7 @@ func (h *AcademicHTTPHandler) CreateStudyMaterial(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -149,6 +153,7 @@ func (h *AcademicHTTPHandler) UpdateStudyMaterial(c *fiber.Ctx) error {
 // @Param        id path string true "Study Material ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse

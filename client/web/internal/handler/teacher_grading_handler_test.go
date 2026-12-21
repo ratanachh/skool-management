@@ -493,6 +493,130 @@ func TestTeacherGrading_ListLoadFailureShowsLoadError(t *testing.T) {
 	}
 }
 
+// The grading list names each subject in the page language: Khmer when one is entered, else the
+// English name, escaped, and nothing when the assessment read carries no name.
+func TestTeacherGrading_ListNamesSubjectInPageLanguage(t *testing.T) {
+	tests := []struct {
+		name        string
+		lang        string
+		want        []string
+		wantMissing []string
+	}{
+		{
+			name:        "English shows the English names",
+			lang:        "en",
+			want:        []string{"Mathematics", "&lt;b&gt;Science&lt;/b&gt;"},
+			wantMissing: []string{"គណិតវិទ្យា", "<b>Science</b>"},
+		},
+		{
+			name:        "Khmer shows the Khmer name, the English one when none is entered",
+			lang:        "km",
+			want:        []string{"គណិតវិទ្យា", "&lt;b&gt;Science&lt;/b&gt;"},
+			wantMissing: []string{"(Mathematics)", "<b>Science</b>"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			due := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+			gw.assignments = []domain.TeacherAssignment{
+				{ID: "asgn-1", Title: "Algebra Set 1", MaxMarks: 20, DueDate: due, SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា"},
+				{ID: "asgn-2", Title: "Lab Set 1", MaxMarks: 20, DueDate: due, SubjectName: "<b>Science</b>"},
+				{ID: "asgn-3", Title: "Unnamed Set", MaxMarks: 20, DueDate: due},
+			}
+			req := httptest.NewRequest(http.MethodGet, "/teacher/grading", nil)
+			req.AddCookie(&http.Cookie{Name: "skool_lang", Value: tt.lang})
+			resp := doReq(req)
+			body := readGradingBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(body, w) {
+					t.Errorf("grading page (%s) is missing %q", tt.lang, w)
+				}
+			}
+			for _, w := range tt.wantMissing {
+				if strings.Contains(body, w) {
+					t.Errorf("grading page (%s) shows %q", tt.lang, w)
+				}
+			}
+			// GET /assignments names no class or section: a row shows only the subject, never empty
+			// brackets or a leading separator.
+			for _, stray := range []string{"(", ")", "> ·", "· <", "·  ·"} {
+				if strings.Contains(placeCells(body), stray) {
+					t.Errorf("grading page (%s) class and subject cells carry a stray %q: %s", tt.lang, stray, placeCells(body))
+				}
+			}
+		})
+	}
+}
+
+// placeCells returns the text of the grading list's class and subject cells and card lines.
+func placeCells(body string) string {
+	var out strings.Builder
+	for _, marker := range []string{`<td class="px-4 py-3 text-slate-700">`, `<p class="mt-0.5 text-xs text-slate-600">`} {
+		rest := body
+		for {
+			i := strings.Index(rest, marker)
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(marker):]
+			end := strings.Index(rest, "</")
+			if end < 0 {
+				break
+			}
+			out.WriteString(rest[:end])
+			out.WriteString("|")
+		}
+	}
+	return out.String()
+}
+
+// A grading row joins the class, section and subject it has with one separator each, and nothing
+// else: a missing class or section leaves no gap.
+func TestTeacherGrading_ListJoinsOnlyTheClassSectionAndSubjectItHas(t *testing.T) {
+	due := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		asgn     domain.TeacherAssignment
+		wantCell string
+		wantCard string
+	}{
+		{
+			name:     "subject only",
+			asgn:     domain.TeacherAssignment{ID: "a1", Title: "T", DueDate: due, SubjectName: "Math"},
+			wantCell: "Math|",
+			wantCard: "Math · 2026-06-05|",
+		},
+		{
+			name:     "class, section and subject",
+			asgn:     domain.TeacherAssignment{ID: "a1", Title: "T", DueDate: due, ClassName: "Grade 10", SectionName: "A", SubjectName: "Math"},
+			wantCell: "Grade 10 · A · Math|",
+			wantCard: "Grade 10 · Math · 2026-06-05|",
+		},
+		{
+			name:     "nothing named",
+			asgn:     domain.TeacherAssignment{ID: "a1", Title: "T", DueDate: due},
+			wantCell: "|",
+			wantCard: "2026-06-05|",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			gw.assignments = []domain.TeacherAssignment{tt.asgn}
+			body := readGradingBody(t, doReq(httptest.NewRequest(http.MethodGet, "/teacher/grading", nil)))
+			got := strings.Join(strings.Fields(placeCells(body)), " ")
+			want := strings.Join(strings.Fields(tt.wantCell+tt.wantCard), " ")
+			if got != want {
+				t.Errorf("class and subject text = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestTeacherAssignmentSubmissions_ListErrors(t *testing.T) {
 	tests := []struct {
 		name     string

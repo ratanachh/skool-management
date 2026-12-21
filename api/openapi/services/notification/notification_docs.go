@@ -801,6 +801,11 @@ const docTemplatenotification = `{
         },
         "/events/calendar.ics": {
             "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
                 "description": "Returns standard RFC 5545 iCalendar (.ics) stream for Apple/Google Calendar",
                 "produces": [
                     "text/calendar"

@@ -220,6 +220,36 @@ func (r *PostgresAcademicRepository) GetAcademicTerm(ctx context.Context, school
 	return &t, nil
 }
 
+func (r *PostgresAcademicRepository) ListAcademicTermsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.AcademicTerm, error) {
+	query := `
+		SELECT id, school_id, academic_year_id, name, start_date, end_date, exam_start_date, exam_end_date, is_current, created_at, updated_at
+		FROM academic_terms
+		WHERE school_id = $1 AND id = ANY($2)
+		ORDER BY start_date ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list terms by ids: %w", err)
+	}
+	defer rows.Close()
+
+	list := []*domain.AcademicTerm{}
+	for rows.Next() {
+		var t domain.AcademicTerm
+		if err := rows.Scan(
+			&t.ID, &t.SchoolID, &t.AcademicYearID, &t.Name, &t.StartDate, &t.EndDate,
+			&t.ExamStartDate, &t.ExamEndDate, &t.IsCurrent, &t.CreatedAt, &t.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan academic term: %w", err)
+		}
+		list = append(list, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list terms by ids: %w", err)
+	}
+	return list, nil
+}
+
 func (r *PostgresAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*domain.AcademicTerm, error) {
 	query := `
 		SELECT id, school_id, academic_year_id, name, start_date, end_date, exam_start_date, exam_end_date, is_current, created_at, updated_at

@@ -63,6 +63,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
@@ -126,6 +132,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -206,6 +218,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
@@ -266,6 +284,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -344,6 +368,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
@@ -396,6 +426,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -454,6 +490,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -528,6 +570,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -607,6 +655,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -670,6 +724,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -729,6 +789,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -922,6 +988,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -988,6 +1060,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1096,6 +1174,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "Each exam carries outside_term: true when a later edit of its term left start_date or end_date outside the\nterm's dates. The flag is left out when the exam is inside, has no term, or the term lookup failed; the read never fails for it.",
                 "produces": [
                     "application/json"
                 ],
@@ -1124,6 +1203,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1138,7 +1223,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Schedule Mid-Term, Final, Quiz, or Unit Test evaluation",
+                "description": "Schedule Mid-Term, Final, Quiz, or Unit Test evaluation. With a term_id, start_date and end_date must lie\nwithin the term's dates (both ends inclusive), asked of academic-service on every call: outside answers 400\n\"exam dates must lie within the term\", a term that is unknown or of another school 400 \"term not found for\nthis school\", and a failed lookup 503 (fail closed). Nothing is written on a refusal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1173,6 +1258,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Not a school admin",
                         "schema": {
@@ -1187,6 +1278,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The term's dates cannot be checked right now",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1211,6 +1308,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1260,6 +1363,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1315,6 +1424,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1331,7 +1446,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.",
+                "description": "Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.\nAn exam carries outside_term: true when a later edit of its term left its dates outside the term; the flag is left out when the term lookup failed.",
                 "produces": [
                     "application/json"
                 ],
@@ -1360,6 +1475,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1382,6 +1503,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
+                "description": "The exam carries outside_term: true when a later edit of its term left start_date or end_date outside the\nterm's dates. The flag is left out when the exam is inside, has no term, or the term lookup failed; the read never fails for it.",
                 "produces": [
                     "application/json"
                 ],
@@ -1405,6 +1527,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1419,7 +1547,7 @@ const docTemplateassessment = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 \"grading scale not found\".",
+                "description": "Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 \"grading scale not found\".\nWhen the edit changes the term or a date, start_date and end_date must lie within the term's dates: outside answers 400 \"exam dates must lie within the term\", an unknown or other-school term 400 \"term not found for this school\", and a failed term lookup 503 (fail closed). Nothing is written on a refusal.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1461,6 +1589,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Not a school admin",
                         "schema": {
@@ -1481,6 +1615,12 @@ const docTemplateassessment = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The term's dates cannot be checked right now",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1522,6 +1662,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1580,6 +1726,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1652,6 +1804,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Forbidden",
                         "schema": {
@@ -1712,6 +1870,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Exam has no schedules",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1792,6 +1956,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -1849,6 +2019,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1901,6 +2077,12 @@ const docTemplateassessment = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1976,6 +2158,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "403": {
                         "description": "Not a school admin",
                         "schema": {
@@ -2041,6 +2229,12 @@ const docTemplateassessment = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -2101,6 +2295,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2464,6 +2664,12 @@ const docTemplateassessment = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

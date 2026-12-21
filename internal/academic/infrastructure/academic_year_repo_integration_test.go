@@ -268,6 +268,13 @@ func TestAcademicYearRepo_ScopedToSchool(t *testing.T) {
 	if terms, _ := s.repo.ListAcademicTerms(ctx, "b", "a-year"); len(terms) != 0 {
 		t.Errorf("school B lists %d terms of school A's year", len(terms))
 	}
+	byIDs, err := s.repo.ListAcademicTermsByIDs(ctx, "b", []string{"a-term", "b-term", "missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byIDs) != 1 || byIDs[0].ID != "b-term" {
+		t.Errorf("school B's terms by ids = %v, want only b-term (other-school and unknown ids left out)", byIDs)
+	}
 	s.exec(t, `UPDATE academic_terms SET is_current = TRUE WHERE id = 'a-term'`)
 	if err := s.repo.ClearCurrentAcademicTerm(ctx, "b", "a-year"); err != nil {
 		t.Fatal(err)

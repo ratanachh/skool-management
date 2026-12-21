@@ -61,6 +61,7 @@ func (h *PayrollHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs [post]
@@ -90,6 +91,7 @@ func (h *PayrollHTTPHandler) GenerateBatchPayrollRun(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (DRAFT, PENDING_APPROVAL, APPROVED, PAID, CANCELLED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs [get]
 func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
@@ -111,6 +113,7 @@ func (h *PayrollHTTPHandler) ListPayrollRuns(c *fiber.Ctx) error {
 // @Param        id path string true "Payroll Run ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id} [get]
@@ -135,6 +138,7 @@ func (h *PayrollHTTPHandler) GetPayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -160,6 +164,7 @@ func (h *PayrollHTTPHandler) SubmitForApproval(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -186,6 +191,7 @@ func (h *PayrollHTTPHandler) ApprovePayrollRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -211,6 +217,7 @@ func (h *PayrollHTTPHandler) MarkPayrollRunPaid(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -234,6 +241,7 @@ func (h *PayrollHTTPHandler) CancelPayrollRun(c *fiber.Ctx) error {
 // @Param        id path string true "Payroll Run ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/payslips [get]
 func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
@@ -257,6 +265,7 @@ func (h *PayrollHTTPHandler) ListPayslipsByRun(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payroll-runs/{id}/disbursement-report [get]
 func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error {
@@ -282,6 +291,7 @@ func (h *PayrollHTTPHandler) GenerateBankDisbursementReport(c *fiber.Ctx) error 
 // @Param        id path string true "Payslip ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payslips/{id} [get]
@@ -308,6 +318,7 @@ func (h *PayrollHTTPHandler) GetPayslip(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payslips/{id}/adjustments [post]
@@ -338,6 +349,7 @@ func (h *PayrollHTTPHandler) AddPayslipAdjustment(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/payslips [get]
@@ -362,6 +374,7 @@ func (h *PayrollHTTPHandler) GetMyPayslips(c *fiber.Ctx) error {
 // @Param        id path string true "Payslip ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse

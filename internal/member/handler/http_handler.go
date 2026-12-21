@@ -135,6 +135,7 @@ type StaffByUserResponse struct {
 // @Description  service token. Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        userId path string true "Platform user ID (from a verified user token)"
 // @Success      200 {object} response.APIResponse{data=StaffByUserResponse}
@@ -173,6 +174,7 @@ type StaffExistsResponse struct {
 // @Tags         internal
 // @Accept       json
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        request body StaffExistsRequest true "Staff IDs"
 // @Success      200 {object} response.APIResponse{data=StaffExistsResponse}
@@ -220,6 +222,7 @@ type VerifyGuardianClaimResponse struct {
 // @Tags         internal
 // @Accept       json
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        payload body VerifyGuardianClaimRequest true "The parent's claim"
 // @Success      200 {object} response.APIResponse{data=VerifyGuardianClaimResponse}
@@ -261,6 +264,7 @@ type LinkGuardianUserRequest struct {
 // @Tags         internal
 // @Accept       json
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        payload body LinkGuardianUserRequest true "Guardian and parent account"
 // @Success      200 {object} response.APIResponse
@@ -320,6 +324,7 @@ type GuardiansByStudentsResponse struct {
 // @Tags         internal
 // @Accept       json
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        request body GuardiansByStudentsRequest true "Student IDs"
 // @Success      200 {object} response.APIResponse{data=GuardiansByStudentsResponse}

@@ -116,6 +116,13 @@ type AssessmentService struct {
 	outbox         OutboxAppender
 	scope          *TeacherScopeResolver
 	subjects       SubjectLookup
+	terms          TermLookup
+}
+
+// TermLookup gives the dates of the school's terms by ID (academic-service, pkg/academicclient).
+// Unknown and other schools' IDs are missing from the map.
+type TermLookup interface {
+	TermDates(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Term, error)
 }
 
 func NewAssessmentService(
@@ -143,6 +150,14 @@ func (s *AssessmentService) UseTeacherScope(scope *TeacherScopeResolver) *Assess
 // fail closed (domain.ErrSubjectUnavailable).
 func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *AssessmentService {
 	s.subjects = subjects
+	return s
+}
+
+// UseTermLookup sets the academic-service term lookup: an exam create or edit with a term must keep
+// its dates within the term's, and exam reads flag an exam a later term edit left outside. Without one,
+// a create or edit that needs the check fails closed (domain.ErrTermUnavailable) and reads carry no flag.
+func (s *AssessmentService) UseTermLookup(terms TermLookup) *AssessmentService {
+	s.terms = terms
 	return s
 }
 
@@ -221,6 +236,7 @@ func (s *AssessmentService) GetAssignment(ctx context.Context, caller Caller, id
 	if !canSeeAssignment(scope, asgn) {
 		return nil, domain.ErrAssignmentNotFound
 	}
+	s.fillAssignmentSubjects(ctx, caller.SchoolID, []*domain.Assignment{asgn})
 	return asgn, nil
 }
 
@@ -235,16 +251,42 @@ func (s *AssessmentService) ListAssignments(ctx context.Context, caller Caller, 
 	if err != nil {
 		return nil, err
 	}
-	if scope.IsAdmin() {
-		return list, nil
-	}
-	visible := make([]*domain.Assignment, 0, len(list))
-	for _, asgn := range list {
-		if canSeeAssignment(scope, asgn) {
-			visible = append(visible, asgn)
+	visible := list
+	if !scope.IsAdmin() {
+		visible = make([]*domain.Assignment, 0, len(list))
+		for _, asgn := range list {
+			if canSeeAssignment(scope, asgn) {
+				visible = append(visible, asgn)
+			}
 		}
 	}
+	s.fillAssignmentSubjects(ctx, caller.SchoolID, visible)
 	return visible, nil
+}
+
+// fillAssignmentSubjects sets SubjectName and SubjectNameKm on the assignments with one academic
+// lookup for their distinct subjects. A failed or missing lookup leaves the names empty and never
+// fails the read.
+func (s *AssessmentService) fillAssignmentSubjects(ctx context.Context, schoolID string, list []*domain.Assignment) {
+	ids := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, asgn := range list {
+		if _, dup := seen[asgn.SubjectID]; asgn.SubjectID == "" || dup {
+			continue
+		}
+		seen[asgn.SubjectID] = struct{}{}
+		ids = append(ids, asgn.SubjectID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	names := s.lookupSubjectNames(ctx, schoolID, ids)
+	for _, asgn := range list {
+		if subject, ok := names[asgn.SubjectID]; ok {
+			asgn.SubjectName = subject.Name
+			asgn.SubjectNameKm = subject.NameKm
+		}
+	}
 }
 
 // loadChangeableAssignment loads an assignment for a write: 404 when it is missing or of another
@@ -642,6 +684,9 @@ func (s *AssessmentService) CreateExam(ctx context.Context, schoolID string, dto
 	if err := s.requireSchoolGradingScale(ctx, schoolID, exam.GradingScaleID); err != nil {
 		return nil, err
 	}
+	if err := s.requireExamInTerm(ctx, schoolID, exam); err != nil {
+		return nil, err
+	}
 
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateExam(ctx, exam); err != nil {
@@ -657,12 +702,25 @@ func (s *AssessmentService) CreateExam(ctx context.Context, schoolID string, dto
 	return s.repo.GetExam(ctx, schoolID, exam.ID)
 }
 
+// GetExam returns the school's exam, flagged outside_term when a later term edit left it outside its
+// term (left out when the term lookup fails).
 func (s *AssessmentService) GetExam(ctx context.Context, schoolID string, id string) (*domain.Exam, error) {
-	return s.repo.GetExam(ctx, schoolID, id)
+	exam, err := s.repo.GetExam(ctx, schoolID, id)
+	if err != nil {
+		return nil, err
+	}
+	s.flagOutsideTerm(ctx, schoolID, []*domain.Exam{exam})
+	return exam, nil
 }
 
+// ListExams returns the school's exams, each flagged outside_term as GetExam does.
 func (s *AssessmentService) ListExams(ctx context.Context, schoolID string, academicYearID string, termID string) ([]*domain.Exam, error) {
-	return s.repo.ListExams(ctx, schoolID, academicYearID, termID)
+	exams, err := s.repo.ListExams(ctx, schoolID, academicYearID, termID)
+	if err != nil {
+		return nil, err
+	}
+	s.flagOutsideTerm(ctx, schoolID, exams)
+	return exams, nil
 }
 
 func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id string, dto CreateExamDTO) (*domain.Exam, error) {
@@ -673,6 +731,7 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if existing.IsPublished() {
 		return nil, domain.ErrExamPublished
 	}
+	stored := *existing
 	if dto.Name != "" {
 		existing.Name = dto.Name
 	}
@@ -702,6 +761,13 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if err := existing.Validate(); err != nil {
 		return nil, err
 	}
+	// The term rule is judged only when the edit changes one of its inputs, so an exam that a later
+	// term edit left outside (flagged outside_term) can still be renamed.
+	if existing.TermID != stored.TermID || existing.StartDate != stored.StartDate || existing.EndDate != stored.EndDate {
+		if err := s.requireExamInTerm(ctx, schoolID, existing); err != nil {
+			return nil, err
+		}
+	}
 	existing.UpdatedAt = time.Now()
 
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
@@ -715,7 +781,96 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.GetExam(ctx, schoolID, id)
+	return s.GetExam(ctx, schoolID, id)
+}
+
+// requireExamInTerm refuses an exam whose start_date or end_date falls outside its term's dates (both
+// ends inclusive): domain.ErrExamOutsideTerm (400). An exam without a term is not judged. A term
+// academic-service does not return for the school, unknown or of another school, is
+// domain.ErrExamTermUnknown (400). It asks academic-service on every call (no cache); a missing lookup
+// or a failed call is domain.ErrTermUnavailable (503), never an allow.
+func (s *AssessmentService) requireExamInTerm(ctx context.Context, schoolID string, exam *domain.Exam) error {
+	termID := strings.TrimSpace(exam.TermID)
+	if termID == "" {
+		return nil
+	}
+	start, end, ok := examDays(exam)
+	if !ok {
+		return domain.ErrInvalidExamDate
+	}
+	if s.terms == nil {
+		return fmt.Errorf("%w: term lookup is not configured", domain.ErrTermUnavailable)
+	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	found, err := s.terms.TermDates(ctx, schoolID, []string{termID})
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrTermUnavailable, err)
+	}
+	term, ok := found[termID]
+	if !ok {
+		return domain.ErrExamTermUnknown
+	}
+	if !term.Contains(start) || !term.Contains(end) {
+		return domain.ErrExamOutsideTerm
+	}
+	return nil
+}
+
+// flagOutsideTerm sets OutsideTerm on each exam whose start_date or end_date lies outside its term's
+// dates. A read never fails for it: without a lookup, or when the lookup fails, no exam is flagged.
+func (s *AssessmentService) flagOutsideTerm(ctx context.Context, schoolID string, exams []*domain.Exam) {
+	if s.terms == nil {
+		return
+	}
+	ids := make([]string, 0, len(exams))
+	seen := make(map[string]bool, len(exams))
+	for _, e := range exams {
+		if id := strings.TrimSpace(e.TermID); id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	terms := make(map[string]academicclient.Term, len(ids))
+	for from := 0; from < len(ids); from += academicclient.MaxIDsPerCall {
+		batch := ids[from:min(from+academicclient.MaxIDsPerCall, len(ids))]
+		found, err := s.terms.TermDates(ctx, schoolID, batch)
+		if err != nil {
+			logger.Warn("Exams returned without outside_term: term lookup failed",
+				zap.String("school_id", schoolID), zap.Error(err))
+			return
+		}
+		for id, term := range found {
+			terms[id] = term
+		}
+	}
+	for _, e := range exams {
+		term, ok := terms[strings.TrimSpace(e.TermID)]
+		if !ok {
+			continue
+		}
+		if start, end, ok := examDays(e); ok && (!term.Contains(start) || !term.Contains(end)) {
+			e.OutsideTerm = true
+		}
+	}
+}
+
+// examDays parses the exam's start_date and end_date (YYYY-MM-DD).
+func examDays(exam *domain.Exam) (time.Time, time.Time, bool) {
+	start, err := time.Parse(time.DateOnly, strings.TrimSpace(exam.StartDate))
+	if err != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	end, err := time.Parse(time.DateOnly, strings.TrimSpace(exam.EndDate))
+	if err != nil {
+		return time.Time{}, time.Time{}, false
+	}
+	return start, end, true
 }
 
 // requireSchoolGradingScale checks that a grading scale id sent in an exam body belongs to the
@@ -835,17 +990,20 @@ type TeacherExamSchedule struct {
 
 // TeacherExamSummary is one exam entry returned by GET /exams/mine.
 type TeacherExamSummary struct {
-	ID                   string                `json:"id"`
-	AcademicYearID       string                `json:"academic_year_id"`
-	TermID               string                `json:"term_id,omitempty"`
-	Name                 string                `json:"name"`
-	ExamType             domain.ExamType       `json:"exam_type"`
-	StartDate            string                `json:"start_date"`
-	EndDate              string                `json:"end_date"`
-	Status               domain.ExamStatus     `json:"status"`
-	CanPublish           bool                  `json:"can_publish"`
-	PublishBlockedReason string                `json:"publish_blocked_reason"`
-	Schedules            []TeacherExamSchedule `json:"schedules"`
+	ID                   string            `json:"id"`
+	AcademicYearID       string            `json:"academic_year_id"`
+	TermID               string            `json:"term_id,omitempty"`
+	Name                 string            `json:"name"`
+	ExamType             domain.ExamType   `json:"exam_type"`
+	StartDate            string            `json:"start_date"`
+	EndDate              string            `json:"end_date"`
+	Status               domain.ExamStatus `json:"status"`
+	CanPublish           bool              `json:"can_publish"`
+	PublishBlockedReason string            `json:"publish_blocked_reason"`
+	// OutsideTerm is true when a later term edit left the exam's dates outside its term; left out when
+	// they are inside or the term lookup failed.
+	OutsideTerm bool                  `json:"outside_term,omitempty"`
+	Schedules   []TeacherExamSchedule `json:"schedules"`
 }
 
 // MarksheetPupilRow is one pupil's row on GET /exams/:id/marksheet. MarksObtained is nil when no
@@ -960,6 +1118,7 @@ func (s *AssessmentService) ListMyExams(ctx context.Context, caller Caller, stat
 		subjectIDs = append(subjectIDs, sched.SubjectID)
 	}
 	subjectNames := s.lookupSubjectNames(ctx, caller.SchoolID, subjectIDs)
+	s.flagOutsideTerm(ctx, caller.SchoolID, exams)
 
 	out := make([]TeacherExamSummary, 0, len(exams))
 	for _, e := range exams {
@@ -986,6 +1145,7 @@ func (s *AssessmentService) ListMyExams(ctx context.Context, caller Caller, stat
 			Status:               e.Status,
 			CanPublish:           canPub,
 			PublishBlockedReason: reason,
+			OutsideTerm:          e.OutsideTerm,
 			Schedules:            visible,
 		})
 	}
@@ -1093,15 +1253,42 @@ func (s *AssessmentService) GetExamMarksheet(ctx context.Context, caller Caller,
 	return view, nil
 }
 
+// lookupSubjectNames returns academic-service's subjects for the distinct ids, asked in batches of
+// academicclient.MaxIDsPerCall, so a response with more distinct subjects than one call takes still
+// gets its names. A read never fails for it: without a lookup the result is empty, and a failed batch
+// logs one warning (tenant, request ID and the error, as PortalService.subjectNames does; never sent
+// to the client) and empties the result. All batches together get ScopeLookupTimeout of their own,
+// so a slow or down academic-service only drops the names and leaves the rest of the handler's
+// budget to the calls that follow (the roster on GET /exams/:id/marksheet).
 func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
+	names := map[string]academicclient.Subject{}
 	if s.subjects == nil || len(ids) == 0 {
-		return map[string]academicclient.Subject{}
+		return names
 	}
-	found, err := s.subjects.SubjectNames(ctx, schoolID, ids)
-	if err != nil || found == nil {
-		return map[string]academicclient.Subject{}
+	distinct := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			distinct = append(distinct, id)
+		}
 	}
-	return found
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	for from := 0; from < len(distinct); from += academicclient.MaxIDsPerCall {
+		batch := distinct[from:min(from+academicclient.MaxIDsPerCall, len(distinct))]
+		found, err := s.subjects.SubjectNames(ctx, schoolID, batch)
+		if err != nil {
+			requestID, _ := ctx.Value(requestIDKey{}).(string)
+			logger.Warn("subject name lookup failed; responding without subject names",
+				zap.String("tenant_id", schoolID), zap.String("request_id", requestID), zap.Error(err))
+			return map[string]academicclient.Subject{}
+		}
+		for id, subject := range found {
+			names[id] = subject
+		}
+	}
+	return names
 }
 
 // requireActiveSubject refuses a subject that cannot take a new use (ADR-006 section 2, FU-I3-3,

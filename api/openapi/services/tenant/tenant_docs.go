@@ -50,6 +50,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -76,6 +82,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -121,6 +133,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -188,6 +206,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -229,6 +253,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -286,6 +316,12 @@ const docTemplatetenant = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -353,6 +389,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -394,6 +436,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -461,6 +509,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -498,6 +552,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -531,6 +591,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -581,6 +647,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -615,6 +687,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -668,6 +746,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -709,6 +793,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -776,6 +866,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -819,6 +915,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -836,6 +938,11 @@ const docTemplatetenant = `{
         },
         "/internal/platform/feature-flags": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Platform feature flags with the school's overrides applied. Only api-gateway and auth-service may call it.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
@@ -904,6 +1011,11 @@ const docTemplatetenant = `{
         },
         "/internal/platform/gateway-policy": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Maintenance state and upload limits. Only api-gateway may call it.",
                 "produces": [
                     "application/json"
@@ -969,6 +1081,11 @@ const docTemplatetenant = `{
         },
         "/internal/platform/security": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Platform security settings with the school's overrides applied. Only auth-service may call it.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
@@ -1034,6 +1151,11 @@ const docTemplatetenant = `{
         },
         "/internal/platform/smtp": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Outgoing email settings with the password decrypted. Only auth-service and notification-service may call it.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
@@ -1099,6 +1221,11 @@ const docTemplatetenant = `{
         },
         "/internal/tenant/policies": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Access policies of the school named by the service token. Callers are limited by servicetoken.AllowedCallers.",
                 "produces": [
                     "application/json"
@@ -1170,6 +1297,11 @@ const docTemplatetenant = `{
         },
         "/internal/tenant/regional": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "The IANA time zone the school named by the service token saved, or \"\" when it saved none. Callers are limited by servicetoken.AllowedCallers.",
                 "produces": [
                     "application/json"
@@ -1241,6 +1373,11 @@ const docTemplatetenant = `{
         },
         "/internal/tenant/status": {
             "get": {
+                "security": [
+                    {
+                        "ServiceToken": []
+                    }
+                ],
                 "description": "Status of the school named by the service token, and whether it may be used. Callers are limited by servicetoken.AllowedCallers.",
                 "produces": [
                     "application/json"
@@ -1339,6 +1476,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -1388,6 +1531,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1429,6 +1578,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1494,6 +1649,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1533,6 +1694,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2510,6 +2677,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -2559,6 +2732,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2600,6 +2779,12 @@ const docTemplatetenant = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2667,6 +2852,12 @@ const docTemplatetenant = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2727,6 +2918,12 @@ const docTemplatetenant = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4662,6 +4859,12 @@ const docTemplatetenant = `{
             "description": "Type \"Bearer\" followed by a space and a valid JWT access token.",
             "type": "apiKey",
             "name": "Authorization",
+            "in": "header"
+        },
+        "ServiceToken": {
+            "description": "Service-to-service token (pkg/servicetoken) that services send on /internal/* calls. User tokens are not accepted here.",
+            "type": "apiKey",
+            "name": "X-Service-Token",
             "in": "header"
         }
     }

@@ -95,6 +95,7 @@ func (h *MemberHTTPHandler) GetStaffStats(c *fiber.Ctx) error {
 // @Param        id path string true "Staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id} [get]
@@ -139,6 +140,7 @@ func pageParams(c *fiber.Ctx) (page int, pageSize int, offset int) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -171,6 +173,7 @@ func (h *MemberHTTPHandler) CreateStaff(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -201,6 +204,7 @@ func (h *MemberHTTPHandler) UpdateStaff(c *fiber.Ctx) error {
 // @Param        id path string true "Staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -226,6 +230,7 @@ func (h *MemberHTTPHandler) DeleteStaff(c *fiber.Ctx) error {
 // @Param        id path string true "Staff ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /staff/{id}/workload [get]

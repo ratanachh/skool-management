@@ -1,6 +1,6 @@
 export PATH := $(PATH):$(HOME)/sdk/go1.26.6/bin:$(HOME)/go/bin:/usr/local/go/bin:/opt/homebrew/bin:/opt/local/bin:/usr/local/bin
 
-.PHONY: all build tidy lint identity-keys service-keys openapi-gen clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev generate check verify
+.PHONY: all build tidy lint identity-keys service-keys openapi-gen openapi-check clean docker-up docker-down build-images migrate-create test test-auth test-tenant test-academic test-assessment test-notification test-finance test-gateway test-bench run dev generate check verify
 
 GOLANGCI_LINT_VERSION = v2.15.0
 
@@ -8,18 +8,37 @@ SERVICES = api-gateway auth-service tenant-service academic-service member-servi
 
 all: openapi-gen tidy build
 
+# swag must be the version go.mod pins (CI installs exactly that one); a different swag can
+# render the specs differently, which openapi-check would then report as drift.
+SWAG ?= swag
+OPENAPI_OUT ?= api/openapi
+
 openapi-gen:
 	@echo "==> Generating OpenAPI / Swagger specifications via Swag library..."
-	@mkdir -p api/openapi/services/auth api/openapi/services/tenant api/openapi/services/academic api/openapi/services/member api/openapi/services/assessment api/openapi/services/notification api/openapi/services/finance
-	swag init -g main.go -d cmd/api-gateway,internal/gateway,internal/asset,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o api/openapi --tags "!internal"
-	swag init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o api/openapi/services/auth --instanceName auth
-	swag init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o api/openapi/services/tenant --instanceName tenant
-	swag init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o api/openapi/services/academic --instanceName academic
-	swag init -g main.go -d cmd/member-service,internal/member,internal/payroll,pkg/response -o api/openapi/services/member --instanceName member
-	swag init -g main.go -d cmd/assessment-service,internal/assessment,pkg/response -o api/openapi/services/assessment --instanceName assessment
-	swag init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o api/openapi/services/notification --instanceName notification
-	swag init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o api/openapi/services/finance --instanceName finance
-	@echo "==> All OpenAPI specifications generated successfully in api/openapi/"
+	@mkdir -p $(OPENAPI_OUT)/services/auth $(OPENAPI_OUT)/services/tenant $(OPENAPI_OUT)/services/academic $(OPENAPI_OUT)/services/member $(OPENAPI_OUT)/services/assessment $(OPENAPI_OUT)/services/notification $(OPENAPI_OUT)/services/finance
+	$(SWAG) init -g main.go -d cmd/api-gateway,internal/gateway,internal/asset,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,internal/academic/handler,internal/academic/service,internal/academic/domain,internal/member,internal/payroll,internal/assessment,internal/notification,internal/finance,pkg/health,pkg/response,pkg/storage -o $(OPENAPI_OUT) --tags "!internal"
+	$(SWAG) init -g main.go -d cmd/auth-service,internal/auth/handler,internal/auth/service,internal/auth/domain,pkg/rbac,pkg/response -o $(OPENAPI_OUT)/services/auth --instanceName auth
+	$(SWAG) init -g main.go -d cmd/tenant-service,internal/tenant/handler,internal/tenant/service,internal/tenant/domain,internal/platform/handler,internal/platform/service,internal/platform/domain,internal/billing/handler,internal/billing/service,internal/billing/domain,pkg/response -o $(OPENAPI_OUT)/services/tenant --instanceName tenant
+	$(SWAG) init -g main.go -d cmd/academic-service,internal/academic/handler,internal/academic/service,internal/academic/domain,pkg/response -o $(OPENAPI_OUT)/services/academic --instanceName academic
+	$(SWAG) init -g main.go -d cmd/member-service,internal/member,internal/payroll,pkg/response -o $(OPENAPI_OUT)/services/member --instanceName member
+	$(SWAG) init -g main.go -d cmd/assessment-service,internal/assessment,pkg/response -o $(OPENAPI_OUT)/services/assessment --instanceName assessment
+	$(SWAG) init -g main.go -d cmd/notification-service,internal/notification,pkg/response -o $(OPENAPI_OUT)/services/notification --instanceName notification
+	$(SWAG) init -g main.go -d cmd/finance-service,internal/finance,pkg/response -o $(OPENAPI_OUT)/services/finance --instanceName finance
+	@echo "==> All OpenAPI specifications generated successfully in $(OPENAPI_OUT)/"
+
+# Drift guard: regenerates every spec into a temp dir and fails if api/openapi differs, so a
+# handler annotation changed without `make openapi-gen` cannot merge. The temp dir keeps the
+# api/openapi base names, so the generated docs.go package names match. Not part of `make check`:
+# it needs swag installed (CI installs the go.mod version in its own job).
+openapi-check:
+	@tmp="$$(mktemp -d)" && [ -n "$$tmp" ] && [ -d "$$tmp" ] || exit 1; \
+	trap 'if [ -n "$$tmp" ]; then rm -rf "$$tmp"; fi' EXIT; \
+	$(MAKE) --no-print-directory openapi-gen OPENAPI_OUT="$$tmp/api/openapi" >"$$tmp/gen.log" 2>&1 || { cat "$$tmp/gen.log"; exit 1; }; \
+	if diff -r -x index.html -x spec_test.go -x gen.log api/openapi "$$tmp/api/openapi"; then \
+		echo "==> api/openapi matches the handler annotations"; \
+	else \
+		echo "==> api/openapi is out of date: run make openapi-gen and commit the result"; exit 1; \
+	fi
 
 lint:
 	@echo "==> Running golangci-lint..."

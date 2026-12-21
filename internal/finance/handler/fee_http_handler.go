@@ -50,6 +50,7 @@ func (h *FeeHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [post]
@@ -79,6 +80,7 @@ func (h *FeeHTTPHandler) CreateFeeStructure(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active fee structures"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures [get]
 func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
@@ -99,6 +101,7 @@ func (h *FeeHTTPHandler) ListFeeStructures(c *fiber.Ctx) error {
 // @Param        id path string true "Fee Structure ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [get]
@@ -123,6 +126,7 @@ func (h *FeeHTTPHandler) GetFeeStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [put]
@@ -149,6 +153,7 @@ func (h *FeeHTTPHandler) UpdateFeeStructure(c *fiber.Ctx) error {
 // @Param        id path string true "Fee Structure ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /fee-structures/{id} [delete]
@@ -176,6 +181,7 @@ func (h *FeeHTTPHandler) DeleteFeeStructure(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts [post]
@@ -203,6 +209,7 @@ func (h *FeeHTTPHandler) CreateStudentDiscount(c *fiber.Ctx) error {
 // @Param        active_only query bool false "Only return active discounts"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts [get]
 func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
@@ -226,6 +233,7 @@ func (h *FeeHTTPHandler) ListStudentDiscounts(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [put]
@@ -252,6 +260,7 @@ func (h *FeeHTTPHandler) UpdateStudentDiscount(c *fiber.Ctx) error {
 // @Param        id path string true "Discount ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /discounts/{id} [delete]

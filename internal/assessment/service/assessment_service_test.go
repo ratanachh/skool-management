@@ -3,8 +3,12 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,8 +19,12 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // adminCaller is a SCHOOL_ADMIN of schoolID: the scope check is bypassed, tenant scoping is not.
@@ -198,6 +206,206 @@ func TestUpdateExamYearTermAndScale(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An exam create or edit with a term keeps start_date and end_date within the term's dates (both
+// ends inclusive), asked of academic-service; a refusal writes nothing, and a failed or missing
+// lookup fails closed. tm-1 runs 2026-09-01 to 2026-12-20.
+func TestExamWritesKeepTheDatesWithinTheTerm(t *testing.T) {
+	t.Parallel()
+	lookupDown := errors.New("academic-service down")
+	tests := []struct {
+		name        string
+		termID      string
+		start, end  string
+		school      string
+		lookupErr   error
+		noLookup    bool
+		wantErr     error
+		wantLookups int
+	}{
+		{name: "inside", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", wantLookups: 1},
+		{name: "on the term's first and last days", termID: "tm-1", start: "2026-09-01", end: "2026-12-20", wantLookups: 1},
+		{name: "start a day before the term", termID: "tm-1", start: "2026-08-31", end: "2026-09-05", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "end a day after the term", termID: "tm-1", start: "2026-12-15", end: "2026-12-21", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "wholly after the term", termID: "tm-1", start: "2027-01-05", end: "2027-01-10", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "an unknown term", termID: "tm-missing", start: "2026-10-01", end: "2026-10-05", wantErr: domain.ErrExamTermUnknown, wantLookups: 1},
+		{name: "another school's term", termID: termForeign, start: "2026-10-01", end: "2026-10-05", wantErr: domain.ErrExamTermUnknown, wantLookups: 1},
+		{name: "the owning school may use its term", termID: termForeign, start: "2026-10-01", end: "2026-10-05", school: foreignSchoolID, wantLookups: 1},
+		{name: "a failed lookup fails closed", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", lookupErr: lookupDown, wantErr: domain.ErrTermUnavailable, wantLookups: 1},
+		{name: "no lookup fails closed", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", noLookup: true, wantErr: domain.ErrTermUnavailable},
+		{name: "a date that is not YYYY-MM-DD", termID: "tm-1", start: "01/10/2026", end: "2026-10-05", wantErr: domain.ErrInvalidExamDate},
+		{name: "no term is not judged", start: "2030-01-01", end: "2030-01-05"},
+	}
+	for _, write := range []string{"create", "edit"} {
+		for _, tt := range tests {
+			t.Run(write+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				school := examSetupSchool
+				if tt.school != "" {
+					school = tt.school
+				}
+				repo := newMockAssessmentRepository()
+				terms := &fakeTermLookup{err: tt.lookupErr}
+				svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+					UseSubjectLookup(&fakeSubjectLookup{})
+				if !tt.noLookup {
+					svc.UseTermLookup(terms)
+				}
+				// The edited exam starts with no term, so every case changes the term rule's inputs.
+				if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-1", SchoolID: school, AcademicYearID: "yr-1", Name: "Mid",
+					ExamType: domain.ExamTypeMidTerm, StartDate: "2026-09-10", EndDate: "2026-09-12", Status: domain.ExamStatusScheduled}); err != nil {
+					t.Fatal(err)
+				}
+				dto := service.CreateExamDTO{AcademicYearID: "yr-1", TermID: tt.termID, Name: "Final", StartDate: tt.start, EndDate: tt.end}
+				var err error
+				if write == "create" {
+					_, err = svc.CreateExam(context.Background(), school, dto)
+				} else {
+					_, err = svc.UpdateExam(context.Background(), school, "ex-1", dto)
+				}
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("%s err = %v, want %v", write, err, tt.wantErr)
+				}
+				wantLookups := tt.wantLookups
+				if write == "edit" && tt.wantErr == nil && tt.termID != "" {
+					wantLookups++ // the saved exam is read back flagged, as GET /exams/:id is
+				}
+				if got := terms.callCount(); got != wantLookups {
+					t.Errorf("term lookups = %d, want %d", got, tt.wantLookups)
+				}
+				list, _ := repo.ListExams(context.Background(), school, "", "")
+				stored, _ := repo.GetExam(context.Background(), school, "ex-1")
+				if tt.wantErr != nil && (len(list) != 1 || stored.Name != "Mid" || stored.TermID != "") {
+					t.Errorf("a refused %s wrote: %d exams, ex-1 %+v", write, len(list), stored)
+				}
+			})
+		}
+	}
+}
+
+// An edit that leaves the term and both dates as stored is not judged by the term rule: an exam a later
+// term edit left outside can still be renamed, without asking academic-service.
+func TestUpdateExamWithoutTermOrDateChangeSkipsTheTermCheck(t *testing.T) {
+	t.Parallel()
+	repo := newMockAssessmentRepository()
+	if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-out", SchoolID: examSetupSchool, AcademicYearID: "yr-1", TermID: "tm-short", Name: "Mid",
+		ExamType: domain.ExamTypeMidTerm, StartDate: "2026-12-01", EndDate: "2026-12-05", Status: domain.ExamStatusScheduled}); err != nil {
+		t.Fatal(err)
+	}
+	terms := &fakeTermLookup{}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(terms)
+
+	got, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{Name: "Renamed", StartDate: "2026-12-01", TermID: "tm-short"})
+	if err != nil || got.Name != "Renamed" {
+		t.Fatalf("rename = %+v, %v; want it saved", got, err)
+	}
+	// The one lookup is the read-back's outside_term flag, not a term check.
+	if terms.callCount() != 1 {
+		t.Errorf("term lookups = %d, want only the read-back's", terms.callCount())
+	}
+	if _, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{EndDate: "2026-12-06"}); !errors.Is(err, domain.ErrExamOutsideTerm) {
+		t.Errorf("moving a date of the outside exam = %v, want ErrExamOutsideTerm", err)
+	}
+}
+
+// PUT /exams/:id answers with the exam as GET /exams/:id shows it: flagged outside_term when its
+// dates lie outside its term, and without the flag, still saved, when the term lookup fails.
+func TestUpdateExamAnswersWithTheOutsideTermFlagTheReadsShow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		lookupErr error
+		want      bool
+	}{
+		{name: "flagged when outside its term", want: true},
+		{name: "left out when the lookup fails", lookupErr: errors.New("academic-service down")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAssessmentRepository()
+			if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-out", SchoolID: examSetupSchool, AcademicYearID: "yr-1", TermID: "tm-short", Name: "Mid",
+				ExamType: domain.ExamTypeMidTerm, StartDate: "2026-12-01", EndDate: "2026-12-05", Status: domain.ExamStatusScheduled}); err != nil {
+				t.Fatal(err)
+			}
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+				UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{err: tt.lookupErr})
+
+			got, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{Name: "Renamed"})
+			if err != nil {
+				t.Fatalf("UpdateExam: %v", err)
+			}
+			if got.Name != "Renamed" || got.OutsideTerm != tt.want {
+				t.Errorf("answer name %q outside_term %v, want %q %v", got.Name, got.OutsideTerm, "Renamed", tt.want)
+			}
+		})
+	}
+}
+
+// GET /exams and /exams/:id flag an exam a later term edit left outside its term (outside_term), and
+// not one inside or without a term. A failed lookup leaves the flag out and does not fail the read.
+func TestExamReadsFlagAnExamOutsideItsTerm(t *testing.T) {
+	t.Parallel()
+	seed := func(t *testing.T, terms *fakeTermLookup) *service.AssessmentService {
+		t.Helper()
+		repo := newMockAssessmentRepository()
+		for _, e := range []*domain.Exam{
+			{ID: "ex-in", TermID: "tm-short", StartDate: "2026-11-01", EndDate: "2026-11-30"},
+			{ID: "ex-out", TermID: "tm-short", StartDate: "2026-11-28", EndDate: "2026-12-02"},
+			{ID: "ex-no-term", StartDate: "2030-01-01", EndDate: "2030-01-02"},
+			{ID: "ex-unknown-term", TermID: "tm-gone", StartDate: "2030-01-01", EndDate: "2030-01-02"},
+		} {
+			e.SchoolID, e.AcademicYearID, e.Name, e.ExamType, e.Status = examSetupSchool, "yr-1", e.ID, domain.ExamTypeMidTerm, domain.ExamStatusScheduled
+			if err := repo.CreateExam(context.Background(), e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+			UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(terms)
+	}
+
+	t.Run("flagged when outside", func(t *testing.T) {
+		t.Parallel()
+		terms := &fakeTermLookup{}
+		svc := seed(t, terms)
+		list, err := svc.ListExams(context.Background(), examSetupSchool, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list {
+			if want := e.ID == "ex-out"; e.OutsideTerm != want {
+				t.Errorf("list %s outside_term = %v, want %v", e.ID, e.OutsideTerm, want)
+			}
+		}
+		if terms.callCount() != 1 {
+			t.Errorf("list made %d term lookups, want 1 for all exams", terms.callCount())
+		}
+		for id, want := range map[string]bool{"ex-out": true, "ex-in": false, "ex-no-term": false} {
+			e, err := svc.GetExam(context.Background(), examSetupSchool, id)
+			if err != nil || e.OutsideTerm != want {
+				t.Errorf("get %s = outside_term %v, %v; want %v", id, e.OutsideTerm, err, want)
+			}
+		}
+	})
+	t.Run("a failed lookup leaves the flag out", func(t *testing.T) {
+		t.Parallel()
+		svc := seed(t, &fakeTermLookup{err: errors.New("academic-service down")})
+		list, err := svc.ListExams(context.Background(), examSetupSchool, "", "")
+		if err != nil || len(list) != 4 {
+			t.Fatalf("list = %d exams, %v; want all 4 without an error", len(list), err)
+		}
+		e, err := svc.GetExam(context.Background(), examSetupSchool, "ex-out")
+		if err != nil || e.OutsideTerm {
+			t.Errorf("get ex-out = outside_term %v, %v; want no flag and no error", e.OutsideTerm, err)
+		}
+		for _, e := range list {
+			if e.OutsideTerm {
+				t.Errorf("list %s flagged though the lookup failed", e.ID)
+			}
+		}
+	})
 }
 
 func TestExamSetupWritesTreatForeignExamAsUnknown(t *testing.T) {
@@ -427,7 +635,53 @@ func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.Atte
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{})
+}
+
+// fakeTermLookup stands in for academic-service's term-dates lookup: it counts calls and answers from
+// termCatalog (or with err). termForeign belongs to foreignSchoolID only, as academic-service scopes
+// the lookup to the token's school.
+type fakeTermLookup struct {
+	mu    sync.Mutex
+	calls int
+	err   error
+}
+
+const termForeign = "tm-foreign"
+
+var termCatalog = map[string]academicclient.Term{
+	"tm-1":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-2":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-1":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-2":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-short":  {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)},
+	termForeign: {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+}
+
+func (f *fakeTermLookup) TermDates(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Term, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[string]academicclient.Term{}
+	for _, id := range ids {
+		if id == termForeign && schoolID != foreignSchoolID {
+			continue
+		}
+		if term, ok := termCatalog[id]; ok {
+			out[id] = term
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeTermLookup) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }
 
 type mockAttendanceRepository struct {
@@ -1214,6 +1468,168 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	}
 }
 
+// Assignment reads name the subject in English and Khmer with one lookup for the distinct
+// subjects; a failed or missing lookup leaves the names empty and the read still succeeds.
+func TestAssessmentService_AssignmentReadsNameTheSubject(t *testing.T) {
+	type names struct{ en, km string }
+	tests := []struct {
+		name     string
+		lookup   func(f *fakeSubjectLookup) service.SubjectLookup
+		wantMath names
+		wantSci  names
+	}{
+		{
+			name:     "names come from academic, Khmer empty when none is entered",
+			lookup:   func(f *fakeSubjectLookup) service.SubjectLookup { return f },
+			wantMath: names{"Mathematics", "គណិតវិទ្យា"},
+			wantSci:  names{"Science", ""},
+		},
+		{
+			name: "a failed lookup leaves the names empty",
+			lookup: func(f *fakeSubjectLookup) service.SubjectLookup {
+				f.err = academicclient.ErrUnavailable
+				return f
+			},
+		},
+		{
+			name:   "no lookup configured leaves the names empty",
+			lookup: func(*fakeSubjectLookup) service.SubjectLookup { return nil },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockAssessmentRepository()
+			fake := &fakeSubjectLookup{}
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(fake)
+			ctx := context.Background()
+			schoolID := "tenant-greenwood-uuid-001"
+			ids := map[string]string{}
+			for _, sub := range []string{"sub-math", "sub-math", "sub-sci"} {
+				asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
+					ClassID: "cls-10", SubjectID: sub, TeacherID: "staff-curie", Title: "Homework " + sub,
+					DueDate: time.Now().AddDate(0, 0, 7), MaxMarks: 10,
+				})
+				if err != nil {
+					t.Fatalf("CreateAssignment(%s) error = %v", sub, err)
+				}
+				ids[sub] = asgn.ID
+			}
+			fake.calls = nil
+			svc.UseSubjectLookup(tt.lookup(fake))
+
+			list, err := svc.ListAssignments(ctx, adminCaller(schoolID), "", "", "", "")
+			if err != nil {
+				t.Fatalf("ListAssignments() error = %v", err)
+			}
+			if len(list) != 3 {
+				t.Fatalf("ListAssignments() returned %d assignments, want 3", len(list))
+			}
+			for _, asgn := range list {
+				want := tt.wantSci
+				if asgn.SubjectID == "sub-math" {
+					want = tt.wantMath
+				}
+				if got := (names{asgn.SubjectName, asgn.SubjectNameKm}); got != want {
+					t.Errorf("ListAssignments() %s names = %+v, want %+v", asgn.SubjectID, got, want)
+				}
+			}
+			if tt.lookup(fake) != nil {
+				if len(fake.calls) != 1 || len(fake.calls[0]) != 2 {
+					t.Errorf("ListAssignments() lookups = %v, want one call with the 2 distinct subjects", fake.calls)
+				}
+			}
+
+			got, err := svc.GetAssignment(ctx, adminCaller(schoolID), ids["sub-math"])
+			if err != nil {
+				t.Fatalf("GetAssignment() error = %v", err)
+			}
+			if n := (names{got.SubjectName, got.SubjectNameKm}); n != tt.wantMath {
+				t.Errorf("GetAssignment() names = %+v, want %+v", n, tt.wantMath)
+			}
+		})
+	}
+}
+
+// An assignment list with more distinct subjects than one academic call takes is named in batches
+// of academicclient.MaxIDsPerCall, each batch asked for the caller's school, and every assignment
+// keeps its name: academic-service knows every subject, so a name lost in any batch fails.
+func TestAssessmentService_AssignmentListNamesMoreSubjectsThanOneCallTakes(t *testing.T) {
+	t.Parallel()
+	repo := newMockAssessmentRepository()
+	known := map[string]academicclient.Subject{}
+	for i := 0; i <= academicclient.MaxIDsPerCall; i++ {
+		known["sub-batch-"+strconv.Itoa(i)] = academicclient.Subject{Code: "B-" + strconv.Itoa(i), Name: "Batch subject " + strconv.Itoa(i)}
+	}
+	lookup := &fakeSubjectLookup{extra: known}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(lookup)
+	schoolID := "tenant-greenwood-uuid-001"
+	subjects := slices.Sorted(maps.Keys(known))
+	for i, sub := range subjects {
+		if err := repo.CreateAssignment(context.Background(), &domain.Assignment{ID: "asgn-" + strconv.Itoa(i), SchoolID: schoolID, ClassID: "cls-10",
+			SubjectID: sub, TeacherID: "staff-curie", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	list, err := svc.ListAssignments(context.Background(), adminCaller(schoolID), "", "", "", "")
+	if err != nil {
+		t.Fatalf("ListAssignments: %v", err)
+	}
+	if len(lookup.calls) != 2 || len(lookup.calls[0]) != academicclient.MaxIDsPerCall || len(lookup.calls[1]) != len(subjects)-academicclient.MaxIDsPerCall {
+		sizes := make([]int, 0, len(lookup.calls))
+		for _, c := range lookup.calls {
+			sizes = append(sizes, len(c))
+		}
+		t.Errorf("lookup batch sizes = %v, want [%d %d]", sizes, academicclient.MaxIDsPerCall, len(subjects)-academicclient.MaxIDsPerCall)
+	}
+	for i, tenant := range lookup.tenants {
+		if tenant != schoolID {
+			t.Errorf("lookup batch %d tenant = %q, want %q", i+1, tenant, schoolID)
+		}
+	}
+	if len(list) != len(subjects) {
+		t.Fatalf("ListAssignments returned %d assignments, want %d", len(list), len(subjects))
+	}
+	for _, asgn := range list {
+		if want := known[asgn.SubjectID].Name; want == "" || asgn.SubjectName != want {
+			t.Errorf("%s name = %q, want %q", asgn.SubjectID, asgn.SubjectName, want)
+		}
+	}
+}
+
+// A failed subject lookup on an assignment read logs one warning with the tenant, the request ID and
+// the error; the read still succeeds without names. Not parallel: it swaps the global logger.
+func TestAssessmentService_AssignmentReadLogsAFailedSubjectLookup(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	previous := logger.Log
+	logger.Log = zap.New(core)
+	t.Cleanup(func() { logger.Log = previous })
+
+	repo := newMockAssessmentRepository()
+	schoolID := "tenant-greenwood-uuid-001"
+	if err := repo.CreateAssignment(context.Background(), &domain.Assignment{ID: "asgn-1", SchoolID: schoolID, ClassID: "cls-10",
+		SubjectID: "sub-math", TeacherID: "staff-curie", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{err: errors.New("academic-service subjects endpoint returned status 503")})
+	const requestID = "5f0c2d8e-1b7a-4c3e-9d2f-7a6b5c4d3e2f"
+	ctx := service.WithRequestID(context.Background(), requestID)
+
+	list, err := svc.ListAssignments(ctx, adminCaller(schoolID), "", "", "", "")
+	if err != nil || len(list) != 1 || list[0].SubjectName != "" {
+		t.Fatalf("ListAssignments = %+v, %v; want the assignment without a name", list, err)
+	}
+	entries := logs.All()
+	if len(entries) != 1 {
+		t.Fatalf("log entries = %d, want 1", len(entries))
+	}
+	fields := entries[0].ContextMap()
+	if fields["tenant_id"] != schoolID || fields["request_id"] != requestID || fields["error"] == nil {
+		t.Errorf("fields = %v, want tenant_id, request_id and error", fields)
+	}
+}
+
 // staffSubmitFixture creates a PUBLISHED assignment and a first submission by std-01, then sets
 // that submission to prior (GRADED carries a grade, as after GradeSubmission).
 func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAssessmentRepository, *mockOutboxAppender, *service.AssessmentService, string, string) {
@@ -1467,6 +1883,125 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 				if name, ok := got[id]; !ok || name != want {
 					t.Errorf("student %s name = %q (listed %v), want %q", id, name, ok, want)
 				}
+			}
+		})
+	}
+}
+
+// blockingSubjectLookup is an academic-service that never answers: every call waits until its
+// context ends and returns that context's error.
+type blockingSubjectLookup struct{}
+
+func (blockingSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// liveStudents is a member-service that answers only while its context is still live.
+type liveStudents struct{ students []memberclient.Student }
+
+func (f liveStudents) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]memberclient.Student, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return f.students, nil
+}
+
+// TestReadsAnswerWithoutSubjectNamesWhenAcademicHangs proves a hanging subject-name lookup only
+// drops the names: under the handler's 10s budget the marksheet still answers with its roster, and
+// the exam and assignment lists still answer, each within the lookup's own timeout.
+func TestReadsAnswerWithoutSubjectNamesWhenAcademicHangs(t *testing.T) {
+	t.Parallel()
+	const school = "school-academic-down"
+	const handlerBudget = 10 * time.Second
+	pupils := []memberclient.Student{
+		{ID: "st-1", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Dara", LastName: "Sok"},
+		{ID: "st-2", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Lina", LastName: "Chan"},
+	}
+	newService := func() *service.AssessmentService {
+		repo := newMockAssessmentRepository()
+		repo.exams["ex-1"] = &domain.Exam{ID: "ex-1", SchoolID: school, AcademicYearID: "ay1", Name: "Mid", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-02"}
+		repo.schedules["sc-1"] = &domain.ExamSchedule{ID: "sc-1", SchoolID: school, ExamID: "ex-1", ClassID: "c1", SubjectID: "sub-math", ExamDate: "2026-06-01", MaxMarks: 100}
+		repo.assignments["asg-1"] = &domain.Assignment{ID: "asg-1", SchoolID: school, ClassID: "c1", SubjectID: "sub-math", Title: "Essay", MaxMarks: 20}
+		source := &fakeScopeSource{scope: &academicclient.TeacherScope{}}
+		return service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+			UseSubjectLookup(blockingSubjectLookup{}).
+			UseTeacherScope(service.NewTeacherScopeResolver(source, liveStudents{students: pupils}))
+	}
+	tests := []struct {
+		name string
+		read func(ctx context.Context, svc *service.AssessmentService) error
+	}{
+		{
+			name: "marksheet keeps its roster",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				view, err := svc.GetExamMarksheet(ctx, adminCaller(school), "ex-1", "")
+				if err != nil {
+					return err
+				}
+				if view.TotalCount != len(pupils) || len(view.Pupils) != len(pupils) {
+					return fmt.Errorf("pupils = %d (total %d), want %d", len(view.Pupils), view.TotalCount, len(pupils))
+				}
+				if len(view.Schedules) != 1 || view.Schedules[0].SubjectName != "" {
+					return fmt.Errorf("schedules = %+v, want one without a subject name", view.Schedules)
+				}
+				return nil
+			},
+		},
+		{
+			name: "exam list",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				exams, err := svc.ListMyExams(ctx, adminCaller(school), "", "")
+				if err != nil {
+					return err
+				}
+				if len(exams) != 1 || len(exams[0].Schedules) != 1 || exams[0].Schedules[0].SubjectName != "" {
+					return fmt.Errorf("exams = %+v, want one schedule without a subject name", exams)
+				}
+				return nil
+			},
+		},
+		{
+			name: "assignment list",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				list, err := svc.ListAssignments(ctx, adminCaller(school), "", "", "", "")
+				if err != nil {
+					return err
+				}
+				if len(list) != 1 || list[0].SubjectName != "" {
+					return fmt.Errorf("assignments = %+v, want one without a subject name", list)
+				}
+				return nil
+			},
+		},
+		{
+			name: "one assignment",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				asgn, err := svc.GetAssignment(ctx, adminCaller(school), "asg-1")
+				if err != nil {
+					return err
+				}
+				if asgn.SubjectName != "" {
+					return fmt.Errorf("subject name = %q, want none", asgn.SubjectName)
+				}
+				return nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), handlerBudget)
+			defer cancel()
+			start := time.Now()
+			if err := tt.read(ctx, newService()); err != nil {
+				t.Fatalf("read with academic hanging: %v", err)
+			}
+			if elapsed := time.Since(start); elapsed > service.ScopeLookupTimeout+time.Second {
+				t.Errorf("read took %v, want about the %v lookup timeout, well under the %v budget", elapsed, service.ScopeLookupTimeout, handlerBudget)
+			}
+			if ctx.Err() != nil {
+				t.Errorf("handler budget used up: %v", ctx.Err())
 			}
 		})
 	}

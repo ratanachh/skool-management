@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
@@ -42,6 +43,23 @@ type GradingAssignmentData struct {
 	Assignment  domain.TeacherAssignment
 	Submissions []SubmissionView
 	ErrorKey    string
+}
+
+// assignmentPlace lists the parts of an assignment's class, section (when withSection) and subject
+// that the read carries, in that order, so a row joins them without a stray separator or empty
+// brackets: GET /assignments names the subject but not the class or section.
+func assignmentPlace(lang string, asgn domain.TeacherAssignment, withSection bool) []string {
+	parts := make([]string, 0, 4)
+	if asgn.ClassName != "" {
+		parts = append(parts, asgn.ClassName)
+	}
+	if withSection && asgn.SectionName != "" {
+		parts = append(parts, asgn.SectionName)
+	}
+	if asgn.SubjectName != "" || asgn.SubjectNameKm != "" {
+		parts = append(parts, ui.SubjectNameIn(lang, asgn.SubjectName, asgn.SubjectNameKm))
+	}
+	return parts
 }
 
 func formatMaxMarks(v float64) string {
@@ -112,13 +130,7 @@ templ Grading(lang string, data GradingPageData, userName ...string) {
 									<div class="text-xs font-normal text-slate-500">{ i18n.T(lang, "teacher.grading.maxMarksLabel") }: { formatMaxMarks(asgn.MaxMarks) }</div>
 								</td>
 								<td class="px-4 py-3 text-slate-700">
-									{ asgn.ClassName }
-									if asgn.SectionName != "" {
-										<span> · { asgn.SectionName }</span>
-									}
-									if asgn.SubjectName != "" {
-										<span class="text-slate-500"> ({ asgn.SubjectName })</span>
-									}
+									{ strings.Join(assignmentPlace(lang, asgn, true), " · ") }
 								</td>
 								<td class="px-4 py-3 text-slate-600 whitespace-nowrap">{ asgn.DueDate.Format("2006-01-02") }</td>
 								<td class="px-4 py-3 text-xs text-slate-700">
@@ -145,11 +157,7 @@ templ Grading(lang string, data GradingPageData, userName ...string) {
 							<div class="min-w-0">
 								<h2 class="text-base font-semibold text-slate-900">{ asgn.Title }</h2>
 								<p class="mt-0.5 text-xs text-slate-600">
-									{ asgn.ClassName }
-									if asgn.SubjectName != "" {
-										<span> · { asgn.SubjectName }</span>
-									}
-									<span> · { asgn.DueDate.Format("2006-01-02") }</span>
+									{ strings.Join(append(assignmentPlace(lang, asgn, false), asgn.DueDate.Format("2006-01-02")), " · ") }
 								</p>
 							</div>
 						</div>
