@@ -141,17 +141,26 @@ func newYearTerms(year *domain.AcademicYear, dtos []CreateYearTermDTO, now time.
 // case-insensitive), then one that shares a day with another year of the school. Run it in the
 // transaction, after lockCalendar, so it sees every year the previous calendar writer committed.
 func checkYearFree(ctx context.Context, repo domain.AcademicRepository, year *domain.AcademicYear) error {
+	return checkYearAgainstOthers(ctx, repo, year, true, true)
+}
+
+// checkYearAgainstOthers judges the year against the school's other years: the name rule when name
+// is set, then the overlap rule when dates is set. A year is never judged against itself.
+func checkYearAgainstOthers(ctx context.Context, repo domain.AcademicRepository, year *domain.AcademicYear, name bool, dates bool) error {
+	if !name && !dates {
+		return nil
+	}
 	years, err := repo.ListAcademicYears(ctx, year.SchoolID)
 	if err != nil {
 		return fmt.Errorf("list the school's years: %w", err)
 	}
 	for _, other := range years {
-		if other.ID != year.ID && other.SameName(year) {
+		if name && other.ID != year.ID && other.SameName(year) {
 			return domain.ErrDuplicateAcademicYear
 		}
 	}
 	for _, other := range years {
-		if other.ID != year.ID && other.Overlaps(year) {
+		if dates && other.ID != year.ID && other.Overlaps(year) {
 			return domain.ErrYearOverlap
 		}
 	}
@@ -291,4 +300,235 @@ func insertAcademicTerm(ctx context.Context, txRepo domain.AcademicRepository, t
 		}
 	}
 	return txRepo.CreateAcademicTerm(ctx, term)
+}
+
+// UpdateAcademicYear replaces a year's name and dates, and the name and dates of the terms of that
+// year listed with it, in one transaction under the calendar lock, judged on the end state (a year and
+// its terms may move together, and two terms may swap). A rule is judged only when the request changes
+// one of its inputs, and only for the edited rows, so a row that already breaks a rule can be renamed
+// and edited into a valid state. Check order after the body: the year (404), the listed term IDs,
+// names and dates, edited terms inside the year, the year name, year overlap, edited terms overlapping
+// another term, then year shrink (a term that was inside the year must stay inside). The first failure
+// answers and nothing is written. No edit changes is_current, the school, a term's year or updated_at.
+func (s *AcademicService) UpdateAcademicYear(ctx context.Context, schoolID string, id string, dto UpdateAcademicYearDTO) (*domain.AcademicYear, error) {
+	if dto.StartDate.IsZero() || dto.EndDate.IsZero() {
+		return nil, domain.ErrDatesRequired
+	}
+	for _, t := range dto.Terms {
+		if t.StartDate.IsZero() || t.EndDate.IsZero() {
+			return nil, domain.ErrDatesRequired
+		}
+	}
+	if len(dto.Terms) > domain.MaxTermsPerYear {
+		return nil, domain.ErrTooManyTerms
+	}
+
+	var saved *domain.AcademicYear
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := lockCalendar(ctx, txRepo, schoolID); err != nil {
+			return err
+		}
+		old, err := txRepo.GetAcademicYear(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		stored, err := txRepo.ListAcademicTerms(ctx, schoolID, id)
+		if err != nil {
+			return fmt.Errorf("list the year's terms: %w", err)
+		}
+		year := *old
+		year.Name = strings.TrimSpace(dto.Name)
+		year.StartDate = domain.CalendarDate(dto.StartDate)
+		year.EndDate = domain.CalendarDate(dto.EndDate)
+
+		edited, err := listedTerms(stored, dto.Terms)
+		if err != nil {
+			return err
+		}
+		if err := checkYearEdit(ctx, txRepo, old, &year, stored, edited); err != nil {
+			return err
+		}
+
+		if err := txRepo.UpdateAcademicYearDates(ctx, schoolID, id, year.Name, year.StartDate, year.EndDate); err != nil {
+			return err
+		}
+		ordered := termsByID(edited)
+		for _, term := range ordered {
+			if err := txRepo.UpdateAcademicTermDates(ctx, schoolID, term.ID, term.Name, term.StartDate, term.EndDate); err != nil {
+				return err
+			}
+		}
+		if err := s.publish(ctx, tx, domain.EventAcademicYearUpdated, schoolID, domain.AcademicYearUpdatedPayload{
+			AcademicYearID: id, SchoolID: schoolID,
+		}); err != nil {
+			return err
+		}
+		for _, term := range ordered {
+			if err := s.publish(ctx, tx, domain.EventAcademicTermUpdated, schoolID, domain.AcademicTermUpdatedPayload{
+				AcademicTermID: term.ID, SchoolID: schoolID, AcademicYearID: id,
+			}); err != nil {
+				return err
+			}
+		}
+
+		written, err := txRepo.GetAcademicYear(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		answer := *written
+		if len(dto.Terms) > 0 {
+			if answer.Terms, err = txRepo.ListAcademicTerms(ctx, schoolID, id); err != nil {
+				return fmt.Errorf("list the year's terms: %w", err)
+			}
+		}
+		saved = &answer
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
+}
+
+// listedTerms resolves the terms listed with a year edit against the year's stored terms and returns
+// their edited copies, in the order listed. An empty or unknown ID, or a term of another year or
+// school, is ErrAcademicTermNotFound; an ID listed twice is ErrTermListed.
+func listedTerms(stored []*domain.AcademicTerm, dtos []UpdateYearTermDTO) ([]*domain.AcademicTerm, error) {
+	byID := make(map[string]*domain.AcademicTerm, len(stored))
+	for _, term := range stored {
+		byID[term.ID] = term
+	}
+	seen := make(map[string]bool, len(dtos))
+	edited := make([]*domain.AcademicTerm, 0, len(dtos))
+	for _, dto := range dtos {
+		id := strings.TrimSpace(dto.ID)
+		old, ok := byID[id]
+		if !ok {
+			return nil, domain.ErrAcademicTermNotFound
+		}
+		if seen[id] {
+			return nil, domain.ErrTermListed
+		}
+		seen[id] = true
+		term := *old
+		term.Name = strings.TrimSpace(dto.Name)
+		term.StartDate = domain.CalendarDate(dto.StartDate)
+		term.EndDate = domain.CalendarDate(dto.EndDate)
+		edited = append(edited, &term)
+	}
+	return edited, nil
+}
+
+// checkYearEdit judges a year edit on its end state, in the check order of UpdateAcademicYear, after
+// the term IDs. old and stored are the year and its terms as saved; edited are the listed terms with
+// their new values.
+func checkYearEdit(
+	ctx context.Context,
+	repo domain.AcademicRepository,
+	old *domain.AcademicYear,
+	year *domain.AcademicYear,
+	stored []*domain.AcademicTerm,
+	edited []*domain.AcademicTerm,
+) error {
+	if err := year.Validate(); err != nil {
+		return err
+	}
+	for _, term := range edited {
+		if err := term.ValidateEdit(); err != nil {
+			return err
+		}
+	}
+
+	// The end state: every term of the year, the listed ones with their new values. A listed term
+	// whose dates changed is "moved"; only moved terms are judged by the term rules.
+	storedByID := make(map[string]*domain.AcademicTerm, len(stored))
+	for _, term := range stored {
+		storedByID[term.ID] = term
+	}
+	endState := make(map[string]*domain.AcademicTerm, len(stored))
+	for _, term := range stored {
+		endState[term.ID] = term
+	}
+	moved := make(map[string]bool, len(edited))
+	for _, term := range edited {
+		endState[term.ID] = term
+		moved[term.ID] = !term.SameDates(storedByID[term.ID])
+	}
+
+	for _, term := range edited {
+		if moved[term.ID] && !term.FitsIn(year) {
+			return domain.ErrTermOutsideYear
+		}
+	}
+	datesChanged := !old.SameDates(year)
+	if err := checkYearAgainstOthers(ctx, repo, year, !old.SameName(year), datesChanged); err != nil {
+		return err
+	}
+	for _, term := range edited {
+		if !moved[term.ID] {
+			continue
+		}
+		for _, other := range endState {
+			if other.ID != term.ID && term.Overlaps(other) {
+				return domain.ErrTermOverlap
+			}
+		}
+	}
+	if datesChanged {
+		for _, term := range stored {
+			if moved[term.ID] {
+				continue
+			}
+			if term.FitsIn(old) && !term.FitsIn(year) {
+				return domain.ErrYearExcludesTerms
+			}
+		}
+	}
+	return nil
+}
+
+// UpdateAcademicTerm replaces a term's name and dates in one transaction under the calendar lock. When
+// the dates change, the term must lie inside its year and share no day with another term of the year;
+// a name-only edit is not judged by those rules. The term's year, is_current, exam dates and
+// updated_at are never changed. An unknown or other school's ID is ErrAcademicTermNotFound.
+func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID string, id string, dto UpdateTermDTO) (*domain.AcademicTerm, error) {
+	if dto.StartDate.IsZero() || dto.EndDate.IsZero() {
+		return nil, domain.ErrDatesRequired
+	}
+	var saved *domain.AcademicTerm
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		if err := lockCalendar(ctx, txRepo, schoolID); err != nil {
+			return err
+		}
+		old, err := txRepo.GetAcademicTerm(ctx, schoolID, id)
+		if err != nil {
+			return err
+		}
+		term := *old
+		term.Name = strings.TrimSpace(dto.Name)
+		term.StartDate = domain.CalendarDate(dto.StartDate)
+		term.EndDate = domain.CalendarDate(dto.EndDate)
+		if err := term.ValidateEdit(); err != nil {
+			return err
+		}
+		if !term.SameDates(old) {
+			if err := checkTermFits(ctx, txRepo, &term); err != nil {
+				return err
+			}
+		}
+		if err := txRepo.UpdateAcademicTermDates(ctx, schoolID, id, term.Name, term.StartDate, term.EndDate); err != nil {
+			return err
+		}
+		if err := s.publish(ctx, tx, domain.EventAcademicTermUpdated, schoolID, domain.AcademicTermUpdatedPayload{
+			AcademicTermID: id, SchoolID: schoolID, AcademicYearID: term.AcademicYearID,
+		}); err != nil {
+			return err
+		}
+		saved, err = txRepo.GetAcademicTerm(ctx, schoolID, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }

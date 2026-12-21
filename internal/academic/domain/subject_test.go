@@ -58,3 +58,23 @@ func TestSubjectValidate_LengthsMatchTheColumns(t *testing.T) {
 		})
 	}
 }
+
+// A subject edit judges its code and name only: marks and credit hours are not part of it.
+func TestSubject_ValidateCodeNameJudgesCodeAndNameOnly(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		subject domain.Subject
+		ok      bool
+	}{
+		{"code and name, no marks", domain.Subject{Code: "MATH", Name: "Math"}, true},
+		{"blank code", domain.Subject{Code: " ", Name: "Math"}, false},
+		{"blank name", domain.Subject{Code: "MATH", Name: ""}, false},
+		{"code too long", domain.Subject{Code: strings.Repeat("C", 300), Name: "Math"}, false},
+	}
+	for _, tt := range tests {
+		if err := tt.subject.ValidateCodeName(); (err == nil) != tt.ok {
+			t.Errorf("%s: %v, want ok %v", tt.name, err, tt.ok)
+		}
+	}
+}

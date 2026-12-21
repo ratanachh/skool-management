@@ -73,3 +73,11 @@ func (s *Subject) Validate() error {
 	return checkLengths(field{"code", s.Code, maxCodeLen}, field{"name", s.Name, maxNameLen},
 		field{"type", string(s.Type), maxCodeLen}, field{"description", s.Description, maxTextLen})
 }
+
+// ValidateCodeName checks the fields a subject edit replaces: a code and a name, within their lengths.
+func (s *Subject) ValidateCodeName() error {
+	if strings.TrimSpace(s.Code) == "" || strings.TrimSpace(s.Name) == "" {
+		return ErrInvalidSubjectCode
+	}
+	return checkLengths(field{"code", s.Code, maxCodeLen}, field{"name", s.Name, maxNameLen})
+}

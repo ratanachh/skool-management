@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -109,9 +110,12 @@ func (r *PostgresAcademicRepository) ListAcademicYears(ctx context.Context, scho
 	for rows.Next() {
 		var y domain.AcademicYear
 		if err := rows.Scan(&y.ID, &y.SchoolID, &y.Name, &y.StartDate, &y.EndDate, &y.IsCurrent, &y.CreatedAt, &y.UpdatedAt); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to scan academic year: %w", err)
 		}
 		list = append(list, &y)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list academic years: %w", err)
 	}
 	return list, nil
 }
@@ -152,6 +156,24 @@ func (r *PostgresAcademicRepository) SetActiveAcademicYear(ctx context.Context, 
 func (r *PostgresAcademicRepository) ClearCurrentAcademicYear(ctx context.Context, schoolID string) error {
 	if _, err := r.db.Exec(ctx, `UPDATE academic_years SET is_current = FALSE WHERE school_id = $1 AND is_current`, schoolID); err != nil {
 		return fmt.Errorf("failed to clear the current academic year: %w", err)
+	}
+	return nil
+}
+
+// UpdateAcademicYearDates sets the year's name and dates only: is_current, the school and updated_at
+// stay as they are, so an edit never changes which year is current or when it was chosen.
+func (r *PostgresAcademicRepository) UpdateAcademicYearDates(ctx context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE academic_years SET name = $3, start_date = $4, end_date = $5 WHERE id = $1 AND school_id = $2`,
+		id, schoolID, name, start, end)
+	if err != nil {
+		if constraint, ok := uniqueViolation(err); ok && constraint == yearNameUnique {
+			return domain.ErrDuplicateAcademicYear
+		}
+		return fmt.Errorf("failed to update academic year: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrAcademicYearNotFound
 	}
 	return nil
 }
@@ -218,11 +240,29 @@ func (r *PostgresAcademicRepository) ListAcademicTerms(ctx context.Context, scho
 			&t.ID, &t.SchoolID, &t.AcademicYearID, &t.Name, &t.StartDate, &t.EndDate,
 			&t.ExamStartDate, &t.ExamEndDate, &t.IsCurrent, &t.CreatedAt, &t.UpdatedAt,
 		); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("failed to scan academic term: %w", err)
 		}
 		list = append(list, &t)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list terms: %w", err)
+	}
 	return list, nil
+}
+
+// UpdateAcademicTermDates sets the term's name and dates only: is_current, the school, its year, its
+// exam dates and updated_at stay as they are.
+func (r *PostgresAcademicRepository) UpdateAcademicTermDates(ctx context.Context, schoolID string, id string, name string, start time.Time, end time.Time) error {
+	tag, err := r.db.Exec(ctx,
+		`UPDATE academic_terms SET name = $3, start_date = $4, end_date = $5 WHERE id = $1 AND school_id = $2`,
+		id, schoolID, name, start, end)
+	if err != nil {
+		return fmt.Errorf("failed to update academic term: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrAcademicTermNotFound
+	}
+	return nil
 }
 
 // ClearCurrentAcademicTerm unsets the current term of one year of the school without stamping it.

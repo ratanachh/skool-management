@@ -32,7 +32,6 @@
   "onboarding.form.termRequired": "យ៉ាងហោចណាស់ត្រូវមានឆមាសមួយ",
   "onboarding.form.termNameRequired": "ឈ្មោះឆមាសត្រូវបានទាមទារ",
   "onboarding.form.termDatesInvalid": "កាលបរិច្ឆេទឆមាសត្រូវតែស្ថិតក្នុងឆ្នាំសិក្សា និងបញ្ចប់ក្រោយពេលចាប់ផ្តើម",
-  "onboarding.form.savedYearDatesDiffer": "ឆ្នាំសិក្សានេះបានរក្សាទុករួចហើយ ដោយមានកាលបរិច្ឆេទផ្សេង។ សូមបញ្ចូលកាលបរិច្ឆេទដែលបានរក្សាទុក ដើម្បីបន្ត។",
   "onboarding.form.classNameRequired": "ឈ្មោះថ្នាក់រៀនត្រូវបានទាមទារ",
   "onboarding.form.gradeLevelRequired": "កម្រិតថ្នាក់ត្រឹមត្រូវត្រូវបានទាមទារ",
   "onboarding.form.sectionNameRequired": "ឈ្មោះបន្ទប់/ផ្នែកត្រូវបានទាមទារ",

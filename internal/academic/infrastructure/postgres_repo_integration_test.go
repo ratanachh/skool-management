@@ -149,12 +149,26 @@ func (s *parentStack) post(t *testing.T, school string, role string, path string
 	return status, answer
 }
 
+// put sends body as JSON in a PUT to the academic route path, as role of school.
+func (s *parentStack) put(t *testing.T, school string, role string, path string, body map[string]any) (int, string) {
+	t.Helper()
+	status, answer, err := s.request(http.MethodPut, school, role, path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, answer
+}
+
 func (s *parentStack) send(school string, role string, path string, body map[string]any) (int, string, error) {
+	return s.request(http.MethodPost, school, role, path, body)
+}
+
+func (s *parentStack) request(method string, school string, role string, path string, body map[string]any) (int, string, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, "", err
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/academic"+path, strings.NewReader(string(raw)))
+	req := httptest.NewRequest(method, "/api/v1/academic"+path, strings.NewReader(string(raw)))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-ID", school)
 	req.Header.Set("X-Test-Role", role)
