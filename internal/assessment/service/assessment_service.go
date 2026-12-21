@@ -1099,10 +1099,12 @@ func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID str
 	return found
 }
 
-// requireActiveSubject refuses an archived subject for a new use (ADR-006 section 2, FU-I3-3) with
+// requireActiveSubject refuses a subject that cannot take a new use (ADR-006 section 2, FU-I3-3,
+// FU-I3-6). A subject academic-service does not return for the caller's school, whether unknown, of
+// another school or malformed, is domain.ErrSubjectUnknown (400); an archived one is
 // domain.ErrSubjectArchived, the same 400 as academic-service. It asks academic-service on every call
 // (no cache); a missing lookup or a failed call is domain.ErrSubjectUnavailable (503), never an allow.
-// An empty id needs no check, and an id academic-service does not know is left as before.
+// An empty id needs no check.
 func requireActiveSubject(ctx context.Context, subjects SubjectLookup, schoolID string, subjectID string) error {
 	subjectID = strings.TrimSpace(subjectID)
 	if subjectID == "" {
@@ -1117,7 +1119,11 @@ func requireActiveSubject(ctx context.Context, subjects SubjectLookup, schoolID 
 	if err != nil {
 		return fmt.Errorf("%w: %w", domain.ErrSubjectUnavailable, err)
 	}
-	if found[subjectID].Archived {
+	subject, ok := found[subjectID]
+	if !ok {
+		return domain.ErrSubjectUnknown
+	}
+	if subject.Archived {
 		return domain.ErrSubjectArchived
 	}
 	return nil

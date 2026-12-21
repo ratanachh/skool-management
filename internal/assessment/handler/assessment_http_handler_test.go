@@ -593,7 +593,29 @@ var subjectCatalog = map[string]academicclient.Subject{
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
 	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
 	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
+	// Subjects the other fixtures create rows for: academic-service must know a subject before a
+	// new row may name it.
+	"subj-math": {Code: "MATH-201", Name: "Mathematics II"},
+	"subj-chem": {Code: "CHEM-101", Name: "Chemistry"},
+	"subj-sci":  {Code: "SCI-201", Name: "Science II"},
+	"sub-eng":   {Code: "ENG-101", Name: "English"},
+	"sub-a":     {Code: "A-101", Name: "Subject A"},
+	"sub-b":     {Code: "B-101", Name: "Subject B"},
+	"sub-1":     {Code: "S1-101", Name: "Subject 1"},
+	"sub-m":     {Code: "M-101", Name: "Subject M"},
+	"math":      {Code: "MATH-301", Name: "Maths"},
+	"eng":       {Code: "ENG-301", Name: "English III"},
+	"m1":        {Code: "M1-101", Name: "Module 1"},
+	"m2":        {Code: "M2-101", Name: "Module 2"},
+	// sub-foreign belongs to foreignSchoolID: like academic-service, the lookup returns it to that
+	// school only, so every other school sees an unknown subject.
+	foreignSubjectID: {Code: "FOR-101", Name: "Another school's subject"},
 }
+
+const (
+	foreignSchoolID  = "tenant-foreign-subject-owner"
+	foreignSubjectID = "sub-foreign"
+)
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
 	f.mu.Lock()
@@ -605,6 +627,9 @@ func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, i
 	}
 	out := map[string]academicclient.Subject{}
 	for _, id := range ids {
+		if id == foreignSubjectID && schoolID != foreignSchoolID {
+			continue
+		}
 		if s, ok := subjectCatalog[id]; ok {
 			out[id] = s
 		}
@@ -1762,8 +1787,10 @@ func TestListSubmissionsCarriesStudentName(t *testing.T) {
 }
 
 // Over HTTP an archived subject on a new assignment, exam paper or mark answers 400 "subject is
-// archived" (academic-service's text), and a subject lookup that fails answers 503: never a 201.
-func TestCreatesWithArchivedSubjectAnswer400AndFailedLookup503(t *testing.T) {
+// archived" (academic-service's text); an unknown subject and another school's subject answer the
+// same 400 "subject not found for this school", so the answer never tells whether the ID exists; a
+// subject lookup that fails answers 503. Only an active subject gets a 201.
+func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testing.T) {
 	t.Parallel()
 	const schoolID = "tenant-greenwood-uuid-001"
 	tests := []struct {
@@ -1774,6 +1801,10 @@ func TestCreatesWithArchivedSubjectAnswer400AndFailedLookup503(t *testing.T) {
 		wantText   string
 	}{
 		{name: "archived subject", subjectID: "sub-archived", wantStatus: fiber.StatusBadRequest, wantText: "subject is archived"},
+		{name: "unknown subject", subjectID: "sub-unknown", wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		{name: "another school's subject", subjectID: foreignSubjectID, wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		// wantStatus 0: any success (a mark answers 200, the other creates 201).
+		{name: "active subject", subjectID: "sub-math"},
 		{name: "lookup unavailable", subjectID: "sub-math", lookupErr: academicclient.ErrUnavailable, wantStatus: fiber.StatusServiceUnavailable},
 	}
 	requests := []struct {
@@ -1825,6 +1856,12 @@ func TestCreatesWithArchivedSubjectAnswer400AndFailedLookup503(t *testing.T) {
 					t.Fatal(err)
 				}
 				body, _ := io.ReadAll(resp.Body)
+				if tt.wantStatus == 0 {
+					if resp.StatusCode != fiber.StatusOK && resp.StatusCode != fiber.StatusCreated {
+						t.Fatalf("status = %d, want a success (body %s)", resp.StatusCode, body)
+					}
+					return
+				}
 				if resp.StatusCode != tt.wantStatus {
 					t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
 				}

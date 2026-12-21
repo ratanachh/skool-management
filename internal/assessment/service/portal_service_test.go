@@ -492,7 +492,34 @@ var subjectCatalog = map[string]academicclient.Subject{
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
 	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
 	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
+	// Subjects the other fixtures create rows for: academic-service must know a subject before a
+	// new row may name it.
+	"subj-math":    {Code: "MATH-201", Name: "Mathematics II"},
+	"subj-chem":    {Code: "CHEM-101", Name: "Chemistry"},
+	"subj-sci":     {Code: "SCI-201", Name: "Science II"},
+	"sub-eng":      {Code: "ENG-101", Name: "English"},
+	"sub-a":        {Code: "A-101", Name: "Subject A"},
+	"sub-b":        {Code: "B-101", Name: "Subject B"},
+	"sub-1":        {Code: "S1-101", Name: "Subject 1"},
+	"sub-m":        {Code: "M-101", Name: "Subject M"},
+	"math":         {Code: "MATH-301", Name: "Maths"},
+	"eng":          {Code: "ENG-301", Name: "English III"},
+	"m1":           {Code: "M1-101", Name: "Module 1"},
+	"m2":           {Code: "M2-101", Name: "Module 2"},
+	"sub1":         {Code: "SUB1-101", Name: "Subject one"},
+	"subj-physics": {Code: "PHY-101", Name: "Physics"},
+	"ts-m1":        {Code: "TS-M1", Name: "Timetable maths"},
+	"ts-m2":        {Code: "TS-M2", Name: "Timetable science"},
+	"ts-m9":        {Code: "TS-M9", Name: "Timetable other"},
+	// sub-foreign belongs to foreignSchoolID: like academic-service, the lookup returns it to that
+	// school only, so every other school sees an unknown subject.
+	foreignSubjectID: {Code: "FOR-101", Name: "Another school's subject"},
 }
+
+const (
+	foreignSchoolID  = "tenant-foreign-subject-owner"
+	foreignSubjectID = "sub-foreign"
+)
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
 	f.mu.Lock()
@@ -504,6 +531,9 @@ func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, i
 	}
 	out := map[string]academicclient.Subject{}
 	for _, id := range ids {
+		if id == foreignSubjectID && schoolID != foreignSchoolID {
+			continue
+		}
 		if s, ok := subjectCatalog[id]; ok {
 			out[id] = s
 		}

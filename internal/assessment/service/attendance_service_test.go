@@ -1145,9 +1145,10 @@ func countStatusForTest(s *domain.AttendanceSummary, status domain.AttendanceSta
 }
 
 // A period record naming a subject academic-service has archived is refused with "subject is
-// archived" and nothing is written; a failed lookup, or none, refuses it too. A daily record names no
-// subject and needs no lookup.
-func TestRecordBatchAttendanceRefusesAnArchivedSubjectAndFailsClosed(t *testing.T) {
+// archived", and one it does not return for the school (unknown, or another school's) with
+// domain.ErrSubjectUnknown; nothing is written. A failed lookup, or none, refuses it too. A daily
+// record names no subject and needs no lookup.
+func TestRecordBatchAttendanceRefusesAnArchivedOrUnknownSubjectAndFailsClosed(t *testing.T) {
 	t.Parallel()
 	const schoolID = "tenant-archived-subject"
 	tests := []struct {
@@ -1159,6 +1160,8 @@ func TestRecordBatchAttendanceRefusesAnArchivedSubjectAndFailsClosed(t *testing.
 	}{
 		{name: "an active subject is recorded", mode: domain.ModePeriod, subjectID: "sub-math", lookup: &fakeSubjectLookup{}},
 		{name: "an archived subject is refused", mode: domain.ModePeriod, subjectID: "sub-archived", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectArchived},
+		{name: "an unknown subject is refused", mode: domain.ModePeriod, subjectID: "sub-unknown", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
+		{name: "another school's subject is refused like an unknown one", mode: domain.ModePeriod, subjectID: foreignSubjectID, lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
 		{name: "a failed lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
 		{name: "no lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
 		{name: "a daily record needs no lookup", mode: domain.ModeDaily},

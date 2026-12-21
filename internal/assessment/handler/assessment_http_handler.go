@@ -74,8 +74,9 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 // CreateAssignment godoc
 // @Summary      Create homework assignment
 // @Description  Publish coursework assignment with due date, instructions, and max marks
-// @Description  A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-// @Description  503 when academic-service cannot say whether it is archived.
+// @Description  A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+// @Description  return for the school (unknown or another school's) with 400 "subject not found for this school";
+// @Description  nothing is written. 503 when academic-service cannot be asked.
 // @Tags         assignments
 // @Accept       json
 // @Produce      json
@@ -619,8 +620,9 @@ func (h *AssessmentHTTPHandler) GetExamMarksheet(c *fiber.Ctx) error {
 // CreateExamSchedule godoc
 // @Summary      Schedule exam paper for class and subject
 // @Description  Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.
-// @Description  A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-// @Description  503 when academic-service cannot say whether it is archived.
+// @Description  A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+// @Description  return for the school (unknown or another school's) with 400 "subject not found for this school";
+// @Description  nothing is written. 503 when academic-service cannot be asked.
 // @Tags         exams
 // @Accept       json
 // @Produce      json
@@ -723,8 +725,9 @@ func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
 // RecordBatchMarksheet godoc
 // @Summary      Batch mark entry for exam paper
 // @Description  Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation
-// @Description  A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-// @Description  503 when academic-service cannot say whether it is archived.
+// @Description  A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+// @Description  return for the school (unknown or another school's) with 400 "subject not found for this school";
+// @Description  nothing is written. 503 when academic-service cannot be asked.
 // @Tags         exams
 // @Accept       json
 // @Produce      json

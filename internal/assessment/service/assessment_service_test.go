@@ -1473,9 +1473,10 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 }
 
 // An assignment, exam paper or mark for a subject academic-service has archived is refused with
-// "subject is archived" and nothing is written. A lookup that fails, or none at all, refuses the
+// "subject is archived", and one it does not return for the school (unknown, or another school's)
+// with domain.ErrSubjectUnknown; nothing is written. A lookup that fails, or none at all, refuses the
 // create too (domain.ErrSubjectUnavailable): it is never read as "not archived".
-func TestCreatesRefuseAnArchivedSubjectAndFailClosed(t *testing.T) {
+func TestCreatesRefuseAnArchivedOrUnknownSubjectAndFailClosed(t *testing.T) {
 	t.Parallel()
 	const schoolID = "tenant-archived-subject"
 	tests := []struct {
@@ -1486,6 +1487,8 @@ func TestCreatesRefuseAnArchivedSubjectAndFailClosed(t *testing.T) {
 	}{
 		{name: "an active subject is accepted", subjectID: "sub-math", lookup: &fakeSubjectLookup{}},
 		{name: "an archived subject is refused", subjectID: "sub-archived", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectArchived},
+		{name: "an unknown subject is refused", subjectID: "sub-unknown", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
+		{name: "another school's subject is refused like an unknown one", subjectID: foreignSubjectID, lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
 		{name: "a failed lookup refuses", subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
 		{name: "no lookup refuses", subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
 	}
