@@ -27,7 +27,7 @@ func TestAcademicEditsPutTheEscapedPathWithTheEditableFieldsOnly(t *testing.T) {
 			func(ctx context.Context, gc *client.GatewayClient) error {
 				return gc.UpdateAcademicTerm(ctx, "tok", "tm-1", domain.UpdateAcademicTermRequest{Name: "T1", StartDate: day, EndDate: day})
 			}},
-		{"subject", "/api/v1/academic/subjects/sub-1", `{"code":"MTH","name":"Maths"}`,
+		{"subject", "/api/v1/academic/subjects/sub-1", `{"code":"MTH","name":"Maths","name_km":""}`,
 			func(ctx context.Context, gc *client.GatewayClient) error {
 				return gc.UpdateSubject(ctx, "tok", "sub-1", domain.UpdateSubjectRequest{Code: "MTH", Name: "Maths"})
 			}},

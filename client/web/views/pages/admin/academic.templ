@@ -142,6 +142,7 @@ templ academicSubjects(lang string, data AcademicData) {
 						<tr>
 							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.code") }</th>
 							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.nameEn") }</th>
+							<th scope="col" class="px-4 py-3">{ i18n.T(lang, "admin.academic.subject.nameKm") }</th>
 							<th scope="col" class="px-4 py-3"><span class="sr-only">{ i18n.T(lang, "admin.academic.actions") }</span></th>
 						</tr>
 					</thead>
@@ -150,6 +151,7 @@ templ academicSubjects(lang string, data AcademicData) {
 							<tr class="border-b border-white/5 last:border-0">
 								<td class="px-4 py-3 text-zinc-300 font-mono break-all">{ row.Subject.Code }</td>
 								<td class="px-4 py-3 text-white break-words">{ row.Subject.Name }</td>
+								<td lang="km" class="px-4 py-3 text-white break-words">{ row.Subject.NameKm }</td>
 								<td class="pl-2 pr-4 py-2 text-right">
 									@academicEditButton(lang, academicModalID("edit-subject", i), row.Subject.Name)
 								</td>
@@ -241,6 +243,7 @@ templ academicSubjectForm(lang string, id string, action string, token string, s
 		@academicErrorSlot(token)
 		@academicTextField(id+"-code", "code", i18n.T(lang, "admin.academic.subject.code"), domain.SubjectCodeMaxLength, saved.Code)
 		@academicTextField(id+"-name", "name", i18n.T(lang, "admin.academic.subject.nameEn"), domain.AcademicNameMaxLength, saved.Name)
+		@academicKhmerField(id+"-name-km", "name_km", i18n.T(lang, "admin.academic.subject.nameKmOptional"), domain.AcademicNameMaxLength, saved.NameKm)
 		@academicFormActions(lang, i18n.T(lang, "common.save"))
 	</form>
 }
@@ -278,6 +281,15 @@ templ academicTextField(id string, name string, label string, maxLength int, val
 	<div>
 		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
 		<input id={ "academic-" + id } type="text" name={ name } value={ value } required maxlength={ strconv.Itoa(maxLength) } autocomplete="off" class={ academicInputClass }/>
+	</div>
+}
+
+// academicKhmerField is an optional text field for Khmer text; lang="km" tells the browser and screen
+// readers the language. The value is user input and is only ever rendered escaped.
+templ academicKhmerField(id string, name string, label string, maxLength int, value string) {
+	<div>
+		<label for={ "academic-" + id } class={ labelClass }>{ label }</label>
+		<input id={ "academic-" + id } type="text" name={ name } value={ value } lang="km" maxlength={ strconv.Itoa(maxLength) } autocomplete="off" class={ academicInputClass }/>
 	</div>
 }
 

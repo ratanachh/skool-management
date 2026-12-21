@@ -56,7 +56,7 @@ func newFakeTeacherExamGateway() *fakeTeacherExamGateway {
 					Status:    domain.ExamStatusScheduled,
 				},
 				Schedules: []domain.TeacherExamSchedule{
-					{ID: "sc-1", ClassID: "cls-7", ClassName: "Grade 7", SubjectID: "sub-math", SubjectName: "Mathematics", ExamDate: "2026-12-01", MaxMarks: 100, PassMarks: 50},
+					{ID: "sc-1", ClassID: "cls-7", ClassName: "Grade 7", SubjectID: "sub-math", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា", ExamDate: "2026-12-01", MaxMarks: 100, PassMarks: 50},
 					{ID: "sc-2", ClassID: "cls-7", ClassName: "Grade 7", SubjectID: "sub-kh", SubjectName: "Khmer", ExamDate: "2026-12-02", MaxMarks: 100, PassMarks: 50},
 				},
 				SelectedScheduleID: "sc-1",
@@ -470,4 +470,29 @@ func TestMarksheetKhmerLocalization(t *testing.T) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	assertContains(t, string(b), "ផ្សព្វផ្សាយលទ្ធផល", "មាតាបិតា និងសិស្សនឹងឃើញលទ្ធផលភ្លាមៗ")
+}
+
+// The marksheet's paper tabs and heading name the subject in km by its Khmer name, by the other name
+// when it has none, and never by the Khmer name in en.
+func TestMarksheetShowsTheKhmerSubjectNameInKhmer(t *testing.T) {
+	t.Parallel()
+	app := payrollApp(t, newFakeTeacherExamGateway())
+	page := func(lang string) string {
+		req := httptest.NewRequest(http.MethodGet, "/teacher/exams/ex-1", nil)
+		req.AddCookie(&http.Cookie{Name: "skool_lang", Value: lang})
+		req.AddCookie(&http.Cookie{Name: "access_token", Value: makeHandlerTestJWT("teacher", "teacher.user", "Teacher User", "Riverside Academy")})
+		resp, err := app.Test(req, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	km := page("km")
+	assertContains(t, km, "Grade 7 · គណិតវិទ្យា", "Grade 7 · Khmer")
+	assertNotContains(t, km, "Mathematics")
+	en := page("en")
+	assertContains(t, en, "Grade 7 · Mathematics", "Grade 7 · Khmer")
+	assertNotContains(t, en, "គណិតវិទ្យា")
 }

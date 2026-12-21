@@ -221,6 +221,7 @@ func (h *PageHandler) AdminSetCurrentYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Param        code       formData string true "Subject code"
 // @Param        name       formData string true "Subject name (English)"
+// @Param        name_km    formData string false "Subject name (Khmer), optional; empty clears it on edit"
 // @Param        form_token formData string true "One-time form token"
 // @Success      200 {string} string "HX-Redirect to the page, or the form error"
 // @Success      303 {string} string "Redirect to the page"
@@ -229,11 +230,11 @@ func (h *PageHandler) AdminSetCurrentYear(c *fiber.Ctx) error {
 func (h *PageHandler) AdminCreateSubject(c *fiber.Ctx) error {
 	return h.academicWrite(c, academicSubjectForm, "", academicSubjectsPath+"&notice=subject",
 		func(ctx context.Context, token string, lang string) string {
-			code, name, invalid := parseSubjectFields(c, lang)
+			code, name, nameKm, invalid := parseSubjectFields(c, lang)
 			if invalid != "" {
 				return invalid
 			}
-			if err := h.client.CreateSubject(ctx, token, domain.CreateSubjectRequest{Code: code, Name: name}); err != nil {
+			if err := h.client.CreateSubject(ctx, token, domain.CreateSubjectRequest{Code: code, Name: name, NameKm: nameKm}); err != nil {
 				return academicSaveError(lang, "create subject", err)
 			}
 			return ""
@@ -322,6 +323,7 @@ func (h *PageHandler) AdminUpdateAcademicTerm(c *fiber.Ctx) error {
 // @Param        id         path     string true "Subject ID"
 // @Param        code       formData string true "Subject code"
 // @Param        name       formData string true "Subject name (English)"
+// @Param        name_km    formData string false "Subject name (Khmer), optional; empty clears it on edit"
 // @Param        form_token formData string true "One-time form token"
 // @Success      200 {string} string "HX-Redirect to the page, or the form error"
 // @Success      303 {string} string "Redirect to the page"
@@ -331,11 +333,11 @@ func (h *PageHandler) AdminUpdateSubject(c *fiber.Ctx) error {
 	subjectID := strings.Clone(c.Params("id"))
 	return h.academicWrite(c, academicSubjectEditForm, subjectID, academicSubjectsPath+"&notice=subject-saved",
 		func(ctx context.Context, token string, lang string) string {
-			code, name, invalid := parseSubjectFields(c, lang)
+			code, name, nameKm, invalid := parseSubjectFields(c, lang)
 			if invalid != "" {
 				return invalid
 			}
-			if err := h.client.UpdateSubject(ctx, token, subjectID, domain.UpdateSubjectRequest{Code: code, Name: name}); err != nil {
+			if err := h.client.UpdateSubject(ctx, token, subjectID, domain.UpdateSubjectRequest{Code: code, Name: name, NameKm: nameKm}); err != nil {
 				return academicSaveError(lang, "update subject", err)
 			}
 			return ""
@@ -474,14 +476,18 @@ func parseAcademicYearTerms(c *fiber.Ctx, lang string) ([]domain.UpdateYearTermR
 
 // parseSubjectFields reads the code and name of a subject form, or returns the localized message of
 // the first unreadable field.
-func parseSubjectFields(c *fiber.Ctx, lang string) (code string, name string, invalid string) {
+func parseSubjectFields(c *fiber.Ctx, lang string) (code string, name string, nameKm string, invalid string) {
 	code = strings.TrimSpace(c.FormValue("code"))
 	name = strings.TrimSpace(c.FormValue("name"))
+	nameKm = strings.TrimSpace(c.FormValue("name_km"))
 	if code == "" || utf8.RuneCountInString(code) > domain.SubjectCodeMaxLength {
-		return "", "", i18n.T(lang, "admin.academic.invalid.code")
+		return "", "", "", i18n.T(lang, "admin.academic.invalid.code")
 	}
 	if name == "" || utf8.RuneCountInString(name) > domain.AcademicNameMaxLength {
-		return "", "", i18n.T(lang, "admin.academic.invalid.name")
+		return "", "", "", i18n.T(lang, "admin.academic.invalid.name")
 	}
-	return code, name, ""
+	if utf8.RuneCountInString(nameKm) > domain.AcademicNameMaxLength {
+		return "", "", "", i18n.T(lang, "admin.academic.invalid.nameKm")
+	}
+	return code, name, nameKm, ""
 }

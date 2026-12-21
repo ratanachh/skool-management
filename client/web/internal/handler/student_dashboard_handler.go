@@ -123,10 +123,11 @@ func studentDueSoon(items []domain.PortalHomeworkItem, now time.Time) []student.
 			continue
 		}
 		selected = append(selected, dated{due: a.DueDate, item: student.DueItem{
-			Title:   a.Title,
-			Subject: a.SubjectName,
-			DueDate: a.DueDate.In(now.Location()).Format(studentDueDateLayout),
-			Overdue: a.DueDate.Before(now),
+			Title:     a.Title,
+			Subject:   a.SubjectName,
+			SubjectKm: a.SubjectNameKm,
+			DueDate:   a.DueDate.In(now.Location()).Format(studentDueDateLayout),
+			Overdue:   a.DueDate.Before(now),
 		}})
 	}
 	sort.SliceStable(selected, func(i int, j int) bool { return selected[i].due.Before(selected[j].due) })

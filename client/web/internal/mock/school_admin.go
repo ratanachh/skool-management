@@ -27,7 +27,7 @@ var (
 		{ID: "sec-10a", ClassID: "cls-10", Name: "Section A", Capacity: 30, RoomNumber: "201", HeadTeacherID: "staff-1"},
 		{ID: "sec-11a", ClassID: "cls-11", Name: "Section A", Capacity: 28, RoomNumber: "305", HeadTeacherID: "staff-2"},
 	}
-	mockSubjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics"}, {ID: "sub-phy", Code: "PHY", Name: "Physics"}}
+	mockSubjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}, {ID: "sub-phy", Code: "PHY", Name: "Physics"}}
 	mockStudents = []domain.Student{
 		{ID: "stu-1", AdmissionNumber: "ADM-2026-001", FirstName: "Alex", LastName: "Morgan", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Mary Morgan", GuardianEmail: "mary@example.com", Status: "ENROLLED"},
 		{ID: "stu-2", AdmissionNumber: "ADM-2026-002", FirstName: "Sophia", LastName: "Lauren", Gender: "FEMALE", ClassID: "cls-11", SectionID: "sec-11a", GuardianName: "David Lauren", Status: "ENROLLED"},

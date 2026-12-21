@@ -640,6 +640,20 @@ func TestExamPagesRenderInKhmer(t *testing.T) {
 	assertContains(t, body, "មាត្រដ្ឋានពិន្ទុ", "បន្ថែមមុខវិជ្ជា", "គ្រូបញ្ចូលពិន្ទុ")
 }
 
+// The exam page names subjects in km by their Khmer name (schedule list and the add-subject choice),
+// by the other name when there is none, and never by the Khmer name in en.
+func TestExamDetailShowsTheKhmerSubjectNameInKhmer(t *testing.T) {
+	gateway := newFakeExamGateway()
+	gateway.subjects = []domain.Subject{{ID: "sub-math", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}, {ID: "sub-kh", Name: "Khmer"}}
+	app := payrollApp(t, gateway)
+	_, body := examRequestLang(t, app, "km", "/admin/exams/ex-mid")
+	assertContains(t, body, `aria-label="ដក គណិតវិទ្យា សម្រាប់ Grade 7"`, `<option value="sub-math">គណិតវិទ្យា</option>`, "Khmer")
+	assertNotContains(t, body, "Mathematics")
+	_, body = examRequestLang(t, app, "en", "/admin/exams/ex-mid")
+	assertContains(t, body, `<option value="sub-math">Mathematics</option>`)
+	assertNotContains(t, body, "គណិតវិទ្យា")
+}
+
 func TestExamListCountUnknownWhenSchedulesFail(t *testing.T) {
 	gateway := newFakeExamGateway()
 	gateway.overrides["GET /api/v1/exams/ex-mid/schedules"] = examFail(http.StatusBadGateway, "upstream")
