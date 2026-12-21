@@ -223,3 +223,27 @@ type StaffWorkload struct {
 	SubjectIDs   []string `json:"subject_ids"`
 	TotalHours   float64  `json:"total_hours"`
 }
+
+// PayrollProfile is everything payroll may learn about one staff member: the payslip header fields
+// and the bank account the pay goes to. It is the whole answer of the internal payroll-profiles route
+// (ADR-007), so adding a field here sends it to payroll-service. Bank fields are sensitive: never log them.
+type PayrollProfile struct {
+	ID                    string `json:"id"`
+	FirstName             string `json:"first_name"`
+	LastName              string `json:"last_name"`
+	EmployeeCode          string `json:"employee_code"`
+	Department            string `json:"department"`
+	Designation           string `json:"designation"`
+	BankAccountHolderName string `json:"bank_account_holder_name"`
+	BankAccountNumber     string `json:"bank_account_number"`
+	BankName              string `json:"bank_name"`
+}
+
+// ApprovedLeave is one APPROVED leave of a staff member as payroll sees it: who, which type and
+// which days (both dates inclusive).
+type ApprovedLeave struct {
+	StaffID   string
+	LeaveType LeaveType
+	StartDate time.Time
+	EndDate   time.Time
+}

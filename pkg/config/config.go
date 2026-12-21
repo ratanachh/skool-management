@@ -692,6 +692,7 @@ var DevServiceTokenPublicKeys = map[string]string{
 	"assessment-service":   "Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=",
 	"finance-service":      "qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=",
 	"member-service":       "5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=",
+	"payroll-service":      "ho586jylG15Nv2lX7eoF2MVgDbVvTLXwXWbkuEGT+q0=",
 }
 
 // usesDevServiceTokenKey reports whether this service's own service-token key, or any caller key

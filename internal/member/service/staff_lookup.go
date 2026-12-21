@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ratanachh/skool-management/internal/member/domain"
@@ -76,4 +77,88 @@ func (s *MemberService) ExistingStaffIDs(ctx context.Context, schoolID string, i
 		return nil, fmt.Errorf("look up staff ids: %w", err)
 	}
 	return existing, nil
+}
+
+// MaxPayrollLookupIDs caps the staff IDs one payroll-profiles or approved-leaves call may name.
+const MaxPayrollLookupIDs = 500
+
+// ErrPayrollProfileIDs is returned when a profiles lookup names more than MaxPayrollLookupIDs IDs.
+var ErrPayrollProfileIDs = apperr.New(fmt.Sprintf("at most %d staff ids are allowed", MaxPayrollLookupIDs))
+
+// ErrApprovedLeaveIDs is returned when a leaves lookup names no staff ID, or more than MaxPayrollLookupIDs.
+var ErrApprovedLeaveIDs = apperr.New(fmt.Sprintf("between 1 and %d staff ids are required", MaxPayrollLookupIDs))
+
+// ErrApprovedLeaveRange is returned when from or to is not a YYYY-MM-DD date, or to is before from.
+var ErrApprovedLeaveRange = apperr.New("from and to must be YYYY-MM-DD dates with from not after to")
+
+// PayrollProfiles returns, for payroll-service, the payroll profiles of the staff members of schoolID
+// among ids, whatever their status; with no ids, those of every ACTIVE staff member. Unknown IDs and
+// IDs of another school are left out. The answer holds bank details: callers must not log it.
+func (s *MemberService) PayrollProfiles(ctx context.Context, schoolID string, ids []string) ([]domain.PayrollProfile, error) {
+	if len(ids) > MaxPayrollLookupIDs {
+		return nil, ErrPayrollProfileIDs
+	}
+	if schoolID == "" {
+		return []domain.PayrollProfile{}, nil
+	}
+	wanted := cleanIDs(ids)
+	if len(ids) > 0 && len(wanted) == 0 {
+		// Every ID named was unusable: that is "none of these", never "all active staff".
+		return []domain.PayrollProfile{}, nil
+	}
+	profiles, err := s.repo.ListPayrollProfiles(ctx, schoolID, wanted)
+	if err != nil {
+		return nil, fmt.Errorf("look up payroll profiles: %w", err)
+	}
+	if profiles == nil {
+		profiles = []domain.PayrollProfile{}
+	}
+	return profiles, nil
+}
+
+// ApprovedLeaves returns, for payroll-service, the APPROVED leaves of schoolID's staff members among
+// staffIDs that overlap from..to (YYYY-MM-DD, inclusive), only of leaveType unless it is empty.
+// Unknown staff IDs and IDs of another school have no leaves in the answer.
+func (s *MemberService) ApprovedLeaves(ctx context.Context, schoolID string, staffIDs []string, from string, to string, leaveType string) ([]domain.ApprovedLeave, error) {
+	if len(staffIDs) == 0 || len(staffIDs) > MaxPayrollLookupIDs {
+		return nil, ErrApprovedLeaveIDs
+	}
+	fromDate, fromErr := time.Parse(time.DateOnly, from)
+	toDate, toErr := time.Parse(time.DateOnly, to)
+	if fromErr != nil || toErr != nil || toDate.Before(fromDate) {
+		return nil, ErrApprovedLeaveRange
+	}
+	lType := domain.LeaveType(leaveType)
+	if lType != "" && !lType.Valid() {
+		return nil, domain.ErrInvalidLeaveType
+	}
+	wanted := cleanIDs(staffIDs)
+	if schoolID == "" || len(wanted) == 0 {
+		return []domain.ApprovedLeave{}, nil
+	}
+	leaves, err := s.repo.ListApprovedLeaves(ctx, schoolID, wanted, fromDate, toDate, lType)
+	if err != nil {
+		return nil, fmt.Errorf("look up approved leaves: %w", err)
+	}
+	if leaves == nil {
+		leaves = []domain.ApprovedLeave{}
+	}
+	return leaves, nil
+}
+
+// cleanIDs drops the IDs the database cannot hold (empty, invalid UTF-8, NUL) and repeats, keeping order.
+func cleanIDs(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	wanted := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" || !utf8.ValidString(id) || strings.ContainsRune(id, 0) {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		wanted = append(wanted, id)
+	}
+	return wanted
 }

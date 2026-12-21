@@ -118,6 +118,8 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
 	router.Get("/staff/by-user/:userId", h.GetStaffByUser)
 	router.Post("/staff/exists", h.StaffExists)
+	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
+	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
 }
 
 // StaffByUserResponse is the allow-listed answer of the staff-by-user lookup: the staff ID, the staff
@@ -351,4 +353,125 @@ func (h *MemberHTTPHandler) GuardiansByStudents(c *fiber.Ctx) error {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
 	return response.Success(c, GuardiansByStudentsResponse{Students: links})
+}
+
+// payrollReaders are the services that may read staff payroll data (bank details, leaves): only
+// payroll-service (ADR-007).
+var payrollReaders = []string{"payroll-service"}
+
+// PayrollProfilesRequest names the staff whose payroll profiles are wanted: up to 500 IDs, or none
+// for every ACTIVE staff member.
+type PayrollProfilesRequest struct {
+	StaffIDs []string `json:"staff_ids"`
+}
+
+// PayrollProfilesResponse lists the payroll profiles of the known staff of the token's school.
+type PayrollProfilesResponse struct {
+	Staff []domain.PayrollProfile `json:"staff"`
+}
+
+// PayrollProfiles answers payroll-service's staff lookup for salary structures and payslips.
+// @Summary      [Internal] Payroll profiles of staff members
+// @Description  The payslip header fields and bank account of the given staff of the token's school (up to 500 IDs,
+// @Description  any status), or of every ACTIVE staff member when staff_ids is empty or left out. Unknown IDs and IDs
+// @Description  of another school are omitted. Holds bank details: only payroll-service may call it, and the answer
+// @Description  is never logged. Not routed by the API gateway.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        request body PayrollProfilesRequest false "Staff IDs; empty for all active staff"
+// @Success      200 {object} response.APIResponse{data=PayrollProfilesResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/payroll-profiles [post]
+func (h *MemberHTTPHandler) PayrollProfiles(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var req PayrollProfilesRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	profiles, err := h.svc.PayrollProfiles(ctx, schoolID, req.StaffIDs)
+	if errors.Is(err, service.ErrPayrollProfileIDs) {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	return response.Success(c, PayrollProfilesResponse{Staff: profiles})
+}
+
+// ApprovedLeavesRequest names the staff (1 to 500 IDs), the date range (YYYY-MM-DD, inclusive) and
+// optionally one leave type.
+type ApprovedLeavesRequest struct {
+	StaffIDs  []string `json:"staff_ids"`
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	LeaveType string   `json:"leave_type,omitempty"`
+}
+
+// ApprovedLeaveItem is one approved leave: who, which type and which days (YYYY-MM-DD, inclusive).
+type ApprovedLeaveItem struct {
+	StaffID   string `json:"staff_id"`
+	LeaveType string `json:"leave_type"`
+	StartDate string `json:"start_date"`
+	EndDate   string `json:"end_date"`
+}
+
+// ApprovedLeavesResponse lists the approved leaves found.
+type ApprovedLeavesResponse struct {
+	Leaves []ApprovedLeaveItem `json:"leaves"`
+}
+
+// ApprovedLeaves answers payroll-service's unpaid-leave lookup for a payroll period.
+// @Summary      [Internal] Approved leaves of staff members in a date range
+// @Description  The APPROVED leaves of the given staff of the token's school (1 to 500 IDs) that overlap from..to
+// @Description  (YYYY-MM-DD, inclusive), of leave_type only when given. Unknown IDs and IDs of another school have
+// @Description  no leaves in the answer. Only payroll-service may call it. Not routed by the API gateway.
+// @Tags         internal
+// @Accept       json
+// @Produce      json
+// @Security     ServiceToken
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        request body ApprovedLeavesRequest true "Staff IDs, date range and optional leave type"
+// @Success      200 {object} response.APIResponse{data=ApprovedLeavesResponse}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/staff/approved-leaves [post]
+func (h *MemberHTTPHandler) ApprovedLeaves(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var req ApprovedLeavesRequest
+	if err := c.BodyParser(&req); err != nil {
+		return response.Error(c, fiber.StatusBadRequest, "Invalid request payload")
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	leaves, err := h.svc.ApprovedLeaves(ctx, schoolID, req.StaffIDs, req.From, req.To, req.LeaveType)
+	if errors.Is(err, service.ErrApprovedLeaveIDs) || errors.Is(err, service.ErrApprovedLeaveRange) || errors.Is(err, domain.ErrInvalidLeaveType) {
+		return response.FromError(c, fiber.StatusBadRequest, err)
+	}
+	if err != nil {
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	items := make([]ApprovedLeaveItem, 0, len(leaves))
+	for _, l := range leaves {
+		items = append(items, ApprovedLeaveItem{
+			StaffID: l.StaffID, LeaveType: string(l.LeaveType),
+			StartDate: l.StartDate.Format(time.DateOnly), EndDate: l.EndDate.Format(time.DateOnly),
+		})
+	}
+	return response.Success(c, ApprovedLeavesResponse{Leaves: items})
 }

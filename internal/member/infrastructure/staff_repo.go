@@ -122,6 +122,37 @@ func (r *PostgresMemberRepository) ListExistingStaffIDs(ctx context.Context, sch
 	return existing, nil
 }
 
+// ListPayrollProfiles selects only the allow-listed payroll fields, never the whole staff row.
+// With no ids it lists every ACTIVE staff member of schoolID; with ids, those of schoolID among them,
+// whatever their status.
+func (r *PostgresMemberRepository) ListPayrollProfiles(ctx context.Context, schoolID string, ids []string) ([]domain.PayrollProfile, error) {
+	query := `
+		SELECT id, first_name, last_name, employee_code, COALESCE(department, ''), COALESCE(designation, ''),
+			COALESCE(bank_account_holder_name, ''), COALESCE(bank_account_number, ''), COALESCE(bank_name, '')
+		FROM staff_members
+		WHERE school_id = $1
+		  AND ((cardinality($2::text[]) = 0 AND status = $3) OR id = ANY($2::text[]))
+		ORDER BY first_name ASC, last_name ASC, id ASC
+	`
+	if ids == nil {
+		ids = []string{}
+	}
+	rows, err := r.db.Query(ctx, query, schoolID, ids, string(domain.StaffStatusActive))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list payroll profiles: %w", err)
+	}
+	profiles, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.PayrollProfile, error) {
+		var p domain.PayrollProfile
+		err := row.Scan(&p.ID, &p.FirstName, &p.LastName, &p.EmployeeCode, &p.Department, &p.Designation,
+			&p.BankAccountHolderName, &p.BankAccountNumber, &p.BankName)
+		return p, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list payroll profiles: %w", err)
+	}
+	return profiles, nil
+}
+
 func (r *PostgresMemberRepository) GetStaffByEmployeeCode(ctx context.Context, schoolID string, employeeCode string) (*domain.StaffMember, error) {
 	query := `
 		SELECT

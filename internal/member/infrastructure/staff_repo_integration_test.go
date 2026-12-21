@@ -203,3 +203,40 @@ func TestUniqueMemberLoginsMigration(t *testing.T) {
 		}
 	})
 }
+
+// Payroll profiles carry only the payroll fields, stay in the school, and with no IDs list only the
+// active staff.
+func TestPostgresStaffRepository_PayrollProfilesStayInTheSchool(t *testing.T) {
+	repo := newMemberRepo(t)
+	ctx := context.Background()
+	const schoolA, schoolB = "payroll-school-a", "payroll-school-b"
+	addStaff(t, repo, "pp-a1", schoolA, "pp-user-a1", "Science")
+	addStaff(t, repo, "pp-b1", schoolB, "", "Science")
+	if err := repo.CreateStaff(ctx, &domain.StaffMember{
+		ID: "pp-a-gone", SchoolID: schoolA, EmployeeCode: "EMP-pp-a-gone", FirstName: "Gone", LastName: "Staff",
+		Email: "gone@example.com", Role: domain.StaffRoleTeacher, Status: domain.StaffStatusTerminated,
+		BankAccountHolderName: "Gone Staff", BankAccountNumber: "000-gone", BankName: "ABA",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := repo.ListPayrollProfiles(ctx, schoolA, []string{"pp-a1", "pp-a-gone", "pp-b1", "missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.PayrollProfile{
+		{ID: "pp-a-gone", FirstName: "Gone", LastName: "Staff", EmployeeCode: "EMP-pp-a-gone", BankAccountHolderName: "Gone Staff", BankAccountNumber: "000-gone", BankName: "ABA"},
+		{ID: "pp-a1", FirstName: "Staff", LastName: "pp-a1", EmployeeCode: "EMP-pp-a1", Department: "Science", BankAccountNumber: "000-pp-a1"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("named ids = %+v, want %+v", got, want)
+	}
+
+	active, err := repo.ListPayrollProfiles(ctx, schoolA, nil)
+	if err != nil || len(active) != 1 || active[0].ID != "pp-a1" {
+		t.Errorf("all active = %+v, %v; want only pp-a1", active, err)
+	}
+	if other, err := repo.ListPayrollProfiles(ctx, schoolB, []string{"pp-a1"}); err != nil || len(other) != 0 {
+		t.Errorf("school B asking for school A's staff = %+v, %v; want none", other, err)
+	}
+}
