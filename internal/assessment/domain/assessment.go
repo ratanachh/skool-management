@@ -193,10 +193,12 @@ type PortalAssignment struct {
 	ID        string `json:"id"`
 	SubjectID string `json:"subject_id"`
 	// SubjectName is filled at read time from academic-service; empty when the lookup fails.
-	SubjectName string           `json:"subject_name,omitempty"`
-	Title       string           `json:"title"`
-	DueDate     time.Time        `json:"due_date"`
-	Status      AssignmentStatus `json:"status"`
+	SubjectName string `json:"subject_name,omitempty"`
+	// SubjectNameKm is the Khmer name, filled the same way; "" when none is entered or the lookup fails.
+	SubjectNameKm string           `json:"subject_name_km,omitempty"`
+	Title         string           `json:"title"`
+	DueDate       time.Time        `json:"due_date"`
+	Status        AssignmentStatus `json:"status"`
 }
 
 // PortalHomeworkSubmission is the allow-listed view of the caller's own submission: its status,
@@ -452,6 +454,7 @@ type ExamResult struct {
 	RollNumber     string    `json:"roll_number,omitempty"`
 	SubjectID      string    `json:"subject_id,omitempty"`
 	SubjectName    string    `json:"subject_name,omitempty"`
+	SubjectNameKm  string    `json:"subject_name_km,omitempty"`
 	MarksObtained  float64   `json:"marks_obtained"`
 	MaxMarks       float64   `json:"max_marks"`
 	Percentage     float64   `json:"percentage"`
@@ -469,6 +472,7 @@ type SubjectScoreReport struct {
 	SubjectID     string  `json:"subject_id"`
 	SubjectCode   string  `json:"subject_code,omitempty"`
 	SubjectName   string  `json:"subject_name"`
+	SubjectNameKm string  `json:"subject_name_km"`
 	MarksObtained float64 `json:"marks_obtained"`
 	MaxMarks      float64 `json:"max_marks"`
 	Percentage    float64 `json:"percentage"`

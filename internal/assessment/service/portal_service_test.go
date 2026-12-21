@@ -488,7 +488,7 @@ type fakeSubjectLookup struct {
 }
 
 var subjectCatalog = map[string]academicclient.Subject{
-	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
+	"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
 }
 
@@ -562,17 +562,20 @@ func TestPortalService_SubjectNames(t *testing.T) {
 		lookupErr error
 		wantNames map[string]string // subject_id -> name expected on the response
 		wantCodes map[string]string // subject_id -> code expected on report cards
+		wantKm    map[string]string // subject_id -> subject_name_km expected on the response
 	}{
 		{
-			name:      "names filled from the lookup; unknown subjects stay blank",
+			name:      "names and Khmer names filled from the lookup; unknown subjects stay blank",
 			wantNames: map[string]string{"sub-math": "Mathematics", "sub-sci": "Science", "sub-unknown": ""},
 			wantCodes: map[string]string{"sub-math": "MATH-101", "sub-sci": "SCI-101", "sub-unknown": ""},
+			wantKm:    map[string]string{"sub-math": "គណិតវិទ្យា", "sub-sci": "", "sub-unknown": ""},
 		},
 		{
 			name:      "lookup fails: data still returned, names empty",
 			lookupErr: lookupDown,
 			wantNames: map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
 			wantCodes: map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
+			wantKm:    map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
 		},
 	}
 	for _, tt := range tests {
@@ -590,6 +593,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, item := range items {
 				if got := item.Assignment.SubjectName; got != tt.wantNames[item.Assignment.SubjectID] {
 					t.Errorf("%s subject_name = %q, want %q", item.Assignment.ID, got, tt.wantNames[item.Assignment.SubjectID])
+				}
+				if got := item.Assignment.SubjectNameKm; got != tt.wantKm[item.Assignment.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", item.Assignment.ID, got, tt.wantKm[item.Assignment.SubjectID])
 				}
 			}
 			// Class-wide and own-section math plus science: one call with the two distinct ids.
@@ -609,6 +615,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, r := range results {
 				if r.SubjectName != tt.wantNames[r.SubjectID] {
 					t.Errorf("%s subject_name = %q, want %q", r.SubjectID, r.SubjectName, tt.wantNames[r.SubjectID])
+				}
+				if r.SubjectNameKm != tt.wantKm[r.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", r.SubjectID, r.SubjectNameKm, tt.wantKm[r.SubjectID])
 				}
 				if r.MarksObtained != 70 {
 					t.Errorf("%s marks = %v, want 70", r.SubjectID, r.MarksObtained)
@@ -630,6 +639,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, s := range card.Subjects {
 				if s.SubjectName != tt.wantNames[s.SubjectID] || s.SubjectCode != tt.wantCodes[s.SubjectID] {
 					t.Errorf("%s = (%q, %q), want (%q, %q)", s.SubjectID, s.SubjectCode, s.SubjectName, tt.wantCodes[s.SubjectID], tt.wantNames[s.SubjectID])
+				}
+				if s.SubjectNameKm != tt.wantKm[s.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", s.SubjectID, s.SubjectNameKm, tt.wantKm[s.SubjectID])
 				}
 			}
 			lookup.assertOneCall(t, examSchoolA, "sub-math", "sub-sci", "sub-unknown")
