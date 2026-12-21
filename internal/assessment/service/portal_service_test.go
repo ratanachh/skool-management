@@ -478,13 +478,14 @@ func TestPortalService_GetStudentAttendanceView_DefaultsDateRange(t *testing.T) 
 	}
 }
 
-// fakeSubjectLookup stands in for academic-service: it records every call and answers from names
-// (or with err).
+// fakeSubjectLookup stands in for academic-service: it records every call and answers from
+// subjectCatalog and extra (or with err).
 type fakeSubjectLookup struct {
 	mu      sync.Mutex
 	calls   [][]string
 	tenants []string
 	err     error
+	extra   map[string]academicclient.Subject
 }
 
 var subjectCatalog = map[string]academicclient.Subject{
@@ -535,6 +536,8 @@ func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, i
 			continue
 		}
 		if s, ok := subjectCatalog[id]; ok {
+			out[id] = s
+		} else if s, ok := f.extra[id]; ok {
 			out[id] = s
 		}
 	}

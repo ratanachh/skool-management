@@ -783,7 +783,7 @@ func (s *AssessmentService) UpdateExam(ctx context.Context, schoolID string, id 
 	if err != nil {
 		return nil, err
 	}
-	return s.repo.GetExam(ctx, schoolID, id)
+	return s.GetExam(ctx, schoolID, id)
 }
 
 // requireExamInTerm refuses an exam whose start_date or end_date falls outside its term's dates (both
@@ -1255,15 +1255,38 @@ func (s *AssessmentService) GetExamMarksheet(ctx context.Context, caller Caller,
 	return view, nil
 }
 
+// lookupSubjectNames returns academic-service's subjects for the distinct ids, asked in batches of
+// academicclient.MaxIDsPerCall, so a response with more distinct subjects than one call takes still
+// gets its names. A read never fails for it: without a lookup the result is empty, and a failed batch
+// logs one warning (tenant, request ID and the error, as PortalService.subjectNames does; never sent
+// to the client) and empties the result.
 func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
+	names := map[string]academicclient.Subject{}
 	if s.subjects == nil || len(ids) == 0 {
-		return map[string]academicclient.Subject{}
+		return names
 	}
-	found, err := s.subjects.SubjectNames(ctx, schoolID, ids)
-	if err != nil || found == nil {
-		return map[string]academicclient.Subject{}
+	distinct := make([]string, 0, len(ids))
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			distinct = append(distinct, id)
+		}
 	}
-	return found
+	for from := 0; from < len(distinct); from += academicclient.MaxIDsPerCall {
+		batch := distinct[from:min(from+academicclient.MaxIDsPerCall, len(distinct))]
+		found, err := s.subjects.SubjectNames(ctx, schoolID, batch)
+		if err != nil {
+			requestID, _ := ctx.Value(requestIDKey{}).(string)
+			logger.Warn("subject name lookup failed; responding without subject names",
+				zap.String("tenant_id", schoolID), zap.String("request_id", requestID), zap.Error(err))
+			return map[string]academicclient.Subject{}
+		}
+		for id, subject := range found {
+			names[id] = subject
+		}
+	}
+	return names
 }
 
 // requireActiveSubject refuses a subject that cannot take a new use (ADR-006 section 2, FU-I3-3,

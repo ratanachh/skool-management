@@ -129,7 +129,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	asgn, err := h.svc.GetAssignment(ctx, caller, id)
+	asgn, err := h.svc.GetAssignment(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), caller, id)
 	if err != nil {
 		return response.FromError(c, statusFor(err, fiber.StatusNotFound), err)
 	}
@@ -163,7 +163,7 @@ func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.svc.ListAssignments(ctx, caller, classID, sectionID, subjectID, teacherID)
+	list, err := h.svc.ListAssignments(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), caller, classID, sectionID, subjectID, teacherID)
 	if err != nil {
 		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
@@ -610,7 +610,7 @@ func (h *AssessmentHTTPHandler) ListMyExams(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	list, err := h.svc.ListMyExams(ctx, caller, status, academicYearID)
+	list, err := h.svc.ListMyExams(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), caller, status, academicYearID)
 	if err != nil {
 		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}
@@ -639,7 +639,7 @@ func (h *AssessmentHTTPHandler) GetExamMarksheet(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	view, err := h.svc.GetExamMarksheet(ctx, caller, id, scheduleID)
+	view, err := h.svc.GetExamMarksheet(service.WithRequestID(ctx, c.Get(fiber.HeaderXRequestID)), caller, id, scheduleID)
 	if err != nil {
 		return response.FromError(c, statusFor(err, fiber.StatusInternalServerError), err)
 	}

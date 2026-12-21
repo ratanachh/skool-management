@@ -3,8 +3,11 @@ package service_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -15,8 +18,12 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // adminCaller is a SCHOOL_ADMIN of schoolID: the scope check is bypassed, tenant scoping is not.
@@ -259,7 +266,11 @@ func TestExamWritesKeepTheDatesWithinTheTerm(t *testing.T) {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("%s err = %v, want %v", write, err, tt.wantErr)
 				}
-				if got := terms.callCount(); got != tt.wantLookups {
+				wantLookups := tt.wantLookups
+				if write == "edit" && tt.wantErr == nil && tt.termID != "" {
+					wantLookups++ // the saved exam is read back flagged, as GET /exams/:id is
+				}
+				if got := terms.callCount(); got != wantLookups {
 					t.Errorf("term lookups = %d, want %d", got, tt.wantLookups)
 				}
 				list, _ := repo.ListExams(context.Background(), school, "", "")
@@ -289,11 +300,46 @@ func TestUpdateExamWithoutTermOrDateChangeSkipsTheTermCheck(t *testing.T) {
 	if err != nil || got.Name != "Renamed" {
 		t.Fatalf("rename = %+v, %v; want it saved", got, err)
 	}
-	if terms.callCount() != 0 {
-		t.Errorf("term lookups = %d, want none", terms.callCount())
+	// The one lookup is the read-back's outside_term flag, not a term check.
+	if terms.callCount() != 1 {
+		t.Errorf("term lookups = %d, want only the read-back's", terms.callCount())
 	}
 	if _, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{EndDate: "2026-12-06"}); !errors.Is(err, domain.ErrExamOutsideTerm) {
 		t.Errorf("moving a date of the outside exam = %v, want ErrExamOutsideTerm", err)
+	}
+}
+
+// PUT /exams/:id answers with the exam as GET /exams/:id shows it: flagged outside_term when its
+// dates lie outside its term, and without the flag, still saved, when the term lookup fails.
+func TestUpdateExamAnswersWithTheOutsideTermFlagTheReadsShow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		lookupErr error
+		want      bool
+	}{
+		{name: "flagged when outside its term", want: true},
+		{name: "left out when the lookup fails", lookupErr: errors.New("academic-service down")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAssessmentRepository()
+			if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-out", SchoolID: examSetupSchool, AcademicYearID: "yr-1", TermID: "tm-short", Name: "Mid",
+				ExamType: domain.ExamTypeMidTerm, StartDate: "2026-12-01", EndDate: "2026-12-05", Status: domain.ExamStatusScheduled}); err != nil {
+				t.Fatal(err)
+			}
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+				UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{err: tt.lookupErr})
+
+			got, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{Name: "Renamed"})
+			if err != nil {
+				t.Fatalf("UpdateExam: %v", err)
+			}
+			if got.Name != "Renamed" || got.OutsideTerm != tt.want {
+				t.Errorf("answer name %q outside_term %v, want %q %v", got.Name, got.OutsideTerm, "Renamed", tt.want)
+			}
+		})
 	}
 }
 
@@ -1500,6 +1546,86 @@ func TestAssessmentService_AssignmentReadsNameTheSubject(t *testing.T) {
 				t.Errorf("GetAssignment() names = %+v, want %+v", n, tt.wantMath)
 			}
 		})
+	}
+}
+
+// An assignment list with more distinct subjects than one academic call takes is named in batches
+// of academicclient.MaxIDsPerCall, each batch asked for the caller's school, and every assignment
+// keeps its name: academic-service knows every subject, so a name lost in any batch fails.
+func TestAssessmentService_AssignmentListNamesMoreSubjectsThanOneCallTakes(t *testing.T) {
+	t.Parallel()
+	repo := newMockAssessmentRepository()
+	known := map[string]academicclient.Subject{}
+	for i := 0; i <= academicclient.MaxIDsPerCall; i++ {
+		known["sub-batch-"+strconv.Itoa(i)] = academicclient.Subject{Code: "B-" + strconv.Itoa(i), Name: "Batch subject " + strconv.Itoa(i)}
+	}
+	lookup := &fakeSubjectLookup{extra: known}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(lookup)
+	schoolID := "tenant-greenwood-uuid-001"
+	subjects := slices.Sorted(maps.Keys(known))
+	for i, sub := range subjects {
+		if err := repo.CreateAssignment(context.Background(), &domain.Assignment{ID: "asgn-" + strconv.Itoa(i), SchoolID: schoolID, ClassID: "cls-10",
+			SubjectID: sub, TeacherID: "staff-curie", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	list, err := svc.ListAssignments(context.Background(), adminCaller(schoolID), "", "", "", "")
+	if err != nil {
+		t.Fatalf("ListAssignments: %v", err)
+	}
+	if len(lookup.calls) != 2 || len(lookup.calls[0]) != academicclient.MaxIDsPerCall || len(lookup.calls[1]) != len(subjects)-academicclient.MaxIDsPerCall {
+		sizes := make([]int, 0, len(lookup.calls))
+		for _, c := range lookup.calls {
+			sizes = append(sizes, len(c))
+		}
+		t.Errorf("lookup batch sizes = %v, want [%d %d]", sizes, academicclient.MaxIDsPerCall, len(subjects)-academicclient.MaxIDsPerCall)
+	}
+	for i, tenant := range lookup.tenants {
+		if tenant != schoolID {
+			t.Errorf("lookup batch %d tenant = %q, want %q", i+1, tenant, schoolID)
+		}
+	}
+	if len(list) != len(subjects) {
+		t.Fatalf("ListAssignments returned %d assignments, want %d", len(list), len(subjects))
+	}
+	for _, asgn := range list {
+		if want := known[asgn.SubjectID].Name; want == "" || asgn.SubjectName != want {
+			t.Errorf("%s name = %q, want %q", asgn.SubjectID, asgn.SubjectName, want)
+		}
+	}
+}
+
+// A failed subject lookup on an assignment read logs one warning with the tenant, the request ID and
+// the error; the read still succeeds without names. Not parallel: it swaps the global logger.
+func TestAssessmentService_AssignmentReadLogsAFailedSubjectLookup(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	previous := logger.Log
+	logger.Log = zap.New(core)
+	t.Cleanup(func() { logger.Log = previous })
+
+	repo := newMockAssessmentRepository()
+	schoolID := "tenant-greenwood-uuid-001"
+	if err := repo.CreateAssignment(context.Background(), &domain.Assignment{ID: "asgn-1", SchoolID: schoolID, ClassID: "cls-10",
+		SubjectID: "sub-math", TeacherID: "staff-curie", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
+		t.Fatal(err)
+	}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{err: errors.New("academic-service subjects endpoint returned status 503")})
+	const requestID = "5f0c2d8e-1b7a-4c3e-9d2f-7a6b5c4d3e2f"
+	ctx := service.WithRequestID(context.Background(), requestID)
+
+	list, err := svc.ListAssignments(ctx, adminCaller(schoolID), "", "", "", "")
+	if err != nil || len(list) != 1 || list[0].SubjectName != "" {
+		t.Fatalf("ListAssignments = %+v, %v; want the assignment without a name", list, err)
+	}
+	entries := logs.All()
+	if len(entries) != 1 {
+		t.Fatalf("log entries = %d, want 1", len(entries))
+	}
+	fields := entries[0].ContextMap()
+	if fields["tenant_id"] != schoolID || fields["request_id"] != requestID || fields["error"] == nil {
+		t.Errorf("fields = %v, want tenant_id, request_id and error", fields)
 	}
 }
 
