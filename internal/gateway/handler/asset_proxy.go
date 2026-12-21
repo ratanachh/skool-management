@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"net"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -19,6 +20,11 @@ const (
 	// assetRequestTimeout bounds an asset request other than a download: an upload is stored within
 	// asset-service's own 15 seconds.
 	assetRequestTimeout = 20 * time.Second
+	// assetSocketBuffer is the kernel's receive buffer on a connection to asset-service. Kept small,
+	// a client that reads slowly holds asset-service back, so its slot limits keep counting the files
+	// really being sent instead of ones parked in the gateway's socket buffers.
+	assetSocketBuffer = 256 * 1024
+	assetDialTimeout  = 3 * time.Second
 )
 
 // assetClient forwards to asset-service. Unlike the client of the other routes it streams answers
@@ -29,6 +35,19 @@ var assetClient = &fasthttp.Client{
 	DisablePathNormalizing:   true,
 	StreamResponseBody:       true,
 	MaxResponseBodySize:      assetBufferedAnswer,
+	Dial:                     dialAsset,
+}
+
+// dialAsset connects to asset-service with a small receive buffer (assetSocketBuffer).
+func dialAsset(addr string) (net.Conn, error) {
+	conn, err := net.DialTimeout("tcp", addr, assetDialTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetReadBuffer(assetSocketBuffer)
+	}
+	return conn, nil
 }
 
 // errAssetForbidden is the answer asset-service gives a role that is not staff, byte for byte.

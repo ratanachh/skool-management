@@ -1536,9 +1536,22 @@ func startAssetService(t testing.TB, gatewayCfg *config.Config, files assetServi
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = app.Listener(ln) }()
+	go func() { _ = app.Listener(smallSendBuffers{ln}) }()
 	t.Cleanup(func() { _ = app.ShutdownWithTimeout(time.Second) })
 	return "http://" + ln.Addr().String()
+}
+
+// smallSendBuffers gives asset-service's connections a small kernel send buffer, so a file a client
+// does not read stays unsent instead of parked in buffers on loopback, where Linux grows them to
+// several megabytes: the slot tests count files really being sent.
+type smallSendBuffers struct{ net.Listener }
+
+func (l smallSendBuffers) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetWriteBuffer(64 * 1024)
+	}
+	return conn, err
 }
 
 // send writes a request as given, reads one response, and returns it with the bytes the server read.
