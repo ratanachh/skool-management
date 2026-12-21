@@ -19,3 +19,12 @@ func SetAssetWriteTimeout(d time.Duration) (restore func()) {
 func NewBodyLimitWithTimeout(auth *service.AuthService, uploadLimit int64, verifyTimeout time.Duration) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
 	return newBodyLimit(auth, uploadLimit, verifyTimeout)
 }
+
+// AnsweredHealthy is answeredHealthy, for the breaker rule of each service's answers.
+func AnsweredHealthy(name service.ServiceName, status int) bool { return answeredHealthy(name, status) }
+
+// MountedAtInAnyCase is mountedAtInAnyCase.
+func MountedAtInAnyCase(mount string, path string) bool { return mountedAtInAnyCase(mount, path) }
+
+// ForwardAsset is forwardAsset.
+var ForwardAsset = forwardAsset

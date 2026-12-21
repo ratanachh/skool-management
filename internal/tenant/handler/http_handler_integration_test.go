@@ -315,6 +315,7 @@ func TestTenantRoutes_TwoSchoolsOnPostgres(t *testing.T) {
 		internalApp := fiber.New()
 		internalApp.Use(func(c *fiber.Ctx) error {
 			c.Locals(middleware.LocalTenantID, c.Get("X-Test-Tenant"))
+			c.Locals(middleware.LocalServiceCaller, "notification-service")
 			return c.Next()
 		})
 		handler.NewTenantHandler(svc).RegisterInternalRoutes(internalApp)

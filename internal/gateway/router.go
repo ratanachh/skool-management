@@ -9,8 +9,6 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/cors"
 	fiberLogger "github.com/gofiber/fiber/v2/middleware/logger"
 	"github.com/gofiber/fiber/v2/middleware/recover"
-	assetHandler "github.com/ratanachh/skool-management/internal/asset/handler"
-	assetService "github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/internal/gateway/service"
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
@@ -22,7 +20,6 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
-	"github.com/ratanachh/skool-management/pkg/storage"
 	"github.com/ratanachh/skool-management/pkg/tenantclient"
 	"github.com/ratanachh/skool-management/pkg/zitadel"
 	"go.uber.org/zap"
@@ -46,36 +43,18 @@ type GatewayServer struct {
 	tenantStatus handler.TenantStatusChecker
 	tenantCache  service.TenantCache
 	// tokens is the token validator, whose cached user metadata permission changes drop.
-	tokens                *zitadel.JWTValidator
-	assets                *assetService.AssetService
+	tokens *zitadel.JWTValidator
+	// enablePresignedRoutes says whether asset-service serves the presign routes, so the staff-role
+	// check at the edge covers exactly the asset routes that exist.
 	enablePresignedRoutes bool
 	policies              *service.PlatformPolicyService
 	// identitySigner signs the identity assertion sent with every proxied request.
 	identitySigner *servicetoken.IdentitySigner
 }
 
+// NewGatewayServer builds the gateway. It holds no storage credentials: the asset routes are served
+// by asset-service, which the gateway proxies like every other service.
 func NewGatewayServer(cfg *config.Config) *GatewayServer {
-	endpoint := cfg.Storage.Endpoint
-	if endpoint == "" {
-		endpoint = "localhost:9000"
-	}
-
-	storageCli, err := storage.NewMinioClient(storage.MinioConfig{
-		Endpoint:       endpoint,
-		PublicEndpoint: cfg.Storage.PublicEndpoint,
-		AccessKey:      cfg.Storage.AccessKey,
-		SecretKey:      cfg.Storage.SecretKey,
-		UseSSL:         cfg.Storage.UseSSL,
-	})
-	if err != nil {
-		// Asset routes are simply not mounted (see SetupRoutes), but that shouldn't go unnoticed.
-		logger.Error("Object storage is unavailable, asset routes are disabled", zap.Error(err))
-	}
-
-	return NewGatewayServerWithStorage(cfg, storageCli)
-}
-
-func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) *GatewayServer {
 	if cfg.Storage.MaxSmallUploadSize > config.MaxDirectUploadSize {
 		logger.Warn("storage.max_small_upload_size is above the largest allowed value and was lowered to it")
 	}
@@ -112,15 +91,6 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	// memory, and reloaded from the database once the cache TTL expires.
 	resolver := tenantresolver.New(cfg.Services.TenantService.TargetURL("127.0.0.1", 8082), tenantresolver.DefaultTTL)
 
-	publicBucket := cfg.Storage.PublicBucket
-	if publicBucket == "" {
-		publicBucket = "skool-public"
-	}
-	privateBucket := cfg.Storage.PrivateBucket
-	if privateBucket == "" {
-		privateBucket = "skool-private"
-	}
-
 	// The gateway signs two kinds of token, each with a key no other service holds: service tokens
 	// for its own calls to tenant-service (SERVICE_TOKEN_KEY_API_GATEWAY) and identity assertions on
 	// proxied requests (GATEWAY_IDENTITY_PRIVATE_KEY).
@@ -140,18 +110,6 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 	tenantLookup := service.NewTenantLookupService(resolver)
 	tenantLookup.UseFeatures(policies)
 
-	var assetSvc *assetService.AssetService
-	if storageCli != nil {
-		assetSvc = assetService.NewAssetService(storageCli, assetService.AssetServiceConfig{
-			PublicBucket:       publicBucket,
-			PrivateBucket:      privateBucket,
-			PresignedTTL:       cfg.Storage.PresignedTTL,
-			MaxSmallUploadSize: cfg.Storage.MaxSmallUploadSize,
-			MaxLargeUploadSize: cfg.Storage.MaxLargeUploadSize,
-			UploadRules:        policies,
-		})
-	}
-
 	tokens := newTokenValidator(cfg)
 	auth := service.NewAuthService(tokens)
 	app.Server().HeaderReceived = handler.NewBodyLimit(auth, cfg.Storage.MaxSmallUploadSize)
@@ -167,7 +125,6 @@ func NewGatewayServerWithStorage(cfg *config.Config, storageCli storage.Client) 
 		tenantIDs:             resolver,
 		tenantStatus:          resolver,
 		tenantCache:           resolver,
-		assets:                assetSvc,
 		enablePresignedRoutes: cfg.Storage.EnablePresignedRoutes,
 
 		policies:       policies,
@@ -266,9 +223,9 @@ func (s *GatewayServer) SetupRoutes() *fiber.App {
 	api.Get("/health", probes.Live)
 	api.Get("/ready", probes.Ready)
 	handler.NewTenantLookupHandler(s.tenantLookup).RegisterRoutes(api)
-	if s.assets != nil {
-		assetHandler.NewAssetHandler(s.assets, assetHandler.WithPresignedRoutes(s.enablePresignedRoutes)).RegisterRoutes(api)
-	}
+	// The staff-role check of the asset routes stays at the edge, on the role the gateway has just
+	// verified, before asset-service checks it again.
+	handler.RegisterAssetRoleGuard(api, s.enablePresignedRoutes)
 	handler.RegisterAuthRateLimits(api)
 	handler.RegisterProxyRoutes(api, s.routing, s.resilience, s.identitySigner)
 

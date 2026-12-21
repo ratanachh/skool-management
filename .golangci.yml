@@ -50,6 +50,19 @@ linters:
           deny:
             - pkg: github.com/ratanachh/skool-management/internal/auth/domain
               desc: roles and permissions live in pkg/rbac; the rest of this package belongs to auth-service
+        gateway-proxies-assets:
+          files:
+            - "**/internal/gateway/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/asset
+              desc: asset-service serves the file routes; the gateway proxies them (ADR-007)
+        asset-service-stands-alone:
+          files:
+            - "**/internal/asset/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/gateway
+              desc: asset-service is its own service (ADR-007); share code through pkg/
         domain-stays-pure:
           files:
             - "**/internal/*/domain/**"

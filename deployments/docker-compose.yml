@@ -44,8 +44,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
     command: server /data --console-address ":9001"
-    # Not published: only the gateway reads and writes files, over the compose network, and serves
-    # them itself. Nothing on the host or outside it talks to storage directly.
+    # Not published: only asset-service reads and writes files, over the compose network, and serves
+    # them through the gateway. Nothing on the host or outside it talks to storage directly.
     volumes:
       - minio_data:/data
     healthcheck:
@@ -63,7 +63,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set it in deployments/.env, see .env.example}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set it in deployments/.env, see .env.example}
-      # The gateway's key, limited to the two buckets.
+      # asset-service's key, limited to the two buckets.
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
     volumes:
@@ -229,11 +229,8 @@ services:
       ASSESSMENT_SERVICE_HOST: assessment-service
       NOTIFICATION_SERVICE_HOST: notification-service
       FINANCE_SERVICE_HOST: finance-service
-      # File storage, reached over the compose network with the gateway's own key, which the storage
-      # init limits to the two buckets. Never the root pair.
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
+      # Files are served by asset-service; the gateway holds no storage credentials.
+      ASSET_SERVICE_HOST: asset-service
     volumes:
       - ./zitadel-shared:/shared:ro
     # Liveness only: the gateway has no readiness dependencies of its own (see router.go).
@@ -252,9 +249,8 @@ services:
         condition: service_healthy
       tenant-service:
         condition: service_healthy
-      # The gateway's storage key exists only once the init has run.
-      minio-init-buckets:
-        condition: service_completed_successfully
+      asset-service:
+        condition: service_healthy
 
   auth-service:
     # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
@@ -329,7 +325,7 @@ services:
       # service-to-service calls (pkg/servicetoken). Dev value only; set a real random secret
       # (32+ characters) elsewhere.
       SERVICE_TOKEN_KEY_TENANT_SERVICE: ${SERVICE_TOKEN_KEY_TENANT_SERVICE:-QkOlEyf/cKtJI2aUzLMLJl4YxHOftqB8otQvK7urPmE=}
-      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,asset-service=wEwYpe/B3n4K9GYFQyJXrOZRSBF1LS2bWtsSYlQdg5U=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
       NATS_URL: nats://nats:4222
@@ -538,6 +534,41 @@ services:
         condition: service_healthy
       nats:
         condition: service_started
+
+  asset-service:
+    # Services stop on a failed migration or an unreachable dependency: retry rather than stay down.
+    restart: on-failure:5
+    build:
+      context: ..
+      dockerfile: build/package/Dockerfile.asset
+    container_name: skool_asset_service
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      PORT: 8088
+      # Verifies user bearer tokens against Zitadel's signing keys (middleware.UserIdentityMiddleware).
+      ZITADEL_URL: http://zitadel-api:8080
+      ZITADEL_HOST_HEADER: localhost
+      # Reads only the platform upload settings from tenant-service, with its own key (pkg/servicetoken).
+      # Dev value only; generate real ones with `make service-keys`.
+      SERVICE_TOKEN_KEY_ASSET_SERVICE: ${SERVICE_TOKEN_KEY_ASSET_SERVICE:-mSTOj/YWbZbk/Yzg16jqlstg73PqhVHGgo+Xs5OVlAQ=}
+      GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
+      TENANT_SERVICE_HOST: tenant-service
+      # File storage, reached over the compose network with asset-service's own key, which the
+      # storage init limits to the two buckets. Never the root pair. Only this service holds it.
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set it in deployments/.env, see .env.example}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set it in deployments/.env, see .env.example}
+    healthcheck:
+      test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8088/ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      # The storage key exists only once the init has run.
+      minio-init-buckets:
+        condition: service_completed_successfully
 
 volumes:
   postgres_data:

@@ -33,6 +33,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/golang-jwt/jwt/v5"
+	assetHandler "github.com/ratanachh/skool-management/internal/asset/handler"
+	assetService "github.com/ratanachh/skool-management/internal/asset/service"
 	"github.com/ratanachh/skool-management/internal/gateway"
 	"github.com/ratanachh/skool-management/internal/gateway/handler"
 	"github.com/ratanachh/skool-management/pkg/config"
@@ -40,6 +42,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
 	"github.com/ratanachh/skool-management/pkg/response"
+	"github.com/ratanachh/skool-management/pkg/serviceapp"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 	"github.com/ratanachh/skool-management/pkg/storage"
@@ -254,7 +257,7 @@ func TestGatewayProbesSkipTenantResolution(t *testing.T) {
 
 // What a handler reads from a request is unchanged by the requests that follow on the connection.
 func TestGateway_RequestStringsOutliveTheirRequest(t *testing.T) {
-	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).App()
+	app := gateway.NewGatewayServer(&config.Config{}).App()
 	kept := make(chan []string, 8)
 	app.Post("/kept/:param", func(c *fiber.Ctx) error {
 		kept <- []string{c.Params("param"), c.Query("query"), c.Get("X-Value"), c.Cookies("cookie"), c.FormValue("form"), c.Hostname(), c.Path(), string(c.Body())}
@@ -307,7 +310,7 @@ func TestGateway_TrafficOfManySchoolsIsNeverMixed(t *testing.T) {
 	cfg.Services.TenantService.URL = tenants.URL
 	cfg.Services.MemberService.URL = member.URL
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
-	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	app := gateway.NewGatewayServer(cfg).SetupRoutes()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -394,7 +397,7 @@ func serveWithSignedTokensFor(t *testing.T, userRole string, tenantID string, te
 	cfg.Services.NotificationService.URL = member.URL
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
 	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
-	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	app := gateway.NewGatewayServer(cfg).SetupRoutes()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -648,7 +651,7 @@ func TestGateway_ANameNoHostCanHaveIsAnsweredAsNotFound(t *testing.T) {
 
 // The app that is started has the hook, and everything it needs to fail closed without it.
 func TestGateway_LimitsOfTheBuiltApp(t *testing.T) {
-	server := gateway.NewGatewayServerWithStorage(&config.Config{}, nil)
+	server := gateway.NewGatewayServer(&config.Config{})
 	app := server.SetupRoutes()
 	if app != server.App() || app.Server().HeaderReceived == nil {
 		t.Fatal("the app that is started has no body-limit hook")
@@ -772,7 +775,7 @@ func TestGateway_EncodedBodiesAreRefusedUnread(t *testing.T) {
 
 // Only a request over its limit has its own answer; every other error is fiber's, as before.
 func TestGateway_OtherErrorsAreAnsweredAsBefore(t *testing.T) {
-	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).App()
+	app := gateway.NewGatewayServer(&config.Config{}).App()
 	app.Get("/error", func(c *fiber.Ctx) error { return fiber.NewError(http.StatusTeapot, "short") })
 	for path, want := range map[string]string{"/error": "418 short", "/none": "404 Cannot GET /none"} {
 		resp, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil))
@@ -788,7 +791,7 @@ func TestGateway_OtherErrorsAreAnsweredAsBefore(t *testing.T) {
 
 // The checks of a body come before anything that could read one, and fasthttp reads no form by itself.
 func TestGateway_NothingReadsABodyBeforeItsChecks(t *testing.T) {
-	app := gateway.NewGatewayServerWithStorage(&config.Config{}, nil).SetupRoutes()
+	app := gateway.NewGatewayServer(&config.Config{}).SetupRoutes()
 	if !app.Config().DisablePreParseMultipartForm || !app.Server().DisablePreParseMultipartForm {
 		t.Error("multipart bodies are parsed before the first handler")
 	}
@@ -1002,7 +1005,7 @@ func TestGateway_PathVariantsAreRefusedBeforeRouting(t *testing.T) {
 	} {
 		ep.URL = backend.URL
 	}
-	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	app := gateway.NewGatewayServer(cfg).SetupRoutes()
 	send := func(method string, target string) int {
 		t.Helper()
 		req := httptest.NewRequest(method, target, strings.NewReader(`{}`))
@@ -1178,7 +1181,7 @@ func TestGateway_EnforcesPolicyReadFromTenantService(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Services.TenantService.URL = "http://" + listener.Addr().String()
 	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey(servicetoken.GatewaySubject)
-	app := gateway.NewGatewayServerWithStorage(cfg, nil).SetupRoutes()
+	app := gateway.NewGatewayServer(cfg).SetupRoutes()
 
 	// Reads happen in the background, so the rule applies shortly after the first request.
 	deadline := time.Now().Add(5 * time.Second)
@@ -1427,12 +1430,16 @@ type limitedGateway struct {
 	app      *fiber.App
 	key      *rsa.PrivateKey
 	issuer   string
+	// assetURL is asset-service's own address, behind the gateway.
+	assetURL string
 }
 
 // token is an access token for a user whose name is their role.
 func (g *limitedGateway) token(t testing.TB, key *rsa.PrivateKey, role string, life time.Duration) string {
 	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": g.issuer, "aud": "project", "sub": role, "exp": time.Now().Add(life).Unix()})
+	// The role is in the token too, as Zitadel asserts it: asset-service reads it from there.
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"iss": g.issuer, "aud": "project", "sub": role, "exp": time.Now().Add(life).Unix(),
+		"urn:zitadel:iam:org:project:roles": map[string]any{role: map[string]string{"org-1": "org.example"}}})
 	token.Header["kid"] = "kid-1"
 	signed, err := token.SignedString(key)
 	if err != nil {
@@ -1493,7 +1500,9 @@ func startLimitedGateway(t testing.TB, uploadSetting int64) *limitedGateway {
 	cfg.Internal.GatewayIdentityPrivateKey = servicetokentest.PrivateKey
 	cfg.Internal.ServiceTokenKey = servicetokentest.ServiceKey("api-gateway")
 	cfg.Storage.MaxSmallUploadSize = uploadSetting
-	g.app = gateway.NewGatewayServerWithStorage(cfg, g.files).SetupRoutes()
+	g.assetURL = startAssetService(t, cfg, g.files)
+	cfg.Services.AssetService.URL = g.assetURL
+	g.app = gateway.NewGatewayServer(cfg).SetupRoutes()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1503,6 +1512,33 @@ func startLimitedGateway(t testing.TB, uploadSetting int64) *limitedGateway {
 	go func() { _ = g.app.Listener(g.listener) }()
 	t.Cleanup(func() { _ = g.app.ShutdownWithTimeout(time.Second) })
 	return g
+}
+
+// startAssetService runs asset-service as cmd/asset-service builds it, over files instead of object
+// storage, trusting the same identity provider and the test gateway's identity key. It returns its URL.
+func startAssetService(t testing.TB, gatewayCfg *config.Config, files assetService.ObjectStore) string {
+	t.Helper()
+	cfg := &config.Config{}
+	cfg.Zitadel = gatewayCfg.Zitadel
+	cfg.Internal.GatewayIdentityPublicKey = servicetokentest.PublicKey
+	cfg.Storage = gatewayCfg.Storage
+	rt := serviceapp.Unstarted(cfg, serviceapp.Options{Name: "asset-service", Stateless: true})
+	svc := assetService.NewAssetService(files, assetService.AssetServiceConfig{
+		PublicBucket: "skool-public", PrivateBucket: "skool-private",
+		MaxSmallUploadSize: cfg.Storage.MaxSmallUploadSize, MaxLargeUploadSize: cfg.Storage.MaxLargeUploadSize,
+	})
+	app := rt.NewServer(fiber.Config{DisableStartupMessage: true, ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second},
+		serviceapp.WithMultipart(assetHandler.IsAssetUpload),
+		serviceapp.WithRequestLimits(assetHandler.RequestLimits(cfg.Storage.MaxSmallUploadSize, servicetokentest.Verifier("asset-service"))),
+	)
+	assetHandler.NewAssetHandler(svc, assetHandler.WithPresignedRoutes(cfg.Storage.EnablePresignedRoutes)).RegisterRoutes(app.Group("/api/v1"))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = app.Listener(ln) }()
+	t.Cleanup(func() { _ = app.ShutdownWithTimeout(time.Second) })
+	return "http://" + ln.Addr().String()
 }
 
 // send writes a request as given, reads one response, and returns it with the bytes the server read.
@@ -2000,4 +2036,146 @@ func TestServe_AFileCutByStorageIsNeverComplete(t *testing.T) {
 		t.Fatalf("a cut file read as complete: %d of %d bytes", n, fileSize)
 	}
 	g.waitClosed(t)
+}
+
+// assetAnswer is what a client sees of an answer: status, the headers that decide how a file is
+// treated and cached, and the body.
+type assetAnswer struct {
+	status  int
+	headers map[string]string
+	body    string
+}
+
+// assetAnswerHeaders are the headers compared between answers.
+var assetAnswerHeaders = []string{"Content-Type", "Content-Length", "Content-Disposition", "Content-Range", "Accept-Ranges",
+	"Cache-Control", "ETag", "Content-Security-Policy", "X-Content-Type-Options", "Cross-Origin-Resource-Policy", "Retry-After", "Server"}
+
+func askAsset(t *testing.T, method string, url string, headers map[string]string, body io.Reader) assetAnswer {
+	t.Helper()
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := assetAnswer{status: resp.StatusCode, headers: map[string]string{}, body: string(raw)}
+	for _, name := range assetAnswerHeaders {
+		if values := resp.Header.Values(name); len(values) > 0 {
+			got.headers[name] = strings.Join(values, ", ")
+		}
+	}
+	return got
+}
+
+// The asset routes answer through the gateway exactly as when the gateway served them itself: the
+// status, every header that decides how a file is treated or cached, and the body, for files, 304s,
+// ranges, refusals and uploads. A public answer is also identical to asset-service's own, but for the
+// gateway's Server header.
+func TestServe_AssetAnswersAreUnchangedThroughTheProxy(t *testing.T) {
+	g := startLimitedGateway(t, 0)
+	gw := "http://" + g.addr + "/api/v1/assets"
+	teacher := map[string]string{"Authorization": "Bearer " + g.token(t, g.key, "TEACHER", time.Hour)}
+	parent := map[string]string{"Authorization": "Bearer " + g.token(t, g.key, "PARENT", time.Hour)}
+	withHeaders := func(base map[string]string, extra map[string]string) map[string]string {
+		merged := map[string]string{}
+		for k, v := range base {
+			merged[k] = v
+		}
+		for k, v := range extra {
+			merged[k] = v
+		}
+		return merged
+	}
+	small := string(must(io.ReadAll(io.LimitReader(&generated{}, 4096))))
+	const fileType, fileCSP, publicCache = "image/png", "default-src 'none'; sandbox", "public, max-age=86400, stale-while-revalidate=3600"
+	failure := func(status int, message string) assetAnswer {
+		body := `{"success":false,"error":"` + message + `"}`
+		return assetAnswer{status: status, body: body, headers: map[string]string{"Content-Type": "application/json", "Content-Length": fmt.Sprint(len(body)),
+			"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Server": "Skool-Gateway/1.0"}}
+	}
+	tests := []struct {
+		name    string
+		method  string
+		path    string
+		headers map[string]string
+		want    assetAnswer
+		direct  bool
+	}{
+		{name: "public file", method: "GET", path: "/public/" + smallFileKey, direct: true, want: assetAnswer{status: 200, body: small, headers: map[string]string{
+			"Content-Type": fileType, "Content-Length": "4096", "Cache-Control": publicCache, "ETag": `"v2-e1"`,
+			"Content-Security-Policy": fileCSP, "X-Content-Type-Options": "nosniff", "Server": "Skool-Gateway/1.0"}}},
+		{name: "public file not modified", method: "GET", path: "/public/" + smallFileKey, headers: map[string]string{"If-None-Match": `W/"v2-e1"`}, direct: true,
+			want: assetAnswer{status: 304, headers: map[string]string{"Content-Type": fileType, "Content-Length": "4096", "Cache-Control": publicCache, "ETag": `"v2-e1"`,
+				"Content-Security-Policy": fileCSP, "X-Content-Type-Options": "nosniff", "Server": "Skool-Gateway/1.0"}}},
+		{name: "public file head", method: "HEAD", path: "/public/" + smallFileKey, direct: true, want: assetAnswer{status: 200, headers: map[string]string{
+			"Content-Type": fileType, "Content-Length": "4096", "Cache-Control": publicCache, "ETag": `"v2-e1"`,
+			"Content-Security-Policy": fileCSP, "X-Content-Type-Options": "nosniff", "Server": "Skool-Gateway/1.0"}}},
+		{name: "public file missing", method: "GET", path: "/public/school-1/branding/none.png", direct: true, want: failure(404, "Asset not found")},
+		{name: "private file range for staff", method: "GET", path: "/private/" + smallFileKey, headers: withHeaders(teacher, map[string]string{"Range": "bytes=0-9"}),
+			want: assetAnswer{status: 206, body: small[:10], headers: map[string]string{"Content-Type": fileType, "Content-Length": "10",
+				"Content-Range": "bytes 0-9/4096", "Accept-Ranges": "bytes", "Cache-Control": "private, no-store", "ETag": `"v2-e1"`,
+				"Content-Security-Policy": fileCSP, "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Server": "Skool-Gateway/1.0"}}},
+		{name: "private file of another school", method: "GET", path: "/private/school-2/branding/small.png", headers: teacher,
+			want: failure(403, "Forbidden: asset belongs to another tenant")},
+		{name: "private file refused to a parent", method: "GET", path: "/private/" + smallFileKey, headers: parent, want: failure(403, "Forbidden")},
+		{name: "delete refused to a parent", method: "DELETE", path: "/" + smallFileKey, headers: parent, want: failure(403, "Forbidden")},
+		{name: "private file without a token", method: "GET", path: "/private/" + smallFileKey,
+			want: assetAnswer{status: 401, body: `{"success":false,"error":"Unauthorized: invalid credentials."}`, headers: map[string]string{
+				"Content-Type": "application/json", "Content-Length": "62", "Server": "Skool-Gateway/1.0"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := askAsset(t, tt.method, gw+tt.path, tt.headers, nil)
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("through the gateway:\n got  %d %v %q\n want %d %v %q", got.status, got.headers, got.body, tt.want.status, tt.want.headers, tt.want.body)
+			}
+			if !tt.direct {
+				return
+			}
+			direct := askAsset(t, tt.method, g.assetURL+"/api/v1/assets"+tt.path, tt.headers, nil)
+			delete(direct.headers, "Server")
+			delete(got.headers, "Server")
+			if !reflect.DeepEqual(got, direct) {
+				t.Errorf("the gateway changed asset-service's answer:\n gateway %d %v\n direct  %d %v", got.status, got.headers, direct.status, direct.headers)
+			}
+		})
+	}
+	g.waitClosed(t)
+
+	t.Run("upload by staff", func(t *testing.T) {
+		var form bytes.Buffer
+		writer := multipart.NewWriter(&form)
+		part, err := writer.CreateFormFile("file", "notes.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = part.Write([]byte("%PDF-1.4 a small file"))
+		_ = writer.WriteField("category", "documents")
+		_ = writer.Close()
+		stored := g.files.stored.Load()
+		got := askAsset(t, "POST", gw+"/upload", withHeaders(teacher, map[string]string{"Content-Type": writer.FormDataContentType()}), &form)
+		if got.status != http.StatusCreated || got.headers["Content-Type"] != "application/json" || !strings.Contains(got.body, `"object_key":"school-1/documents/`) {
+			t.Errorf("upload: %d %v %s", got.status, got.headers, got.body)
+		}
+		if g.files.stored.Load() != stored+1 {
+			t.Error("the upload was not stored")
+		}
+	})
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

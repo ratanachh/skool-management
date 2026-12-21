@@ -159,7 +159,7 @@ func TestSignRequiresAudienceAndTenant(t *testing.T) {
 func TestTrustedCallers(t *testing.T) {
 	keys, err := servicetoken.ParsePublicKeys(servicetokentest.ServicePublicKeys(
 		"api-gateway", "auth-service", "tenant-service", "notification-service", "assessment-service", "finance-service",
-		"academic-service", "member-service",
+		"academic-service", "member-service", "asset-service",
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestTrustedCallers(t *testing.T) {
 }
 
 func TestCallers(t *testing.T) {
-	want := []string{"academic-service", "api-gateway", "assessment-service", "auth-service", "finance-service", "member-service", "notification-service", "tenant-service"}
+	want := []string{"academic-service", "api-gateway", "assessment-service", "asset-service", "auth-service", "finance-service", "member-service", "notification-service", "tenant-service"}
 	if got := servicetoken.Callers(); !slices.Equal(got, want) {
 		t.Errorf("Callers() = %v, want %v", got, want)
 	}

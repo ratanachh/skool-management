@@ -21,13 +21,14 @@ import (
 // serviceCalls is what each service dials, written out by hand so that a detector that stops
 // seeing a client cannot also remove it from the expectation.
 var serviceCalls = map[string][]string{
-	"api-gateway":          {"auth", "tenant", "academic", "member", "assessment", "notification", "finance"},
+	"api-gateway":          {"auth", "tenant", "academic", "member", "assessment", "notification", "finance", "asset"},
 	"auth-service":         {"tenant", "member"},
 	"tenant-service":       {"member"},
 	"academic-service":     {"member"},
 	"assessment-service":   {"tenant", "academic", "member"},
 	"notification-service": {"tenant", "academic", "member"},
 	"finance-service":      {"member"},
+	"asset-service":        {"tenant"},
 	"member-service":       {"academic"},
 	"bootstrap-service":    {},
 }
@@ -49,6 +50,8 @@ var decidedPorts = map[string][]string{
 	"assessment-service":   {"127.0.0.1:8085:8085"},
 	"notification-service": {"127.0.0.1:8086:8086"},
 	"finance-service":      {"127.0.0.1:8087:8087"},
+	// ADR-007 (owner, decision 016).
+	"asset-service": {"127.0.0.1:8088:8088"},
 
 	// Open on every interface.
 	"api-gateway": {"8000:8080"},
@@ -296,7 +299,7 @@ func TestComposeDoesNotPublishStorage(t *testing.T) {
 			t.Fatalf("%s is not in the file", name)
 		}
 		if svc.Ports != nil {
-			t.Errorf("%s publishes %v: only the gateway may reach storage", name, svc.Ports)
+			t.Errorf("%s publishes %v: only asset-service may reach storage", name, svc.Ports)
 		}
 		if _, ok := decidedPorts[name]; ok {
 			t.Errorf("%s has decided ports %v", name, decidedPorts[name])
@@ -304,27 +307,44 @@ func TestComposeDoesNotPublishStorage(t *testing.T) {
 	}
 }
 
-func TestComposeGivesTheGatewayItsOwnStorageKey(t *testing.T) {
-	gateway := readCompose(t, "docker-compose.yml").Services["api-gateway"]
-	if got := gateway.Environment["MINIO_ENDPOINT"]; got != "minio:9000" {
+// Only asset-service holds storage credentials (ADR-007): its own limited key, never the root pair.
+func TestComposeGivesAssetServiceItsOwnStorageKey(t *testing.T) {
+	assets := readCompose(t, "docker-compose.yml").Services["asset-service"]
+	if got := assets.Environment["MINIO_ENDPOINT"]; got != "minio:9000" {
 		t.Errorf("MINIO_ENDPOINT = %q, want minio:9000 on the compose network", got)
 	}
 	for _, name := range []string{"MINIO_ACCESS_KEY", "MINIO_SECRET_KEY"} {
-		value := gateway.Environment[name]
+		value := assets.Environment[name]
 		if match := requiredVariable.FindStringSubmatch(value); match == nil || match[1] != name {
 			t.Errorf("%s = %q, want ${%s:?...}", name, value, name)
 		}
 	}
-	for name, value := range gateway.Environment {
+	for name, value := range assets.Environment {
 		if strings.Contains(name, "ROOT") || strings.Contains(value, "MINIO_ROOT") {
-			t.Errorf("the gateway gets the storage root pair through %s", name)
+			t.Errorf("asset-service gets the storage root pair through %s", name)
 		}
 	}
-	if _, ok := gateway.Environment["MINIO_PUBLIC_ENDPOINT"]; ok {
-		t.Error("the gateway hands out a public storage address, but storage is not published")
+	if _, ok := assets.Environment["MINIO_PUBLIC_ENDPOINT"]; ok {
+		t.Error("asset-service hands out a public storage address, but storage is not published")
 	}
-	if got := gateway.DependsOn["minio-init-buckets"].Condition; got != "service_completed_successfully" {
+	if got := assets.DependsOn["minio-init-buckets"].Condition; got != "service_completed_successfully" {
 		t.Errorf("depends_on minio-init-buckets = %q, want service_completed_successfully: the key exists only after the init", got)
+	}
+}
+
+// The gateway reaches files only through asset-service: no storage address or key of any kind.
+func TestComposeGivesTheGatewayNoStorageCredentials(t *testing.T) {
+	gateway := readCompose(t, "docker-compose.yml").Services["api-gateway"]
+	for name, value := range gateway.Environment {
+		if strings.HasPrefix(name, "MINIO_") || strings.Contains(value, "MINIO_") || strings.HasPrefix(name, "STORAGE_ACCESS") {
+			t.Errorf("the gateway still gets storage settings through %s", name)
+		}
+	}
+	if _, ok := gateway.DependsOn["minio-init-buckets"]; ok {
+		t.Error("the gateway still waits for the storage init")
+	}
+	if got := gateway.DependsOn["asset-service"].Condition; got != "service_healthy" {
+		t.Errorf("depends_on asset-service = %q, want service_healthy: uploads would fail with 502 at first", got)
 	}
 }
 

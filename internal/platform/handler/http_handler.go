@@ -44,8 +44,9 @@ func (h *PlatformHandler) RegisterRoutes(router fiber.Router) {
 // Which services may make each internal read. smtpReaders can read the SMTP password: the ones that send
 // mail. The others hold no secrets but are still limited to the services that act on them.
 var (
-	smtpReaders          = []string{"auth-service", "notification-service"}
-	gatewayPolicyReaders = []string{"api-gateway"}
+	smtpReaders = []string{"auth-service", "notification-service"}
+	// asset-service applies the platform upload settings to uploads (ADR-007, decision on I4-A1).
+	gatewayPolicyReaders = []string{"api-gateway", "asset-service"}
 	securityReaders      = []string{"auth-service"}
 	featureFlagReaders   = []string{"api-gateway", "auth-service"}
 	publicInfoReaders    = []string{"notification-service"}

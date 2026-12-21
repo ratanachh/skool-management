@@ -87,22 +87,18 @@ func (h *AssetHandler) RegisterRoutes(router fiber.Router) {
 // tenant or file.
 var errAssetForbidden = apperr.New("Forbidden")
 
-// assetStaffRoles may use the protected asset routes. Anything else, including PARENT, STUDENT
-// and a missing role, is refused (deny by default).
-var assetStaffRoles = map[rbac.Role]bool{
-	rbac.RoleSuperAdmin:  true,
-	rbac.RoleSchoolAdmin: true,
-	rbac.RoleTeacher:     true,
-}
+// errAuthenticationRequired answers a protected route reached with no verified identity at all,
+// which only a caller going around the API gateway can do: the gateway refuses those first.
+var errAuthenticationRequired = apperr.New("Authentication required")
 
-// IsStaffRole reports whether a verified role may use the protected asset routes.
-func IsStaffRole(role rbac.Role) bool {
-	return assetStaffRoles[role]
-}
-
-// requireStaffRole refuses every caller whose verified role is not a staff role.
+// requireStaffRole refuses a caller with no verified identity (401) and every caller whose verified
+// role is not a staff role (403).
 func requireStaffRole(c *fiber.Ctx) error {
-	if !IsStaffRole(middleware.UserRole(c)) {
+	if middleware.UserID(c) == "" && middleware.UserRole(c) == "" {
+		setFailureHeaders(c)
+		return response.FromError(c, fiber.StatusUnauthorized, errAuthenticationRequired)
+	}
+	if !rbac.IsStaffRole(middleware.UserRole(c)) {
 		setFailureHeaders(c)
 		return response.FromError(c, fiber.StatusForbidden, errAssetForbidden)
 	}
@@ -296,7 +292,7 @@ func (h *AssetHandler) GetPublicAsset(c *fiber.Ctx) error {
 		return deliveryFailure(c, fiber.StatusBadRequest, errAssetPathRequired)
 	}
 
-	release, ok := h.public.acquire(addressKey(c.IP()))
+	release, ok := h.public.acquire(addressKey(middleware.ClientIP(c)))
 	if !ok {
 		return deliveryBusy(c)
 	}
