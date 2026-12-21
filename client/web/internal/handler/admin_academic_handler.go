@@ -272,7 +272,7 @@ func (h *PageHandler) AdminUpdateAcademicYear(c *fiber.Ctx) error {
 			if invalid != "" {
 				return invalid
 			}
-			err := h.client.UpdateAcademicYear(ctx, token, yearID, domain.UpdateAcademicYearRequest{
+			_, err := h.client.UpdateAcademicYear(ctx, token, yearID, domain.UpdateAcademicYearRequest{
 				Name: name, StartDate: start, EndDate: end, Terms: terms,
 			})
 			if err != nil {
@@ -369,6 +369,7 @@ func (h *PageHandler) academicWrite(c *fiber.Ctx, form string, resourceID string
 var academicMessages = map[string]string{
 	"academic year dates must contain its terms":                                "admin.academic.error.yearExcludesTerms",
 	"each term may be listed once":                                              "admin.academic.error.termListed",
+	"too many terms":                                                            "admin.academic.error.tooManyTerms",
 	"academic term not found":                                                   "admin.academic.error.termNotFound",
 	"subject not found":                                                         "admin.academic.error.subjectNotFound",
 	"start and end dates are required":                                          "admin.academic.invalid.dates",

@@ -45,6 +45,7 @@
   "admin.academic.invalid.terms": "The terms of this form could not be read. Reload the page and try again.",
   "admin.academic.error.yearExcludesTerms": "The year's dates must still contain all of its terms. Change the terms below too.",
   "admin.academic.error.termListed": "Each term may be listed only once. Reload the page and try again.",
+  "admin.academic.error.tooManyTerms": "A year can have at most 20 terms.",
   "admin.academic.error.termNotFound": "This term was not found. Reload the page and try again.",
   "admin.academic.error.subjectNotFound": "This subject was not found. Reload the page and try again."
 }

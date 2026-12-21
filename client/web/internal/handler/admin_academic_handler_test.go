@@ -235,6 +235,8 @@ func TestAcademicRefusalsShowTheirMappedMessageAtTheTopOfTheDialog(t *testing.T)
 			"This term was not found.", "រកមិនឃើញឆមាសនេះទេ។"},
 		{"edit: term listed twice", yearEdit, http.StatusBadRequest, "each term may be listed once",
 			"Each term may be listed only once.", "ឆមាសនីមួយៗអាចដាក់បានតែម្តងប៉ុណ្ណោះ។"},
+		{"edit: too many terms", yearEdit, http.StatusBadRequest, "too many terms",
+			"A year can have at most 20 terms.", "ឆ្នាំសិក្សាមួយអាចមានឆមាសបានច្រើនបំផុត ២០ ប៉ុណ្ណោះ។"},
 		{"edit: year gone", yearEdit, http.StatusNotFound, "academic year not found",
 			"This academic year was not found", "រកមិនឃើញឆ្នាំសិក្សានេះទេ"},
 		{"edit: inverted term dates", termEdit, http.StatusBadRequest, "invalid date range: end date must be after start date",
@@ -479,7 +481,7 @@ func TestAcademicNamesAreEscaped(t *testing.T) {
 }
 
 func TestAcademicPagesAndWritesAreNotFoundForOtherRoles(t *testing.T) {
-	for _, role := range []string{"teacher", "parent", "student"} {
+	for _, role := range []string{"super_admin", "teacher", "parent", "student"} {
 		gateway := newFakeAcademicGateway()
 		app := payrollApp(t, gateway)
 		check := func(method string, target string, form url.Values, htmx bool) {

@@ -13,8 +13,8 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 )
 
-// The edit calls PUT the escaped ID's path with only the fields the contract lists (I3-C2): no
-// is_current, school or year field can reach the backend.
+// The term and subject edit calls PUT the escaped ID's path with only the fields the contract lists
+// (I3-C2): no is_current, school or year field can reach the backend.
 func TestAcademicEditsPutTheEscapedPathWithTheEditableFieldsOnly(t *testing.T) {
 	t.Parallel()
 	day := time.Date(2027, 1, 4, 0, 0, 0, 0, time.UTC)
@@ -22,17 +22,6 @@ func TestAcademicEditsPutTheEscapedPathWithTheEditableFieldsOnly(t *testing.T) {
 		name, path, body string
 		call             func(ctx context.Context, gc *client.GatewayClient) error
 	}{
-		{"year with its terms", "/api/v1/academic/years/yr%2F1",
-			`{"name":"2027","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z","terms":[{"id":"tm-1","name":"T1","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z"}]}`,
-			func(ctx context.Context, gc *client.GatewayClient) error {
-				return gc.UpdateAcademicYear(ctx, "tok", "yr/1", domain.UpdateAcademicYearRequest{Name: "2027", StartDate: day, EndDate: day,
-					Terms: []domain.UpdateYearTermRequest{{ID: "tm-1", Name: "T1", StartDate: day, EndDate: day}}})
-			}},
-		{"year without terms", "/api/v1/academic/years/yr-1",
-			`{"name":"2027","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z"}`,
-			func(ctx context.Context, gc *client.GatewayClient) error {
-				return gc.UpdateAcademicYear(ctx, "tok", "yr-1", domain.UpdateAcademicYearRequest{Name: "2027", StartDate: day, EndDate: day})
-			}},
 		{"term", "/api/v1/academic/terms/tm-1",
 			`{"name":"T1","start_date":"2027-01-04T00:00:00Z","end_date":"2027-01-04T00:00:00Z"}`,
 			func(ctx context.Context, gc *client.GatewayClient) error {
@@ -67,12 +56,12 @@ func TestAcademicEditsPutTheEscapedPathWithTheEditableFieldsOnly(t *testing.T) {
 func TestAcademicEditRefusalKeepsTheBackendStatusAndMessage(t *testing.T) {
 	t.Parallel()
 	gc, s := newTestGatewayClient(func(w http.ResponseWriter, _ *http.Request) {
-		jsonResponse(w, http.StatusConflict, nil, "academic year dates must contain its terms")
+		jsonResponse(w, http.StatusConflict, nil, "academic term dates must fall within its year")
 	})
 	defer s.Close()
-	err := gc.UpdateAcademicYear(context.Background(), "tok", "yr-1", domain.UpdateAcademicYearRequest{Name: "2027"})
+	err := gc.UpdateAcademicTerm(context.Background(), "tok", "tm-1", domain.UpdateAcademicTermRequest{Name: "T1"})
 	var apiErr *client.APIError
-	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Message != "academic year dates must contain its terms" {
+	if !errors.As(err, &apiErr) || apiErr.Status != http.StatusConflict || apiErr.Message != "academic term dates must fall within its year" {
 		t.Fatalf("err = %v", err)
 	}
 }
