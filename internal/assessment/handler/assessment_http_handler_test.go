@@ -23,11 +23,15 @@ import (
 	"github.com/ratanachh/skool-management/internal/assessment/service"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/eventbus"
+	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
 	"github.com/ratanachh/skool-management/pkg/response"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
@@ -2065,5 +2069,71 @@ func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testi
 				}
 			})
 		}
+	}
+}
+
+// Every read that names subjects logs a failed lookup with the X-Request-ID the request came with,
+// so the warning can be matched to the gateway's access log. Not parallel: it swaps the global logger.
+func TestAssessmentHTTPHandler_SubjectLookupWarningCarriesTheRequestID(t *testing.T) {
+	core, logs := observer.New(zapcore.WarnLevel)
+	previous := logger.Log
+	logger.Log = zap.New(core)
+	t.Cleanup(func() { logger.Log = previous })
+
+	const schoolID = "tenant-greenwood-uuid-001"
+	const requestID = "5f0c2d8e-1b7a-4c3e-9d2f-7a6b5c4d3e2f"
+	ctx := context.Background()
+	repo := newMockAssessmentRepository()
+	if err := repo.CreateAssignment(ctx, &domain.Assignment{ID: "asgn-1", SchoolID: schoolID, ClassID: "cls-10", SubjectID: "sub-math",
+		TeacherID: "staff-1", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateExam(ctx, &domain.Exam{ID: "exam-1", SchoolID: schoolID, AcademicYearID: "year-1", Name: "Mid-term",
+		ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-10", EndDate: "2026-10-20", Status: domain.ExamStatusScheduled}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.CreateExamSchedule(ctx, &domain.ExamSchedule{ID: "sched-1", SchoolID: schoolID, ExamID: "exam-1",
+		ClassID: "cls-10", SubjectID: "sub-math", ExamDate: "2026-10-11", MaxMarks: 100, PassMarks: 40}); err != nil {
+		t.Fatal(err)
+	}
+	svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository()).
+		UseSubjectLookup(&fakeSubjectLookup{err: errors.New("academic-service subjects endpoint returned status 503")}).
+		UseTeacherScope(service.NewTeacherScopeResolver(&stubExamScopeSource{}, &stubStudentDir{}))
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, schoolID)
+		c.Locals(middleware.LocalUserID, "usr-admin")
+		c.Locals(middleware.LocalUserRole, "SCHOOL_ADMIN")
+		return c.Next()
+	})
+	handler.NewAssessmentHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+	for _, path := range []string{
+		"/api/v1/assignments",
+		"/api/v1/assignments/asgn-1",
+		"/api/v1/exams/mine",
+		"/api/v1/exams/exam-1/marksheet?schedule_id=sched-1",
+	} {
+		t.Run(path, func(t *testing.T) {
+			before := logs.Len()
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Header.Set(fiber.HeaderXRequestID, requestID)
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != fiber.StatusOK {
+				body, _ := io.ReadAll(resp.Body)
+				t.Fatalf("status = %d, want 200 (body %s)", resp.StatusCode, body)
+			}
+			entries := logs.All()[before:]
+			if len(entries) != 1 {
+				t.Fatalf("log entries = %d, want 1", len(entries))
+			}
+			fields := entries[0].ContextMap()
+			if fields["request_id"] != requestID || fields["tenant_id"] != schoolID {
+				t.Errorf("fields = %v, want request_id %q and tenant_id %q", fields, requestID, schoolID)
+			}
+		})
 	}
 }

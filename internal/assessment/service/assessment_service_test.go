@@ -1550,22 +1550,19 @@ func TestAssessmentService_AssignmentReadsNameTheSubject(t *testing.T) {
 }
 
 // An assignment list with more distinct subjects than one academic call takes is named in batches
-// of academicclient.MaxIDsPerCall, every assignment keeping its name.
+// of academicclient.MaxIDsPerCall, each batch asked for the caller's school, and every assignment
+// keeps its name: academic-service knows every subject, so a name lost in any batch fails.
 func TestAssessmentService_AssignmentListNamesMoreSubjectsThanOneCallTakes(t *testing.T) {
 	t.Parallel()
 	repo := newMockAssessmentRepository()
-	lookup := &fakeSubjectLookup{}
+	known := map[string]academicclient.Subject{}
+	for i := 0; i <= academicclient.MaxIDsPerCall; i++ {
+		known["sub-batch-"+strconv.Itoa(i)] = academicclient.Subject{Code: "B-" + strconv.Itoa(i), Name: "Batch subject " + strconv.Itoa(i)}
+	}
+	lookup := &fakeSubjectLookup{extra: known}
 	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(lookup)
 	schoolID := "tenant-greenwood-uuid-001"
-	subjects := make([]string, 0, academicclient.MaxIDsPerCall+1)
-	for _, id := range slices.Sorted(maps.Keys(subjectCatalog)) {
-		if id != foreignSubjectID {
-			subjects = append(subjects, id)
-		}
-	}
-	for i := 0; len(subjects) <= academicclient.MaxIDsPerCall; i++ {
-		subjects = append(subjects, "sub-unknown-"+strconv.Itoa(i))
-	}
+	subjects := slices.Sorted(maps.Keys(known))
 	for i, sub := range subjects {
 		if err := repo.CreateAssignment(context.Background(), &domain.Assignment{ID: "asgn-" + strconv.Itoa(i), SchoolID: schoolID, ClassID: "cls-10",
 			SubjectID: sub, TeacherID: "staff-curie", Title: "Homework", DueDate: time.Now(), MaxMarks: 10, Status: domain.AssignmentStatusPublished}); err != nil {
@@ -1584,8 +1581,16 @@ func TestAssessmentService_AssignmentListNamesMoreSubjectsThanOneCallTakes(t *te
 		}
 		t.Errorf("lookup batch sizes = %v, want [%d %d]", sizes, academicclient.MaxIDsPerCall, len(subjects)-academicclient.MaxIDsPerCall)
 	}
+	for i, tenant := range lookup.tenants {
+		if tenant != schoolID {
+			t.Errorf("lookup batch %d tenant = %q, want %q", i+1, tenant, schoolID)
+		}
+	}
+	if len(list) != len(subjects) {
+		t.Fatalf("ListAssignments returned %d assignments, want %d", len(list), len(subjects))
+	}
 	for _, asgn := range list {
-		if want := subjectCatalog[asgn.SubjectID].Name; asgn.SubjectName != want {
+		if want := known[asgn.SubjectID].Name; want == "" || asgn.SubjectName != want {
 			t.Errorf("%s name = %q, want %q", asgn.SubjectID, asgn.SubjectName, want)
 		}
 	}
