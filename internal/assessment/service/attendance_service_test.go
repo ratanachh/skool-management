@@ -305,6 +305,7 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 		name       string
 		mode       domain.AttendanceMode
 		periodID   string
+		subjectID  string
 		records    []service.BatchStudentStatusDTO
 		wantAbsent []string
 		wantLate   []string
@@ -323,9 +324,10 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 			wantLate:   []string{"std-3"},
 		},
 		{
-			name:     "period mode preserves attendance_mode and period_id",
-			mode:     domain.ModePeriod,
-			periodID: "period-02",
+			name:      "period mode preserves attendance_mode and period_id",
+			mode:      domain.ModePeriod,
+			periodID:  "period-02",
+			subjectID: "sub-math",
 			records: []service.BatchStudentStatusDTO{
 				{StudentID: "std-1", Status: domain.StatusLate},
 				{StudentID: "std-2", Status: domain.StatusPresent},
@@ -352,9 +354,10 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 			wantLate:   nil,
 		},
 		{
-			name:     "lowercase period attendance mode normalizes to PERIOD in event",
-			mode:     domain.AttendanceMode("period"),
-			periodID: "period-02",
+			name:      "lowercase period attendance mode normalizes to PERIOD in event",
+			mode:      domain.AttendanceMode("period"),
+			periodID:  "period-02",
+			subjectID: "sub-math",
 			records: []service.BatchStudentStatusDTO{
 				{StudentID: "std-1", Status: domain.StatusLate},
 			},
@@ -376,6 +379,7 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 				Date:           "2026-09-01",
 				AttendanceMode: tt.mode,
 				PeriodID:       tt.periodID,
+				SubjectID:      tt.subjectID,
 				Records:        tt.records,
 			})
 			if err != nil {
@@ -1146,7 +1150,8 @@ func countStatusForTest(s *domain.AttendanceSummary, status domain.AttendanceSta
 
 // A period record naming a subject academic-service has archived is refused with "subject is
 // archived", and one it does not return for the school (unknown, or another school's) with
-// domain.ErrSubjectUnknown; nothing is written. A failed lookup, or none, refuses it too. A daily
+// domain.ErrSubjectUnknown; nothing is written. A failed lookup, or none, refuses it too. A period
+// record from an admin with an empty or whitespace subject is domain.ErrPeriodSubjectRequired. A daily
 // record names no subject and needs no lookup.
 func TestRecordBatchAttendanceRefusesAnArchivedOrUnknownSubjectAndFailsClosed(t *testing.T) {
 	t.Parallel()
@@ -1165,6 +1170,9 @@ func TestRecordBatchAttendanceRefusesAnArchivedOrUnknownSubjectAndFailsClosed(t 
 		{name: "a failed lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
 		{name: "no lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
 		{name: "a daily record needs no lookup", mode: domain.ModeDaily},
+		{name: "a period record with an empty subject is refused", mode: domain.ModePeriod, subjectID: "", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrPeriodSubjectRequired},
+		{name: "a period record with a whitespace subject is refused", mode: domain.ModePeriod, subjectID: " \t ", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrPeriodSubjectRequired},
+		{name: "a daily record with a whitespace subject is recorded without one", mode: domain.ModeDaily, subjectID: "  ", lookup: &fakeSubjectLookup{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

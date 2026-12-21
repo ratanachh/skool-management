@@ -27,6 +27,9 @@ var (
 	// caller's school (400). An unknown ID and another school's ID get this same answer, so it never
 	// tells whether the ID exists elsewhere.
 	ErrSubjectUnknown = apperr.New("subject not found for this school")
+	// ErrSubjectRequired refuses a new assignment, exam paper, mark or period record whose subject_id
+	// is empty or only whitespace (400). Nothing is written.
+	ErrSubjectRequired = apperr.New("subject_id is required")
 	// ErrSubjectUnavailable: academic-service could not say whether the subject is archived (fail closed, 503).
 	ErrSubjectUnavailable = apperr.New("The subject cannot be checked right now. Try again in a moment.")
 	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.

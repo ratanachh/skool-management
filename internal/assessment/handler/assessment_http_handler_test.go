@@ -27,6 +27,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 // Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
@@ -1789,7 +1790,8 @@ func TestListSubmissionsCarriesStudentName(t *testing.T) {
 // Over HTTP an archived subject on a new assignment, exam paper or mark answers 400 "subject is
 // archived" (academic-service's text); an unknown subject and another school's subject answer the
 // same 400 "subject not found for this school", so the answer never tells whether the ID exists; a
-// subject lookup that fails answers 503. Only an active subject gets a 201.
+// subject lookup that fails answers 503. An empty or whitespace subject answers 400 "subject_id is
+// required". Only an active subject gets a 201.
 func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testing.T) {
 	t.Parallel()
 	const schoolID = "tenant-greenwood-uuid-001"
@@ -1806,6 +1808,8 @@ func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testi
 		// wantStatus 0: any success (a mark answers 200, the other creates 201).
 		{name: "active subject", subjectID: "sub-math"},
 		{name: "lookup unavailable", subjectID: "sub-math", lookupErr: academicclient.ErrUnavailable, wantStatus: fiber.StatusServiceUnavailable},
+		{name: "empty subject", subjectID: "", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required"},
+		{name: "whitespace subject", subjectID: " \t ", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required"},
 	}
 	requests := []struct {
 		kind string
@@ -1865,8 +1869,13 @@ func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testi
 				if resp.StatusCode != tt.wantStatus {
 					t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
 				}
-				if !strings.Contains(string(body), tt.wantText) {
-					t.Errorf("body = %s, want it to contain %q", body, tt.wantText)
+				if tt.wantText == "" {
+					return
+				}
+				// Byte for byte, so an unknown and another school's subject answer the very same body.
+				want, _ := json.Marshal(response.APIResponse{Success: false, Error: tt.wantText})
+				if !bytes.Equal(body, want) {
+					t.Errorf("body = %s, want %s", body, want)
 				}
 			})
 		}
