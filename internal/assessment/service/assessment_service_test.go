@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -1882,6 +1883,125 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 				if name, ok := got[id]; !ok || name != want {
 					t.Errorf("student %s name = %q (listed %v), want %q", id, name, ok, want)
 				}
+			}
+		})
+	}
+}
+
+// blockingSubjectLookup is an academic-service that never answers: every call waits until its
+// context ends and returns that context's error.
+type blockingSubjectLookup struct{}
+
+func (blockingSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// liveStudents is a member-service that answers only while its context is still live.
+type liveStudents struct{ students []memberclient.Student }
+
+func (f liveStudents) ListStudents(ctx context.Context, schoolID string, classID string, sectionID string, status string) ([]memberclient.Student, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return f.students, nil
+}
+
+// TestReadsAnswerWithoutSubjectNamesWhenAcademicHangs proves a hanging subject-name lookup only
+// drops the names: under the handler's 10s budget the marksheet still answers with its roster, and
+// the exam and assignment lists still answer, each within the lookup's own timeout.
+func TestReadsAnswerWithoutSubjectNamesWhenAcademicHangs(t *testing.T) {
+	t.Parallel()
+	const school = "school-academic-down"
+	const handlerBudget = 10 * time.Second
+	pupils := []memberclient.Student{
+		{ID: "st-1", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Dara", LastName: "Sok"},
+		{ID: "st-2", SchoolID: school, ClassID: "c1", SectionID: "s1", FirstName: "Lina", LastName: "Chan"},
+	}
+	newService := func() *service.AssessmentService {
+		repo := newMockAssessmentRepository()
+		repo.exams["ex-1"] = &domain.Exam{ID: "ex-1", SchoolID: school, AcademicYearID: "ay1", Name: "Mid", ExamType: domain.ExamTypeMidTerm, StartDate: "2026-06-01", EndDate: "2026-06-02"}
+		repo.schedules["sc-1"] = &domain.ExamSchedule{ID: "sc-1", SchoolID: school, ExamID: "ex-1", ClassID: "c1", SubjectID: "sub-math", ExamDate: "2026-06-01", MaxMarks: 100}
+		repo.assignments["asg-1"] = &domain.Assignment{ID: "asg-1", SchoolID: school, ClassID: "c1", SubjectID: "sub-math", Title: "Essay", MaxMarks: 20}
+		source := &fakeScopeSource{scope: &academicclient.TeacherScope{}}
+		return service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+			UseSubjectLookup(blockingSubjectLookup{}).
+			UseTeacherScope(service.NewTeacherScopeResolver(source, liveStudents{students: pupils}))
+	}
+	tests := []struct {
+		name string
+		read func(ctx context.Context, svc *service.AssessmentService) error
+	}{
+		{
+			name: "marksheet keeps its roster",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				view, err := svc.GetExamMarksheet(ctx, adminCaller(school), "ex-1", "")
+				if err != nil {
+					return err
+				}
+				if view.TotalCount != len(pupils) || len(view.Pupils) != len(pupils) {
+					return fmt.Errorf("pupils = %d (total %d), want %d", len(view.Pupils), view.TotalCount, len(pupils))
+				}
+				if len(view.Schedules) != 1 || view.Schedules[0].SubjectName != "" {
+					return fmt.Errorf("schedules = %+v, want one without a subject name", view.Schedules)
+				}
+				return nil
+			},
+		},
+		{
+			name: "exam list",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				exams, err := svc.ListMyExams(ctx, adminCaller(school), "", "")
+				if err != nil {
+					return err
+				}
+				if len(exams) != 1 || len(exams[0].Schedules) != 1 || exams[0].Schedules[0].SubjectName != "" {
+					return fmt.Errorf("exams = %+v, want one schedule without a subject name", exams)
+				}
+				return nil
+			},
+		},
+		{
+			name: "assignment list",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				list, err := svc.ListAssignments(ctx, adminCaller(school), "", "", "", "")
+				if err != nil {
+					return err
+				}
+				if len(list) != 1 || list[0].SubjectName != "" {
+					return fmt.Errorf("assignments = %+v, want one without a subject name", list)
+				}
+				return nil
+			},
+		},
+		{
+			name: "one assignment",
+			read: func(ctx context.Context, svc *service.AssessmentService) error {
+				asgn, err := svc.GetAssignment(ctx, adminCaller(school), "asg-1")
+				if err != nil {
+					return err
+				}
+				if asgn.SubjectName != "" {
+					return fmt.Errorf("subject name = %q, want none", asgn.SubjectName)
+				}
+				return nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), handlerBudget)
+			defer cancel()
+			start := time.Now()
+			if err := tt.read(ctx, newService()); err != nil {
+				t.Fatalf("read with academic hanging: %v", err)
+			}
+			if elapsed := time.Since(start); elapsed > service.ScopeLookupTimeout+time.Second {
+				t.Errorf("read took %v, want about the %v lookup timeout, well under the %v budget", elapsed, service.ScopeLookupTimeout, handlerBudget)
+			}
+			if ctx.Err() != nil {
+				t.Errorf("handler budget used up: %v", ctx.Err())
 			}
 		})
 	}

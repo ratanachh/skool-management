@@ -280,8 +280,6 @@ func (s *AssessmentService) fillAssignmentSubjects(ctx context.Context, schoolID
 	if len(ids) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
-	defer cancel()
 	names := s.lookupSubjectNames(ctx, schoolID, ids)
 	for _, asgn := range list {
 		if subject, ok := names[asgn.SubjectID]; ok {
@@ -1259,7 +1257,9 @@ func (s *AssessmentService) GetExamMarksheet(ctx context.Context, caller Caller,
 // academicclient.MaxIDsPerCall, so a response with more distinct subjects than one call takes still
 // gets its names. A read never fails for it: without a lookup the result is empty, and a failed batch
 // logs one warning (tenant, request ID and the error, as PortalService.subjectNames does; never sent
-// to the client) and empties the result.
+// to the client) and empties the result. All batches together get ScopeLookupTimeout of their own,
+// so a slow or down academic-service only drops the names and leaves the rest of the handler's
+// budget to the calls that follow (the roster on GET /exams/:id/marksheet).
 func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
 	names := map[string]academicclient.Subject{}
 	if s.subjects == nil || len(ids) == 0 {
@@ -1273,6 +1273,8 @@ func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID str
 			distinct = append(distinct, id)
 		}
 	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
 	for from := 0; from < len(distinct); from += academicclient.MaxIDsPerCall {
 		batch := distinct[from:min(from+academicclient.MaxIDsPerCall, len(distinct))]
 		found, err := s.subjects.SubjectNames(ctx, schoolID, batch)
