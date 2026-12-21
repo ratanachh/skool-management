@@ -17,8 +17,10 @@ import (
 // Subjects Catalog
 // -------------------------------------------------------------
 
-func (s *AcademicService) ListSubjects(ctx context.Context, schoolID string) ([]*domain.Subject, error) {
-	return s.repo.ListSubjects(ctx, schoolID)
+// ListSubjects returns the school's subjects; archived ones only when includeArchived (the setup page),
+// since every picker offers active subjects only.
+func (s *AcademicService) ListSubjects(ctx context.Context, schoolID string, includeArchived bool) ([]*domain.Subject, error) {
+	return s.repo.ListSubjects(ctx, schoolID, includeArchived)
 }
 
 // MaxSubjectLookupIDs caps the ids one ListSubjectsByIDs call may ask for.
@@ -139,6 +141,44 @@ func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id
 	})
 	if err != nil {
 		return nil, err
+	}
+	return saved, nil
+}
+
+// ArchiveSubject archives a subject of the school: it stays readable and keeps every existing use, but
+// no new mapping, slot, lesson plan or study material may name it. Archiving an archived subject
+// changes nothing and publishes nothing. An unknown or other school's ID is ErrSubjectNotFound.
+func (s *AcademicService) ArchiveSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
+	return s.setSubjectArchived(ctx, schoolID, id, true)
+}
+
+// RestoreSubject makes an archived subject of the school active again; restoring an active subject
+// changes nothing and publishes nothing. An unknown or other school's ID is ErrSubjectNotFound.
+func (s *AcademicService) RestoreSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
+	return s.setSubjectArchived(ctx, schoolID, id, false)
+}
+
+func (s *AcademicService) setSubjectArchived(ctx context.Context, schoolID string, id string, archived bool) (*domain.Subject, error) {
+	event := domain.EventSubjectRestored
+	if archived {
+		event = domain.EventSubjectArchived
+	}
+	var saved *domain.Subject
+	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
+		changed, err := txRepo.SetSubjectArchived(ctx, schoolID, id, archived)
+		if err != nil {
+			return err
+		}
+		if changed {
+			if err := s.publish(ctx, tx, event, schoolID, domain.SubjectUpdatedPayload{SubjectID: id, SchoolID: schoolID}); err != nil {
+				return err
+			}
+		}
+		saved, err = txRepo.GetSubject(ctx, schoolID, id)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("set subject archived: %w", err)
 	}
 	return saved, nil
 }

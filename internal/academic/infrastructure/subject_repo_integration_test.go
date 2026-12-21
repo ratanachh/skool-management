@@ -85,7 +85,7 @@ func TestSubjectRepo_ScopedToSchool(t *testing.T) {
 	if _, err := s.repo.GetSubject(ctx, "b", "a-subject"); !errors.Is(err, domain.ErrSubjectNotFound) {
 		t.Errorf("get another school's subject: %v, want not found", err)
 	}
-	subjects, err := s.repo.ListSubjects(ctx, "b")
+	subjects, err := s.repo.ListSubjects(ctx, "b", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,4 +373,111 @@ func TestSubjectNameKm_EveryAcademicReaderReturnsIt(t *testing.T) {
 			t.Errorf("school b's lookup of a-subject = %v, %v; want none", subjects, err)
 		}
 	})
+}
+
+// Archive and restore on PostgreSQL: 200 with archived_at, idempotent, one event per state change. An
+// archived subject in use keeps every use, stays readable by ID, by the internal lookup and in name
+// joins, leaves the default list and still holds its code. Another school's ID is 404 like an unknown one.
+func TestSubjectArchive_ArchiveAndRestoreOnPostgres(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	archivedAt := func(answer string) *time.Time {
+		t.Helper()
+		var got struct {
+			Data domain.Subject `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(answer), &got); err != nil || got.Data.ID != "a-subject" {
+			t.Fatalf("answer %s is not the subject (%v)", answer, err)
+		}
+		return got.Data.ArchivedAt
+	}
+	events := func(kind string) int {
+		return s.count(t, `SELECT count(*) FROM outbox_events WHERE event_type = $1`, kind)
+	}
+	uses := `SELECT (SELECT count(*) FROM class_subject_mappings WHERE subject_id = 'a-subject')
+		+ (SELECT count(*) FROM timetable_slots WHERE subject_id = 'a-subject') + (SELECT count(*) FROM lesson_plans WHERE subject_id = 'a-subject')
+		+ (SELECT count(*) FROM study_materials WHERE subject_id = 'a-subject')`
+	usesBefore := s.count(t, uses)
+
+	status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/archive", nil)
+	if status != http.StatusOK || archivedAt(answer) == nil {
+		t.Fatalf("archive = %d %s, want 200 with archived_at", status, answer)
+	}
+	first := *archivedAt(answer)
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/archive", nil); status != http.StatusOK || !archivedAt(answer).Equal(first) {
+		t.Errorf("archive again = %d %s, want 200 with the first archived_at", status, answer)
+	}
+	if n := events(domain.EventSubjectArchived); n != 1 {
+		t.Errorf("%d archive events after two archives, want 1", n)
+	}
+
+	t.Run("an archived subject keeps its uses and stays readable", func(t *testing.T) {
+		if n := s.count(t, uses); n != usesBefore || usesBefore < 4 {
+			t.Errorf("uses of the subject = %d, want all %d kept", n, usesBefore)
+		}
+		if subject, err := s.repo.GetSubject(ctx, "a", "a-subject"); err != nil || subject.ArchivedAt == nil {
+			t.Errorf("get by ID = %+v, %v; want the archived subject", subject, err)
+		}
+		if found, err := s.repo.ListSubjectsByIDs(ctx, "a", []string{"a-subject"}); err != nil || len(found) != 1 {
+			t.Errorf("internal lookup = %d subjects, %v; want the archived subject", len(found), err)
+		}
+		mappings, err := s.repo.ListClassSubjectMappings(ctx, "a", "a-class", "")
+		if err != nil || len(mappings) != 1 || mappings[0].SubjectName != "-subject" {
+			t.Errorf("mapping name join = %+v, %v; want the archived subject's name", mappings, err)
+		}
+	})
+	t.Run("the list leaves an archived subject out unless asked", func(t *testing.T) {
+		list := func(include bool) string {
+			subjects, err := s.repo.ListSubjects(ctx, "a", include)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, sub := range subjects {
+				ids = append(ids, sub.ID)
+			}
+			return strings.Join(ids, ",")
+		}
+		if got := list(false); got != "a-subject2" {
+			t.Errorf("default list = %s, want a-subject2", got)
+		}
+		if got := list(true); got != "a-subject,a-subject2" {
+			t.Errorf("list with archived = %s, want both", got)
+		}
+		if status, answer, err := s.request(http.MethodGet, "a", "SCHOOL_ADMIN", "/subjects?archived=include", nil); err != nil || status != http.StatusOK || !strings.Contains(answer, `"a-subject"`) {
+			t.Errorf("GET ?archived=include = %d %s, want the archived subject", status, answer)
+		}
+	})
+	t.Run("an archived subject still holds its code", func(t *testing.T) {
+		status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects", map[string]any{"code": "a-subject", "name": "Again", "pass_marks": 40, "max_marks": 100})
+		if status != http.StatusConflict || !strings.Contains(answer, "subject code already exists for this school") {
+			t.Errorf("create with the archived code = %d %s, want 409", status, answer)
+		}
+	})
+	t.Run("another school's ID is not found, like an unknown one", func(t *testing.T) {
+		for _, action := range []string{"archive", "restore"} {
+			_, unknown := s.post(t, "b", "SCHOOL_ADMIN", "/subjects/none/"+action, nil)
+			status, foreign := s.post(t, "b", "SCHOOL_ADMIN", "/subjects/a-subject/"+action, nil)
+			if status != http.StatusNotFound || foreign != unknown || !strings.Contains(foreign, `"subject not found"`) {
+				t.Errorf("%s = %d %s, want 404 identical to %s", action, status, foreign, unknown)
+			}
+		}
+		if subject, err := s.repo.GetSubject(ctx, "a", "a-subject"); err != nil || !subject.ArchivedAt.Equal(first) {
+			t.Errorf("another school's request changed the subject: %+v, %v", subject, err)
+		}
+	})
+
+	status, answer = s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/restore", nil)
+	if status != http.StatusOK || archivedAt(answer) != nil {
+		t.Errorf("restore = %d %s, want 200 with archived_at null", status, answer)
+	}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/restore", nil); status != http.StatusOK || archivedAt(answer) != nil {
+		t.Errorf("restore again = %d %s, want 200 with archived_at null", status, answer)
+	}
+	if a, r, all := events(domain.EventSubjectArchived), events(domain.EventSubjectRestored), s.count(t, `SELECT count(*) FROM outbox_events`); a != 1 || r != 1 || all != 2 {
+		t.Errorf("events = %d archived, %d restored, %d in all; want one of each", a, r, all)
+	}
+	if status, answer, err := s.request(http.MethodDelete, "a", "SCHOOL_ADMIN", "/subjects/a-subject", nil); err != nil || status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+		t.Errorf("DELETE = %d %s, want no such route", status, answer)
+	}
 }

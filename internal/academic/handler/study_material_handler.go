@@ -76,6 +76,7 @@ func (h *AcademicHTTPHandler) GetStudyMaterial(c *fiber.Ctx) error {
 // CreateStudyMaterial godoc
 // @Summary      Upload study material
 // @Description  Publish a new digital learning resource (PDF, presentation, worksheet, or video link)
+// @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         study-materials
 // @Accept       json
 // @Produce      json

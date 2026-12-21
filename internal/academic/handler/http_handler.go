@@ -64,6 +64,9 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/subjects/:id", read, h.GetSubject)
 	academic.Post("/subjects", write, admin, h.CreateSubject)
 	academic.Put("/subjects/:id", write, admin, h.UpdateSubject)
+	// Archive and restore; there is no delete route: a subject is archived, never removed.
+	academic.Post("/subjects/:id/archive", write, admin, h.ArchiveSubject)
+	academic.Post("/subjects/:id/restore", write, admin, h.RestoreSubject)
 
 	// Curriculum / Class-Subject Mappings
 	academic.Get("/curriculum/mappings", read, h.ListClassSubjectMappings)

@@ -10,6 +10,8 @@ const (
 	EventAcademicYearUpdated    = "academic.academic_year.updated.v1"
 	EventAcademicTermUpdated    = "academic.academic_term.updated.v1"
 	EventSubjectUpdated         = "academic.subject.updated.v1"
+	EventSubjectArchived        = "academic.subject.archived.v1"
+	EventSubjectRestored        = "academic.subject.restored.v1"
 	EventClassCreated           = "academic.class.created.v1"
 	EventSectionCreated         = "academic.section.created.v1"
 	EventSubjectCreated         = "academic.subject.created.v1"
@@ -57,7 +59,7 @@ type AcademicTermUpdatedPayload struct {
 	AcademicYearID string `json:"academic_year_id"`
 }
 
-// SubjectUpdatedPayload backs EventSubjectUpdated: IDs only.
+// SubjectUpdatedPayload backs EventSubjectUpdated, EventSubjectArchived and EventSubjectRestored: IDs only.
 type SubjectUpdatedPayload struct {
 	SubjectID string `json:"subject_id"`
 	SchoolID  string `json:"school_id"`
