@@ -49,6 +49,8 @@ func WithRequestID(ctx context.Context, requestID string) context.Context {
 // subjectNames makes the one subject lookup of a response, for the distinct non-blank ids given.
 // A failed lookup never fails the response: it logs one warning (tenant, request ID and the error;
 // never names, marks or student data) and returns an empty map, so the data goes out without names.
+// The lookup gets ScopeLookupTimeout of its own, so a down academic-service cannot use up the
+// handler's whole budget.
 func (s *PortalService) subjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
 	distinct := make([]string, 0, len(ids))
 	seen := make(map[string]struct{}, len(ids))
@@ -62,6 +64,8 @@ func (s *PortalService) subjectNames(ctx context.Context, schoolID string, ids [
 	if s.subjects == nil || len(distinct) == 0 {
 		return map[string]academicclient.Subject{}
 	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
 	names, err := s.subjects.SubjectNames(ctx, schoolID, distinct)
 	if err != nil {
 		requestID, _ := ctx.Value(requestIDKey{}).(string)

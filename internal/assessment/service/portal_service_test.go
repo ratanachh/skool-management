@@ -706,6 +706,81 @@ func TestPortalService_SubjectNames_NoCallWithoutSubjects(t *testing.T) {
 	}
 }
 
+// A hanging academic-service only drops the names on the portal reads: each read answers within
+// ScopeLookupTimeout, well under the handler's 10s budget, with its data intact.
+func TestPortalService_SubjectNames_HangingLookupAnswersWithinLookupTimeout(t *testing.T) {
+	t.Parallel()
+	const handlerBudget = 10 * time.Second
+	tests := []struct {
+		name string
+		read func(ctx context.Context, t *testing.T) (int, error)
+	}{
+		{
+			name: "homework",
+			read: func(ctx context.Context, t *testing.T) (int, error) {
+				items, err := newPortalServiceWithLookup(newHomeworkFixtureRepo(t), blockingSubjectLookup{}).
+					ListStudentHomework(ctx, examSchoolA, studentSectioned, classMine, hwSection, "")
+				for _, item := range items {
+					if item.Assignment.SubjectName != "" {
+						t.Errorf("%s subject_name = %q, want none", item.Assignment.ID, item.Assignment.SubjectName)
+					}
+				}
+				return len(items), err
+			},
+		},
+		{
+			name: "results",
+			read: func(ctx context.Context, t *testing.T) (int, error) {
+				results, err := newPortalServiceWithLookup(newSubjectResultsRepo(t), blockingSubjectLookup{}).
+					ListStudentExamResults(ctx, examSchoolA, examPublished, studentMine)
+				for _, r := range results {
+					if r.SubjectName != "" {
+						t.Errorf("%s subject_name = %q, want none", r.SubjectID, r.SubjectName)
+					}
+				}
+				return len(results), err
+			},
+		},
+		{
+			name: "report card",
+			read: func(ctx context.Context, t *testing.T) (int, error) {
+				card, err := newPortalServiceWithLookup(newSubjectResultsRepo(t), blockingSubjectLookup{}).
+					GetStudentReportCard(ctx, examSchoolA, examPublished, studentMine)
+				if err != nil {
+					return 0, err
+				}
+				for _, s := range card.Subjects {
+					if s.SubjectName != "" {
+						t.Errorf("%s subject_name = %q, want none", s.SubjectID, s.SubjectName)
+					}
+				}
+				return len(card.Subjects), nil
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), handlerBudget)
+			defer cancel()
+			start := time.Now()
+			n, err := tt.read(ctx, t)
+			if err != nil {
+				t.Fatalf("read with academic hanging: %v", err)
+			}
+			if n != 3 {
+				t.Errorf("rows = %d, want 3", n)
+			}
+			if elapsed := time.Since(start); elapsed > service.ScopeLookupTimeout+time.Second {
+				t.Errorf("read took %v, want about the %v lookup timeout", elapsed, service.ScopeLookupTimeout)
+			}
+			if ctx.Err() != nil {
+				t.Errorf("handler budget used up: %v", ctx.Err())
+			}
+		})
+	}
+}
+
 // A failed lookup logs one warning carrying the tenant, the request ID and the error, and nothing
 // about the student: no names, marks or student IDs. Not parallel: it swaps the global logger.
 func TestPortalService_SubjectNames_FailureLogsIDsOnly(t *testing.T) {
