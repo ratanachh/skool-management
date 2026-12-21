@@ -179,7 +179,7 @@ func (r *PostgresAcademicRepository) GetSlot(ctx context.Context, schoolID strin
 		SELECT 
 			ts.id, ts.school_id, ts.academic_year_id, COALESCE(ts.academic_term_id, ''),
 			ts.class_id, c.name, COALESCE(ts.section_id, ''), COALESCE(sec.name, ''),
-			ts.subject_id, sub.code, sub.name, COALESCE(ts.teacher_id, ''),
+			ts.subject_id, sub.code, sub.name, sub.name_km, COALESCE(ts.teacher_id, ''),
 			ts.period_id, p.name, p.period_number, p.start_time, p.end_time,
 			ts.day_of_week, COALESCE(ts.room_number, ''), ts.created_at, ts.updated_at
 		FROM timetable_slots ts
@@ -194,7 +194,7 @@ func (r *PostgresAcademicRepository) GetSlot(ctx context.Context, schoolID strin
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
 		&s.ID, &s.SchoolID, &s.AcademicYearID, &s.AcademicTermID,
 		&s.ClassID, &s.ClassName, &s.SectionID, &s.SectionName,
-		&s.SubjectID, &s.SubjectCode, &s.SubjectName, &s.TeacherID,
+		&s.SubjectID, &s.SubjectCode, &s.SubjectName, &s.SubjectNameKm, &s.TeacherID,
 		&s.PeriodID, &s.PeriodName, &s.PeriodNumber, &s.StartTime, &s.EndTime,
 		&dayStr, &s.RoomNumber, &s.CreatedAt, &s.UpdatedAt,
 	)
@@ -214,7 +214,7 @@ const slotColumns = `
 		SELECT 
 			ts.id, ts.school_id, ts.academic_year_id, COALESCE(ts.academic_term_id, ''),
 			ts.class_id, c.name, COALESCE(ts.section_id, ''), COALESCE(sec.name, ''),
-			ts.subject_id, sub.code, sub.name, COALESCE(ts.teacher_id, ''),
+			ts.subject_id, sub.code, sub.name, sub.name_km, COALESCE(ts.teacher_id, ''),
 			ts.period_id, p.name, p.period_number, p.start_time, p.end_time,
 			ts.day_of_week, COALESCE(ts.room_number, ''), ts.created_at, ts.updated_at
 		FROM timetable_slots ts
@@ -259,7 +259,7 @@ func (r *PostgresAcademicRepository) querySlots(ctx context.Context, query strin
 		if err := rows.Scan(
 			&s.ID, &s.SchoolID, &s.AcademicYearID, &s.AcademicTermID,
 			&s.ClassID, &s.ClassName, &s.SectionID, &s.SectionName,
-			&s.SubjectID, &s.SubjectCode, &s.SubjectName, &s.TeacherID,
+			&s.SubjectID, &s.SubjectCode, &s.SubjectName, &s.SubjectNameKm, &s.TeacherID,
 			&s.PeriodID, &s.PeriodName, &s.PeriodNumber, &s.StartTime, &s.EndTime,
 			&dayStr, &s.RoomNumber, &s.CreatedAt, &s.UpdatedAt,
 		); err != nil {

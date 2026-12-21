@@ -52,7 +52,7 @@ const studyMaterialSelect = `
 		SELECT
 			sm.id, sm.school_id, sm.teacher_id, COALESCE(sm.class_id, ''),
 			COALESCE(c.name, ''), COALESCE(sm.section_id, ''), COALESCE(sec.name, ''),
-			sm.subject_id, sub.name, COALESCE(sm.lesson_plan_id, ''),
+			sm.subject_id, sub.name, sub.name_km, COALESCE(sm.lesson_plan_id, ''),
 			sm.title, COALESCE(sm.description, ''), sm.material_type, sm.file_url,
 			sm.file_size_bytes, COALESCE(sm.mime_type, ''), COALESCE(sm.unit_chapter, ''),
 			COALESCE(sm.topic, ''), sm.status, sm.publish_at, sm.download_count,
@@ -99,7 +99,7 @@ func scanStudyMaterial(row pgx.Row) (*domain.StudyMaterial, error) {
 	if err := row.Scan(
 		&sm.ID, &sm.SchoolID, &sm.TeacherID, &sm.ClassID,
 		&sm.ClassName, &sm.SectionID, &sm.SectionName,
-		&sm.SubjectID, &sm.SubjectName, &sm.LessonPlanID,
+		&sm.SubjectID, &sm.SubjectName, &sm.SubjectNameKm, &sm.LessonPlanID,
 		&sm.Title, &sm.Description, &matTypeStr, &sm.FileURL,
 		&sm.FileSizeBytes, &sm.MimeType, &sm.UnitChapter,
 		&sm.Topic, &statusStr, &sm.PublishAt, &sm.DownloadCount,

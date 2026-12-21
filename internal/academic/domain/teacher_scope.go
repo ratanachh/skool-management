@@ -257,7 +257,7 @@ func ClassIDsOfGrants(grants []TeacherGrant) []string {
 }
 
 // TeacherScopeSubject is a subject a teacher may teach in one section, with its display name.
-// NameKm is empty until subjects carry a Khmer name (no such column yet).
+// NameKm is the subject's Khmer name, "" when it has none.
 type TeacherScopeSubject struct {
 	SubjectID string `json:"subject_id"`
 	Name      string `json:"name"`

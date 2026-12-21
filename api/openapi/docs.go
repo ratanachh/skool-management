@@ -1225,7 +1225,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get all academic subjects, course codes, credit hours, and pass marks",
+                "description": "Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries\nname_km, its Khmer name (\"\" when none).",
                 "produces": [
                     "application/json"
                 ],
@@ -1269,7 +1269,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.",
+                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.\nname_km (optional Khmer name) is trimmed; over 100 characters answers 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1338,7 +1338,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve details of an academic subject",
+                "description": "Retrieve details of an academic subject, with its Khmer name (name_km, \"\" when none)",
                 "produces": [
                     "application/json"
                 ],
@@ -1394,7 +1394,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replace the subject's code and name; no other field changes. A code another subject of the school\nhas answers 409. School admins only.",
+                "description": "Replace the subject's code and name; no other field changes. A code another subject of the school\nhas answers 409. name_km (Khmer name, trimmed, at most 100 characters, else 400): absent keeps the\nstored value, \"\" clears it. School admins only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1414,7 +1414,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New code and name",
+                        "description": "New code, name and optional Khmer name",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -17702,6 +17702,10 @@ const docTemplate = `{
                 "subject_name": {
                     "type": "string"
                 },
+                "subject_name_km": {
+                    "description": "SubjectNameKm is the subject's Khmer name, \"\" when it has none.",
+                    "type": "string"
+                },
                 "teacher_id": {
                     "type": "string"
                 },
@@ -19107,6 +19111,10 @@ const docTemplate = `{
                     "description": "e.g. \"Mathematics\"",
                     "type": "string"
                 },
+                "name_km": {
+                    "description": "Khmer name, \"\" when none",
+                    "type": "string"
+                },
                 "pass_marks": {
                     "description": "e.g. 50.0",
                     "type": "number"
@@ -19200,6 +19208,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 },
                 "total_lesson_plans": {
@@ -19367,6 +19379,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 }
             }
@@ -19705,6 +19721,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 },
                 "teacher_id": {
@@ -21021,6 +21041,10 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "name_km": {
+                    "description": "optional Khmer name, trimmed",
                     "type": "string"
                 },
                 "pass_marks": {
@@ -22541,6 +22565,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "name_km": {
                     "type": "string"
                 }
             }

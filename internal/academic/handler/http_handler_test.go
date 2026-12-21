@@ -403,9 +403,9 @@ func (m *mockAcademicRepository) UpdateAcademicTermDates(_ context.Context, scho
 	return nil
 }
 
-// UpdateSubjectCodeName replaces the stored subject with a copy carrying the new code and name; a code
+// UpdateSubjectNames replaces the stored subject with a copy carrying the new code and names; a code
 // another subject of the school has is refused like the unique key does.
-func (m *mockAcademicRepository) UpdateSubjectCodeName(_ context.Context, schoolID string, id string, code string, name string) error {
+func (m *mockAcademicRepository) UpdateSubjectNames(_ context.Context, schoolID string, id string, code string, name string, nameKm string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.subjects[id]
@@ -418,7 +418,7 @@ func (m *mockAcademicRepository) UpdateSubjectCodeName(_ context.Context, school
 		}
 	}
 	edited := *s
-	edited.Code, edited.Name, edited.UpdatedAt = code, name, time.Now()
+	edited.Code, edited.Name, edited.NameKm, edited.UpdatedAt = code, name, nameKm, time.Now()
 	m.subjects[id] = &edited
 	return nil
 }
