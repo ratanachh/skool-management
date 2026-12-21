@@ -304,6 +304,10 @@ func TestOnboardingWizardFlow(t *testing.T) {
 	if tenant.OnboardingStep != domain.StepBrandingAndInfo {
 		t.Errorf("Expected initial step StepBrandingAndInfo, got %d", tenant.OnboardingStep)
 	}
+	// No file exists until the school uploads one, so a new school names no logo.
+	if tenant.Branding.LogoURL != "" {
+		t.Errorf("a new school names logo %q, which nothing serves", tenant.Branding.LogoURL)
+	}
 
 	// Progress through steps
 	steps := []domain.OnboardingStep{

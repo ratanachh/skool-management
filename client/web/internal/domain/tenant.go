@@ -15,6 +15,23 @@ type TenantData struct {
 	ParentSelfRegistration bool `json:"parent_self_registration"`
 }
 
+// SignInLogoURL returns the school's logo if the sign-in page may show it before anyone signs in:
+// a public asset, which the gateway's lookup only names when it is the school's own. Anything
+// else (an old /branding/ placeholder, a private asset, an outside URL the CSP blocks) is "", so
+// the page shows its default logo instead of asking for a file that answers 401 or 404.
+func (t TenantData) SignInLogoURL() string {
+	file, ok := strings.CutPrefix(t.LogoURL, "/api/v1/assets/public/")
+	if !ok || strings.ContainsAny(file, "%\\?#") {
+		return ""
+	}
+	for _, segment := range strings.Split(file, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return ""
+		}
+	}
+	return t.LogoURL
+}
+
 // TenantLookupResponse represents the API gateway response format.
 type TenantLookupResponse struct {
 	Data *TenantData `json:"data"`

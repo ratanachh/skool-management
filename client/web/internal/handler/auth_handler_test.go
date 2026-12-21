@@ -1852,3 +1852,47 @@ func TestPostLogout_PushDeleteFailureStillSignsOutAndLogsNoEndpoint(t *testing.T
 		t.Errorf("log leaked the push endpoint: %q", logged)
 	}
 }
+
+// The school lookup of the sign-in page sends only a logo the browser can load before sign-in; for
+// anything else it sends none, so the page shows its default logo.
+func TestGetTenantLookup_SendsOnlyALogoThePageCanLoad(t *testing.T) {
+	tests := []struct {
+		name string
+		logo string
+		want string
+	}{
+		{"public asset", "/api/v1/assets/public/t-123/branding/logo.png", "/api/v1/assets/public/t-123/branding/logo.png"},
+		{"placeholder from school creation", "/branding/greenwood-logo.png", ""},
+		{"private asset", "/api/v1/assets/private/t-123/branding/logo.png", ""},
+		{"outside url", "https://cdn.example.com/logo.png", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gatewayServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(domain.TenantLookupResponse{Data: &domain.TenantData{
+					TenantID: "t-123", Subdomain: "greenwood", SchoolName: "Greenwood High", Status: "ACTIVE", LogoURL: tt.logo,
+				}})
+			}))
+			defer gatewayServer.Close()
+			app := fiber.New()
+			handler.NewAuthHandlerWithClient(newTestConfig(gatewayServer.URL), gatewayServer.Client()).SetupRoutes(app)
+
+			// Twice: the second answer comes from the client's cache, which the first must not change.
+			for range 2 {
+				resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/api/lookup?subdomain=greenwood", nil))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var lookup domain.TenantLookupResponse
+				if err := json.NewDecoder(resp.Body).Decode(&lookup); err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if lookup.Data == nil || lookup.Data.LogoURL != tt.want || lookup.Data.SchoolName != "Greenwood High" {
+					t.Fatalf("lookup = %+v, want logo %q", lookup.Data, tt.want)
+				}
+			}
+		})
+	}
+}

@@ -134,7 +134,6 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		PlanID:         planID,
 		Quota:          quota,
 		Branding: domain.TenantBranding{
-			LogoURL:      "/branding/" + dto.Subdomain + "-logo.png",
 			PrimaryColor: primaryColor,
 			AccentColor:  "#3B82F6",
 		},
