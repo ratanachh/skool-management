@@ -1214,6 +1214,88 @@ func TestAssessmentService_ExamsAndReportCardGeneration(t *testing.T) {
 	}
 }
 
+// Assignment reads name the subject in English and Khmer with one lookup for the distinct
+// subjects; a failed or missing lookup leaves the names empty and the read still succeeds.
+func TestAssessmentService_AssignmentReadsNameTheSubject(t *testing.T) {
+	type names struct{ en, km string }
+	tests := []struct {
+		name     string
+		lookup   func(f *fakeSubjectLookup) service.SubjectLookup
+		wantMath names
+		wantSci  names
+	}{
+		{
+			name:     "names come from academic, Khmer empty when none is entered",
+			lookup:   func(f *fakeSubjectLookup) service.SubjectLookup { return f },
+			wantMath: names{"Mathematics", "គណិតវិទ្យា"},
+			wantSci:  names{"Science", ""},
+		},
+		{
+			name: "a failed lookup leaves the names empty",
+			lookup: func(f *fakeSubjectLookup) service.SubjectLookup {
+				f.err = academicclient.ErrUnavailable
+				return f
+			},
+		},
+		{
+			name:   "no lookup configured leaves the names empty",
+			lookup: func(*fakeSubjectLookup) service.SubjectLookup { return nil },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newMockAssessmentRepository()
+			fake := &fakeSubjectLookup{}
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(fake)
+			ctx := context.Background()
+			schoolID := "tenant-greenwood-uuid-001"
+			ids := map[string]string{}
+			for _, sub := range []string{"sub-math", "sub-math", "sub-sci"} {
+				asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
+					ClassID: "cls-10", SubjectID: sub, TeacherID: "staff-curie", Title: "Homework " + sub,
+					DueDate: time.Now().AddDate(0, 0, 7), MaxMarks: 10,
+				})
+				if err != nil {
+					t.Fatalf("CreateAssignment(%s) error = %v", sub, err)
+				}
+				ids[sub] = asgn.ID
+			}
+			fake.calls = nil
+			svc.UseSubjectLookup(tt.lookup(fake))
+
+			list, err := svc.ListAssignments(ctx, adminCaller(schoolID), "", "", "", "")
+			if err != nil {
+				t.Fatalf("ListAssignments() error = %v", err)
+			}
+			if len(list) != 3 {
+				t.Fatalf("ListAssignments() returned %d assignments, want 3", len(list))
+			}
+			for _, asgn := range list {
+				want := tt.wantSci
+				if asgn.SubjectID == "sub-math" {
+					want = tt.wantMath
+				}
+				if got := (names{asgn.SubjectName, asgn.SubjectNameKm}); got != want {
+					t.Errorf("ListAssignments() %s names = %+v, want %+v", asgn.SubjectID, got, want)
+				}
+			}
+			if tt.lookup(fake) != nil {
+				if len(fake.calls) != 1 || len(fake.calls[0]) != 2 {
+					t.Errorf("ListAssignments() lookups = %v, want one call with the 2 distinct subjects", fake.calls)
+				}
+			}
+
+			got, err := svc.GetAssignment(ctx, adminCaller(schoolID), ids["sub-math"])
+			if err != nil {
+				t.Fatalf("GetAssignment() error = %v", err)
+			}
+			if n := (names{got.SubjectName, got.SubjectNameKm}); n != tt.wantMath {
+				t.Errorf("GetAssignment() names = %+v, want %+v", n, tt.wantMath)
+			}
+		})
+	}
+}
+
 // staffSubmitFixture creates a PUBLISHED assignment and a first submission by std-01, then sets
 // that submission to prior (GRADED carries a grade, as after GradeSubmission).
 func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAssessmentRepository, *mockOutboxAppender, *service.AssessmentService, string, string) {

@@ -493,6 +493,61 @@ func TestTeacherGrading_ListLoadFailureShowsLoadError(t *testing.T) {
 	}
 }
 
+// The grading list names each subject in the page language: Khmer when one is entered, else the
+// English name, escaped, and nothing when the assessment read carries no name.
+func TestTeacherGrading_ListNamesSubjectInPageLanguage(t *testing.T) {
+	tests := []struct {
+		name        string
+		lang        string
+		want        []string
+		wantMissing []string
+	}{
+		{
+			name:        "English shows the English names",
+			lang:        "en",
+			want:        []string{"Mathematics", "&lt;b&gt;Science&lt;/b&gt;"},
+			wantMissing: []string{"គណិតវិទ្យា", "<b>Science</b>"},
+		},
+		{
+			name:        "Khmer shows the Khmer name, the English one when none is entered",
+			lang:        "km",
+			want:        []string{"គណិតវិទ្យា", "&lt;b&gt;Science&lt;/b&gt;"},
+			wantMissing: []string{"(Mathematics)", "<b>Science</b>"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gw, doReq := newGradingFixture(t)
+			due := time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC)
+			gw.assignments = []domain.TeacherAssignment{
+				{ID: "asgn-1", Title: "Algebra Set 1", MaxMarks: 20, DueDate: due, SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា"},
+				{ID: "asgn-2", Title: "Lab Set 1", MaxMarks: 20, DueDate: due, SubjectName: "<b>Science</b>"},
+				{ID: "asgn-3", Title: "Unnamed Set", MaxMarks: 20, DueDate: due},
+			}
+			req := httptest.NewRequest(http.MethodGet, "/teacher/grading", nil)
+			req.AddCookie(&http.Cookie{Name: "skool_lang", Value: tt.lang})
+			resp := doReq(req)
+			body := readGradingBody(t, resp)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("status = %d, want 200", resp.StatusCode)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(body, w) {
+					t.Errorf("grading page (%s) is missing %q", tt.lang, w)
+				}
+			}
+			for _, w := range tt.wantMissing {
+				if strings.Contains(body, w) {
+					t.Errorf("grading page (%s) shows %q", tt.lang, w)
+				}
+			}
+			if n := strings.Count(body, `<span class="text-slate-500">(`); n != 2 {
+				t.Errorf("grading page (%s) shows %d table subjects, want 2: the unnamed assignment shows none", tt.lang, n)
+			}
+		})
+	}
+}
+
 func TestTeacherAssignmentSubmissions_ListErrors(t *testing.T) {
 	tests := []struct {
 		name     string

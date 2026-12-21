@@ -12,6 +12,7 @@ type TeacherAssignment struct {
 	SectionName     string    `json:"section_name,omitempty"`
 	SubjectID       string    `json:"subject_id"`
 	SubjectName     string    `json:"subject_name,omitempty"`
+	SubjectNameKm   string    `json:"subject_name_km,omitempty"`
 	TeacherID       string    `json:"teacher_id"`
 	Title           string    `json:"title"`
 	Description     string    `json:"description,omitempty"`

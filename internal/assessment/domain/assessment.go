@@ -137,14 +137,17 @@ func (s *GradingScale) CalculateGrade(percentage float64) (string, float64) {
 
 // Assignment represents a teacher-assigned coursework task
 type Assignment struct {
-	ID              string           `json:"id"`
-	SchoolID        string           `json:"school_id"`
-	ClassID         string           `json:"class_id"`
-	ClassName       string           `json:"class_name,omitempty"`
-	SectionID       string           `json:"section_id,omitempty"`
-	SectionName     string           `json:"section_name,omitempty"`
-	SubjectID       string           `json:"subject_id"`
+	ID          string `json:"id"`
+	SchoolID    string `json:"school_id"`
+	ClassID     string `json:"class_id"`
+	ClassName   string `json:"class_name,omitempty"`
+	SectionID   string `json:"section_id,omitempty"`
+	SectionName string `json:"section_name,omitempty"`
+	SubjectID   string `json:"subject_id"`
+	// SubjectName and SubjectNameKm are filled at read time from academic-service; empty when the
+	// lookup fails, and SubjectNameKm is also empty when no Khmer name is entered.
 	SubjectName     string           `json:"subject_name,omitempty"`
+	SubjectNameKm   string           `json:"subject_name_km,omitempty"`
 	TeacherID       string           `json:"teacher_id"`
 	TeacherName     string           `json:"teacher_name,omitempty"`
 	Title           string           `json:"title"`

@@ -253,7 +253,7 @@ func isMockExam(examID string) bool {
 func mockTeacherAssignments() []domain.TeacherAssignment {
 	return []domain.TeacherAssignment{
 		{
-			ID: "asg-1", ClassID: "cls-1", ClassName: "Grade 10", SectionName: "A", SubjectName: "Mathematics",
+			ID: "asg-1", ClassID: "cls-1", ClassName: "Grade 10", SectionName: "A", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា",
 			Title: "Quadratic equations: exercises 4.1 to 4.6", DueDate: time.Now().Add(48 * time.Hour),
 			MaxMarks: 20, Status: "PUBLISHED", SubmittedCount: 3, LateCount: 1, GradedCount: 1,
 		},
