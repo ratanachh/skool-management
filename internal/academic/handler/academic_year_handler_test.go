@@ -246,6 +246,86 @@ func TestInternalCurrentYearLookup(t *testing.T) {
 	}
 }
 
+// The internal term lookup answers only the dates of the token's school's terms among the ids; unknown
+// and other-school ids are left out, and only a trusted service token is accepted.
+func TestInternalTermLookup(t *testing.T) {
+	repo := newMockAcademicRepository()
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	repo.terms["t-a1"] = &domain.AcademicTerm{ID: "t-a1", SchoolID: internalSchoolA, AcademicYearID: "y-a", Name: "Term 1", StartDate: day(1, 5), EndDate: day(6, 30)}
+	repo.terms["t-a2"] = &domain.AcademicTerm{ID: "t-a2", SchoolID: internalSchoolA, AcademicYearID: "y-a", Name: "Term 2", StartDate: day(7, 1), EndDate: day(12, 20)}
+	repo.terms["t-b1"] = &domain.AcademicTerm{ID: "t-b1", SchoolID: internalSchoolB, AcademicYearID: "y-b", Name: "Term 1", StartDate: day(2, 1), EndDate: day(5, 31)}
+	app := setupInternalAcademicApp(t, repo)
+	manyIDs := make([]string, service.MaxTermLookupIDs+1)
+	for i := range manyIDs {
+		manyIDs[i] = fmt.Sprintf("t-%d", i)
+	}
+	trustedA := signAs(t, "assessment-service", "academic-service", internalSchoolA)
+
+	tests := []struct {
+		name  string
+		query string
+		token string
+		want  int
+		exact string
+	}{
+		{name: "no token", query: "?ids=t-a1", want: 401},
+		{name: "an untrusted caller", query: "?ids=t-a1", token: signAs(t, "finance-service", "academic-service", internalSchoolA), want: 401},
+		{name: "the gateway's token", query: "?ids=t-a1", token: signAs(t, "api-gateway", "academic-service", internalSchoolA), want: 401},
+		{name: "a token for another service", query: "?ids=t-a1", token: signAs(t, "assessment-service", "member-service", internalSchoolA), want: 401},
+		{name: "known ids of the school, by start date; unknown and other-school ids left out", query: "?ids=t-a2,t-b1,t-missing,t-a1,t-a1", token: trustedA, want: 200,
+			exact: `{"success":true,"data":[{"id":"t-a1","start_date":"2026-01-05","end_date":"2026-06-30"},{"id":"t-a2","start_date":"2026-07-01","end_date":"2026-12-20"}]}`},
+		{name: "the school comes from the token", query: "?ids=t-a1,t-b1", token: signAs(t, "assessment-service", "academic-service", internalSchoolB), want: 200,
+			exact: `{"success":true,"data":[{"id":"t-b1","start_date":"2026-02-01","end_date":"2026-05-31"}]}`},
+		{name: "no ids is an empty list", query: "?ids=,%20", token: trustedA, want: 200, exact: `{"success":true,"data":[]}`},
+		{name: "more than the cap", query: "?ids=" + strings.Join(manyIDs, ","), token: trustedA, want: 400, exact: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", "/api/v1/internal/terms"+tt.query, nil)
+			if tt.token != "" {
+				req.Header.Set(servicetoken.Header, tt.token)
+			}
+			resp, err := app.Test(req, -1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			raw, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != tt.want || (tt.exact != "" && string(raw) != tt.exact) {
+				t.Errorf("status %d body %s, want %d %s", resp.StatusCode, raw, tt.want, tt.exact)
+			}
+			if tt.want == 400 && !strings.Contains(string(raw), "at most 100 term ids") {
+				t.Errorf("400 body = %s, want the apperr message", raw)
+			}
+		})
+	}
+	t.Run("a repository failure is a 500 without its text", func(t *testing.T) {
+		failing := newMockAcademicRepository()
+		failing.termLookupErr = fmt.Errorf("pq: connection reset")
+		req := httptest.NewRequest("GET", "/api/v1/internal/terms?ids=t-a1", nil)
+		req.Header.Set(servicetoken.Header, trustedA)
+		resp, err := setupInternalAcademicApp(t, failing).Test(req, -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 500 || strings.Contains(string(raw), "connection reset") {
+			t.Errorf("status %d body %s, want 500 without the cause", resp.StatusCode, raw)
+		}
+	})
+	t.Run("not on the user-token API", func(t *testing.T) {
+		resp, err := setupTestAcademicApp(repo).Test(httptest.NewRequest("GET", "/api/v1/internal/terms?ids=t-a1", nil), -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != 404 {
+			t.Errorf("user-route request = %d, want 404", resp.StatusCode)
+		}
+	})
+}
+
 // A write the database's one-current rule refuses is a 409 with its own message, for create year,
 // create term and set-active alike.
 func TestAcademicCalendarRoutes_OneCurrentRefusalIsAConflict(t *testing.T) {
@@ -391,6 +471,25 @@ func TestEditRoutes_YearAndTermRefusalsAnswerTheirStatus(t *testing.T) {
 			}
 		})
 	}
+	t.Run("a term edit that moves its exam window out answers 400 and writes nothing", func(t *testing.T) {
+		t.Parallel()
+		for _, path := range []string{"/terms/t-a", "/years/y-a"} {
+			app, repo, outbox := newEditApp(t)
+			examStart, examEnd := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC)
+			repo.terms["t-a"].ExamStartDate, repo.terms["t-a"].ExamEndDate = &examStart, &examEnd
+			body := `{"name":"Term 1","start_date":"2026-01-01T00:00:00Z","end_date":"2026-05-31T00:00:00Z"}`
+			if path == "/years/y-a" {
+				body = withTerms(listed("t-a", "2026-01-01", "2026-05-31"))
+			}
+			status, answer := sendEdit(t, app, editAdminA, path, body)
+			if status != fiber.StatusBadRequest || !strings.Contains(answer, "exam dates must lie within the term") {
+				t.Errorf("PUT %s = %d %s, want 400 exam dates must lie within the term", path, status, answer)
+			}
+			if !repo.terms["t-a"].EndDate.Equal(time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)) || len(outbox.appended) != 0 {
+				t.Errorf("PUT %s: a refusal changed the term or stored an event", path)
+			}
+		}
+	})
 	t.Run("another school's ID answers like an unknown one", func(t *testing.T) {
 		t.Parallel()
 		app, _, _ := newEditApp(t)

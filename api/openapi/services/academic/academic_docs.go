@@ -2018,7 +2018,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replace the term's name and dates. Changed dates must lie within the term's year and share no day\nwith another term of the year. Never changes the term's year, is_current, exam dates or updated_at.\nSchool admins only.",
+                "description": "Replace the term's name and dates. Changed dates must lie within the term's year and share no day\nwith another term of the year, and an exam date that lay within the term must stay within it (400\n\"exam dates must lie within the term\"; one already outside does not block). Never changes the\nterm's year, is_current, exam dates or updated_at.\nSchool admins only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3179,7 +3179,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replace the year's name and dates, and the name and dates of the terms of the year listed in terms,\njudged together on the end state; unlisted terms are kept. A rule is judged only when the request\nchanges one of its inputs. Never changes is_current, the school, a term's year or updated_at.\nSchool admins only. The answer includes terms (all terms of the year) only when terms were sent.",
+                "description": "Replace the year's name and dates, and the name and dates of the terms of the year listed in terms,\njudged together on the end state; unlisted terms are kept. A rule is judged only when the request\nchanges one of its inputs. A listed term whose dates move must keep its own exam window: an exam date\nthat lay within the term stays within it (400 \"exam dates must lie within the term\"; one already outside\ndoes not block). Never changes is_current, the school, a term's year or updated_at.\nSchool admins only. The answer includes terms (all terms of the year) only when terms were sent.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3534,6 +3534,80 @@ const docTemplateacademic = `{
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/internal/terms": {
+            "get": {
+                "description": "Returns the id, start_date and end_date (YYYY-MM-DD) of the school's terms among the given ids; unknown ids\nand other schools' terms are left out. At most 100 ids per call. Used by assessment-service to keep exam\ndates within the exam's term. The school comes from the service token.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "internal"
+                ],
+                "summary": "[Internal] Look up term dates by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Internal service token (pkg/servicetoken)",
+                        "name": "X-Service-Token",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Comma-separated term IDs",
+                        "name": "ids",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/handler.InternalTerm"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -4499,6 +4573,22 @@ const docTemplateacademic = `{
                 },
                 "name_km": {
                     "description": "Khmer name, \"\" when none",
+                    "type": "string"
+                }
+            }
+        },
+        "handler.InternalTerm": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "description": "YYYY-MM-DD",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "description": "YYYY-MM-DD",
                     "type": "string"
                 }
             }

@@ -584,6 +584,17 @@ definitions:
         description: Khmer name, "" when none
         type: string
     type: object
+  handler.InternalTerm:
+    properties:
+      end_date:
+        description: YYYY-MM-DD
+        type: string
+      id:
+        type: string
+      start_date:
+        description: YYYY-MM-DD
+        type: string
+    type: object
   response.APIResponse:
     properties:
       data: {}
@@ -2198,7 +2209,9 @@ paths:
       - application/json
       description: |-
         Replace the term's name and dates. Changed dates must lie within the term's year and share no day
-        with another term of the year. Never changes the term's year, is_current, exam dates or updated_at.
+        with another term of the year, and an exam date that lay within the term must stay within it (400
+        "exam dates must lie within the term"; one already outside does not block). Never changes the
+        term's year, is_current, exam dates or updated_at.
         School admins only.
       parameters:
       - description: Academic Term ID
@@ -2897,7 +2910,9 @@ paths:
       description: |-
         Replace the year's name and dates, and the name and dates of the terms of the year listed in terms,
         judged together on the end state; unlisted terms are kept. A rule is judged only when the request
-        changes one of its inputs. Never changes is_current, the school, a term's year or updated_at.
+        changes one of its inputs. A listed term whose dates move must keep its own exam window: an exam date
+        that lay within the term stays within it (400 "exam dates must lie within the term"; one already outside
+        does not block). Never changes is_current, the school, a term's year or updated_at.
         School admins only. The answer includes terms (all terms of the year) only when terms were sent.
       parameters:
       - description: Academic Year ID
@@ -3162,6 +3177,55 @@ paths:
           schema:
             $ref: '#/definitions/response.APIResponse'
       summary: '[Internal] Teacher scope of a platform user'
+      tags:
+      - internal
+  /internal/terms:
+    get:
+      description: |-
+        Returns the id, start_date and end_date (YYYY-MM-DD) of the school's terms among the given ids; unknown ids
+        and other schools' terms are left out. At most 100 ids per call. Used by assessment-service to keep exam
+        dates within the exam's term. The school comes from the service token.
+      parameters:
+      - description: Internal service token (pkg/servicetoken)
+        in: header
+        name: X-Service-Token
+        required: true
+        type: string
+      - description: Comma-separated term IDs
+        in: query
+        name: ids
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.APIResponse'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/handler.InternalTerm'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+      summary: '[Internal] Look up term dates by ID'
       tags:
       - internal
   /internal/timetable/period-slots:

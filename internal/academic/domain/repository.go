@@ -36,6 +36,9 @@ type AcademicRepository interface {
 	CreateAcademicTerm(ctx context.Context, term *AcademicTerm) error
 	GetAcademicTerm(ctx context.Context, schoolID string, id string) (*AcademicTerm, error)
 	ListAcademicTerms(ctx context.Context, schoolID string, academicYearID string) ([]*AcademicTerm, error)
+	// ListAcademicTermsByIDs returns the school's terms among ids; unknown ids and other schools'
+	// terms are left out.
+	ListAcademicTermsByIDs(ctx context.Context, schoolID string, ids []string) ([]*AcademicTerm, error)
 	// ClearCurrentAcademicTerm unsets the current term of one year of the school, if any, without
 	// touching its updated_at. Call it under the calendar lock, before inserting a current term.
 	ClearCurrentAcademicTerm(ctx context.Context, schoolID string, academicYearID string) error

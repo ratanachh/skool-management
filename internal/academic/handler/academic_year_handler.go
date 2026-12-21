@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -163,7 +164,9 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 // @Summary      Edit an academic year
 // @Description  Replace the year's name and dates, and the name and dates of the terms of the year listed in terms,
 // @Description  judged together on the end state; unlisted terms are kept. A rule is judged only when the request
-// @Description  changes one of its inputs. Never changes is_current, the school, a term's year or updated_at.
+// @Description  changes one of its inputs. A listed term whose dates move must keep its own exam window: an exam date
+// @Description  that lay within the term stays within it (400 "exam dates must lie within the term"; one already outside
+// @Description  does not block). Never changes is_current, the school, a term's year or updated_at.
 // @Description  School admins only. The answer includes terms (all terms of the year) only when terms were sent.
 // @Tags         academic
 // @Accept       json
@@ -285,7 +288,9 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 // UpdateAcademicTerm godoc
 // @Summary      Edit an academic term
 // @Description  Replace the term's name and dates. Changed dates must lie within the term's year and share no day
-// @Description  with another term of the year. Never changes the term's year, is_current, exam dates or updated_at.
+// @Description  with another term of the year, and an exam date that lay within the term must stay within it (400
+// @Description  "exam dates must lie within the term"; one already outside does not block). Never changes the
+// @Description  term's year, is_current, exam dates or updated_at.
 // @Description  School admins only.
 // @Tags         academic
 // @Accept       json
@@ -317,4 +322,52 @@ func (h *AcademicHTTPHandler) UpdateAcademicTerm(c *fiber.Ctx) error {
 		return response.FromError(c, editStatus(err, domain.ErrAcademicTermNotFound), err)
 	}
 	return response.Success(c, term)
+}
+
+// InternalTerm is the allow-listed view of a term sent to other services: its ID and dates only.
+type InternalTerm struct {
+	ID        string `json:"id"`
+	StartDate string `json:"start_date"` // YYYY-MM-DD
+	EndDate   string `json:"end_date"`   // YYYY-MM-DD
+}
+
+// LookupTerms answers assessment-service's term-dates lookup.
+// @Summary      [Internal] Look up term dates by ID
+// @Description  Returns the id, start_date and end_date (YYYY-MM-DD) of the school's terms among the given ids; unknown ids
+// @Description  and other schools' terms are left out. At most 100 ids per call. Used by assessment-service to keep exam
+// @Description  dates within the exam's term. The school comes from the service token.
+// @Tags         internal
+// @Produce      json
+// @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
+// @Param        ids query string false "Comma-separated term IDs"
+// @Success      200 {object} response.APIResponse{data=[]InternalTerm}
+// @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /internal/terms [get]
+func (h *AcademicHTTPHandler) LookupTerms(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	var ids []string
+	for _, id := range strings.Split(c.Query("ids"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	terms, err := h.svc.ListAcademicTermsByIDs(ctx, schoolID, ids)
+	if err != nil {
+		if errors.Is(err, service.ErrTooManyTermIDs) {
+			return response.FromError(c, fiber.StatusBadRequest, err)
+		}
+		return response.FromError(c, fiber.StatusInternalServerError, err)
+	}
+	out := make([]InternalTerm, 0, len(terms))
+	for _, t := range terms {
+		out = append(out, InternalTerm{ID: t.ID, StartDate: t.StartDate.Format(time.DateOnly), EndDate: t.EndDate.Format(time.DateOnly)})
+	}
+	return response.Success(c, out)
 }
