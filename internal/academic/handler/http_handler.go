@@ -28,16 +28,15 @@ func NewAcademicHTTPHandler(svc *service.AcademicService, opts ...Option) *Acade
 }
 
 func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
-	// Every role can read the academic structure (academic:read). Changing it is school-admin only
-	// (academic:write). Teachers additionally author lesson plans and study materials, and read
-	// their own schedule and dashboard.
+	// Every role can read the academic structure (academic:read). Changing it is school-admin only,
+	// by role as well as by permission (academic:write): a user holding a stored academic:write grant
+	// and a super admin are refused, since the structure decides a teacher's scope. Teachers
+	// additionally author lesson plans and study materials, and read their own schedule and dashboard.
 	read := middleware.RequirePermission(rbac.PermAcademicRead)
 	write := middleware.RequirePermission(rbac.PermAcademicWrite)
+	admin := schoolAdminOnly
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
 	teacher := middleware.RequireRole(rbac.RoleTeacher)
-	// The edit routes are school-admin only by role as well as by permission: a teacher holding an
-	// academic:write grant and a super admin are refused too.
-	admin := schoolAdminOnly
 
 	academic := router.Group("/academic")
 
@@ -45,43 +44,43 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/years", read, h.ListAcademicYears)
 	academic.Get("/years/active", read, h.GetActiveAcademicYear)
 	academic.Get("/years/:id", read, h.GetAcademicYear)
-	academic.Post("/years", write, h.CreateAcademicYear)
+	academic.Post("/years", write, admin, h.CreateAcademicYear)
 	academic.Put("/years/:id", write, admin, h.UpdateAcademicYear)
-	academic.Post("/years/:id/set-active", write, h.SetActiveAcademicYear)
+	academic.Post("/years/:id/set-active", write, admin, h.SetActiveAcademicYear)
 	academic.Get("/terms", read, h.ListAcademicTerms)
-	academic.Post("/terms", write, h.CreateAcademicTerm)
+	academic.Post("/terms", write, admin, h.CreateAcademicTerm)
 	academic.Put("/terms/:id", write, admin, h.UpdateAcademicTerm)
 
 	// Classes & Sections
 	academic.Get("/classes", read, h.ListClasses)
 	academic.Get("/classes/:id", read, h.GetClass)
-	academic.Post("/classes", write, h.CreateClass)
+	academic.Post("/classes", write, admin, h.CreateClass)
 	academic.Get("/sections", read, h.ListSections)
 	academic.Get("/sections/:id", read, h.GetSection)
-	academic.Post("/sections", write, h.CreateSection)
+	academic.Post("/sections", write, admin, h.CreateSection)
 
 	// Subjects Catalog
 	academic.Get("/subjects", read, h.ListSubjects)
 	academic.Get("/subjects/:id", read, h.GetSubject)
-	academic.Post("/subjects", write, h.CreateSubject)
+	academic.Post("/subjects", write, admin, h.CreateSubject)
 	academic.Put("/subjects/:id", write, admin, h.UpdateSubject)
 
 	// Curriculum / Class-Subject Mappings
 	academic.Get("/curriculum/mappings", read, h.ListClassSubjectMappings)
-	academic.Post("/curriculum/mappings", write, h.AssignClassSubject)
-	academic.Delete("/curriculum/mappings/:id", write, h.DeleteClassSubjectMapping)
+	academic.Post("/curriculum/mappings", write, admin, h.AssignClassSubject)
+	academic.Delete("/curriculum/mappings/:id", write, admin, h.DeleteClassSubjectMapping)
 
 	// Timetable & Scheduling
 	academic.Get("/timetable/periods", read, h.ListPeriods)
 	academic.Get("/timetable/periods/:id", read, h.GetPeriod)
-	academic.Post("/timetable/periods", write, h.CreatePeriod)
-	academic.Put("/timetable/periods/:id", write, h.UpdatePeriod)
-	academic.Delete("/timetable/periods/:id", write, h.DeletePeriod)
+	academic.Post("/timetable/periods", write, admin, h.CreatePeriod)
+	academic.Put("/timetable/periods/:id", write, admin, h.UpdatePeriod)
+	academic.Delete("/timetable/periods/:id", write, admin, h.DeletePeriod)
 
 	academic.Get("/timetable/slots", read, h.ListSlots)
 	academic.Get("/timetable/slots/:id", read, h.GetSlot)
-	academic.Post("/timetable/slots", write, h.AssignSlot)
-	academic.Delete("/timetable/slots/:id", write, h.DeleteSlot)
+	academic.Post("/timetable/slots", write, admin, h.AssignSlot)
+	academic.Delete("/timetable/slots/:id", write, admin, h.DeleteSlot)
 
 	academic.Get("/timetable/grid", read, h.GetClassTimetableGrid)
 	// The /me routes come before :teacherId so "me" is never taken as a staff ID.
