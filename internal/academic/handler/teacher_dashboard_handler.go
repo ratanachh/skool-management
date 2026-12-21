@@ -25,6 +25,7 @@ import (
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse

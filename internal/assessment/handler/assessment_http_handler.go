@@ -84,6 +84,7 @@ func (h *AssessmentHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -115,6 +116,7 @@ func (h *AssessmentHTTPHandler) CreateAssignment(c *fiber.Ctx) error {
 // @Param        id path string true "Assignment ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -145,6 +147,7 @@ func (h *AssessmentHTTPHandler) GetAssignment(c *fiber.Ctx) error {
 // @Param        teacher_id query string false "Teacher ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
@@ -178,6 +181,7 @@ func (h *AssessmentHTTPHandler) ListAssignments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -209,6 +213,7 @@ func (h *AssessmentHTTPHandler) UpdateAssignment(c *fiber.Ctx) error {
 // @Param        id path string true "Assignment ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -238,6 +243,7 @@ func (h *AssessmentHTTPHandler) DeleteAssignment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -272,6 +278,7 @@ func (h *AssessmentHTTPHandler) SubmitAssignment(c *fiber.Ctx) error {
 // @Param        id path string true "Assignment ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
@@ -312,6 +319,7 @@ func staffSubmissionViews(list []*domain.AssignmentSubmission) []*domain.Assignm
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -350,6 +358,7 @@ func (h *AssessmentHTTPHandler) GradeSubmission(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin"
@@ -377,6 +386,7 @@ func (h *AssessmentHTTPHandler) CreateGradingScale(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams/grading-scales [get]
 func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
@@ -399,6 +409,7 @@ func (h *AssessmentHTTPHandler) ListGradingScales(c *fiber.Ctx) error {
 // @Param        id path string true "Grading scale ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams/grading-scales/{id} [get]
 func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
@@ -432,6 +443,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin"
@@ -463,6 +475,7 @@ func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 // @Param        id path string true "Exam ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id} [get]
 func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
@@ -489,6 +502,7 @@ func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
 // @Param        term_id query string false "Term ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams [get]
 func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
@@ -518,6 +532,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -552,6 +567,7 @@ func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse "Exam has no schedules"
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not allowed to publish"
 // @Failure      404 {object} response.APIResponse "Exam not found"
 // @Failure      409 {object} response.APIResponse "Exam already published"
@@ -582,6 +598,7 @@ func (h *AssessmentHTTPHandler) PublishExam(c *fiber.Ctx) error {
 // @Param        academic_year_id query string false "Academic Year ID filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse "Teacher permissions unavailable"
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams/mine [get]
@@ -609,6 +626,7 @@ func (h *AssessmentHTTPHandler) ListMyExams(c *fiber.Ctx) error {
 // @Param        schedule_id query string false "Schedule ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Exam or schedule not found or not in scope"
 // @Failure      503 {object} response.APIResponse "Teacher permissions or student directory unavailable"
 // @Failure      500 {object} response.APIResponse
@@ -642,6 +660,7 @@ func (h *AssessmentHTTPHandler) GetExamMarksheet(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse "Exam not found or of another school"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -675,6 +694,7 @@ func (h *AssessmentHTTPHandler) CreateExamSchedule(c *fiber.Ctx) error {
 // @Param        scheduleId path string true "Exam schedule ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin"
 // @Failure      404 {object} response.APIResponse "Exam or schedule not found or of another school"
 // @Failure      409 {object} response.APIResponse "Marks already entered for this paper"
@@ -712,6 +732,7 @@ func (h *AssessmentHTTPHandler) DeleteExamSchedule(c *fiber.Ctx) error {
 // @Param        class_id query string false "Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /exams/{id}/schedules [get]
 func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
@@ -747,6 +768,7 @@ func (h *AssessmentHTTPHandler) ListExamSchedules(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
@@ -785,6 +807,7 @@ func (h *AssessmentHTTPHandler) RecordBatchMarksheet(c *fiber.Ctx) error {
 // @Param        student_id query string false "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -816,6 +839,7 @@ func (h *AssessmentHTTPHandler) ListExamResults(c *fiber.Ctx) error {
 // @Param        studentId path string true "Student ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -846,6 +870,7 @@ func (h *AssessmentHTTPHandler) GenerateStudentReportCard(c *fiber.Ctx) error {
 // @Param        classId path string true "Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse

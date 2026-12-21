@@ -906,6 +906,8 @@ paths:
           description: Service Unavailable
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - BearerAuth: []
       summary: Export syncable iCal calendar feed
       tags:
       - events

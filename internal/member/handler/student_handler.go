@@ -67,6 +67,7 @@ func (h *MemberHTTPHandler) ListStudents(c *fiber.Ctx) error {
 // @Description  (pkg/memberclient). Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        class_id query string false "Class ID filter"
 // @Param        section_id query string false "Section ID filter"
@@ -147,6 +148,7 @@ func (h *MemberHTTPHandler) GetStudent(c *fiber.Ctx) error {
 // @Description  Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        id path string true "Student ID"
 // @Success      200 {object} response.APIResponse
@@ -178,6 +180,7 @@ func (h *MemberHTTPHandler) GetStudentInternal(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -211,6 +214,7 @@ func (h *MemberHTTPHandler) UpdateStudent(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse

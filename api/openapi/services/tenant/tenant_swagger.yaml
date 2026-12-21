@@ -886,6 +886,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -908,6 +912,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -950,6 +958,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -976,6 +988,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -1012,6 +1028,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1054,6 +1074,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1074,6 +1098,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1102,6 +1130,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1144,6 +1176,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1168,6 +1204,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1190,6 +1230,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1222,6 +1266,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -1243,6 +1291,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -1277,6 +1329,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1305,6 +1361,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1331,6 +1391,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1370,6 +1434,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -1426,6 +1494,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get a school''s effective feature flags'
       tags:
       - internal
@@ -1467,6 +1537,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get the policy the gateway enforces'
       tags:
       - internal
@@ -1509,6 +1581,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get a school''s effective security policy'
       tags:
       - internal
@@ -1551,6 +1625,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get the SMTP settings for sending mail'
       tags:
       - internal
@@ -1596,6 +1672,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get a school''s access policies'
       tags:
       - internal
@@ -1641,6 +1719,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get a school''s saved time zone'
       tags:
       - internal
@@ -1686,6 +1766,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/response.APIResponse'
+      security:
+      - ServiceToken: []
       summary: '[Internal] Get a school''s status'
       tags:
       - internal
@@ -1701,6 +1783,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "500":
@@ -1735,6 +1821,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -1763,6 +1853,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "404":
           description: Not Found
           schema:
@@ -1788,6 +1882,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -1827,6 +1925,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -2435,6 +2537,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -2467,6 +2573,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -2493,6 +2603,10 @@ paths:
       responses:
         "200":
           description: OK
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "404":
@@ -2535,6 +2649,10 @@ paths:
           description: Bad Request
           schema:
             $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.APIResponse'
         "409":
           description: Conflict
           schema:
@@ -2575,6 +2693,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "401":
+          description: Unauthorized
           schema:
             $ref: '#/definitions/response.APIResponse'
         "409":
@@ -2987,5 +3109,11 @@ securityDefinitions:
     description: Type "Bearer" followed by a space and a valid JWT access token.
     in: header
     name: Authorization
+    type: apiKey
+  ServiceToken:
+    description: Service-to-service token (pkg/servicetoken) that services send on
+      /internal/* calls. User tokens are not accepted here.
+    in: header
+    name: X-Service-Token
     type: apiKey
 swagger: "2.0"

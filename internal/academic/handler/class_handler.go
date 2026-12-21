@@ -21,6 +21,7 @@ import (
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.GradeClass}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes [get]
 func (h *AcademicHTTPHandler) ListClasses(c *fiber.Ctx) error {
@@ -43,6 +44,7 @@ func (h *AcademicHTTPHandler) ListClasses(c *fiber.Ctx) error {
 // @Param        id path string true "Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.GradeClass}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes/{id} [get]
@@ -99,6 +101,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 // @Param        class_id query string false "Filter by Class ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.Section}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/sections [get]
 func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
@@ -123,6 +126,7 @@ func (h *AcademicHTTPHandler) ListSections(c *fiber.Ctx) error {
 // @Param        id path string true "Section ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.Section}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/sections/{id} [get]

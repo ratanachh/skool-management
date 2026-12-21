@@ -67,6 +67,7 @@ func (h *InvoiceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/batch-generate [post]
@@ -95,6 +96,7 @@ func (h *InvoiceHTTPHandler) GenerateBatchInvoices(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status (PENDING, PARTIALLY_PAID, PAID, OVERDUE, CANCELLED)"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices [get]
 func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
@@ -116,6 +118,7 @@ func (h *InvoiceHTTPHandler) ListInvoices(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id} [get]
@@ -141,6 +144,7 @@ func (h *InvoiceHTTPHandler) GetInvoice(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/cancel [post]
@@ -175,6 +179,7 @@ func (h *InvoiceHTTPHandler) CancelInvoice(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/offline [post]
@@ -207,6 +212,7 @@ func (h *InvoiceHTTPHandler) RecordOfflinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments/online [post]
@@ -237,6 +243,7 @@ func (h *InvoiceHTTPHandler) InitiateOnlinePayment(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id}/confirm [patch]
@@ -263,6 +270,7 @@ func (h *InvoiceHTTPHandler) ConfirmOnlinePayment(c *fiber.Ctx) error {
 // @Param        id path string true "Payment ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments/{id} [get]
@@ -284,6 +292,7 @@ func (h *InvoiceHTTPHandler) GetPayment(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/payments [get]
 func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
@@ -306,6 +315,7 @@ func (h *InvoiceHTTPHandler) ListPaymentsByInvoice(c *fiber.Ctx) error {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /payments [get]
 func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
@@ -334,6 +344,7 @@ func (h *InvoiceHTTPHandler) ListPayments(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [post]
@@ -362,6 +373,7 @@ func (h *InvoiceHTTPHandler) SendReminder(c *fiber.Ctx) error {
 // @Param        id path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /invoices/{id}/reminders [get]
 func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
@@ -388,6 +400,7 @@ func (h *InvoiceHTTPHandler) ListReminderLogs(c *fiber.Ctx) error {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/collection-summary [get]
 func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
@@ -408,6 +421,7 @@ func (h *InvoiceHTTPHandler) GetCollectionSummary(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/refresh-overdue [post]
@@ -431,6 +445,7 @@ func (h *InvoiceHTTPHandler) RefreshOverdueInvoices(c *fiber.Ctx) error {
 // @Param        min_days_overdue query int false "Minimum days overdue"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /finance-reports/defaulters [get]
 func (h *InvoiceHTTPHandler) ListDefaulters(c *fiber.Ctx) error {

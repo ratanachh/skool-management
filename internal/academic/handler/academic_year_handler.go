@@ -46,6 +46,7 @@ func (h *AcademicHTTPHandler) ListAcademicYears(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.AcademicYear}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/active [get]
@@ -76,6 +77,7 @@ type InternalCurrentYear struct {
 // @Description  exists is false when the school has no current academic year. Not routed by the API gateway.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=InternalCurrentYear}
 // @Failure      401 {object} response.APIResponse
@@ -109,6 +111,7 @@ func (h *AcademicHTTPHandler) LookupCurrentYear(c *fiber.Ctx) error {
 // @Param        id  path  string  true  "Academic Year ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.AcademicYear}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/years/{id} [get]
@@ -236,6 +239,7 @@ func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 // @Param        year_id query string false "Academic Year ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.AcademicTerm}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/terms [get]
 func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
@@ -338,6 +342,7 @@ type InternalTerm struct {
 // @Description  dates within the exam's term. The school comes from the service token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        ids query string false "Comma-separated term IDs"
 // @Success      200 {object} response.APIResponse{data=[]InternalTerm}

@@ -47,6 +47,7 @@ type InternalSubject struct {
 // @Description  The school comes from the service token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Param        ids query string false "Comma-separated subject IDs"
 // @Success      200 {object} response.APIResponse{data=[]InternalSubject}
@@ -91,6 +92,7 @@ func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
 // @Param        archived query string false "include: list archived subjects too" Enums(include)
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.Subject}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects [get]
 func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
@@ -114,6 +116,7 @@ func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
 // @Param        id path string true "Subject ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.Subject}
+// @Failure      401 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects/{id} [get]
@@ -269,6 +272,7 @@ func (h *AcademicHTTPHandler) RestoreSubject(c *fiber.Ctx) error {
 // @Param        section_id query string false "Section ID filter"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.ClassSubjectMapping}
+// @Failure      401 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/curriculum/mappings [get]
 func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {

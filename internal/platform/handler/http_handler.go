@@ -85,6 +85,7 @@ func tokenSchool(c *fiber.Ctx) string {
 // @Description  Maintenance state and upload limits. Only api-gateway may call it.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=service.GatewayPolicyDTO}
 // @Failure      400 {object} response.APIResponse
@@ -108,6 +109,7 @@ func (h *PlatformHandler) GetGatewayPolicy(c *fiber.Ctx) error {
 // @Description  The school comes from the service token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=domain.SecurityPolicyConfig}
 // @Failure      400 {object} response.APIResponse
@@ -131,6 +133,7 @@ func (h *PlatformHandler) GetEffectiveSecurity(c *fiber.Ctx) error {
 // @Description  The school comes from the service token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=map[string]bool}
 // @Failure      400 {object} response.APIResponse
@@ -173,6 +176,7 @@ func (h *PlatformHandler) GetPublicInfo(c *fiber.Ctx) error {
 // @Description  The school comes from the service token.
 // @Tags         internal
 // @Produce      json
+// @Security     ServiceToken
 // @Param        X-Service-Token header string true "Internal service token (pkg/servicetoken)"
 // @Success      200 {object} response.APIResponse{data=service.SMTPDeliveryDTO}
 // @Failure      400 {object} response.APIResponse

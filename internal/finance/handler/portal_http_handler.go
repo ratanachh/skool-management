@@ -64,6 +64,7 @@ func accessErrorStatus(err error) int {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.PortalInvoice}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -92,6 +93,7 @@ func (h *PortalHTTPHandler) ListMyInvoices(c *fiber.Ctx) error {
 // @Param        invoiceId path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.PortalInvoice}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -122,6 +124,7 @@ func (h *PortalHTTPHandler) GetMyInvoice(c *fiber.Ctx) error {
 // @Param        status query string false "Filter by status"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.PortalInvoice}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -151,6 +154,7 @@ func (h *PortalHTTPHandler) ListChildInvoices(c *fiber.Ctx) error {
 // @Param        invoiceId path string true "Invoice ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.PortalInvoice}
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      404 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse

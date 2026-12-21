@@ -144,6 +144,7 @@ func accessErrorStatus(err error) int {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -170,6 +171,7 @@ func (h *PortalHTTPHandler) GetMyAttendance(c *fiber.Ctx) error {
 // @Param        end_date query string false "End date YYYY-MM-DD"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
