@@ -27,7 +27,7 @@ func academicReply(status int, data any) http.HandlerFunc {
 // newFakeAcademicGateway is the shared fake gateway with dated years and the academic writes.
 func newFakeAcademicGateway() *fakeExamGateway {
 	g := newFakeExamGateway()
-	g.subjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics"}}
+	g.subjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}}
 	g.overrides["GET /api/v1/academic/years"] = academicReply(http.StatusOK, []domain.AcademicYear{
 		{ID: "yr-25", Name: "2025-2026", StartDate: academicDate(2025, 11, 1), EndDate: academicDate(2026, 8, 31)},
 		{ID: "yr-26", Name: "2026-2027", IsCurrent: true, StartDate: academicDate(2026, 11, 1), EndDate: academicDate(2027, 8, 31)},
@@ -54,7 +54,7 @@ func newFakeAcademicGateway() *fakeExamGateway {
 func academicFormValues(target string) url.Values {
 	switch {
 	case strings.HasSuffix(target, "/subjects"), strings.Contains(target, "/subjects/"):
-		return url.Values{"code": {" KHM "}, "name": {" Khmer "}}
+		return url.Values{"code": {" KHM "}, "name": {" Khmer "}, "name_km": {" ភាសាខ្មែរ "}}
 	case strings.HasSuffix(target, "/years/yr-26"):
 		return url.Values{"name": {" New period "}, "start_date": {"2027-11-01"}, "end_date": {"2028-08-31"},
 			"term_id": {"tm-1", "tm-2"}, "term_name": {" Term A ", "Term B"},
@@ -77,7 +77,7 @@ var academicWrites = []struct {
 	{"current year", "/admin/academic", "/admin/academic/years/yr-25/current", "POST /api/v1/academic/years/yr-25/set-active",
 		"", "/admin/academic?notice=current"},
 	{"subject", "/admin/academic?tab=subjects", "/admin/academic/subjects", "POST /api/v1/academic/subjects",
-		`{"code":"KHM","name":"Khmer"}`, "/admin/academic?tab=subjects&notice=subject"},
+		`{"code":"KHM","name":"Khmer","name_km":"ភាសាខ្មែរ"}`, "/admin/academic?tab=subjects&notice=subject"},
 	{"year edit", "/admin/academic", "/admin/academic/years/yr-26", "PUT /api/v1/academic/years/yr-26",
 		`{"name":"New period","start_date":"2027-11-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z","terms":[` +
 			`{"id":"tm-1","name":"Term A","start_date":"2027-11-01T00:00:00Z","end_date":"2028-02-28T00:00:00Z"},` +
@@ -86,7 +86,7 @@ var academicWrites = []struct {
 	{"term edit", "/admin/academic", "/admin/academic/terms/tm-1", "PUT /api/v1/academic/terms/tm-1",
 		`{"name":"New period","start_date":"2027-11-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}`, "/admin/academic?notice=term-saved"},
 	{"subject edit", "/admin/academic?tab=subjects", "/admin/academic/subjects/sub-math", "PUT /api/v1/academic/subjects/sub-math",
-		`{"code":"KHM","name":"Khmer"}`, "/admin/academic?tab=subjects&notice=subject-saved"},
+		`{"code":"KHM","name":"Khmer","name_km":"ភាសាខ្មែរ"}`, "/admin/academic?tab=subjects&notice=subject-saved"},
 }
 
 // Indexes of academicWrites.
@@ -437,11 +437,72 @@ func TestAcademicEditDialogsStartFromTheSavedValues(t *testing.T) {
 	assertNotContains(t, body, `type="checkbox"`)
 }
 
-func TestAcademicSubjectsPageShowsCodeAndName(t *testing.T) {
+func TestAcademicSubjectsPageShowsCodeAndNames(t *testing.T) {
 	app := payrollApp(t, newFakeAcademicGateway())
 	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
-	assertContains(t, body, "MTH", "Mathematics", "Name (English)")
-	assertNotContains(t, body, "Name (Khmer)", `hx-delete`)
+	assertContains(t, body, "MTH", "Mathematics", "Name (English)", "Name (Khmer)",
+		`<td lang="km" class="px-4 py-3 text-white break-words">គណិតវិទ្យា</td>`)
+	assertNotContains(t, body, `hx-delete`)
+
+	// At 390 px the four columns are wider than the card: the table scrolls in its own box, the code
+	// stays on one line and the Edit button is reached by scrolling instead of being cut off.
+	assertContains(t, body, `<div class="relative overflow-x-auto overscroll-x-contain" data-testid="subjects-table"><table`,
+		`<td class="px-4 py-3 text-zinc-300 font-mono whitespace-nowrap">MTH</td>`,
+		`<td class="pl-2 pr-4 py-2 text-right whitespace-nowrap">`)
+
+	// Both dialogs have the optional Khmer field; the edit dialog holds the saved name.
+	for _, form := range []string{`hx-post="/admin/academic/subjects"`, `hx-post="/admin/academic/subjects/sub-math"`} {
+		dialog := body[strings.Index(body, form):]
+		dialog = dialog[:strings.Index(dialog, "</form>")]
+		field := dialog[strings.Index(dialog, `name="name_km"`):]
+		field = field[:strings.Index(field, ">")]
+		assertContains(t, field, `lang="km"`, `maxlength="100"`)
+		assertNotContains(t, field, "required")
+		assertContains(t, dialog, "Name (Khmer, optional)")
+	}
+	assertContains(t, body, `value="គណិតវិទ្យា"`)
+}
+
+func TestAcademicSubjectsPageRendersAScriptLikeKhmerNameAsText(t *testing.T) {
+	gateway := newFakeAcademicGateway()
+	hostile := `<script>alert(1)</script>" onfocus="alert(2)`
+	gateway.subjects = []domain.Subject{{ID: "sub-x", Code: "X", Name: "X", NameKm: hostile}}
+	app := payrollApp(t, gateway)
+	_, body := examRequest(t, app, "school_admin", http.MethodGet, "/admin/academic?tab=subjects", nil, false)
+	assertNotContains(t, body, "<script>alert(1)", `" onfocus="alert(2)`)
+	assertContains(t, body, "&lt;script&gt;alert(1)&lt;/script&gt;&#34; onfocus=&#34;alert(2)")
+}
+
+func TestAcademicSubjectWriteRefusesALongKhmerName(t *testing.T) {
+	for _, target := range []string{"/admin/academic/subjects", "/admin/academic/subjects/sub-math"} {
+		t.Run(target, func(t *testing.T) {
+			gateway := newFakeAcademicGateway()
+			app := payrollApp(t, gateway)
+			form := academicFormValues(target)
+			form.Set("name_km", strings.Repeat("ក", 101))
+			form.Set("form_token", examFormToken(t, app, "/admin/academic?tab=subjects", target))
+			_, body := examRequest(t, app, "school_admin", http.MethodPost, target, form, true)
+			assertContains(t, body, "Enter a Khmer name of at most 100 characters.")
+			if got := gateway.count("POST /api/v1/academic/subjects") + gateway.count("PUT /api/v1/academic/subjects/sub-math"); got != 0 {
+				t.Errorf("gateway called %d times, want 0", got)
+			}
+		})
+	}
+}
+
+func TestAcademicSubjectEditSendsAnEmptiedKhmerNameToClearIt(t *testing.T) {
+	gateway := newFakeAcademicGateway()
+	app := payrollApp(t, gateway)
+	target := "/admin/academic/subjects/sub-math"
+	form := academicFormValues(target)
+	form.Set("name_km", "  ")
+	form.Set("form_token", examFormToken(t, app, "/admin/academic?tab=subjects", target))
+	examRequest(t, app, "school_admin", http.MethodPost, target, form, true)
+	gateway.mu.Lock()
+	defer gateway.mu.Unlock()
+	if got, want := strings.TrimSpace(gateway.bodies["PUT /api/v1/academic/subjects/sub-math"]), `{"code":"KHM","name":"Khmer","name_km":""}`; got != want {
+		t.Errorf("body = %s, want %s", got, want)
+	}
 }
 
 func TestAcademicPagesEmptyAndUnavailable(t *testing.T) {

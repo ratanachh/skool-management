@@ -138,12 +138,13 @@ func gradesResultRows(results []domain.PortalExamResult) []student.GradesResultR
 	rows := make([]student.GradesResultRow, len(results))
 	for i, r := range results {
 		rows[i] = student.GradesResultRow{
-			Subject:  r.SubjectName,
-			Marks:    gradesNumber(r.MarksObtained),
-			MaxMarks: gradesNumber(r.MaxMarks),
-			Grade:    r.Grade,
-			Remark:   r.Remarks,
-			Absent:   r.IsAbsent,
+			Subject:   r.SubjectName,
+			SubjectKm: r.SubjectNameKm,
+			Marks:     gradesNumber(r.MarksObtained),
+			MaxMarks:  gradesNumber(r.MaxMarks),
+			Grade:     r.Grade,
+			Remark:    r.Remarks,
+			Absent:    r.IsAbsent,
 		}
 	}
 	return rows

@@ -26,21 +26,22 @@ type TeacherScopeView struct {
 
 // TeacherScheduleSlot is a single scheduled period for today's teacher dashboard.
 type TeacherScheduleSlot struct {
-	SlotID       string `json:"slot_id"`
-	DayOfWeek    string `json:"day_of_week"`
-	PeriodID     string `json:"period_id"`
-	PeriodName   string `json:"period_name"`
-	PeriodNumber int    `json:"period_number"`
-	StartTime    string `json:"start_time"`
-	EndTime      string `json:"end_time"`
-	ClassID      string `json:"class_id"`
-	ClassName    string `json:"class_name"`
-	SectionID    string `json:"section_id,omitempty"`
-	SectionName  string `json:"section_name,omitempty"`
-	SubjectID    string `json:"subject_id"`
-	SubjectCode  string `json:"subject_code,omitempty"`
-	SubjectName  string `json:"subject_name,omitempty"`
-	RoomNumber   string `json:"room_number,omitempty"`
+	SlotID        string `json:"slot_id"`
+	DayOfWeek     string `json:"day_of_week"`
+	PeriodID      string `json:"period_id"`
+	PeriodName    string `json:"period_name"`
+	PeriodNumber  int    `json:"period_number"`
+	StartTime     string `json:"start_time"`
+	EndTime       string `json:"end_time"`
+	ClassID       string `json:"class_id"`
+	ClassName     string `json:"class_name"`
+	SectionID     string `json:"section_id,omitempty"`
+	SectionName   string `json:"section_name,omitempty"`
+	SubjectID     string `json:"subject_id"`
+	SubjectCode   string `json:"subject_code,omitempty"`
+	SubjectName   string `json:"subject_name,omitempty"`
+	SubjectNameKm string `json:"subject_name_km"`
+	RoomNumber    string `json:"room_number,omitempty"`
 }
 
 // TeacherDashboard is the response of GET /academic/teachers/me/dashboard.
@@ -58,21 +59,22 @@ type TeacherDashboard struct {
 
 // TimetableSlot is one weekly slot returned by GET /academic/timetable/teachers/me.
 type TimetableSlot struct {
-	ID           string `json:"id"`
-	ClassID      string `json:"class_id"`
-	ClassName    string `json:"class_name,omitempty"`
-	SectionID    string `json:"section_id,omitempty"`
-	SectionName  string `json:"section_name,omitempty"`
-	SubjectID    string `json:"subject_id"`
-	SubjectCode  string `json:"subject_code,omitempty"`
-	SubjectName  string `json:"subject_name,omitempty"`
-	PeriodID     string `json:"period_id"`
-	PeriodName   string `json:"period_name,omitempty"`
-	PeriodNumber int    `json:"period_number,omitempty"`
-	StartTime    string `json:"start_time,omitempty"`
-	EndTime      string `json:"end_time,omitempty"`
-	DayOfWeek    string `json:"day_of_week"`
-	RoomNumber   string `json:"room_number,omitempty"`
+	ID            string `json:"id"`
+	ClassID       string `json:"class_id"`
+	ClassName     string `json:"class_name,omitempty"`
+	SectionID     string `json:"section_id,omitempty"`
+	SectionName   string `json:"section_name,omitempty"`
+	SubjectID     string `json:"subject_id"`
+	SubjectCode   string `json:"subject_code,omitempty"`
+	SubjectName   string `json:"subject_name,omitempty"`
+	SubjectNameKm string `json:"subject_name_km"`
+	PeriodID      string `json:"period_id"`
+	PeriodName    string `json:"period_name,omitempty"`
+	PeriodNumber  int    `json:"period_number,omitempty"`
+	StartTime     string `json:"start_time,omitempty"`
+	EndTime       string `json:"end_time,omitempty"`
+	DayOfWeek     string `json:"day_of_week"`
+	RoomNumber    string `json:"room_number,omitempty"`
 }
 
 // TeacherSchedule is the response of GET /academic/timetable/teachers/me.

@@ -47,7 +47,7 @@ templ ScheduleContent(props ScheduleProps) {
 							for _, slot := range day.Slots {
 								<li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
 									<div class="min-w-0">
-										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectName(props.Lang, slot.SubjectName) }</p>
+										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectNameIn(props.Lang, slot.SubjectName, slot.SubjectNameKm) }</p>
 										<p class="text-xs text-zinc-400 mt-0.5 truncate">{ slot.ClassLabel }</p>
 									</div>
 									<div class="flex flex-wrap items-center gap-2 shrink-0 text-xs text-zinc-300">

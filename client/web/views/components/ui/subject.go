@@ -15,3 +15,15 @@ func SubjectName(lang string, name string) string {
 	}
 	return trimmed
 }
+
+// SubjectNameIn picks the name a page shows for a subject in lang: the Khmer name when lang is km
+// and one is entered, else the other name (ADR-001), else the missing-subject placeholder. Every
+// page that shows a subject uses it. The result is plain text; templates render it escaped.
+func SubjectNameIn(lang string, name string, nameKm string) string {
+	if lang == "km" {
+		if km := strings.TrimSpace(nameKm); km != "" {
+			return km
+		}
+	}
+	return SubjectName(lang, name)
+}

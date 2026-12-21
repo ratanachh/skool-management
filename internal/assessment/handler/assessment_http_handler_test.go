@@ -589,7 +589,7 @@ type fakeSubjectLookup struct {
 }
 
 var subjectCatalog = map[string]academicclient.Subject{
-	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
+	"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
 }
 
@@ -1629,7 +1629,8 @@ func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
 		t.Errorf("unexpected exam summary: %v", exMap)
 	}
 	scheds := exMap["schedules"].([]any)
-	if len(scheds) != 1 || scheds[0].(map[string]any)["id"] != "sc-math" || scheds[0].(map[string]any)["subject_name"] != "Mathematics" {
+	if len(scheds) != 1 || scheds[0].(map[string]any)["id"] != "sc-math" || scheds[0].(map[string]any)["subject_name"] != "Mathematics" ||
+		scheds[0].(map[string]any)["subject_name_km"] != "គណិតវិទ្យា" {
 		t.Errorf("unexpected teacher schedules: %v", scheds)
 	}
 
@@ -1639,6 +1640,9 @@ func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
 		t.Fatalf("GET /exams/ex-mine/marksheet = %d, want 200", st)
 	}
 	ms := body["data"].(map[string]any)
+	if msScheds, _ := ms["schedules"].([]any); len(msScheds) != 1 || msScheds[0].(map[string]any)["subject_name_km"] != "គណិតវិទ្យា" {
+		t.Errorf("marksheet schedules = %v, want the Khmer subject name", ms["schedules"])
+	}
 	if ms["entered_count"] != float64(1) || ms["total_count"] != float64(2) || ms["can_publish"] != false || ms["publish_blocked_reason"] != domain.PublishBlockedNotWholeClassOwner {
 		t.Errorf("unexpected marksheet summary: %v", ms)
 	}

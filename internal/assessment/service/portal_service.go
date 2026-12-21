@@ -87,6 +87,7 @@ func (s *PortalService) ListStudentExamResults(ctx context.Context, schoolID str
 	for _, r := range results {
 		if subject, ok := names[r.SubjectID]; ok {
 			r.SubjectName = subject.Name
+			r.SubjectNameKm = subject.NameKm
 		}
 	}
 	return results, nil
@@ -107,6 +108,7 @@ func (s *PortalService) GetStudentReportCard(ctx context.Context, schoolID strin
 	for i := range card.Subjects {
 		if subject, ok := names[card.Subjects[i].SubjectID]; ok {
 			card.Subjects[i].SubjectName = subject.Name
+			card.Subjects[i].SubjectNameKm = subject.NameKm
 			card.Subjects[i].SubjectCode = subject.Code
 		}
 	}
@@ -228,7 +230,9 @@ func (s *PortalService) ListStudentHomework(ctx context.Context, schoolID string
 	}
 	names := s.subjectNames(ctx, schoolID, ids)
 	for i := range items {
-		items[i].Assignment.SubjectName = names[items[i].Assignment.SubjectID].Name
+		subject := names[items[i].Assignment.SubjectID]
+		items[i].Assignment.SubjectName = subject.Name
+		items[i].Assignment.SubjectNameKm = subject.NameKm
 	}
 	return items, nil
 }

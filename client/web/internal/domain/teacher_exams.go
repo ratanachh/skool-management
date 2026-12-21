@@ -14,16 +14,18 @@ const (
 
 // TeacherExamSchedule is one exam paper visible to the caller on GET /exams/mine or /marksheet.
 type TeacherExamSchedule struct {
-	ID          string   `json:"id"`
-	ClassID     string   `json:"class_id"`
-	ClassName   string   `json:"class_name,omitempty"`
-	SubjectID   string   `json:"subject_id"`
-	SubjectName string   `json:"subject_name,omitempty"`
-	SubjectCode string   `json:"subject_code,omitempty"`
-	ExamDate    string   `json:"exam_date"`
-	MaxMarks    float64  `json:"max_marks"`
-	PassMarks   float64  `json:"pass_marks"`
-	SectionIDs  []string `json:"section_ids,omitempty"`
+	ID          string `json:"id"`
+	ClassID     string `json:"class_id"`
+	ClassName   string `json:"class_name,omitempty"`
+	SubjectID   string `json:"subject_id"`
+	SubjectName string `json:"subject_name,omitempty"`
+	// SubjectNameKm is the Khmer name; "" when none is entered or academic is down.
+	SubjectNameKm string   `json:"subject_name_km"`
+	SubjectCode   string   `json:"subject_code,omitempty"`
+	ExamDate      string   `json:"exam_date"`
+	MaxMarks      float64  `json:"max_marks"`
+	PassMarks     float64  `json:"pass_marks"`
+	SectionIDs    []string `json:"section_ids,omitempty"`
 }
 
 // TeacherExamSummary is one exam entry returned by GET /exams/mine.
