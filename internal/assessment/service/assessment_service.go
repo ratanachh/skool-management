@@ -221,6 +221,7 @@ func (s *AssessmentService) GetAssignment(ctx context.Context, caller Caller, id
 	if !canSeeAssignment(scope, asgn) {
 		return nil, domain.ErrAssignmentNotFound
 	}
+	s.fillAssignmentSubjects(ctx, caller.SchoolID, []*domain.Assignment{asgn})
 	return asgn, nil
 }
 
@@ -235,16 +236,44 @@ func (s *AssessmentService) ListAssignments(ctx context.Context, caller Caller, 
 	if err != nil {
 		return nil, err
 	}
-	if scope.IsAdmin() {
-		return list, nil
-	}
-	visible := make([]*domain.Assignment, 0, len(list))
-	for _, asgn := range list {
-		if canSeeAssignment(scope, asgn) {
-			visible = append(visible, asgn)
+	visible := list
+	if !scope.IsAdmin() {
+		visible = make([]*domain.Assignment, 0, len(list))
+		for _, asgn := range list {
+			if canSeeAssignment(scope, asgn) {
+				visible = append(visible, asgn)
+			}
 		}
 	}
+	s.fillAssignmentSubjects(ctx, caller.SchoolID, visible)
 	return visible, nil
+}
+
+// fillAssignmentSubjects sets SubjectName and SubjectNameKm on the assignments with one academic
+// lookup for their distinct subjects. A failed or missing lookup leaves the names empty and never
+// fails the read.
+func (s *AssessmentService) fillAssignmentSubjects(ctx context.Context, schoolID string, list []*domain.Assignment) {
+	ids := make([]string, 0, len(list))
+	seen := make(map[string]struct{}, len(list))
+	for _, asgn := range list {
+		if _, dup := seen[asgn.SubjectID]; asgn.SubjectID == "" || dup {
+			continue
+		}
+		seen[asgn.SubjectID] = struct{}{}
+		ids = append(ids, asgn.SubjectID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	names := s.lookupSubjectNames(ctx, schoolID, ids)
+	for _, asgn := range list {
+		if subject, ok := names[asgn.SubjectID]; ok {
+			asgn.SubjectName = subject.Name
+			asgn.SubjectNameKm = subject.NameKm
+		}
+	}
 }
 
 // loadChangeableAssignment loads an assignment for a write: 404 when it is missing or of another

@@ -116,8 +116,8 @@ templ Grading(lang string, data GradingPageData, userName ...string) {
 									if asgn.SectionName != "" {
 										<span> · { asgn.SectionName }</span>
 									}
-									if asgn.SubjectName != "" {
-										<span class="text-slate-500"> ({ asgn.SubjectName })</span>
+									if asgn.SubjectName != "" || asgn.SubjectNameKm != "" {
+										<span class="text-slate-500"> ({ ui.SubjectNameIn(lang, asgn.SubjectName, asgn.SubjectNameKm) })</span>
 									}
 								</td>
 								<td class="px-4 py-3 text-slate-600 whitespace-nowrap">{ asgn.DueDate.Format("2006-01-02") }</td>
@@ -146,8 +146,8 @@ templ Grading(lang string, data GradingPageData, userName ...string) {
 								<h2 class="text-base font-semibold text-slate-900">{ asgn.Title }</h2>
 								<p class="mt-0.5 text-xs text-slate-600">
 									{ asgn.ClassName }
-									if asgn.SubjectName != "" {
-										<span> · { asgn.SubjectName }</span>
+									if asgn.SubjectName != "" || asgn.SubjectNameKm != "" {
+										<span> · { ui.SubjectNameIn(lang, asgn.SubjectName, asgn.SubjectNameKm) }</span>
 									}
 									<span> · { asgn.DueDate.Format("2006-01-02") }</span>
 								</p>
