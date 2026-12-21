@@ -32,11 +32,14 @@ const MaxIDsPerCall = 100
 const academicServiceAudience = "academic-service"
 
 // Subject is a subject's code, name and Khmer name, as academic-service sends them. NameKm is ""
-// when the school has not entered one.
+// when the school has not entered one. Archived is true for an archived subject: its name still
+// resolves, but a new assignment, exam paper, mark or period record must not use it (ADR-006
+// section 2, FU-I3-3).
 type Subject struct {
-	Code   string
-	Name   string
-	NameKm string
+	Code     string
+	Name     string
+	NameKm   string
+	Archived bool
 }
 
 // subjectDTO mirrors academic-service's handler.InternalSubject.
@@ -45,6 +48,8 @@ type subjectDTO struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	NameKm string `json:"name_km"`
+	// Archived is absent (false) from an academic-service older than FU-I3-3.
+	Archived bool `json:"archived"`
 }
 
 // Client is a minimal HTTP client for academic-service's internal endpoints. Retries, timeouts
@@ -110,7 +115,7 @@ func (c *Client) SubjectNames(ctx context.Context, schoolID string, ids []string
 		return nil, fmt.Errorf("academic-service subject lookup failed: %w", err)
 	}
 	for _, s := range subjects {
-		names[s.ID] = Subject{Code: s.Code, Name: s.Name, NameKm: s.NameKm}
+		names[s.ID] = Subject{Code: s.Code, Name: s.Name, NameKm: s.NameKm, Archived: s.Archived}
 	}
 	return names, nil
 }

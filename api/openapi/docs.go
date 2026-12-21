@@ -4712,7 +4712,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Publish coursework assignment with due date, instructions, and max marks",
+                "description": "Publish coursework assignment with due date, instructions, and max marks\nA subject academic-service has archived is refused with 400 \"subject is archived\" and nothing is written;\n503 when academic-service cannot say whether it is archived.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5315,7 +5315,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.\nA TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on\nthe date, unless the section has no slot for it (then the subject grant decides): 403 for another\nteacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,\nincluding when the timetable cannot decide the period (no current academic year, a date outside every\nterm, or slots only of another year or term); the message then says what to ask the school admin.",
+                "description": "Submit daily roll call or period-wise attendance for an entire classroom section with status toggles and auto parent alerts.\nA TEACHER sending period_id (PERIOD mode only, else 400) must be the teacher of that timetable slot on\nthe date, unless the section has no slot for it (then the subject grant decides): 403 for another\nteacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,\nincluding when the timetable cannot decide the period (no current academic year, a date outside every\nterm, or slots only of another year or term); the message then says what to ask the school admin.\nA subject_id academic-service has archived is refused with 400 \"subject is archived\" and nothing is\nwritten; 503 when academic-service cannot say whether it is archived.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9050,7 +9050,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation",
+                "description": "Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation\nA subject academic-service has archived is refused with 400 \"subject is archived\" and nothing is written;\n503 when academic-service cannot say whether it is archived.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9303,7 +9303,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.",
+                "description": "Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.\nA subject academic-service has archived is refused with 400 \"subject is archived\" and nothing is written;\n503 when academic-service cannot say whether it is archived.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9365,6 +9365,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "The subject cannot be checked",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

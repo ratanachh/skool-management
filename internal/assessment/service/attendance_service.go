@@ -64,6 +64,7 @@ type AttendanceService struct {
 	outbox   OutboxAppender
 	scope    *TeacherScopeResolver
 	calendar *AttendanceCalendar
+	subjects SubjectLookup
 }
 
 func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
@@ -77,6 +78,13 @@ func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunn
 // UseTeacherScope sets the teacher-scope resolver. Without one, TEACHER writes fail closed.
 func (s *AttendanceService) UseTeacherScope(scope *TeacherScopeResolver) *AttendanceService {
 	s.scope = scope
+	return s
+}
+
+// UseSubjectLookup sets the academic-service subject lookup that refuses a period record for an
+// archived subject. Without one, a record that names a subject fails closed (domain.ErrSubjectUnavailable).
+func (s *AttendanceService) UseSubjectLookup(subjects SubjectLookup) *AttendanceService {
+	s.subjects = subjects
 	return s
 }
 
@@ -208,6 +216,10 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 				return nil, domain.ErrStudentNotInClass
 			}
 		}
+	}
+	// A record naming an archived subject is refused (FU-I3-3); daily records name none.
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, dto.SubjectID); err != nil {
+		return nil, err
 	}
 
 	var entities []*domain.AttendanceRecord

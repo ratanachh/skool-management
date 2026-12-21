@@ -3397,7 +3397,7 @@ const docTemplateacademic = `{
         },
         "/internal/subjects": {
             "get": {
-                "description": "Returns the id, code, name and Khmer name (name_km, \"\" when none) of the school's subjects among the given ids; unknown ids\nare left out. At most 100 ids per call. Used by assessment-service to show subject names.\nThe school comes from the service token.",
+                "description": "Returns the id, code, name and Khmer name (name_km, \"\" when none) of the school's subjects among the given ids; unknown ids\nare left out. Archived subjects are included, with archived true. At most 100 ids per call. Used by assessment-service\nto show subject names and to refuse an archived subject on new creates.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
                 ],
@@ -4484,6 +4484,10 @@ const docTemplateacademic = `{
         "handler.InternalSubject": {
             "type": "object",
             "properties": {
+                "archived": {
+                    "description": "Archived is true for an archived subject. The lookup still resolves it (names of existing rows,\nADR-006 section 2); assessment refuses it on new creates.",
+                    "type": "boolean"
+                },
                 "code": {
                     "type": "string"
                 },

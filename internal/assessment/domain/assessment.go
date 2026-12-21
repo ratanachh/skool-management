@@ -20,6 +20,11 @@ var (
 	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
 	ErrExamScheduleHasMarks = apperr.New("marks have been entered for this subject, so it cannot be removed")
 	ErrExamResultNotFound   = apperr.New("exam result record not found")
+	// ErrSubjectArchived refuses a new assignment, exam paper, mark or period record for a subject
+	// academic-service has archived (400, the same text as academic-service). Existing rows stay readable.
+	ErrSubjectArchived = apperr.New("subject is archived")
+	// ErrSubjectUnavailable: academic-service could not say whether the subject is archived (fail closed, 503).
+	ErrSubjectUnavailable = apperr.New("The subject cannot be checked right now. Try again in a moment.")
 	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.
 	ErrNoMarksForStudent      = apperr.New("no recorded marks found for student in this exam")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")

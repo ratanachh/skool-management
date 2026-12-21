@@ -33,12 +33,16 @@ type InternalSubject struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	NameKm string `json:"name_km"` // Khmer name, "" when none
+	// Archived is true for an archived subject. The lookup still resolves it (names of existing rows,
+	// ADR-006 section 2); assessment refuses it on new creates.
+	Archived bool `json:"archived"`
 }
 
 // LookupSubjects answers assessment-service's subject-name lookup.
 // @Summary      [Internal] Look up subject codes and names by ID
 // @Description  Returns the id, code, name and Khmer name (name_km, "" when none) of the school's subjects among the given ids; unknown ids
-// @Description  are left out. At most 100 ids per call. Used by assessment-service to show subject names.
+// @Description  are left out. Archived subjects are included, with archived true. At most 100 ids per call. Used by assessment-service
+// @Description  to show subject names and to refuse an archived subject on new creates.
 // @Description  The school comes from the service token.
 // @Tags         internal
 // @Produce      json
@@ -71,7 +75,7 @@ func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
 	}
 	out := make([]InternalSubject, 0, len(subjects))
 	for _, s := range subjects {
-		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name, NameKm: s.NameKm})
+		out = append(out, InternalSubject{ID: s.ID, Code: s.Code, Name: s.Name, NameKm: s.NameKm, Archived: s.ArchivedAt != nil})
 	}
 	return response.Success(c, out)
 }

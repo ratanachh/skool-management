@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -137,7 +138,9 @@ func (s *AssessmentService) UseTeacherScope(scope *TeacherScopeResolver) *Assess
 	return s
 }
 
-// UseSubjectLookup sets the subject-name lookup used to enrich teacher exam lists.
+// UseSubjectLookup sets the academic-service subject lookup: it names subjects in teacher exam lists
+// and refuses an archived subject on a new assignment, exam paper or mark. Without one those creates
+// fail closed (domain.ErrSubjectUnavailable).
 func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *AssessmentService {
 	s.subjects = subjects
 	return s
@@ -180,6 +183,9 @@ func (s *AssessmentService) CreateAssignment(ctx context.Context, caller Caller,
 	}
 
 	if err := asgn.Validate(); err != nil {
+		return nil, err
+	}
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, asgn.SubjectID); err != nil {
 		return nil, err
 	}
 
@@ -760,6 +766,9 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 		CreatedAt:           time.Now(),
 		UpdatedAt:           time.Now(),
 	}
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, sched.SubjectID); err != nil {
+		return nil, err
+	}
 
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
 		if err := txRepo.CreateExamSchedule(ctx, sched); err != nil {
@@ -1090,6 +1099,30 @@ func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID str
 	return found
 }
 
+// requireActiveSubject refuses an archived subject for a new use (ADR-006 section 2, FU-I3-3) with
+// domain.ErrSubjectArchived, the same 400 as academic-service. It asks academic-service on every call
+// (no cache); a missing lookup or a failed call is domain.ErrSubjectUnavailable (503), never an allow.
+// An empty id needs no check, and an id academic-service does not know is left as before.
+func requireActiveSubject(ctx context.Context, subjects SubjectLookup, schoolID string, subjectID string) error {
+	subjectID = strings.TrimSpace(subjectID)
+	if subjectID == "" {
+		return nil
+	}
+	if subjects == nil {
+		return fmt.Errorf("%w: subject lookup is not configured", domain.ErrSubjectUnavailable)
+	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	found, err := subjects.SubjectNames(ctx, schoolID, []string{subjectID})
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrSubjectUnavailable, err)
+	}
+	if found[subjectID].Archived {
+		return domain.ErrSubjectArchived
+	}
+	return nil
+}
+
 func toTeacherExamSchedule(sched *domain.ExamSchedule, scope domain.Scope, names map[string]academicclient.Subject) TeacherExamSchedule {
 	sub := names[sched.SubjectID]
 	subjectName := sched.SubjectName
@@ -1163,6 +1196,10 @@ func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, caller Cal
 				return 0, domain.ErrOutOfScope
 			}
 		}
+	}
+	// Marks for a paper whose subject was archived since are refused; the stored ones stay readable.
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, sched.SubjectID); err != nil {
+		return 0, err
 	}
 
 	// Fetch Grading Scale

@@ -69,7 +69,8 @@ func main() {
 
 	attendanceSvc := service.NewAttendanceService(attendanceRepo, attendanceRepo, rt.Outbox).
 		UseTeacherScope(teacherScope).
-		UseCalendar(attendanceCalendar)
+		UseCalendar(attendanceCalendar).
+		UseSubjectLookup(academicSvcClient)
 	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).
 		UseTeacherScope(teacherScope).
 		UseSubjectLookup(academicSvcClient)
