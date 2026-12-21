@@ -9,6 +9,8 @@
 // (views/layouts/shell.templ) keeps the document fixed and scrolls <main>, so a page wider than the
 // phone would scroll <main> sideways while documentElement.scrollWidth still equals innerWidth.
 // A wide table or chip row inside its own overflow-x-auto box does not widen <main> and passes.
+// A box with overflow hidden that cuts its content off sideways (a rounded card around a table)
+// fails too: the page does not scroll, but the cut-off content cannot be reached at all.
 
 const VIEWPORT = Object.freeze({ width: 390, height: 844 });
 const MIN_TARGET_PX = 44;
@@ -96,10 +98,27 @@ function measurePage(viewportWidth) {
     targets.push({ element: describe(el), width: box.width, height: box.height });
   }
 
+  // isRendered is isHidden without the off-screen rule: content cut off past the right edge is
+  // exactly what the clip check looks for.
+  const isRendered = (el) => {
+    if (el.closest('[aria-hidden="true"], [inert], template')) return false;
+    if (typeof el.checkVisibility === 'function' &&
+        !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+      return false;
+    }
+    const rect = el.getBoundingClientRect();
+    return rect.width > 1 && rect.height > 1;
+  };
+  // Content is text, a control or a picture; an empty decoration (a blurred glow) is not.
+  const isContent = (el) =>
+    isRendered(el) &&
+    ((el.textContent || '').trim() !== '' || el.matches(SELECTOR + ',img,svg,canvas,video'));
+
   // The elements that stick out furthest past a scroller's right edge, to say what to fix.
-  const widest = (root, edge) => {
+  const widest = (root, edge, contentOnly = false) => {
     const out = [];
     for (const el of root.querySelectorAll('*')) {
+      if (contentOnly && !isContent(el)) continue;
       const right = el.getBoundingClientRect().right;
       if (right > edge + 1) out.push({ el, right });
     }
@@ -123,6 +142,23 @@ function measurePage(viewportWidth) {
     }
   }
 
+  // A box with overflow-x hidden or clip whose content is wider than it cuts that content off with
+  // no way to scroll to it (a rounded card around a table). A truncate box (text-overflow: ellipsis)
+  // shows that it is cut and is left alone.
+  const clipped = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const style = getComputedStyle(el);
+    if (style.overflowX !== 'hidden' && style.overflowX !== 'clip') continue;
+    if (style.textOverflow === 'ellipsis' || el.scrollWidth <= el.clientWidth + 1) continue;
+    if (isHidden(el)) continue;
+    const edge = el.getBoundingClientRect().left + el.clientLeft + el.clientWidth;
+    const causes = widest(el, edge, true);
+    // Overflow only from hidden boxes (a closed drawer, a translated slide) or empty decorations
+    // (a glow) is not lost content. No box past the edge at all means text runs past it, which is.
+    if (!causes.length && widest(el, edge).length) continue;
+    clipped.push({ element: describe(el, false), scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, causes });
+  }
+
   const doc = document.documentElement;
   const width = Math.min(window.innerWidth, doc.clientWidth, viewportWidth || Infinity);
   return {
@@ -131,6 +167,7 @@ function measurePage(viewportWidth) {
     innerWidth: width,
     causes: doc.scrollWidth > width ? widest(document.body, width) : [],
     scrollers,
+    clipped,
     targets,
   };
 }
@@ -152,6 +189,12 @@ function findViolations(measurement) {
           because(s.causes),
       );
     }
+  }
+  for (const c of measurement.clipped || []) {
+    violations.push(
+      `${c.element} cuts off its content sideways: scrollWidth ${c.scrollWidth}px > clientWidth ${c.clientWidth}px` +
+        because(c.causes),
+    );
   }
   for (const t of measurement.targets || []) {
     if (t.width + TOLERANCE_PX < MIN_TARGET_PX || t.height + TOLERANCE_PX < MIN_TARGET_PX) {

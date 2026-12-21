@@ -444,6 +444,12 @@ func TestAcademicSubjectsPageShowsCodeAndNames(t *testing.T) {
 		`<td lang="km" class="px-4 py-3 text-white break-words">គណិតវិទ្យា</td>`)
 	assertNotContains(t, body, `hx-delete`)
 
+	// At 390 px the four columns are wider than the card: the table scrolls in its own box, the code
+	// stays on one line and the Edit button is reached by scrolling instead of being cut off.
+	assertContains(t, body, `<div class="overflow-x-auto overscroll-x-contain" data-testid="subjects-table"><table`,
+		`<td class="px-4 py-3 text-zinc-300 font-mono whitespace-nowrap">MTH</td>`,
+		`<td class="pl-2 pr-4 py-2 text-right whitespace-nowrap">`)
+
 	// Both dialogs have the optional Khmer field; the edit dialog holds the saved name.
 	for _, form := range []string{`hx-post="/admin/academic/subjects"`, `hx-post="/admin/academic/subjects/sub-math"`} {
 		dialog := body[strings.Index(body, form):]
