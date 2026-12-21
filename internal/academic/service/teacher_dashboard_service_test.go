@@ -15,22 +15,22 @@ func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
+	year, _ := svc.CreateAcademicYear(ctx, schoolID, "actor-1", service.CreateAcademicYearDTO{
 		Name:      "2026-2027",
 		StartDate: time.Now(),
 		EndDate:   time.Now().AddDate(1, 0, 0),
 		IsCurrent: true,
 	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
-	sec, _ := svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "CHE-101", Name: "Chemistry"})
+	class, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 11", Code: "G11", GradeLevel: 11})
+	sec, _ := svc.CreateSection(ctx, schoolID, "actor-1", service.CreateSectionDTO{ClassID: class.ID, Name: "A"})
+	subj, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "CHE-101", Name: "Chemistry"})
 	teacherID := "usr-teacher-curie"
 
 	// Create periods and assign slots for Monday
-	p1, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
-	p2, _ := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
+	p1, _ := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 1", PeriodNumber: 1, StartTime: "08:00", EndTime: "08:50"})
+	p2, _ := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{Name: "Period 2", PeriodNumber: 2, StartTime: "09:00", EndTime: "09:50"})
 
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, _ = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        class.ID,
 		SectionID:      sec.ID,
@@ -39,7 +39,7 @@ func TestAcademicService_TeacherAcademicDashboard(t *testing.T) {
 		PeriodID:       p1.ID,
 		DayOfWeek:      domain.DayMonday,
 	})
-	_, _ = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, _ = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: year.ID,
 		ClassID:        class.ID,
 		SectionID:      sec.ID,

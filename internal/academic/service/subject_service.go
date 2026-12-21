@@ -57,7 +57,7 @@ func (s *AcademicService) GetSubject(ctx context.Context, schoolID string, id st
 	return s.repo.GetSubject(ctx, schoolID, id)
 }
 
-func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dto CreateSubjectDTO) (*domain.Subject, error) {
+func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, actorID string, dto CreateSubjectDTO) (*domain.Subject, error) {
 	if dto.Type == "" {
 		dto.Type = domain.SubjectTypeCore
 	}
@@ -100,6 +100,7 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 		}
 		return s.publish(ctx, tx, domain.EventSubjectCreated, schoolID, domain.SubjectChangedPayload{
 			SubjectID: subject.ID, SchoolID: schoolID, Code: subject.Code, Name: subject.Name,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -109,10 +110,11 @@ func (s *AcademicService) CreateSubject(ctx context.Context, schoolID string, dt
 }
 
 // UpdateSubject replaces a subject's code and name, trimmed, and its Khmer name when the body names
-// it (trimmed; "" clears it); no other field changes. A code another
+// it (trimmed; "" clears it); no other field changes. An edit that changes no stored value writes
+// nothing and publishes no event. A code another
 // subject of the school has is ErrDuplicateSubjectCode (the code rule is the database's unique key, so
 // an unchanged code never conflicts). An unknown or other school's ID is ErrSubjectNotFound.
-func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id string, dto UpdateSubjectDTO) (*domain.Subject, error) {
+func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, actorID string, id string, dto UpdateSubjectDTO) (*domain.Subject, error) {
 	var saved *domain.Subject
 	err := s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		old, err := txRepo.GetSubject(ctx, schoolID, id)
@@ -128,11 +130,17 @@ func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id
 		if err := subject.ValidateEdit(); err != nil {
 			return err
 		}
+		if subject.Code == old.Code && subject.Name == old.Name && subject.NameKm == old.NameKm {
+			// Nothing stored changes: no write and no update event.
+			saved = old
+			return nil
+		}
 		if err := txRepo.UpdateSubjectNames(ctx, schoolID, id, subject.Code, subject.Name, subject.NameKm); err != nil {
 			return err
 		}
 		if err := s.publish(ctx, tx, domain.EventSubjectUpdated, schoolID, domain.SubjectUpdatedPayload{
 			SubjectID: id, SchoolID: schoolID,
+			ActorUserID: actorID,
 		}); err != nil {
 			return err
 		}
@@ -148,17 +156,17 @@ func (s *AcademicService) UpdateSubject(ctx context.Context, schoolID string, id
 // ArchiveSubject archives a subject of the school: it stays readable and keeps every existing use, but
 // no new mapping, slot, lesson plan or study material may name it. Archiving an archived subject
 // changes nothing and publishes nothing. An unknown or other school's ID is ErrSubjectNotFound.
-func (s *AcademicService) ArchiveSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
-	return s.setSubjectArchived(ctx, schoolID, id, true)
+func (s *AcademicService) ArchiveSubject(ctx context.Context, schoolID string, actorID string, id string) (*domain.Subject, error) {
+	return s.setSubjectArchived(ctx, schoolID, actorID, id, true)
 }
 
 // RestoreSubject makes an archived subject of the school active again; restoring an active subject
 // changes nothing and publishes nothing. An unknown or other school's ID is ErrSubjectNotFound.
-func (s *AcademicService) RestoreSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
-	return s.setSubjectArchived(ctx, schoolID, id, false)
+func (s *AcademicService) RestoreSubject(ctx context.Context, schoolID string, actorID string, id string) (*domain.Subject, error) {
+	return s.setSubjectArchived(ctx, schoolID, actorID, id, false)
 }
 
-func (s *AcademicService) setSubjectArchived(ctx context.Context, schoolID string, id string, archived bool) (*domain.Subject, error) {
+func (s *AcademicService) setSubjectArchived(ctx context.Context, schoolID string, actorID string, id string, archived bool) (*domain.Subject, error) {
 	event := domain.EventSubjectRestored
 	if archived {
 		event = domain.EventSubjectArchived
@@ -170,7 +178,7 @@ func (s *AcademicService) setSubjectArchived(ctx context.Context, schoolID strin
 			return err
 		}
 		if changed {
-			if err := s.publish(ctx, tx, event, schoolID, domain.SubjectUpdatedPayload{SubjectID: id, SchoolID: schoolID}); err != nil {
+			if err := s.publish(ctx, tx, event, schoolID, domain.SubjectUpdatedPayload{SubjectID: id, SchoolID: schoolID, ActorUserID: actorID}); err != nil {
 				return err
 			}
 		}
@@ -191,7 +199,7 @@ func (s *AcademicService) ListClassSubjectMappings(ctx context.Context, schoolID
 	return s.repo.ListClassSubjectMappings(ctx, schoolID, classID, sectionID)
 }
 
-func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID string, dto AssignClassSubjectDTO) (*domain.ClassSubjectMapping, error) {
+func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID string, actorID string, dto AssignClassSubjectDTO) (*domain.ClassSubjectMapping, error) {
 	if dto.ClassID == "" || dto.SubjectID == "" {
 		return nil, apperr.New("class_id and subject_id are required")
 	}
@@ -233,6 +241,7 @@ func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID strin
 		}
 		return s.publish(ctx, tx, domain.EventClassSubjectAssigned, schoolID, domain.ClassSubjectMappingPayload{
 			MappingID: mapping.ID, SchoolID: schoolID, ClassID: mapping.ClassID, SubjectID: mapping.SubjectID,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -241,13 +250,14 @@ func (s *AcademicService) AssignClassSubject(ctx context.Context, schoolID strin
 	return mapping, nil
 }
 
-func (s *AcademicService) DeleteClassSubjectMapping(ctx context.Context, schoolID string, id string) error {
+func (s *AcademicService) DeleteClassSubjectMapping(ctx context.Context, schoolID string, actorID string, id string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.DeleteMapping(ctx, schoolID, id); err != nil {
 			return err
 		}
 		return s.publish(ctx, tx, domain.EventClassSubjectUnassigned, schoolID, domain.ClassSubjectMappingPayload{
 			MappingID: id, SchoolID: schoolID,
+			ActorUserID: actorID,
 		})
 	})
 }

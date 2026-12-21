@@ -84,7 +84,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	class, err := h.svc.CreateClass(ctx, schoolID, dto)
+	class, err := h.svc.CreateClass(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -165,7 +165,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	section, err := h.svc.CreateSection(ctx, schoolID, dto)
+	section, err := h.svc.CreateSection(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, createStatus(err), err)
 	}

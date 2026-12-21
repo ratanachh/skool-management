@@ -151,7 +151,7 @@ func (h *AcademicHTTPHandler) CreateSubject(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	subject, err := h.svc.CreateSubject(ctx, schoolID, dto)
+	subject, err := h.svc.CreateSubject(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
@@ -188,7 +188,7 @@ func (h *AcademicHTTPHandler) UpdateSubject(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	subject, err := h.svc.UpdateSubject(ctx, schoolID, id, dto)
+	subject, err := h.svc.UpdateSubject(ctx, schoolID, middleware.UserID(c), id, dto)
 	if err != nil {
 		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
 	}
@@ -217,7 +217,7 @@ func (h *AcademicHTTPHandler) ArchiveSubject(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	subject, err := h.svc.ArchiveSubject(ctx, schoolID, id)
+	subject, err := h.svc.ArchiveSubject(ctx, schoolID, middleware.UserID(c), id)
 	if err != nil {
 		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
 	}
@@ -244,7 +244,7 @@ func (h *AcademicHTTPHandler) RestoreSubject(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	subject, err := h.svc.RestoreSubject(ctx, schoolID, id)
+	subject, err := h.svc.RestoreSubject(ctx, schoolID, middleware.UserID(c), id)
 	if err != nil {
 		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
 	}
@@ -308,7 +308,7 @@ func (h *AcademicHTTPHandler) AssignClassSubject(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, dto)
+	mapping, err := h.svc.AssignClassSubject(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, createStatus(err), err)
 	}
@@ -335,7 +335,7 @@ func (h *AcademicHTTPHandler) DeleteClassSubjectMapping(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteClassSubjectMapping(ctx, schoolID, id); err != nil {
+	if err := h.svc.DeleteClassSubjectMapping(ctx, schoolID, middleware.UserID(c), id); err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Curriculum mapping deleted successfully"})

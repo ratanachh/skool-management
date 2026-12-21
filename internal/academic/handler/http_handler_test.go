@@ -381,7 +381,7 @@ func (m *mockAcademicRepository) SetSubjectArchived(_ context.Context, schoolID 
 		now := time.Now()
 		edited.ArchivedAt = &now
 	}
-	m.subjects[id] = &edited
+	m.subjects[s.ID] = &edited
 	return true, nil
 }
 
@@ -408,7 +408,7 @@ func (m *mockAcademicRepository) UpdateAcademicYearDates(_ context.Context, scho
 	}
 	edited := *y
 	edited.Name, edited.StartDate, edited.EndDate = name, start, end
-	m.years[id] = &edited
+	m.years[y.ID] = &edited
 	return nil
 }
 
@@ -422,7 +422,7 @@ func (m *mockAcademicRepository) UpdateAcademicTermDates(_ context.Context, scho
 	}
 	edited := *t
 	edited.Name, edited.StartDate, edited.EndDate = name, start, end
-	m.terms[id] = &edited
+	m.terms[t.ID] = &edited
 	return nil
 }
 
@@ -442,7 +442,8 @@ func (m *mockAcademicRepository) UpdateSubjectNames(_ context.Context, schoolID 
 	}
 	edited := *s
 	edited.Code, edited.Name, edited.NameKm, edited.UpdatedAt = code, name, nameKm, time.Now()
-	m.subjects[id] = &edited
+	// Keyed by the stored ID: id may be a route parameter whose bytes Fiber reuses for a later request.
+	m.subjects[s.ID] = &edited
 	return nil
 }
 

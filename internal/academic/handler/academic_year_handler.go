@@ -152,7 +152,7 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	year, err := h.svc.CreateAcademicYear(ctx, schoolID, dto)
+	year, err := h.svc.CreateAcademicYear(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
@@ -190,7 +190,7 @@ func (h *AcademicHTTPHandler) UpdateAcademicYear(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	year, err := h.svc.UpdateAcademicYear(ctx, schoolID, id, dto)
+	year, err := h.svc.UpdateAcademicYear(ctx, schoolID, middleware.UserID(c), id, dto)
 	if err != nil {
 		return response.FromError(c, editStatus(err, domain.ErrAcademicYearNotFound), err)
 	}
@@ -219,7 +219,7 @@ func (h *AcademicHTTPHandler) SetActiveAcademicYear(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.SetActiveAcademicYear(ctx, schoolID, yearID); err != nil {
+	if err := h.svc.SetActiveAcademicYear(ctx, schoolID, middleware.UserID(c), yearID); err != nil {
 		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Success(c, fiber.Map{"message": "Active academic year updated successfully"})
@@ -275,7 +275,7 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	term, err := h.svc.CreateAcademicTerm(ctx, schoolID, dto)
+	term, err := h.svc.CreateAcademicTerm(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, conflictStatus(err, fiber.StatusBadRequest), err)
 	}
@@ -312,7 +312,7 @@ func (h *AcademicHTTPHandler) UpdateAcademicTerm(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	term, err := h.svc.UpdateAcademicTerm(ctx, schoolID, id, dto)
+	term, err := h.svc.UpdateAcademicTerm(ctx, schoolID, middleware.UserID(c), id, dto)
 	if err != nil {
 		return response.FromError(c, editStatus(err, domain.ErrAcademicTermNotFound), err)
 	}

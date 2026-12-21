@@ -139,6 +139,18 @@ func (t *AcademicTerm) SameDates(other *AcademicTerm) bool {
 	return t.StartDate.Equal(other.StartDate) && t.EndDate.Equal(other.EndDate)
 }
 
+// SameEdit reports whether the two years store the same values for every field an edit replaces: the
+// exact name (unlike SameName, a change of case is a change) and both dates.
+func (y *AcademicYear) SameEdit(other *AcademicYear) bool {
+	return y.Name == other.Name && y.SameDates(other)
+}
+
+// SameEdit reports whether the two terms store the same values for every field an edit replaces: the
+// exact name and both dates.
+func (t *AcademicTerm) SameEdit(other *AcademicTerm) bool {
+	return t.Name == other.Name && t.SameDates(other)
+}
+
 // ValidateEdit checks the fields an edit replaces on a term: a name and an end after the start.
 // Exam dates are not part of an edit and are not judged.
 func (t *AcademicTerm) ValidateEdit() error {

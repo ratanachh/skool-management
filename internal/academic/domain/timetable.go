@@ -85,6 +85,13 @@ func ParseClock(value string) (time.Time, bool) {
 	return t, err == nil
 }
 
+// SameEdit reports whether the two periods store the same values for every field an edit can
+// replace: name, number, start and end time, type and day.
+func (p *TimetablePeriod) SameEdit(other *TimetablePeriod) bool {
+	return p.Name == other.Name && p.PeriodNumber == other.PeriodNumber && p.StartTime == other.StartTime &&
+		p.EndTime == other.EndTime && p.Type == other.Type && p.DayOfWeek == other.DayOfWeek
+}
+
 // Validate checks the period and normalises it: times are stored as HH:MM so that they compare
 // as clock times, and the type and day are stored upper-case.
 func (p *TimetablePeriod) Validate() error {
