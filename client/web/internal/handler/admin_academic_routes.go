@@ -13,4 +13,6 @@ func (h *PageHandler) setupAdminAcademicRoutes(router fiber.Router) {
 	router.Post("/academic/years/:id", h.AdminUpdateAcademicYear)
 	router.Post("/academic/terms/:id", h.AdminUpdateAcademicTerm)
 	router.Post("/academic/subjects/:id", h.AdminUpdateSubject)
+	router.Post("/academic/subjects/:id/archive", h.AdminArchiveSubject)
+	router.Post("/academic/subjects/:id/restore", h.AdminRestoreSubject)
 }

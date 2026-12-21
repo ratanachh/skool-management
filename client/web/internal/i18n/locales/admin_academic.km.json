@@ -50,5 +50,16 @@
   "admin.academic.error.subjectNotFound": "រកមិនឃើញមុខវិជ្ជានេះទេ។ សូមបើកទំព័រឡើងវិញ ហើយព្យាយាមម្តងទៀត។",
   "admin.academic.subject.nameKm": "ឈ្មោះ (ខ្មែរ)",
   "admin.academic.subject.nameKmOptional": "ឈ្មោះ (ខ្មែរ មិនបង្ខំ)",
-  "admin.academic.invalid.nameKm": "សូមបញ្ចូលឈ្មោះខ្មែរមិនលើសពី 100 តួអក្សរ។"
+  "admin.academic.invalid.nameKm": "សូមបញ្ចូលឈ្មោះខ្មែរមិនលើសពី 100 តួអក្សរ។",
+  "admin.academic.archive": "ដាក់ក្នុងបណ្ណសារ",
+  "admin.academic.archiveSubject": "ដាក់មុខវិជ្ជាក្នុងបណ្ណសារ",
+  "admin.academic.subject.archiveConfirm": "ដាក់ {name} ក្នុងបណ្ណសារឬ? វានឹងលែងបង្ហាញពេលជ្រើសរើសមុខវិជ្ជា ហើយមិនអាចបន្ថែមទៅថ្នាក់ ឬកាលវិភាគបានទេ។ ពិន្ទុ និងប្រវត្តិរបស់វានៅដដែល។ អ្នកអាចស្តារវាវិញនៅពេលក្រោយ។",
+  "admin.academic.subjectArchived": "បានដាក់មុខវិជ្ជាក្នុងបណ្ណសារ",
+  "admin.academic.subjects.archived": "មុខវិជ្ជាក្នុងបណ្ណសារ",
+  "admin.academic.subjects.archivedHint": "មុខវិជ្ជាក្នុងបណ្ណសាររក្សាពិន្ទុ និងប្រវត្តិរបស់វា។ ស្តារមុខវិជ្ជាវិញដើម្បីប្រើវាម្តងទៀត។",
+  "admin.academic.restore": "ស្តារ",
+  "admin.academic.restoreSubject": "ស្តារមុខវិជ្ជា",
+  "admin.academic.subject.restoreConfirm": "ស្តារ {name} វិញឬ? វានឹងបង្ហាញម្តងទៀតពេលជ្រើសរើសមុខវិជ្ជា។",
+  "admin.academic.subjectRestored": "បានស្តារមុខវិជ្ជា",
+  "admin.academic.error.subjectArchived": "មុខវិជ្ជានេះស្ថិតក្នុងបណ្ណសារ។ សូមស្តារវាវិញនៅទំព័រការរៀបចំឆ្នាំសិក្សា មុននឹងប្រើវា។"
 }

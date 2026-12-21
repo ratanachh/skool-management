@@ -10,13 +10,15 @@ import (
 )
 
 // AcademicData is everything the academic setup page shows. Only the open tab's data is loaded.
+// Subjects are the active subjects; ArchivedSubjects are listed below them with Restore.
 type AcademicData struct {
-	SubjectsTab bool
-	Years       []AcademicYearRow
-	Subjects    []AcademicSubjectRow
-	LoadError   bool
-	NewToken    string
-	Toast       string
+	SubjectsTab      bool
+	Years            []AcademicYearRow
+	Subjects         []AcademicSubjectRow
+	ArchivedSubjects []AcademicSubjectRow
+	LoadError        bool
+	NewToken         string
+	Toast            string
 }
 
 // AcademicYearRow is one year card, its terms by start date. CurrentToken is empty for the current
@@ -30,10 +32,13 @@ type AcademicYearRow struct {
 	TermEditTokens []string
 }
 
-// AcademicSubjectRow is one subject with the token of its edit dialog.
+// AcademicSubjectRow is one subject with the tokens of its dialogs: edit and archive for an active
+// subject, restore for an archived one.
 type AcademicSubjectRow struct {
-	Subject   domain.Subject
-	EditToken string
+	Subject      domain.Subject
+	EditToken    string
+	ArchiveToken string
+	RestoreToken string
 }
 
 // termEditToken is the edit token of the row's term at index, or "" if there is none.
@@ -66,6 +71,11 @@ func academicModalID(kind string, index int) string {
 // academicTermModalID names the edit dialog of term j of year card i.
 func academicTermModalID(yearIndex int, termIndex int) string {
 	return academicModalID("edit-term", yearIndex) + "-" + strconv.Itoa(termIndex)
+}
+
+// academicSubjectText fills a subject's name into a message.
+func academicSubjectText(lang string, key string, name string) string {
+	return strings.ReplaceAll(i18n.T(lang, key), "{name}", name)
 }
 
 func academicYearText(lang string, key string, yearName string) string {
