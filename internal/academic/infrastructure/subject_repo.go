@@ -35,36 +35,38 @@ func (r *PostgresAcademicRepository) CreateSubject(ctx context.Context, subject 
 	return nil
 }
 
-func (r *PostgresAcademicRepository) GetSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
-	query := `
-		SELECT id, school_id, code, name, name_km, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
-		FROM subjects
-		WHERE id = $1 AND school_id = $2
-	`
+// subjectColumns are the columns scanSubject reads, in its order.
+const subjectColumns = `id, school_id, code, name, name_km, type, credit_hours, weekly_periods, pass_marks, max_marks,
+	COALESCE(description, ''), archived_at, created_at, updated_at`
+
+// scanSubject reads one row of subjectColumns.
+func scanSubject(row pgx.Row) (*domain.Subject, error) {
 	var s domain.Subject
 	var subType string
-	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
+	if err := row.Scan(
 		&s.ID, &s.SchoolID, &s.Code, &s.Name, &s.NameKm, &subType, &s.CreditHours, &s.WeeklyPeriods,
-		&s.PassMarks, &s.MaxMarks, &s.Description, &s.CreatedAt, &s.UpdatedAt,
-	)
+		&s.PassMarks, &s.MaxMarks, &s.Description, &s.ArchivedAt, &s.CreatedAt, &s.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	s.Type = domain.SubjectType(subType)
+	return &s, nil
+}
+
+func (r *PostgresAcademicRepository) GetSubject(ctx context.Context, schoolID string, id string) (*domain.Subject, error) {
+	s, err := scanSubject(r.db.QueryRow(ctx, `SELECT `+subjectColumns+` FROM subjects WHERE id = $1 AND school_id = $2`, id, schoolID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, domain.ErrSubjectNotFound
 		}
 		return nil, fmt.Errorf("failed to get subject: %w", err)
 	}
-	s.Type = domain.SubjectType(subType)
-	return &s, nil
+	return s, nil
 }
 
-func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID string) ([]*domain.Subject, error) {
-	query := `
-		SELECT id, school_id, code, name, name_km, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
-		FROM subjects
-		WHERE school_id = $1
-		ORDER BY code ASC
-	`
-	rows, err := r.db.Query(ctx, query, schoolID)
+func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID string, includeArchived bool) ([]*domain.Subject, error) {
+	query := `SELECT ` + subjectColumns + ` FROM subjects WHERE school_id = $1 AND ($2 OR archived_at IS NULL) ORDER BY code ASC`
+	rows, err := r.db.Query(ctx, query, schoolID, includeArchived)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list subjects: %w", err)
 	}
@@ -72,16 +74,11 @@ func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID 
 
 	var list []*domain.Subject
 	for rows.Next() {
-		var s domain.Subject
-		var subType string
-		if err := rows.Scan(
-			&s.ID, &s.SchoolID, &s.Code, &s.Name, &s.NameKm, &subType, &s.CreditHours, &s.WeeklyPeriods,
-			&s.PassMarks, &s.MaxMarks, &s.Description, &s.CreatedAt, &s.UpdatedAt,
-		); err != nil {
-			return nil, err
+		s, err := scanSubject(rows)
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan subject: %w", err)
 		}
-		s.Type = domain.SubjectType(subType)
-		list = append(list, &s)
+		list = append(list, s)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to list subjects: %w", err)
@@ -90,12 +87,8 @@ func (r *PostgresAcademicRepository) ListSubjects(ctx context.Context, schoolID 
 }
 
 func (r *PostgresAcademicRepository) ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.Subject, error) {
-	query := `
-		SELECT id, school_id, code, name, name_km, type, credit_hours, weekly_periods, pass_marks, max_marks, COALESCE(description, ''), created_at, updated_at
-		FROM subjects
-		WHERE school_id = $1 AND id = ANY($2)
-		ORDER BY code ASC
-	`
+	// Archived subjects are included: they still name existing records (history, ADR-001).
+	query := `SELECT ` + subjectColumns + ` FROM subjects WHERE school_id = $1 AND id = ANY($2) ORDER BY code ASC`
 	rows, err := r.db.Query(ctx, query, schoolID, ids)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list subjects by ids: %w", err)
@@ -104,16 +97,11 @@ func (r *PostgresAcademicRepository) ListSubjectsByIDs(ctx context.Context, scho
 
 	list := []*domain.Subject{}
 	for rows.Next() {
-		var s domain.Subject
-		var subType string
-		if err := rows.Scan(
-			&s.ID, &s.SchoolID, &s.Code, &s.Name, &s.NameKm, &subType, &s.CreditHours, &s.WeeklyPeriods,
-			&s.PassMarks, &s.MaxMarks, &s.Description, &s.CreatedAt, &s.UpdatedAt,
-		); err != nil {
+		s, err := scanSubject(rows)
+		if err != nil {
 			return nil, fmt.Errorf("failed to scan subject: %w", err)
 		}
-		s.Type = domain.SubjectType(subType)
-		list = append(list, &s)
+		list = append(list, s)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("failed to list subjects by ids: %w", err)
@@ -136,6 +124,35 @@ func (r *PostgresAcademicRepository) UpdateSubjectNames(ctx context.Context, sch
 		return domain.ErrSubjectNotFound
 	}
 	return nil
+}
+
+// SetSubjectArchived stamps archived_at (archived) or clears it (restore), with updated_at, only when the
+// state changes. The UPDATE takes the row lock that a create's FOR SHARE lock (LockParents) waits for,
+// and the reverse, so an archive and a new use of the subject never interleave.
+func (r *PostgresAcademicRepository) SetSubjectArchived(ctx context.Context, schoolID string, id string, archived bool) (bool, error) {
+	if !domain.IsWellFormedID(id) {
+		return false, domain.ErrSubjectNotFound
+	}
+	query := `UPDATE subjects SET archived_at = NOW(), updated_at = NOW() WHERE id = $1 AND school_id = $2 AND archived_at IS NULL`
+	if !archived {
+		query = `UPDATE subjects SET archived_at = NULL, updated_at = NOW() WHERE id = $1 AND school_id = $2 AND archived_at IS NOT NULL`
+	}
+	tag, err := r.db.Exec(ctx, query, id, schoolID)
+	if err != nil {
+		return false, fmt.Errorf("failed to set subject archived: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return true, nil
+	}
+	// Nothing changed: either the subject is already in that state, or it is not the school's.
+	var exists bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM subjects WHERE id = $1 AND school_id = $2)`, id, schoolID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("failed to find subject: %w", err)
+	}
+	if !exists {
+		return false, domain.ErrSubjectNotFound
+	}
+	return false, nil
 }
 
 // -------------------------------------------------------------

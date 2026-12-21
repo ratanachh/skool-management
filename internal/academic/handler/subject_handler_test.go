@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
@@ -340,5 +341,122 @@ func TestEditRoutes_SubjectEditStatuses(t *testing.T) {
 	}
 	if len(outbox.appended) != 2 || outbox.appended[0].Type != domain.EventSubjectUpdated {
 		t.Errorf("events = %+v, want one subject update per edit", outbox.appended)
+	}
+}
+
+// Archive and restore answer the subject with archived_at, are idempotent and publish an event only
+// when the state changes. An archived subject leaves the default list, stays in ?archived=include and
+// stays readable by ID; another school's subject is 404 exactly like an unknown one.
+func TestSubjectArchiveRoutes_ArchiveAndRestore(t *testing.T) {
+	t.Parallel()
+	app, repo, outbox := newEditApp(t)
+	archivedAt := func(body string) *time.Time {
+		t.Helper()
+		var answer struct {
+			Data domain.Subject `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &answer); err != nil {
+			t.Fatalf("%v: %s", err, body)
+		}
+		if answer.Data.ID != "math-a" || answer.Data.Code != "MATH" {
+			t.Errorf("answer is not the subject: %s", body)
+		}
+		return answer.Data.ArchivedAt
+	}
+	events := func() []string {
+		var types []string
+		for _, e := range outbox.appended {
+			types = append(types, e.Type)
+		}
+		return types
+	}
+
+	status, body := sendAs(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
+	if status != fiber.StatusOK || archivedAt(body) == nil {
+		t.Fatalf("archive = %d %s, want 200 with archived_at", status, body)
+	}
+	first := *archivedAt(body)
+	status, body = sendAs(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
+	if status != fiber.StatusOK || archivedAt(body) == nil || !archivedAt(body).Equal(first) {
+		t.Errorf("archive again = %d %s, want 200 with the first archived_at", status, body)
+	}
+	if got := events(); !slices.Equal(got, []string{domain.EventSubjectArchived}) {
+		t.Errorf("events after two archives = %v, want one %s", got, domain.EventSubjectArchived)
+	}
+
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects", ""); strings.Contains(body, "math-a") || !strings.Contains(body, "sci-a") {
+		t.Errorf("default list = %s, want the archived subject left out and the active one listed", body)
+	}
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects?archived=include", ""); !strings.Contains(body, "math-a") || !strings.Contains(body, `"archived_at":null`) {
+		t.Errorf("list?archived=include = %s, want archived and active subjects", body)
+	}
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects?archived=yes", ""); strings.Contains(body, "math-a") {
+		t.Errorf("list?archived=yes = %s, want only active subjects", body)
+	}
+	if status, body := sendAs(t, app, editAdminA, "GET", "/subjects/math-a", ""); status != fiber.StatusOK || archivedAt(body) == nil {
+		t.Errorf("get archived subject = %d %s, want 200 with archived_at", status, body)
+	}
+
+	status, body = sendAs(t, app, editAdminA, "POST", "/subjects/math-a/restore", "")
+	if status != fiber.StatusOK || archivedAt(body) != nil || !strings.Contains(body, `"archived_at":null`) {
+		t.Errorf("restore = %d %s, want 200 with archived_at null", status, body)
+	}
+	if status, body := sendAs(t, app, editAdminA, "POST", "/subjects/math-a/restore", ""); status != fiber.StatusOK || archivedAt(body) != nil {
+		t.Errorf("restore again = %d %s, want 200 with archived_at null", status, body)
+	}
+	if got := events(); !slices.Equal(got, []string{domain.EventSubjectArchived, domain.EventSubjectRestored}) {
+		t.Errorf("events = %v, want one archive and one restore", got)
+	}
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects", ""); !strings.Contains(body, "math-a") {
+		t.Errorf("default list after restore = %s, want the subject back", body)
+	}
+
+	for _, action := range []string{"archive", "restore"} {
+		_, unknown := sendAs(t, app, editAdminB, "POST", "/subjects/none/"+action, "")
+		status, foreign := sendAs(t, app, editAdminB, "POST", "/subjects/math-a/"+action, "")
+		if status != fiber.StatusNotFound || foreign != unknown || !strings.Contains(foreign, `"subject not found"`) {
+			t.Errorf("%s another school's subject = %d %s, want 404 identical to an unknown ID (%s)", action, status, foreign, unknown)
+		}
+	}
+	if repo.subjects["math-a"].ArchivedAt != nil || len(outbox.appended) != 2 {
+		t.Error("another school's archive or restore changed the subject or stored an event")
+	}
+}
+
+// Only a school admin may archive or restore: a teacher (with or without a stored academic:write
+// grant), a student, a parent and a super admin get 403 and change nothing; no user 401. There is no
+// delete route for a subject.
+func TestSubjectArchiveRoutes_OnlySchoolAdmin(t *testing.T) {
+	t.Parallel()
+	refused := []struct {
+		name   string
+		who    editCaller
+		status int
+	}{
+		{"teacher", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER"}, fiber.StatusForbidden},
+		{"teacher granted academic:write", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER", grants: []string{"academic:write"}}, fiber.StatusForbidden},
+		{"student", editCaller{school: fixSchoolA, user: "u-st", role: "STUDENT"}, fiber.StatusForbidden},
+		{"parent", editCaller{school: fixSchoolA, user: "u-pa", role: "PARENT"}, fiber.StatusForbidden},
+		{"super admin", editCaller{school: fixSchoolA, user: "u-root", role: "SUPER_ADMIN"}, fiber.StatusForbidden},
+		{"no user", editCaller{school: fixSchoolA, role: "SCHOOL_ADMIN"}, fiber.StatusUnauthorized},
+	}
+	app, repo, outbox := newEditApp(t)
+	archived := time.Now()
+	repo.subjects["sci-a"].ArchivedAt = &archived
+	for _, path := range []string{"/subjects/math-a/archive", "/subjects/sci-a/restore"} {
+		for _, c := range refused {
+			if status, body := sendAs(t, app, c.who, "POST", path, ""); status != c.status {
+				t.Errorf("%s POST %s = %d %s, want %d", c.name, path, status, body, c.status)
+			}
+		}
+	}
+	if repo.subjects["math-a"].ArchivedAt != nil || repo.subjects["sci-a"].ArchivedAt == nil || len(outbox.appended) != 0 {
+		t.Error("a refused archive or restore changed a subject or stored an event")
+	}
+	if status, _ := sendAs(t, app, editAdminA, "DELETE", "/subjects/math-a", ""); status != fiber.StatusNotFound && status != fiber.StatusMethodNotAllowed {
+		t.Errorf("DELETE /subjects/math-a = %d, want no such route", status)
+	}
+	if _, ok := repo.subjects["math-a"]; !ok {
+		t.Error("the subject is gone")
 	}
 }

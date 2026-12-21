@@ -9,7 +9,8 @@ import (
 type AcademicRepository interface {
 	// LockParents checks that every record named in refs belongs to schoolID and that they agree with
 	// each other, and keeps them unchanged until the transaction ends. Call it inside RunInTx, before
-	// the insert. An unknown, malformed or other school's ID is that record's not-found error.
+	// the insert. An unknown, malformed or other school's ID is that record's not-found error. A
+	// subject names a new use of it, so an archived subject is ErrSubjectArchived.
 	LockParents(ctx context.Context, schoolID string, refs ParentRefs) error
 	// LockSchoolKey serializes the transactions of a school that lock the same key until each
 	// commits or rolls back. Call it inside RunInTx, before a check and the write it guards.
@@ -58,7 +59,8 @@ type AcademicRepository interface {
 	// Subjects Catalog
 	CreateSubject(ctx context.Context, subject *Subject) error
 	GetSubject(ctx context.Context, schoolID string, id string) (*Subject, error)
-	ListSubjects(ctx context.Context, schoolID string) ([]*Subject, error)
+	// ListSubjects returns the school's subjects by code; archived ones only when includeArchived.
+	ListSubjects(ctx context.Context, schoolID string, includeArchived bool) ([]*Subject, error)
 	// ListSubjectsByIDs returns the school's subjects among ids; unknown ids and other schools'
 	// subjects are left out.
 	ListSubjectsByIDs(ctx context.Context, schoolID string, ids []string) ([]*Subject, error)
@@ -66,6 +68,10 @@ type AcademicRepository interface {
 	// its updated_at, and nothing else. An unknown or other school's ID is ErrSubjectNotFound; a code
 	// another subject of the school has is ErrDuplicateSubjectCode.
 	UpdateSubjectNames(ctx context.Context, schoolID string, id string, code string, name string, nameKm string) error
+	// SetSubjectArchived archives (archived) or restores one subject of the school and reports whether
+	// its state changed: archiving an archived subject or restoring an active one changes nothing. An
+	// unknown or other school's ID is ErrSubjectNotFound.
+	SetSubjectArchived(ctx context.Context, schoolID string, id string, archived bool) (changed bool, err error)
 
 	// Curriculum / Class-Subject Mappings
 	CreateClassSubjectMapping(ctx context.Context, mapping *ClassSubjectMapping) error

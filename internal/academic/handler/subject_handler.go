@@ -78,20 +78,23 @@ func (h *AcademicHTTPHandler) LookupSubjects(c *fiber.Ctx) error {
 
 // ListSubjects godoc
 // @Summary      List subject catalog
-// @Description  Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries
-// @Description  name_km, its Khmer name ("" when none).
+// @Description  Get the school's active academic subjects, course codes, credit hours, and pass marks. Each subject
+// @Description  carries name_km, its Khmer name ("" when none), and archived_at (null while active). Archived subjects
+// @Description  are left out unless archived=include (the setup page); any other value of archived is ignored.
 // @Tags         academic
 // @Produce      json
+// @Param        archived query string false "include: list archived subjects too" Enums(include)
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=[]domain.Subject}
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/subjects [get]
 func (h *AcademicHTTPHandler) ListSubjects(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
+	includeArchived := c.Query("archived") == "include"
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	subjects, err := h.svc.ListSubjects(ctx, schoolID)
+	subjects, err := h.svc.ListSubjects(ctx, schoolID, includeArchived)
 	if err != nil {
 		return response.FromError(c, fiber.StatusInternalServerError, err)
 	}
@@ -192,6 +195,62 @@ func (h *AcademicHTTPHandler) UpdateSubject(c *fiber.Ctx) error {
 	return response.Success(c, subject)
 }
 
+// ArchiveSubject godoc
+// @Summary      Archive a subject
+// @Description  Archive the subject: it leaves the subject list (unless archived=include) and no new class mapping,
+// @Description  timetable slot, lesson plan or study material may name it (400 "subject is archived"). Existing uses,
+// @Description  marks and history stay as they are, and the subject stays readable by ID. Idempotent: archiving an
+// @Description  archived subject answers 200 and publishes no event. No body. School admins only.
+// @Tags         academic
+// @Produce      json
+// @Param        id path string true "Subject ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.Subject}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects/{id}/archive [post]
+func (h *AcademicHTTPHandler) ArchiveSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	id := c.Params("id")
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subject, err := h.svc.ArchiveSubject(ctx, schoolID, id)
+	if err != nil {
+		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
+	}
+	return response.Success(c, subject)
+}
+
+// RestoreSubject godoc
+// @Summary      Restore an archived subject
+// @Description  Make an archived subject active again: it is listed and may be used by new records. Idempotent:
+// @Description  restoring an active subject answers 200 and publishes no event. No body. School admins only.
+// @Tags         academic
+// @Produce      json
+// @Param        id path string true "Subject ID"
+// @Security     BearerAuth
+// @Success      200 {object} response.APIResponse{data=domain.Subject}
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse
+// @Failure      404 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
+// @Router       /academic/subjects/{id}/restore [post]
+func (h *AcademicHTTPHandler) RestoreSubject(c *fiber.Ctx) error {
+	schoolID := middleware.TenantID(c)
+	id := c.Params("id")
+	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
+	defer cancel()
+
+	subject, err := h.svc.RestoreSubject(ctx, schoolID, id)
+	if err != nil {
+		return response.FromError(c, editStatus(err, domain.ErrSubjectNotFound), err)
+	}
+	return response.Success(c, subject)
+}
+
 // -------------------------------------------------------------
 // Curriculum / Class-Subject Mappings
 // -------------------------------------------------------------
@@ -225,6 +284,7 @@ func (h *AcademicHTTPHandler) ListClassSubjectMappings(c *fiber.Ctx) error {
 // AssignClassSubject godoc
 // @Summary      Assign subject to class/section
 // @Description  Map a subject and optional teacher to a class or section
+// @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         academic
 // @Accept       json
 // @Produce      json
