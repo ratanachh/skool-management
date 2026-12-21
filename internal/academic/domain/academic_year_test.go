@@ -151,6 +151,38 @@ func TestAcademicTermValidate_ExamWindowInsideTheTerm(t *testing.T) {
 	}
 }
 
+// An edit may not move the term's own exam window out: an exam date that lay within the stored term
+// must lie within the edited one, both ends inclusive. A date already outside, or no exam date, does
+// not block.
+func TestAcademicTermKeepsExamWindow(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		examStart, examEnd *time.Time
+		newStart, newEnd   string
+		wantErr            error
+	}{
+		{"no exam window", nil, nil, "2026-10-01", "2026-11-30", nil},
+		{"window still inside", dayPtr("2026-12-01"), dayPtr("2026-12-10"), "2026-09-15", "2026-12-15", nil},
+		{"window on the new first and last days", dayPtr("2026-10-01"), dayPtr("2026-12-10"), "2026-10-01", "2026-12-10", nil},
+		{"end moved before the exam end", dayPtr("2026-12-01"), dayPtr("2026-12-10"), "2026-09-01", "2026-12-09", domain.ErrExamOutsideTerm},
+		{"start moved after the exam start", dayPtr("2026-09-05"), dayPtr("2026-09-20"), "2026-09-06", "2026-12-20", domain.ErrExamOutsideTerm},
+		{"a lone exam start moved out", dayPtr("2026-12-15"), nil, "2026-09-01", "2026-12-01", domain.ErrExamOutsideTerm},
+		{"a window already outside does not block", dayPtr("2027-01-05"), dayPtr("2027-01-10"), "2026-09-01", "2026-11-30", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			old := domain.AcademicTerm{StartDate: day("2026-09-01"), EndDate: day("2026-12-20"), ExamStartDate: tt.examStart, ExamEndDate: tt.examEnd}
+			edited := old
+			edited.StartDate, edited.EndDate = day(tt.newStart), day(tt.newEnd)
+			if err := edited.KeepsExamWindow(&old); !errors.Is(err, tt.wantErr) {
+				t.Errorf("KeepsExamWindow = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestAcademicTermFitsInAndOverlaps(t *testing.T) {
 	t.Parallel()
 	year := &domain.AcademicYear{StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}

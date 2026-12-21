@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -113,6 +114,9 @@ type mockAcademicRepository struct {
 	materials map[string]*domain.StudyMaterial
 	// subjectLookups counts ListSubjectsByIDs calls.
 	subjectLookups int
+	// termLookups counts ListAcademicTermsByIDs calls; termLookupErr makes them fail.
+	termLookups   int
+	termLookupErr error
 	// lockedParents records every LockParents call; lockErr, when set, is its answer.
 	lockedParents []domain.ParentRefs
 	lockErr       error
@@ -242,6 +246,24 @@ func (m *mockAcademicRepository) GetAcademicTerm(ctx context.Context, schoolID s
 		return nil, domain.ErrAcademicTermNotFound
 	}
 	return t, nil
+}
+
+func (m *mockAcademicRepository) ListAcademicTermsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.AcademicTerm, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.termLookups++
+	if m.termLookupErr != nil {
+		return nil, m.termLookupErr
+	}
+	list := []*domain.AcademicTerm{}
+	for _, id := range ids {
+		if t, ok := m.terms[id]; ok && t.SchoolID == schoolID {
+			list = append(list, t)
+		}
+	}
+	// By start date, as the repository orders them.
+	slices.SortFunc(list, func(a, b *domain.AcademicTerm) int { return a.StartDate.Compare(b.StartDate) })
+	return list, nil
 }
 
 func (m *mockAcademicRepository) ListAcademicTerms(ctx context.Context, schoolID, academicYearID string) ([]*domain.AcademicTerm, error) {

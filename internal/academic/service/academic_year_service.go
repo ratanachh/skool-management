@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -10,11 +11,43 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 )
 
 // -------------------------------------------------------------
 // Academic Years & Terms
 // -------------------------------------------------------------
+
+// MaxTermLookupIDs caps the ids one ListAcademicTermsByIDs call may ask for.
+const MaxTermLookupIDs = 100
+
+// ErrTooManyTermIDs is returned when a lookup asks for more than MaxTermLookupIDs ids.
+var ErrTooManyTermIDs = apperr.New(fmt.Sprintf("at most %d term ids can be looked up per call", MaxTermLookupIDs))
+
+// ListAcademicTermsByIDs returns the school's terms among ids, for other services that store only a
+// term ID (assessment-service checks exam dates against them, via pkg/academicclient). Blank and
+// repeated ids are dropped; with none left it returns an empty list without querying. Unknown ids and
+// other schools' terms are left out.
+func (s *AcademicService) ListAcademicTermsByIDs(ctx context.Context, schoolID string, ids []string) ([]*domain.AcademicTerm, error) {
+	if len(ids) > MaxTermLookupIDs {
+		return nil, ErrTooManyTermIDs
+	}
+	distinct := make([]string, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id != "" && !slices.Contains(distinct, id) {
+			distinct = append(distinct, id)
+		}
+	}
+	if len(distinct) == 0 {
+		return []*domain.AcademicTerm{}, nil
+	}
+	terms, err := s.repo.ListAcademicTermsByIDs(ctx, schoolID, distinct)
+	if err != nil {
+		return nil, fmt.Errorf("list terms by ids: %w", err)
+	}
+	return terms, nil
+}
 
 func (s *AcademicService) ListAcademicYears(ctx context.Context, schoolID string) ([]*domain.AcademicYear, error) {
 	return s.repo.ListAcademicYears(ctx, schoolID)
@@ -311,7 +344,8 @@ func insertAcademicTerm(ctx context.Context, txRepo domain.AcademicRepository, t
 // its terms may move together, and two terms may swap). A rule is judged only when the request changes
 // one of its inputs, and only for the edited rows, so a row that already breaks a rule can be renamed
 // and edited into a valid state. Check order after the body: the year (404), the listed term IDs,
-// names and dates, edited terms inside the year, the year name, year overlap, edited terms overlapping
+// names and dates, edited terms inside the year, the year name, year overlap, edited terms keeping
+// their own exam window (an exam date that lay within the term stays within it) and not overlapping
 // another term, then year shrink (a term that was inside the year must stay inside). The first failure
 // answers and nothing is written. No edit changes is_current, the school, a term's year or updated_at.
 // Only the year and listed terms whose name or dates change are written and get an update event.
@@ -497,6 +531,9 @@ func checkYearEdit(
 		if !moved[term.ID] {
 			continue
 		}
+		if err := term.KeepsExamWindow(storedByID[term.ID]); err != nil {
+			return err
+		}
 		for _, other := range endState {
 			if other.ID != term.ID && term.Overlaps(other) {
 				return domain.ErrTermOverlap
@@ -518,8 +555,9 @@ func checkYearEdit(
 
 // UpdateAcademicTerm replaces a term's name and dates in one transaction under the calendar lock. When
 // the dates change, the term must lie inside its year and share no day with another term of the year;
-// a name-only edit is not judged by those rules. The term's year, is_current, exam dates and
-// updated_at are never changed. An edit that changes neither name nor dates writes nothing and publishes
+// a name-only edit is not judged by those rules, and an exam date (exam_start_date, exam_end_date)
+// that lay within the term must still lie within it (ErrExamOutsideTerm; one already outside does not
+// block). The term's year, is_current, exam dates and updated_at are never changed. An edit that changes neither name nor dates writes nothing and publishes
 // no event. An unknown or other school's ID is ErrAcademicTermNotFound.
 func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID string, actorID string, id string, dto UpdateTermDTO) (*domain.AcademicTerm, error) {
 	if dto.StartDate.IsZero() || dto.EndDate.IsZero() {
@@ -543,6 +581,9 @@ func (s *AcademicService) UpdateAcademicTerm(ctx context.Context, schoolID strin
 		}
 		if !term.SameDates(old) {
 			if err := checkTermFits(ctx, txRepo, &term); err != nil {
+				return err
+			}
+			if err := term.KeepsExamWindow(old); err != nil {
 				return err
 			}
 		}

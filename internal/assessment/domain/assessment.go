@@ -32,6 +32,17 @@ var (
 	ErrSubjectRequired = apperr.New("subject_id is required")
 	// ErrSubjectUnavailable: academic-service could not say whether the subject is archived (fail closed, 503).
 	ErrSubjectUnavailable = apperr.New("The subject cannot be checked right now. Try again in a moment.")
+	// ErrExamOutsideTerm refuses an exam create or edit whose start_date or end_date falls outside the
+	// dates of its term (400). Nothing is written.
+	ErrExamOutsideTerm = apperr.New("exam dates must lie within the term")
+	// ErrExamTermUnknown refuses an exam create or edit whose term_id academic-service does not return
+	// for the caller's school (400). An unknown ID and another school's ID get this same answer.
+	ErrExamTermUnknown = apperr.New("term not found for this school")
+	// ErrInvalidExamDate refuses an exam with a term whose start_date or end_date is not a YYYY-MM-DD date (400).
+	ErrInvalidExamDate = apperr.New("start_date and end_date must be dates in YYYY-MM-DD form")
+	// ErrTermUnavailable: academic-service could not give the term's dates, so the exam dates cannot be
+	// checked (fail closed, 503).
+	ErrTermUnavailable = apperr.New("The term cannot be checked right now. Try again in a moment.")
 	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.
 	ErrNoMarksForStudent      = apperr.New("no recorded marks found for student in this exam")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
@@ -350,6 +361,10 @@ type Exam struct {
 	Status         ExamStatus `json:"status"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
+	// OutsideTerm is set on reads (GET /exams, /exams/:id) when a later edit of the exam's term left
+	// start_date or end_date outside the term's dates. It is worked out at read time, never stored, and
+	// left out when the term's dates could not be looked up.
+	OutsideTerm bool `json:"outside_term,omitempty"`
 }
 
 // ExamNameMaxLength is the longest exam name the database stores (exams.name VARCHAR(150)).

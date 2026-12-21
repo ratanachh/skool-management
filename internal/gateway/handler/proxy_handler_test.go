@@ -1020,6 +1020,53 @@ func TestInternalTeacherScopeRoutesAreNotRouted(t *testing.T) {
 	}
 }
 
+// The term-dates lookup must not be reachable from outside either: not by its path, a case variant, a
+// look-alike prefix, or a raw or encoded traversal behind a routed prefix.
+func TestTermLookupIsNotReachableThroughTheGateway(t *testing.T) {
+	var hits atomic.Int32
+	backend := fiber.New()
+	internal := backend.Group("/api/v1").Group("/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("academic-service", "assessment-service")))
+	internal.Get("/terms", func(c *fiber.Ctx) error {
+		hits.Add(1)
+		return c.SendString("internal")
+	})
+	backendLn := listen(t, backend)
+
+	cfg := &config.Config{}
+	for _, svc := range []*config.ServiceEndpoint{
+		&cfg.Services.AuthService, &cfg.Services.TenantService, &cfg.Services.AcademicService, &cfg.Services.MemberService,
+		&cfg.Services.AssessmentService, &cfg.Services.NotificationService, &cfg.Services.FinanceService,
+	} {
+		svc.URL = "http://" + backendLn
+	}
+	routing := service.NewRoutingService(cfg)
+	gateway := fiber.New()
+	handler.RegisterProxyRoutes(gateway.Group("/api/v1"), routing, service.NewResilienceService(config.ProxyConfig{}, routing.Services(), nil), testIdentitySigner)
+	gatewayLn := listen(t, gateway)
+
+	const query = "?ids=t1,t2"
+	for _, path := range []string{
+		"/api/v1/internal/terms", "/api/v1/internal/terms/", "/api/v1/INTERNAL/terms", "/API/V1/Internal/Terms",
+		"/api/v1/internalx/terms", "/api/v1//internal/terms", "/api/v1/./internal/terms",
+		"/api/v1/%69nternal/terms", "/api/v1/internal%2fterms", "/internal/terms",
+	} {
+		if status := rawGet(t, gatewayLn, path+query); status != http.StatusNotFound {
+			t.Errorf("GET %s at the gateway = %d, want 404 (not routed)", path, status)
+		}
+	}
+	for _, prefix := range []string{"academic", "exams", "attendance"} {
+		for _, hop := range []string{"/../internal", "/%2e%2e/internal", "/..%2finternal", "/..%5cinternal", "/..;/internal", "/internal"} {
+			path := "/api/v1/" + prefix + hop + "/terms"
+			if status := rawGet(t, gatewayLn, path+query); status == http.StatusOK {
+				t.Errorf("GET %s through the gateway = 200, want it refused", path)
+			}
+		}
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the internal handler ran %d times for a request from outside", n)
+	}
+}
+
 // The period-slot lookup must not be reachable from outside: not by its path, a case variant, a
 // look-alike prefix, or a raw or encoded traversal behind a routed prefix.
 func TestPeriodSlotLookupIsNotReachableThroughTheGateway(t *testing.T) {

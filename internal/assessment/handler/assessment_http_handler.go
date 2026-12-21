@@ -421,7 +421,10 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 
 // CreateExam godoc
 // @Summary      Create examination term
-// @Description  Schedule Mid-Term, Final, Quiz, or Unit Test evaluation
+// @Description  Schedule Mid-Term, Final, Quiz, or Unit Test evaluation. With a term_id, start_date and end_date must lie
+// @Description  within the term's dates (both ends inclusive), asked of academic-service on every call: outside answers 400
+// @Description  "exam dates must lie within the term", a term that is unknown or of another school 400 "term not found for
+// @Description  this school", and a failed lookup 503 (fail closed). Nothing is written on a refusal.
 // @Tags         exams
 // @Accept       json
 // @Produce      json
@@ -432,6 +435,7 @@ func (h *AssessmentHTTPHandler) GetGradingScale(c *fiber.Ctx) error {
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin"
+// @Failure      503 {object} response.APIResponse "The term's dates cannot be checked right now"
 // @Router       /exams [post]
 func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -445,13 +449,15 @@ func (h *AssessmentHTTPHandler) CreateExam(c *fiber.Ctx) error {
 
 	exam, err := h.svc.CreateExam(ctx, schoolID, dto)
 	if err != nil {
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, statusFor(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, exam)
 }
 
 // GetExam godoc
 // @Summary      Get exam by ID
+// @Description  The exam carries outside_term: true when a later edit of its term left start_date or end_date outside the
+// @Description  term's dates. The flag is left out when the exam is inside, has no term, or the term lookup failed; the read never fails for it.
 // @Tags         exams
 // @Produce      json
 // @Param        id path string true "Exam ID"
@@ -475,6 +481,8 @@ func (h *AssessmentHTTPHandler) GetExam(c *fiber.Ctx) error {
 
 // ListExams godoc
 // @Summary      List exams
+// @Description  Each exam carries outside_term: true when a later edit of its term left start_date or end_date outside the
+// @Description  term's dates. The flag is left out when the exam is inside, has no term, or the term lookup failed; the read never fails for it.
 // @Tags         exams
 // @Produce      json
 // @Param        academic_year_id query string false "Academic Year ID"
@@ -501,6 +509,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // UpdateExam godoc
 // @Summary      Update exam details
 // @Description  Updates the name, type, academic year, term, dates and grading scale of the school's exam; empty fields are kept and status is ignored. Another school's exam or an unknown id answers 404 with the same body. A grading_scale_id that is not one of the school's scales answers 400 "grading scale not found".
+// @Description  When the edit changes the term or a date, start_date and end_date must lie within the term's dates: outside answers 400 "exam dates must lie within the term", an unknown or other-school term 400 "term not found for this school", and a failed term lookup 503 (fail closed). Nothing is written on a refusal.
 // @Tags         exams
 // @Accept       json
 // @Produce      json
@@ -513,6 +522,7 @@ func (h *AssessmentHTTPHandler) ListExams(c *fiber.Ctx) error {
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      403 {object} response.APIResponse "Not a school admin"
+// @Failure      503 {object} response.APIResponse "The term's dates cannot be checked right now"
 // @Router       /exams/{id} [put]
 func (h *AssessmentHTTPHandler) UpdateExam(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -565,6 +575,7 @@ func (h *AssessmentHTTPHandler) PublishExam(c *fiber.Ctx) error {
 // ListMyExams godoc
 // @Summary      List exams in caller's teaching scope
 // @Description  Lists exams with at least one schedule in the caller's G1 scope, each with their visible schedules, section IDs, and can_publish flag.
+// @Description  An exam carries outside_term: true when a later edit of its term left its dates outside the term; the flag is left out when the term lookup failed.
 // @Tags         exams
 // @Produce      json
 // @Param        status query string false "Exam status filter"

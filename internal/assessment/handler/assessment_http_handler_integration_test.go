@@ -61,7 +61,7 @@ func newSubmissionEnv(t *testing.T) *submissionEnv {
 		t.Fatal(err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{})
 	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	app := fiber.New()
@@ -506,7 +506,7 @@ func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberD
 	// Teachers here hold no grants (teacher scope has its own suite); their requests are decided by
 	// tenant scoping and the empty scope, never by an unavailable resolver.
 	noGrants := service.NewTeacherScopeResolver(emptyTeacherScope{}, mc)
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(noGrants)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(noGrants).UseTermLookup(&fakeTermLookup{})
 	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(noGrants)
 	portalSvc := service.NewPortalService(assessSvc, attSvc, nil)
 
@@ -967,7 +967,8 @@ func TestExamPublish_TeacherScopeAndPortal_Integration(t *testing.T) {
 		},
 	}
 	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).
-		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, nil))
+		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, nil)).
+		UseTermLookup(&fakeTermLookup{})
 	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	app := fiber.New()

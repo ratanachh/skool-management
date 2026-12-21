@@ -751,7 +751,53 @@ func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.Atte
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{})
+}
+
+// fakeTermLookup stands in for academic-service's term-dates lookup: it counts calls and answers from
+// termCatalog (or with err). termForeign belongs to foreignSchoolID only, as academic-service scopes
+// the lookup to the token's school.
+type fakeTermLookup struct {
+	mu    sync.Mutex
+	calls int
+	err   error
+}
+
+const termForeign = "tm-foreign"
+
+var termCatalog = map[string]academicclient.Term{
+	"tm-1":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-2":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-1":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-2":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-short":  {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)},
+	termForeign: {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+}
+
+func (f *fakeTermLookup) TermDates(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Term, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[string]academicclient.Term{}
+	for _, id := range ids {
+		if id == termForeign && schoolID != foreignSchoolID {
+			continue
+		}
+		if term, ok := termCatalog[id]; ok {
+			out[id] = term
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeTermLookup) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }
 
 type mockAttendanceRepository struct {
@@ -1428,7 +1474,8 @@ func (d *stubStudentDir) ListStudents(_ context.Context, _ string, classID strin
 func setupExamPublishApp(repo *mockAssessmentRepository, outbox *mockOutboxAppender, scopeSrc service.TeacherScopeSource, students service.StudentDirectory, subjects service.SubjectLookup) *fiber.App {
 	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).
 		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, students)).
-		UseSubjectLookup(subjects)
+		UseSubjectLookup(subjects).
+		UseTermLookup(&fakeTermLookup{})
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
 		c.Locals(middleware.LocalTenantID, c.Get("X-Tenant-ID"))
@@ -1455,6 +1502,145 @@ func callExamApp(t *testing.T, app *fiber.App, tenant string, user string, role 
 	var out map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	return resp.StatusCode, out
+}
+
+// newExamTermApp serves the exam routes with the given term lookup, for school admins and teachers.
+func newExamTermApp(repo *mockAssessmentRepository, terms service.TermLookup) *fiber.App {
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseTeacherScope(service.NewTeacherScopeResolver(&stubExamScopeSource{}, &stubStudentDir{})).
+		UseSubjectLookup(&fakeSubjectLookup{}).
+		UseTermLookup(terms)
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals(middleware.LocalTenantID, c.Get("X-Tenant-ID"))
+		c.Locals(middleware.LocalUserID, c.Get("X-User-ID"))
+		c.Locals(middleware.LocalUserRole, c.Get("X-User-Role"))
+		return c.Next()
+	})
+	handler.NewAssessmentHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	return app
+}
+
+// POST /exams and PUT /exams/:id answer 400 with the apperr text for dates outside the term or an
+// unknown or other-school term, and 503 when the term's dates cannot be looked up; nothing is written.
+func TestExamWritesOutsideTheTermAnswer400AndFailedLookup503(t *testing.T) {
+	t.Parallel()
+	const school = "school-a"
+	body := func(termID string, start string, end string) string {
+		return `{"name":"Final","academic_year_id":"yr-1","term_id":"` + termID + `","exam_type":"FINAL","start_date":"` + start + `","end_date":"` + end + `"}`
+	}
+	tests := []struct {
+		name      string
+		body      string
+		lookupErr error
+		want      int
+		message   string
+	}{
+		{"inside, on the term's last day", body("tm-1", "2026-12-15", "2026-12-20"), nil, 0, ""},
+		{"end after the term", body("tm-1", "2026-12-15", "2026-12-21"), nil, http.StatusBadRequest, "exam dates must lie within the term"},
+		{"start before the term", body("tm-1", "2026-08-31", "2026-09-02"), nil, http.StatusBadRequest, "exam dates must lie within the term"},
+		{"an unknown term", body("tm-missing", "2026-10-01", "2026-10-02"), nil, http.StatusBadRequest, "term not found for this school"},
+		{"another school's term", body(termForeign, "2026-10-01", "2026-10-02"), nil, http.StatusBadRequest, "term not found for this school"},
+		{"a failed lookup", body("tm-1", "2026-10-01", "2026-10-02"), errors.New("dial tcp: connection refused"), http.StatusServiceUnavailable, "The term cannot be checked right now"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			repo := newMockAssessmentRepository()
+			repo.exams["ex-1"] = &domain.Exam{ID: "ex-1", SchoolID: school, AcademicYearID: "yr-1", Name: "Mid", ExamType: domain.ExamTypeMidTerm,
+				StartDate: "2026-09-10", EndDate: "2026-09-12", Status: domain.ExamStatusScheduled}
+			app := newExamTermApp(repo, &fakeTermLookup{err: tt.lookupErr})
+			for _, req := range []struct{ method, path string }{{http.MethodPost, "/api/v1/exams"}, {http.MethodPut, "/api/v1/exams/ex-1"}} {
+				status, out := callExamApp(t, app, school, "u-admin", string(rbac.RoleSchoolAdmin), req.method, req.path, tt.body)
+				if tt.want == 0 {
+					if status != http.StatusOK && status != http.StatusCreated {
+						t.Errorf("%s %s = %d %v, want it saved", req.method, req.path, status, out)
+					}
+					continue
+				}
+				if msg, _ := out["error"].(string); status != tt.want || !strings.Contains(msg, tt.message) {
+					t.Errorf("%s %s = %d %v, want %d %q", req.method, req.path, status, out, tt.want, tt.message)
+				}
+				if msg, _ := out["error"].(string); strings.Contains(msg, "connection refused") {
+					t.Errorf("%s %s leaked the lookup error: %q", req.method, req.path, msg)
+				}
+			}
+			if tt.want != 0 {
+				repo.mu.RLock()
+				n, stored := len(repo.exams), *repo.exams["ex-1"]
+				repo.mu.RUnlock()
+				if n != 1 || stored.Name != "Mid" || stored.TermID != "" {
+					t.Errorf("a refusal wrote: %d exams, ex-1 %+v", n, stored)
+				}
+			}
+		})
+	}
+}
+
+// GET /exams, /exams/:id and /exams/mine carry outside_term: true on an exam a later term edit left
+// outside its term, and leave it out on one inside. A failed lookup leaves it out and the read is a 200.
+func TestExamReadsCarryOutsideTerm(t *testing.T) {
+	t.Parallel()
+	const school = "school-a"
+	seed := func() *mockAssessmentRepository {
+		repo := newMockAssessmentRepository()
+		for _, e := range []*domain.Exam{
+			{ID: "ex-in", TermID: "tm-short", StartDate: "2026-11-01", EndDate: "2026-11-30"},
+			{ID: "ex-out", TermID: "tm-short", StartDate: "2026-11-28", EndDate: "2026-12-02"},
+		} {
+			e.SchoolID, e.AcademicYearID, e.Name, e.ExamType, e.Status = school, "yr-1", e.ID, domain.ExamTypeMidTerm, domain.ExamStatusScheduled
+			repo.exams[e.ID] = e
+			repo.schedules["sc-"+e.ID] = &domain.ExamSchedule{ID: "sc-" + e.ID, SchoolID: school, ExamID: e.ID, ClassID: "c1", SubjectID: "sub-math", ExamDate: e.StartDate, MaxMarks: 100, PassMarks: 40}
+		}
+		return repo
+	}
+	flags := func(t *testing.T, app *fiber.App, path string) map[string]any {
+		t.Helper()
+		status, out := callExamApp(t, app, school, "u-admin", string(rbac.RoleSchoolAdmin), http.MethodGet, path, "")
+		if status != http.StatusOK {
+			t.Fatalf("GET %s = %d %v, want 200", path, status, out)
+		}
+		got := map[string]any{}
+		items, ok := out["data"].([]any)
+		if !ok {
+			items = []any{out["data"]}
+		}
+		for _, item := range items {
+			exam := item.(map[string]any)
+			got[exam["id"].(string)] = exam["outside_term"]
+		}
+		return got
+	}
+
+	t.Run("flagged when outside", func(t *testing.T) {
+		t.Parallel()
+		terms := &fakeTermLookup{}
+		app := newExamTermApp(seed(), terms)
+		for _, path := range []string{"/api/v1/exams", "/api/v1/exams/mine"} {
+			got := flags(t, app, path)
+			if got["ex-out"] != true || got["ex-in"] != nil {
+				t.Errorf("GET %s outside_term = %v, want true on ex-out only (absent on ex-in)", path, got)
+			}
+		}
+		if got := flags(t, app, "/api/v1/exams/ex-out"); got["ex-out"] != true {
+			t.Errorf("GET /exams/ex-out outside_term = %v, want true", got["ex-out"])
+		}
+		if got := flags(t, app, "/api/v1/exams/ex-in"); got["ex-in"] != nil {
+			t.Errorf("GET /exams/ex-in outside_term = %v, want absent", got["ex-in"])
+		}
+		if terms.callCount() != 4 {
+			t.Errorf("term lookups = %d, want one per read", terms.callCount())
+		}
+	})
+	t.Run("a failed lookup leaves the flag out", func(t *testing.T) {
+		t.Parallel()
+		app := newExamTermApp(seed(), &fakeTermLookup{err: errors.New("academic-service down")})
+		for _, path := range []string{"/api/v1/exams", "/api/v1/exams/mine", "/api/v1/exams/ex-out"} {
+			if got := flags(t, app, path); got["ex-out"] != nil {
+				t.Errorf("GET %s outside_term = %v, want absent", path, got["ex-out"])
+			}
+		}
+	})
 }
 
 func TestPublishExam_RulesAndGuards(t *testing.T) {

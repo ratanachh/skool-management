@@ -73,7 +73,8 @@ func main() {
 		UseSubjectLookup(academicSvcClient)
 	assessmentSvc := service.NewAssessmentService(assessmentRepo, attendanceRepo, assessmentRepo, rt.Outbox).
 		UseTeacherScope(teacherScope).
-		UseSubjectLookup(academicSvcClient)
+		UseSubjectLookup(academicSvcClient).
+		UseTermLookup(academicSvcClient)
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{

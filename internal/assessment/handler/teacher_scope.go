@@ -27,7 +27,8 @@ func callerOf(c *fiber.Ctx) service.Caller {
 func statusFor(err error, fallback int) int {
 	switch {
 	case errors.Is(err, domain.ErrScopeUnavailable), service.IsPeriodUndecided(err),
-		errors.Is(err, domain.ErrAcademicYearUnavailable), errors.Is(err, domain.ErrSubjectUnavailable):
+		errors.Is(err, domain.ErrAcademicYearUnavailable), errors.Is(err, domain.ErrSubjectUnavailable),
+		errors.Is(err, domain.ErrTermUnavailable):
 		return fiber.StatusServiceUnavailable
 	case errors.Is(err, domain.ErrOutOfScope):
 		return fiber.StatusForbidden
@@ -61,7 +62,10 @@ func statusFor(err error, fallback int) int {
 		errors.Is(err, domain.ErrNoCurrentAcademicYear),
 		errors.Is(err, domain.ErrSubjectArchived),
 		errors.Is(err, domain.ErrSubjectUnknown),
-		errors.Is(err, domain.ErrSubjectRequired):
+		errors.Is(err, domain.ErrSubjectRequired),
+		errors.Is(err, domain.ErrExamOutsideTerm),
+		errors.Is(err, domain.ErrExamTermUnknown),
+		errors.Is(err, domain.ErrInvalidExamDate):
 		return fiber.StatusBadRequest
 	default:
 		return fallback

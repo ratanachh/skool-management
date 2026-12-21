@@ -200,6 +200,167 @@ func TestUpdateExamYearTermAndScale(t *testing.T) {
 	}
 }
 
+// An exam create or edit with a term keeps start_date and end_date within the term's dates (both
+// ends inclusive), asked of academic-service; a refusal writes nothing, and a failed or missing
+// lookup fails closed. tm-1 runs 2026-09-01 to 2026-12-20.
+func TestExamWritesKeepTheDatesWithinTheTerm(t *testing.T) {
+	t.Parallel()
+	lookupDown := errors.New("academic-service down")
+	tests := []struct {
+		name        string
+		termID      string
+		start, end  string
+		school      string
+		lookupErr   error
+		noLookup    bool
+		wantErr     error
+		wantLookups int
+	}{
+		{name: "inside", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", wantLookups: 1},
+		{name: "on the term's first and last days", termID: "tm-1", start: "2026-09-01", end: "2026-12-20", wantLookups: 1},
+		{name: "start a day before the term", termID: "tm-1", start: "2026-08-31", end: "2026-09-05", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "end a day after the term", termID: "tm-1", start: "2026-12-15", end: "2026-12-21", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "wholly after the term", termID: "tm-1", start: "2027-01-05", end: "2027-01-10", wantErr: domain.ErrExamOutsideTerm, wantLookups: 1},
+		{name: "an unknown term", termID: "tm-missing", start: "2026-10-01", end: "2026-10-05", wantErr: domain.ErrExamTermUnknown, wantLookups: 1},
+		{name: "another school's term", termID: termForeign, start: "2026-10-01", end: "2026-10-05", wantErr: domain.ErrExamTermUnknown, wantLookups: 1},
+		{name: "the owning school may use its term", termID: termForeign, start: "2026-10-01", end: "2026-10-05", school: foreignSchoolID, wantLookups: 1},
+		{name: "a failed lookup fails closed", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", lookupErr: lookupDown, wantErr: domain.ErrTermUnavailable, wantLookups: 1},
+		{name: "no lookup fails closed", termID: "tm-1", start: "2026-10-01", end: "2026-10-05", noLookup: true, wantErr: domain.ErrTermUnavailable},
+		{name: "a date that is not YYYY-MM-DD", termID: "tm-1", start: "01/10/2026", end: "2026-10-05", wantErr: domain.ErrInvalidExamDate},
+		{name: "no term is not judged", start: "2030-01-01", end: "2030-01-05"},
+	}
+	for _, write := range []string{"create", "edit"} {
+		for _, tt := range tests {
+			t.Run(write+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				school := examSetupSchool
+				if tt.school != "" {
+					school = tt.school
+				}
+				repo := newMockAssessmentRepository()
+				terms := &fakeTermLookup{err: tt.lookupErr}
+				svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+					UseSubjectLookup(&fakeSubjectLookup{})
+				if !tt.noLookup {
+					svc.UseTermLookup(terms)
+				}
+				// The edited exam starts with no term, so every case changes the term rule's inputs.
+				if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-1", SchoolID: school, AcademicYearID: "yr-1", Name: "Mid",
+					ExamType: domain.ExamTypeMidTerm, StartDate: "2026-09-10", EndDate: "2026-09-12", Status: domain.ExamStatusScheduled}); err != nil {
+					t.Fatal(err)
+				}
+				dto := service.CreateExamDTO{AcademicYearID: "yr-1", TermID: tt.termID, Name: "Final", StartDate: tt.start, EndDate: tt.end}
+				var err error
+				if write == "create" {
+					_, err = svc.CreateExam(context.Background(), school, dto)
+				} else {
+					_, err = svc.UpdateExam(context.Background(), school, "ex-1", dto)
+				}
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("%s err = %v, want %v", write, err, tt.wantErr)
+				}
+				if got := terms.callCount(); got != tt.wantLookups {
+					t.Errorf("term lookups = %d, want %d", got, tt.wantLookups)
+				}
+				list, _ := repo.ListExams(context.Background(), school, "", "")
+				stored, _ := repo.GetExam(context.Background(), school, "ex-1")
+				if tt.wantErr != nil && (len(list) != 1 || stored.Name != "Mid" || stored.TermID != "") {
+					t.Errorf("a refused %s wrote: %d exams, ex-1 %+v", write, len(list), stored)
+				}
+			})
+		}
+	}
+}
+
+// An edit that leaves the term and both dates as stored is not judged by the term rule: an exam a later
+// term edit left outside can still be renamed, without asking academic-service.
+func TestUpdateExamWithoutTermOrDateChangeSkipsTheTermCheck(t *testing.T) {
+	t.Parallel()
+	repo := newMockAssessmentRepository()
+	if err := repo.CreateExam(context.Background(), &domain.Exam{ID: "ex-out", SchoolID: examSetupSchool, AcademicYearID: "yr-1", TermID: "tm-short", Name: "Mid",
+		ExamType: domain.ExamTypeMidTerm, StartDate: "2026-12-01", EndDate: "2026-12-05", Status: domain.ExamStatusScheduled}); err != nil {
+		t.Fatal(err)
+	}
+	terms := &fakeTermLookup{}
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(terms)
+
+	got, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{Name: "Renamed", StartDate: "2026-12-01", TermID: "tm-short"})
+	if err != nil || got.Name != "Renamed" {
+		t.Fatalf("rename = %+v, %v; want it saved", got, err)
+	}
+	if terms.callCount() != 0 {
+		t.Errorf("term lookups = %d, want none", terms.callCount())
+	}
+	if _, err := svc.UpdateExam(context.Background(), examSetupSchool, "ex-out", service.CreateExamDTO{EndDate: "2026-12-06"}); !errors.Is(err, domain.ErrExamOutsideTerm) {
+		t.Errorf("moving a date of the outside exam = %v, want ErrExamOutsideTerm", err)
+	}
+}
+
+// GET /exams and /exams/:id flag an exam a later term edit left outside its term (outside_term), and
+// not one inside or without a term. A failed lookup leaves the flag out and does not fail the read.
+func TestExamReadsFlagAnExamOutsideItsTerm(t *testing.T) {
+	t.Parallel()
+	seed := func(t *testing.T, terms *fakeTermLookup) *service.AssessmentService {
+		t.Helper()
+		repo := newMockAssessmentRepository()
+		for _, e := range []*domain.Exam{
+			{ID: "ex-in", TermID: "tm-short", StartDate: "2026-11-01", EndDate: "2026-11-30"},
+			{ID: "ex-out", TermID: "tm-short", StartDate: "2026-11-28", EndDate: "2026-12-02"},
+			{ID: "ex-no-term", StartDate: "2030-01-01", EndDate: "2030-01-02"},
+			{ID: "ex-unknown-term", TermID: "tm-gone", StartDate: "2030-01-01", EndDate: "2030-01-02"},
+		} {
+			e.SchoolID, e.AcademicYearID, e.Name, e.ExamType, e.Status = examSetupSchool, "yr-1", e.ID, domain.ExamTypeMidTerm, domain.ExamStatusScheduled
+			if err := repo.CreateExam(context.Background(), e); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+			UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(terms)
+	}
+
+	t.Run("flagged when outside", func(t *testing.T) {
+		t.Parallel()
+		terms := &fakeTermLookup{}
+		svc := seed(t, terms)
+		list, err := svc.ListExams(context.Background(), examSetupSchool, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range list {
+			if want := e.ID == "ex-out"; e.OutsideTerm != want {
+				t.Errorf("list %s outside_term = %v, want %v", e.ID, e.OutsideTerm, want)
+			}
+		}
+		if terms.callCount() != 1 {
+			t.Errorf("list made %d term lookups, want 1 for all exams", terms.callCount())
+		}
+		for id, want := range map[string]bool{"ex-out": true, "ex-in": false, "ex-no-term": false} {
+			e, err := svc.GetExam(context.Background(), examSetupSchool, id)
+			if err != nil || e.OutsideTerm != want {
+				t.Errorf("get %s = outside_term %v, %v; want %v", id, e.OutsideTerm, err, want)
+			}
+		}
+	})
+	t.Run("a failed lookup leaves the flag out", func(t *testing.T) {
+		t.Parallel()
+		svc := seed(t, &fakeTermLookup{err: errors.New("academic-service down")})
+		list, err := svc.ListExams(context.Background(), examSetupSchool, "", "")
+		if err != nil || len(list) != 4 {
+			t.Fatalf("list = %d exams, %v; want all 4 without an error", len(list), err)
+		}
+		e, err := svc.GetExam(context.Background(), examSetupSchool, "ex-out")
+		if err != nil || e.OutsideTerm {
+			t.Errorf("get ex-out = outside_term %v, %v; want no flag and no error", e.OutsideTerm, err)
+		}
+		for _, e := range list {
+			if e.OutsideTerm {
+				t.Errorf("list %s flagged though the lookup failed", e.ID)
+			}
+		}
+	})
+}
+
 func TestExamSetupWritesTreatForeignExamAsUnknown(t *testing.T) {
 	repo := newMockAssessmentRepository()
 	seedSetupExam(t, repo, "sch-other", "ex-foreign")
@@ -427,7 +588,53 @@ func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.Atte
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+		UseSubjectLookup(&fakeSubjectLookup{}).UseTermLookup(&fakeTermLookup{})
+}
+
+// fakeTermLookup stands in for academic-service's term-dates lookup: it counts calls and answers from
+// termCatalog (or with err). termForeign belongs to foreignSchoolID only, as academic-service scopes
+// the lookup to the token's school.
+type fakeTermLookup struct {
+	mu    sync.Mutex
+	calls int
+	err   error
+}
+
+const termForeign = "tm-foreign"
+
+var termCatalog = map[string]academicclient.Term{
+	"tm-1":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-2":      {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-1":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"term-2":    {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+	"tm-short":  {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)},
+	termForeign: {StartDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)},
+}
+
+func (f *fakeTermLookup) TermDates(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Term, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := map[string]academicclient.Term{}
+	for _, id := range ids {
+		if id == termForeign && schoolID != foreignSchoolID {
+			continue
+		}
+		if term, ok := termCatalog[id]; ok {
+			out[id] = term
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeTermLookup) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
 }
 
 type mockAttendanceRepository struct {

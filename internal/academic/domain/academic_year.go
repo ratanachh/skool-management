@@ -151,6 +151,23 @@ func (t *AcademicTerm) SameEdit(other *AcademicTerm) bool {
 	return t.Name == other.Name && t.SameDates(other)
 }
 
+// KeepsExamWindow reports ErrExamOutsideTerm when an edit of the term's dates moves its own exam window
+// out: an exam date that lay within the stored term (old) must lie within the edited one. An exam date
+// already outside the stored term does not block the edit, the same rule as a year shrink.
+func (t *AcademicTerm) KeepsExamWindow(old *AcademicTerm) error {
+	for _, d := range []*time.Time{old.ExamStartDate, old.ExamEndDate} {
+		if d != nil && within(*d, old.StartDate, old.EndDate) && !within(*d, t.StartDate, t.EndDate) {
+			return ErrExamOutsideTerm
+		}
+	}
+	return nil
+}
+
+// within reports whether d lies between start and end, both ends inclusive.
+func within(d time.Time, start time.Time, end time.Time) bool {
+	return !d.Before(start) && !d.After(end)
+}
+
 // ValidateEdit checks the fields an edit replaces on a term: a name and an end after the start.
 // Exam dates are not part of an edit and are not judged.
 func (t *AcademicTerm) ValidateEdit() error {
