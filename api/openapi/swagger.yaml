@@ -6605,8 +6605,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Publish coursework assignment with due date, instructions, and
-        max marks
+      description: |-
+        Publish coursework assignment with due date, instructions, and max marks
+        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
+        503 when academic-service cannot say whether it is archived.
       parameters:
       - description: Assignment payload
         in: body
@@ -7016,6 +7018,8 @@ paths:
         teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
         including when the timetable cannot decide the period (no current academic year, a date outside every
         term, or slots only of another year or term); the message then says what to ask the school admin.
+        A subject_id academic-service has archived is refused with 400 "subject is archived" and nothing is
+        written; 503 when academic-service cannot say whether it is archived.
       parameters:
       - description: Batch attendance payload
         in: body
@@ -9314,8 +9318,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Rapid spreadsheet-like scores input for all students in a section
-        with automatic grade and GPA calculation
+      description: |-
+        Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation
+        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
+        503 when academic-service cannot say whether it is archived.
       parameters:
       - description: Exam ID
         in: path
@@ -9482,8 +9488,10 @@ paths:
     post:
       consumes:
       - application/json
-      description: Adds a (class, subject) paper to the school's exam. Another school's
-        exam or an unknown id answers 404 with the same body and nothing is stored.
+      description: |-
+        Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.
+        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
+        503 when academic-service cannot say whether it is archived.
       parameters:
       - description: Exam ID
         in: path
@@ -9521,6 +9529,10 @@ paths:
             $ref: '#/definitions/response.APIResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.APIResponse'
+        "503":
+          description: The subject cannot be checked
           schema:
             $ref: '#/definitions/response.APIResponse'
       security:

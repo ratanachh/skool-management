@@ -57,8 +57,8 @@ func newSubmissionEnv(t *testing.T) *submissionEnv {
 		t.Fatal(err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -313,8 +313,8 @@ func TestPostgresAssessmentIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	outboxStore := outbox.NewStore()
-	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore)
-	assessSvc := service.NewAssessmentService(assessRepo, attRepo, assessRepo, outboxStore)
+	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	assessSvc := service.NewAssessmentService(assessRepo, attRepo, assessRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
 
 	schoolID := "tenant-greenwood-uuid-001"
 
@@ -493,8 +493,8 @@ func newScopeEnv(t *testing.T, lookup service.SubjectLookup) *scopeEnv {
 		t.Fatalf("NewPostgresAttendanceRepository() failed: %v", err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), lookup)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), lookup)
 
 	members := newFakeMembers()
 	members.students[scopeSchool+"/"+scopeStudent] = memberclient.Student{ID: scopeStudent, SchoolID: scopeSchool, ClassID: scopeClass10, SectionID: scopeSection}

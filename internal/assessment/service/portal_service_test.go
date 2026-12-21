@@ -490,6 +490,8 @@ type fakeSubjectLookup struct {
 var subjectCatalog = map[string]academicclient.Subject{
 	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
+	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
+	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
 }
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {

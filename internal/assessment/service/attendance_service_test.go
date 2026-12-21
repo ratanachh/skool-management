@@ -278,7 +278,7 @@ func TestAttendanceService_StudentStatsAndLowAttendanceAlerts(t *testing.T) {
 func TestAttendanceService_SummaryAndAlerts(t *testing.T) {
 	ctx := context.Background()
 	attRepo := newMockAttendanceRepository()
-	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, &mockOutboxAppender{})
+	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 	const school = "school-att-1"
 
 	if sum, err := svc.GetSchoolAttendanceSummary(ctx, adminCaller(school), "2026-06-01"); err != nil || sum == nil {
@@ -368,7 +368,7 @@ func TestRecordBatchAttendance_EventPayloadIncludesPupilIDsAndMode(t *testing.T)
 			t.Parallel()
 			attRepo := newMockAttendanceRepository()
 			outbox := &mockOutboxAppender{}
-			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 
 			_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-att-evt"), service.RecordBatchAttendanceDTO{
 				ClassID:        "cls-1",
@@ -452,7 +452,7 @@ func TestRecordBatchAttendance_SplitsLargeBatches(t *testing.T) {
 			t.Parallel()
 			attRepo := newMockAttendanceRepository()
 			outbox := &mockOutboxAppender{}
-			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+			svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 
 			records := make([]service.BatchStudentStatusDTO, 0, tt.absent+tt.late)
 			for i := range tt.absent {
@@ -505,7 +505,7 @@ func TestRecordBatchAttendance_DuplicateStudentIsNotReportedAbsentWhenLastStatus
 	t.Parallel()
 	attRepo := newMockAttendanceRepository()
 	outbox := &mockOutboxAppender{}
-	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox)
+	svc := service.NewAttendanceService(attRepo, &mockAttendanceTxRunner{repo: attRepo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 
 	// The repository upserts row by row, so the last entry for a student is what is stored.
 	_, err := svc.RecordBatchAttendance(context.Background(), adminCaller("school-att-dup"), service.RecordBatchAttendanceDTO{
@@ -1141,5 +1141,56 @@ func countStatusForTest(s *domain.AttendanceSummary, status domain.AttendanceSta
 		s.LateCount++
 	case domain.StatusExcused:
 		s.ExcusedCount++
+	}
+}
+
+// A period record naming a subject academic-service has archived is refused with "subject is
+// archived" and nothing is written; a failed lookup, or none, refuses it too. A daily record names no
+// subject and needs no lookup.
+func TestRecordBatchAttendanceRefusesAnArchivedSubjectAndFailsClosed(t *testing.T) {
+	t.Parallel()
+	const schoolID = "tenant-archived-subject"
+	tests := []struct {
+		name      string
+		mode      domain.AttendanceMode
+		subjectID string
+		lookup    service.SubjectLookup // nil: none configured
+		wantErr   error
+	}{
+		{name: "an active subject is recorded", mode: domain.ModePeriod, subjectID: "sub-math", lookup: &fakeSubjectLookup{}},
+		{name: "an archived subject is refused", mode: domain.ModePeriod, subjectID: "sub-archived", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectArchived},
+		{name: "a failed lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
+		{name: "no lookup refuses", mode: domain.ModePeriod, subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
+		{name: "a daily record needs no lookup", mode: domain.ModeDaily},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			repo := newMockAttendanceRepository()
+			svc := service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
+			if tt.lookup != nil {
+				svc.UseSubjectLookup(tt.lookup)
+			}
+			periodID := ""
+			if tt.mode == domain.ModePeriod {
+				periodID = "period-02"
+			}
+			_, err := svc.RecordBatchAttendance(ctx, adminCaller(schoolID), service.RecordBatchAttendanceDTO{
+				ClassID: "cls-10", SectionID: "sec-10a", Date: "2026-08-31", AttendanceMode: tt.mode,
+				PeriodID: periodID, SubjectID: tt.subjectID,
+				Records: []service.BatchStudentStatusDTO{{StudentID: "std-01", Status: domain.StatusPresent}},
+			})
+			if !errors.Is(err, tt.wantErr) || (tt.wantErr == nil && err != nil) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			records, listErr := svc.ListAttendanceRecords(ctx, adminCaller(schoolID), "cls-10", "sec-10a", "2026-08-31", periodID)
+			if listErr != nil {
+				t.Fatal(listErr)
+			}
+			if want := map[bool]int{true: 1, false: 0}[tt.wantErr == nil]; len(records) != want {
+				t.Errorf("stored records = %d, want %d", len(records), want)
+			}
+		})
 	}
 }

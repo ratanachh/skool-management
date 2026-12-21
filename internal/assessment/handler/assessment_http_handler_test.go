@@ -591,6 +591,8 @@ type fakeSubjectLookup struct {
 var subjectCatalog = map[string]academicclient.Subject{
 	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
+	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
+	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
 }
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
@@ -719,11 +721,11 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 // newAttendanceServiceForTest / newAssessmentServiceForTest wire a service against an in-memory
 // repo with no-frills tx/outbox mocks, for tests that only care about repository-visible effects.
 func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.AttendanceService {
-	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 type mockAttendanceRepository struct {
@@ -1337,7 +1339,7 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	t.Helper()
 	repo := newMockAssessmentRepository()
 	outbox := &mockOutboxAppender{}
-	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 	asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
@@ -1752,5 +1754,80 @@ func TestListSubmissionsCarriesStudentName(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Over HTTP an archived subject on a new assignment, exam paper or mark answers 400 "subject is
+// archived" (academic-service's text), and a subject lookup that fails answers 503: never a 201.
+func TestCreatesWithArchivedSubjectAnswer400AndFailedLookup503(t *testing.T) {
+	t.Parallel()
+	const schoolID = "tenant-greenwood-uuid-001"
+	tests := []struct {
+		name       string
+		subjectID  string
+		lookupErr  error
+		wantStatus int
+		wantText   string
+	}{
+		{name: "archived subject", subjectID: "sub-archived", wantStatus: fiber.StatusBadRequest, wantText: "subject is archived"},
+		{name: "lookup unavailable", subjectID: "sub-math", lookupErr: academicclient.ErrUnavailable, wantStatus: fiber.StatusServiceUnavailable},
+	}
+	requests := []struct {
+		kind string
+		path string
+		body func(subjectID string) any
+	}{
+		{kind: "assignment", path: "/api/v1/assignments", body: func(subjectID string) any {
+			return service.CreateAssignmentDTO{ClassID: "cls-10", SubjectID: subjectID, TeacherID: "staff-1", Title: "Homework",
+				DueDate: time.Now().AddDate(0, 0, 5), MaxMarks: 10}
+		}},
+		{kind: "exam paper", path: "/api/v1/exams/exam-1/schedules", body: func(subjectID string) any {
+			return service.CreateExamScheduleDTO{ClassID: "cls-11", SubjectID: subjectID, ExamDate: "2026-10-12"}
+		}},
+		{kind: "mark", path: "/api/v1/exams/exam-1/marksheet", body: func(string) any {
+			return service.BatchMarksheetEntryDTO{ExamScheduleID: "sched-1",
+				Entries: []service.StudentMarkEntryDTO{{StudentID: "std-1", MarksObtained: 70}}}
+		}},
+	}
+	for _, r := range requests {
+		for _, tt := range tests {
+			t.Run(r.kind+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := context.Background()
+				repo := newMockAssessmentRepository()
+				if err := repo.CreateExam(ctx, &domain.Exam{ID: "exam-1", SchoolID: schoolID, AcademicYearID: "year-1", Name: "Mid-term",
+					ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-10", EndDate: "2026-10-20", Status: domain.ExamStatusScheduled}); err != nil {
+					t.Fatal(err)
+				}
+				if err := repo.CreateExamSchedule(ctx, &domain.ExamSchedule{ID: "sched-1", SchoolID: schoolID, ExamID: "exam-1",
+					ClassID: "cls-10", SubjectID: tt.subjectID, ExamDate: "2026-10-11", MaxMarks: 100, PassMarks: 40}); err != nil {
+					t.Fatal(err)
+				}
+				svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository()).UseSubjectLookup(&fakeSubjectLookup{err: tt.lookupErr})
+				app := fiber.New()
+				app.Use(func(c *fiber.Ctx) error {
+					c.Locals(middleware.LocalTenantID, schoolID)
+					c.Locals(middleware.LocalUserID, "usr-admin")
+					c.Locals(middleware.LocalUserRole, "SCHOOL_ADMIN")
+					return c.Next()
+				})
+				handler.NewAssessmentHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+				payload, _ := json.Marshal(r.body(tt.subjectID))
+				req := httptest.NewRequest("POST", r.path, bytes.NewReader(payload))
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := app.Test(req, -1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				if resp.StatusCode != tt.wantStatus {
+					t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
+				}
+				if !strings.Contains(string(body), tt.wantText) {
+					t.Errorf("body = %s, want it to contain %q", body, tt.wantText)
+				}
+			})
+		}
 	}
 }

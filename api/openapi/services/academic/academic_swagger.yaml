@@ -569,6 +569,11 @@ definitions:
     type: object
   handler.InternalSubject:
     properties:
+      archived:
+        description: |-
+          Archived is true for an archived subject. The lookup still resolves it (names of existing rows,
+          ADR-006 section 2); assessment refuses it on new creates.
+        type: boolean
       code:
         type: string
       id:
@@ -3064,7 +3069,8 @@ paths:
     get:
       description: |-
         Returns the id, code, name and Khmer name (name_km, "" when none) of the school's subjects among the given ids; unknown ids
-        are left out. At most 100 ids per call. Used by assessment-service to show subject names.
+        are left out. Archived subjects are included, with archived true. At most 100 ids per call. Used by assessment-service
+        to show subject names and to refuse an archived subject on new creates.
         The school comes from the service token.
       parameters:
       - description: Internal service token (pkg/servicetoken)

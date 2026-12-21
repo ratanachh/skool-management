@@ -35,7 +35,9 @@ func setupInternalAcademicApp(t *testing.T, repo domain.AcademicRepository) *fib
 }
 
 func seedInternalSubjects(repo *mockAcademicRepository) {
+	archivedAt := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	for _, s := range []*domain.Subject{
+		{ID: "sub-old", SchoolID: internalSchoolA, Code: "OLD-101", Name: "Old subject", ArchivedAt: &archivedAt},
 		{ID: "sub-math", SchoolID: internalSchoolA, Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា", Description: "secret-ish", PassMarks: 40, MaxMarks: 100},
 		{ID: "sub-sci", SchoolID: internalSchoolA, Code: "SCI-101", Name: "Science"},
 		{ID: "sub-b", SchoolID: internalSchoolB, Code: "HIST-101", Name: "History", NameKm: "ប្រវត្តិវិទ្យា"},
@@ -122,6 +124,14 @@ func TestInternalSubjectLookup(t *testing.T) {
 			wantStatus: 400,
 		},
 		{
+			name:        "an archived subject is still resolved, marked archived",
+			query:       "?ids=sub-old,sub-math",
+			token:       func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
+			wantStatus:  200,
+			wantIDs:     []string{"sub-math", "sub-old"},
+			wantLookups: 1,
+		},
+		{
 			name:        "exactly 100 ids is allowed",
 			query:       "?ids=" + strings.Join(manyIDs[:100], ","),
 			token:       func(t *testing.T) string { return signAs(t, "assessment-service", "academic-service", internalSchoolA) },
@@ -174,8 +184,11 @@ func TestInternalSubjectLookup(t *testing.T) {
 					keys = append(keys, k)
 				}
 				slices.Sort(keys)
-				if !slices.Equal(keys, []string{"code", "id", "name", "name_km"}) {
-					t.Errorf("subject keys = %v, want exactly [code id name name_km]", keys)
+				if !slices.Equal(keys, []string{"archived", "code", "id", "name", "name_km"}) {
+					t.Errorf("subject keys = %v, want exactly [archived code id name name_km]", keys)
+				}
+				if want := item["id"] == "sub-old"; item["archived"] != want {
+					t.Errorf("%s archived = %v, want %v", item["id"], item["archived"], want)
 				}
 				// The Khmer name is always present: the subject's own, "" when it has none.
 				if want := map[string]string{"sub-math": "គណិតវិទ្យា", "sub-sci": "", "sub-b": "ប្រវត្តិវិទ្យា"}[item["id"].(string)]; item["name_km"] != want {
