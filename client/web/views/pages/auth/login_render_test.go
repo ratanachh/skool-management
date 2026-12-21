@@ -18,7 +18,7 @@ func defaultTestConfig() *config.Config {
 	return &config.Config{
 		DefaultTenant: "skool.app",
 		DefaultColor:  "#16c589",
-		DefaultLogo:   "/api/v1/assets/public/school-logo.png",
+		DefaultLogo:   "/static/assets/school-logo.png",
 	}
 }
 
@@ -26,7 +26,7 @@ func TestLoginRendersBrandingFromTenant(t *testing.T) {
 	cfg := defaultTestConfig()
 	tenant := &domain.TenantData{
 		Subdomain: "greenwood", SchoolName: "Greenwood International School",
-		LogoURL: "/api/v1/branding/greenwood-logo.png", PrimaryColor: "#2563EB",
+		LogoURL: "/api/v1/assets/public/t-green/branding/logo.png", PrimaryColor: "#2563EB",
 	}
 	var buf bytes.Buffer
 	if err := auth.Login(cfg, tenant, 2, "", "en", "").Render(context.Background(), &buf); err != nil {
@@ -34,7 +34,7 @@ func TestLoginRendersBrandingFromTenant(t *testing.T) {
 	}
 	page := html.UnescapeString(buf.String())
 	for _, want := range []string{
-		`loginData(2, "greenwood", "/api/v1/branding/greenwood-logo.png", "#2563EB", "Greenwood International School", "School not found. Please try again.", "Network error while looking up school.")`,
+		`loginData(2, "greenwood", "/api/v1/assets/public/t-green/branding/logo.png", "#2563EB", "Greenwood International School", "School not found. Please try again.", "Network error while looking up school.")`,
 		`x-text="schoolName"`,
 		`@error="logoFailed = true"`,
 	} {
@@ -62,8 +62,30 @@ func TestLoginWithoutTenantUsesPlatformDefaultLogo(t *testing.T) {
 	if err := auth.Login(cfg, nil, 1, "", "en", "").Render(context.Background(), &buf); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(html.UnescapeString(buf.String()), `"/api/v1/assets/public/school-logo.png"`) {
+	if !strings.Contains(html.UnescapeString(buf.String()), `"/static/assets/school-logo.png"`) {
 		t.Error("login without a tenant must fall back to the platform default logo")
+	}
+}
+
+// Before sign-in only a public asset can load: a placeholder path answers 401 at the gateway and a
+// private asset needs a session, so the page shows its own default logo instead of asking for them.
+func TestLoginShowsTheDefaultLogoForALogoItCannotLoad(t *testing.T) {
+	for _, logo := range []string{
+		"/branding/greenwood-logo.png",
+		"/api/v1/branding/greenwood-logo.png",
+		"/api/v1/assets/private/t-green/branding/logo.png",
+		"/api/v1/assets/public/t-green/../t-other/logo.png",
+		"https://cdn.example.com/logo.png",
+	} {
+		tenant := &domain.TenantData{Subdomain: "greenwood", LogoURL: logo}
+		var buf bytes.Buffer
+		if err := auth.Login(defaultTestConfig(), tenant, 2, "", "en", "").Render(context.Background(), &buf); err != nil {
+			t.Fatal(err)
+		}
+		page := html.UnescapeString(buf.String())
+		if !strings.Contains(page, `loginData(2, "greenwood", "/static/assets/school-logo.png",`) || strings.Contains(page, logo) {
+			t.Errorf("logo %q: the page does not fall back to the default logo", logo)
+		}
 	}
 }
 

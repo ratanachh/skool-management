@@ -122,7 +122,11 @@ func (h *AuthHandler) GetTenantLookup(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "tenant not found"})
 	}
 
-	return c.JSON(domain.TenantLookupResponse{Data: tenantData})
+	// A copy: tenantData is the client's cached value. Only a logo the page may show is sent; an
+	// empty one makes the page use its default.
+	shown := *tenantData
+	shown.LogoURL = shown.SignInLogoURL()
+	return c.JSON(domain.TenantLookupResponse{Data: &shown})
 }
 
 // PostLogin

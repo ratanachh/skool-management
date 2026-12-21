@@ -3,7 +3,6 @@ package auth
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"github.com/ratanachh/skool-management/client/web/internal/config"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
@@ -27,12 +26,12 @@ func jsArg(v string) string {
 	return string(b)
 }
 
+// getLogoURL is the school's public logo, else the platform default.
 func getLogoURL(cfg *config.Config, t *domain.TenantData) string {
-	if t != nil && t.LogoURL != "" {
-		if !strings.HasPrefix(t.LogoURL, "/api/v1") && strings.HasPrefix(t.LogoURL, "/") {
-			return "/api/v1" + t.LogoURL
+	if t != nil {
+		if logo := t.SignInLogoURL(); logo != "" {
+			return logo
 		}
-		return t.LogoURL
 	}
 	return cfg.DefaultLogo
 }
