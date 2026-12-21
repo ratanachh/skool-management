@@ -23,6 +23,10 @@ var (
 	// ErrSubjectArchived refuses a new assignment, exam paper, mark or period record for a subject
 	// academic-service has archived (400, the same text as academic-service). Existing rows stay readable.
 	ErrSubjectArchived = apperr.New("subject is archived")
+	// ErrSubjectUnknown refuses a new use of a subject academic-service does not return for the
+	// caller's school (400). An unknown ID and another school's ID get this same answer, so it never
+	// tells whether the ID exists elsewhere.
+	ErrSubjectUnknown = apperr.New("subject not found for this school")
 	// ErrSubjectUnavailable: academic-service could not say whether the subject is archived (fail closed, 503).
 	ErrSubjectUnavailable = apperr.New("The subject cannot be checked right now. Try again in a moment.")
 	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.

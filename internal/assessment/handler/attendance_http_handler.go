@@ -50,8 +50,9 @@ func (h *AttendanceHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Description  teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
 // @Description  including when the timetable cannot decide the period (no current academic year, a date outside every
 // @Description  term, or slots only of another year or term); the message then says what to ask the school admin.
-// @Description  A subject_id academic-service has archived is refused with 400 "subject is archived" and nothing is
-// @Description  written; 503 when academic-service cannot say whether it is archived.
+// @Description  A subject_id academic-service has archived is refused with 400 "subject is archived", and one it does
+// @Description  not return for the school (unknown or another school's) with 400 "subject not found for this school";
+// @Description  nothing is written. 503 when academic-service cannot be asked.
 // @Tags         attendance
 // @Accept       json
 // @Produce      json

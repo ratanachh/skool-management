@@ -6611,8 +6611,9 @@ paths:
       - application/json
       description: |-
         Publish coursework assignment with due date, instructions, and max marks
-        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-        503 when academic-service cannot say whether it is archived.
+        A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+        return for the school (unknown or another school's) with 400 "subject not found for this school";
+        nothing is written. 503 when academic-service cannot be asked.
       parameters:
       - description: Assignment payload
         in: body
@@ -7022,8 +7023,9 @@ paths:
         teacher's slot or record, 404 for a period the school does not have, 503 when it cannot be checked,
         including when the timetable cannot decide the period (no current academic year, a date outside every
         term, or slots only of another year or term); the message then says what to ask the school admin.
-        A subject_id academic-service has archived is refused with 400 "subject is archived" and nothing is
-        written; 503 when academic-service cannot say whether it is archived.
+        A subject_id academic-service has archived is refused with 400 "subject is archived", and one it does
+        not return for the school (unknown or another school's) with 400 "subject not found for this school";
+        nothing is written. 503 when academic-service cannot be asked.
       parameters:
       - description: Batch attendance payload
         in: body
@@ -9324,8 +9326,9 @@ paths:
       - application/json
       description: |-
         Rapid spreadsheet-like scores input for all students in a section with automatic grade and GPA calculation
-        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-        503 when academic-service cannot say whether it is archived.
+        A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+        return for the school (unknown or another school's) with 400 "subject not found for this school";
+        nothing is written. 503 when academic-service cannot be asked.
       parameters:
       - description: Exam ID
         in: path
@@ -9494,8 +9497,9 @@ paths:
       - application/json
       description: |-
         Adds a (class, subject) paper to the school's exam. Another school's exam or an unknown id answers 404 with the same body and nothing is stored.
-        A subject academic-service has archived is refused with 400 "subject is archived" and nothing is written;
-        503 when academic-service cannot say whether it is archived.
+        A subject academic-service has archived is refused with 400 "subject is archived", and one it does not
+        return for the school (unknown or another school's) with 400 "subject not found for this school";
+        nothing is written. 503 when academic-service cannot be asked.
       parameters:
       - description: Exam ID
         in: path
