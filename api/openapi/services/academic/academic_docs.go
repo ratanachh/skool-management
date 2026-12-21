@@ -1217,7 +1217,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get all academic subjects, course codes, credit hours, and pass marks",
+                "description": "Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries\nname_km, its Khmer name (\"\" when none).",
                 "produces": [
                     "application/json"
                 ],
@@ -1261,7 +1261,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.",
+                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.\nname_km (optional Khmer name) is trimmed; over 100 characters answers 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1330,7 +1330,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve details of an academic subject",
+                "description": "Retrieve details of an academic subject, with its Khmer name (name_km, \"\" when none)",
                 "produces": [
                     "application/json"
                 ],
@@ -1386,7 +1386,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Replace the subject's code and name; no other field changes. A code another subject of the school\nhas answers 409. School admins only.",
+                "description": "Replace the subject's code and name; no other field changes. A code another subject of the school\nhas answers 409. name_km (Khmer name, trimmed, at most 100 characters, else 400): absent keeps the\nstored value, \"\" clears it. School admins only.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1406,7 +1406,7 @@ const docTemplateacademic = `{
                         "required": true
                     },
                     {
-                        "description": "New code and name",
+                        "description": "New code, name and optional Khmer name",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3090,7 +3090,7 @@ const docTemplateacademic = `{
         },
         "/internal/subjects": {
             "get": {
-                "description": "Returns the id, code and name of the school's subjects among the given ids; unknown ids\nare left out. At most 100 ids per call. Used by assessment-service to show subject names.\nThe school comes from the service token.",
+                "description": "Returns the id, code, name and Khmer name (name_km, \"\" when none) of the school's subjects among the given ids; unknown ids\nare left out. At most 100 ids per call. Used by assessment-service to show subject names.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
                 ],
@@ -3475,6 +3475,10 @@ const docTemplateacademic = `{
                 "subject_name": {
                     "type": "string"
                 },
+                "subject_name_km": {
+                    "description": "SubjectNameKm is the subject's Khmer name, \"\" when it has none.",
+                    "type": "string"
+                },
                 "teacher_id": {
                     "type": "string"
                 },
@@ -3719,6 +3723,10 @@ const docTemplateacademic = `{
                     "description": "e.g. \"Mathematics\"",
                     "type": "string"
                 },
+                "name_km": {
+                    "description": "Khmer name, \"\" when none",
+                    "type": "string"
+                },
                 "pass_marks": {
                     "description": "e.g. 50.0",
                     "type": "number"
@@ -3776,6 +3784,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 },
                 "total_lesson_plans": {
@@ -3910,6 +3922,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 }
             }
@@ -4126,6 +4142,10 @@ const docTemplateacademic = `{
                 "subject_name": {
                     "type": "string"
                 },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
+                    "type": "string"
+                },
                 "teacher_id": {
                     "type": "string"
                 },
@@ -4160,6 +4180,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 }
             }
@@ -4425,6 +4449,10 @@ const docTemplateacademic = `{
                 "name": {
                     "type": "string"
                 },
+                "name_km": {
+                    "description": "optional Khmer name, trimmed",
+                    "type": "string"
+                },
                 "pass_marks": {
                     "type": "number"
                 },
@@ -4610,6 +4638,9 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "name_km": {
                     "type": "string"
                 }
             }

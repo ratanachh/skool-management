@@ -929,8 +929,8 @@ func TestOneCurrentYearAndTermMigration(t *testing.T) {
 		return s.count(t, `SELECT count(*) FROM pg_indexes WHERE indexname IN ('uq_academic_years_one_current', 'uq_academic_terms_one_current')`)
 	}
 
-	if err := m.Up(); err != nil {
-		t.Fatalf("up: %v", err)
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("up to 6: %v", err)
 	}
 	t.Run("up keeps each school's last choice, stamps nothing and keeps the cleared IDs", func(t *testing.T) {
 		if got := currents(); got != wantCurrents {
@@ -981,8 +981,8 @@ func TestOneCurrentYearAndTermMigration(t *testing.T) {
 		}
 	})
 
-	if err := m.Up(); err != nil {
-		t.Fatalf("up again: %v", err)
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("up again to 6: %v", err)
 	}
 	t.Run("up again finds nothing to clear", func(t *testing.T) {
 		if got := cleared(); got != wantCleared {
@@ -1097,4 +1097,69 @@ func TestOneCurrentRule_ConcurrentWritersWithoutTheLock(t *testing.T) {
 			t.Errorf("round %d: terms %v, want one created and the rest refused", round, results)
 		}
 	}
+}
+
+// Migration 000007 (M-km) adds subjects.name_km: existing subjects read "" and keep working. Down drops
+// the column and every Khmer name with it, and keeps every subject; up again adds it back empty.
+func TestSubjectNameKmMigration(t *testing.T) {
+	s := newParentStack(t)
+	ctx := context.Background()
+	m := s.migrator(t)
+	column := func() int {
+		return s.count(t, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'subjects' AND column_name = 'name_km'`)
+	}
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("down to 6: %v", err)
+	}
+	if n := column(); n != 0 {
+		t.Fatalf("name_km exists at version 6")
+	}
+	s.addSchool(t, "a")
+	subjects := `SELECT id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, description, created_at, updated_at FROM subjects`
+	before := s.rowText(t, subjects)
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	t.Run("up gives existing subjects an empty Khmer name and changes nothing else", func(t *testing.T) {
+		if got := s.rowText(t, subjects); got != before {
+			t.Errorf("up changed a subject:\nbefore %s\nafter  %s", before, got)
+		}
+		subject, err := s.repo.GetSubject(ctx, "a", "a-subject")
+		if err != nil || subject.NameKm != "" || subject.Name != "-subject" {
+			t.Fatalf("existing subject after up = %+v, %v; want name_km empty", subject, err)
+		}
+		if err := s.repo.UpdateSubjectNames(ctx, "a", "a-subject", "a-subject", "-subject", "គណិតវិទ្យា"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.pool.Exec(ctx, `UPDATE subjects SET name_km = repeat('ក', 101) WHERE id = 'a-subject2'`)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "22001" {
+			t.Errorf("a 101-character Khmer name = %v, want the column to refuse it (22001)", err)
+		}
+	})
+
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	t.Run("down drops the column and keeps every subject", func(t *testing.T) {
+		if n := column(); n != 0 {
+			t.Error("name_km still exists after down")
+		}
+		if got := s.rowText(t, subjects); !strings.Contains(got, "a-subject") || s.count(t, `SELECT count(*) FROM subjects`) != 2 {
+			t.Errorf("subjects after down: %s", got)
+		}
+	})
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	t.Run("up again adds the column back empty", func(t *testing.T) {
+		if n := s.count(t, `SELECT count(*) FROM subjects WHERE name_km = ''`); n != 2 {
+			t.Errorf("%d subjects with an empty Khmer name after up again, want 2", n)
+		}
+		if _, err := s.repo.GetSubject(ctx, "a", "a-subject"); err != nil {
+			t.Errorf("read after up again: %v", err)
+		}
+	})
 }

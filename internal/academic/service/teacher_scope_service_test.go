@@ -187,7 +187,7 @@ func TestTeacherScopeService_MyScopeExpandsWholeClassGrants(t *testing.T) {
 	repo.classes["c1"] = &domain.GradeClass{ID: "c1", SchoolID: "school-a", Name: "Grade 7"}
 	repo.sections["s1"] = &domain.Section{ID: "s1", SchoolID: "school-a", ClassID: "c1", Name: "A"}
 	repo.sections["s2"] = &domain.Section{ID: "s2", SchoolID: "school-a", ClassID: "c1", Name: "B"}
-	repo.subjects["m1"] = &domain.Subject{ID: "m1", SchoolID: "school-a", Name: "Mathematics"}
+	repo.subjects["m1"] = &domain.Subject{ID: "m1", SchoolID: "school-a", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}
 	repo.subjects["m2"] = &domain.Subject{ID: "m2", SchoolID: "school-a", Name: "Art"}
 	grants := &fakeGrantRepo{grants: []domain.TeacherGrant{
 		{ClassID: "c1", SectionID: "", SubjectID: "m1", Source: domain.GrantSourceMapping},
@@ -209,6 +209,10 @@ func TestTeacherScopeService_MyScopeExpandsWholeClassGrants(t *testing.T) {
 	}
 	if b.SectionName != "B" || !b.IsHeadTeacher || !b.CanTakeDaily || !b.CanTakePeriod || len(b.Subjects) != 1 || b.Subjects[0].SubjectID != "m1" {
 		t.Errorf("section B = %+v, want head teacher with the whole-class Mathematics", b)
+	}
+	// Each subject carries its Khmer name, "" when it has none.
+	if a.Subjects[0].NameKm != "" || a.Subjects[1].NameKm != "គណិតវិទ្យា" || b.Subjects[0].NameKm != "គណិតវិទ្យា" {
+		t.Errorf("Khmer names = %q, %q, %q; want \"\", គណិតវិទ្យា, គណិតវិទ្យា", a.Subjects[0].NameKm, a.Subjects[1].NameKm, b.Subjects[0].NameKm)
 	}
 
 	empty, err := service.NewTeacherScopeService(&fakeGrantRepo{}, repo, &fakeStaff{}).MyScope(context.Background(), "school-a", "usr-2")

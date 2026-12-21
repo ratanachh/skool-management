@@ -47,7 +47,7 @@ func (r *PostgresAcademicRepository) GetLessonPlan(ctx context.Context, schoolID
 		SELECT 
 			lp.id, lp.school_id, lp.teacher_id, lp.academic_year_id,
 			lp.class_id, c.name, COALESCE(lp.section_id, ''), COALESCE(sec.name, ''),
-			lp.subject_id, sub.name, lp.title, COALESCE(lp.unit_chapter, ''),
+			lp.subject_id, sub.name, sub.name_km, lp.title, COALESCE(lp.unit_chapter, ''),
 			COALESCE(lp.topic, ''), COALESCE(lp.learning_objectives, ''),
 			COALESCE(lp.planned_activities, ''), COALESCE(lp.resources_needed, ''),
 			lp.duration_periods, lp.target_date, lp.completed_date,
@@ -64,7 +64,7 @@ func (r *PostgresAcademicRepository) GetLessonPlan(ctx context.Context, schoolID
 	err := r.db.QueryRow(ctx, query, id, schoolID).Scan(
 		&lp.ID, &lp.SchoolID, &lp.TeacherID, &lp.AcademicYearID,
 		&lp.ClassID, &lp.ClassName, &lp.SectionID, &lp.SectionName,
-		&lp.SubjectID, &lp.SubjectName, &lp.Title, &lp.UnitChapter,
+		&lp.SubjectID, &lp.SubjectName, &lp.SubjectNameKm, &lp.Title, &lp.UnitChapter,
 		&lp.Topic, &lp.LearningObjectives,
 		&lp.PlannedActivities, &lp.ResourcesNeeded,
 		&lp.DurationPeriods, &lp.TargetDate, &lp.CompletedDate,
@@ -85,7 +85,7 @@ func (r *PostgresAcademicRepository) ListLessonPlans(ctx context.Context, school
 		SELECT 
 			lp.id, lp.school_id, lp.teacher_id, lp.academic_year_id,
 			lp.class_id, c.name, COALESCE(lp.section_id, ''), COALESCE(sec.name, ''),
-			lp.subject_id, sub.name, lp.title, COALESCE(lp.unit_chapter, ''),
+			lp.subject_id, sub.name, sub.name_km, lp.title, COALESCE(lp.unit_chapter, ''),
 			COALESCE(lp.topic, ''), COALESCE(lp.learning_objectives, ''),
 			COALESCE(lp.planned_activities, ''), COALESCE(lp.resources_needed, ''),
 			lp.duration_periods, lp.target_date, lp.completed_date,
@@ -114,7 +114,7 @@ func (r *PostgresAcademicRepository) ListLessonPlans(ctx context.Context, school
 		if err := rows.Scan(
 			&lp.ID, &lp.SchoolID, &lp.TeacherID, &lp.AcademicYearID,
 			&lp.ClassID, &lp.ClassName, &lp.SectionID, &lp.SectionName,
-			&lp.SubjectID, &lp.SubjectName, &lp.Title, &lp.UnitChapter,
+			&lp.SubjectID, &lp.SubjectName, &lp.SubjectNameKm, &lp.Title, &lp.UnitChapter,
 			&lp.Topic, &lp.LearningObjectives,
 			&lp.PlannedActivities, &lp.ResourcesNeeded,
 			&lp.DurationPeriods, &lp.TargetDate, &lp.CompletedDate,

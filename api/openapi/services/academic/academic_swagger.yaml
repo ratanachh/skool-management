@@ -83,6 +83,9 @@ definitions:
         type: string
       subject_name:
         type: string
+      subject_name_km:
+        description: SubjectNameKm is the subject's Khmer name, "" when it has none.
+        type: string
       teacher_id:
         type: string
       teacher_name:
@@ -262,6 +265,9 @@ definitions:
       name:
         description: e.g. "Mathematics"
         type: string
+      name_km:
+        description: Khmer name, "" when none
+        type: string
       pass_marks:
         description: e.g. 50.0
         type: number
@@ -301,6 +307,9 @@ definitions:
       subject_id:
         type: string
       subject_name:
+        type: string
+      subject_name_km:
+        description: Khmer name, "" when none
         type: string
       total_lesson_plans:
         type: integer
@@ -389,6 +398,9 @@ definitions:
       subject_id:
         type: string
       subject_name:
+        type: string
+      subject_name_km:
+        description: Khmer name, "" when none
         type: string
     type: object
   domain.TeacherScope:
@@ -531,6 +543,9 @@ definitions:
         type: string
       subject_name:
         type: string
+      subject_name_km:
+        description: Khmer name, "" when none
+        type: string
       teacher_id:
         type: string
       updated_at:
@@ -554,6 +569,9 @@ definitions:
       id:
         type: string
       name:
+        type: string
+      name_km:
+        description: Khmer name, "" when none
         type: string
     type: object
   response.APIResponse:
@@ -730,6 +748,9 @@ definitions:
         type: number
       name:
         type: string
+      name_km:
+        description: optional Khmer name, trimmed
+        type: string
       pass_marks:
         type: number
       type:
@@ -855,6 +876,8 @@ definitions:
       code:
         type: string
       name:
+        type: string
+      name_km:
         type: string
     type: object
   service.UpdateTermDTO:
@@ -1640,8 +1663,9 @@ paths:
       - academic
   /academic/subjects:
     get:
-      description: Get all academic subjects, course codes, credit hours, and pass
-        marks
+      description: |-
+        Get all academic subjects, course codes, credit hours, and pass marks. Each subject carries
+        name_km, its Khmer name ("" when none).
       produces:
       - application/json
       responses:
@@ -1668,8 +1692,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: Add a new subject to the school catalog. A code another subject
-        of the school has answers 409.
+      description: |-
+        Add a new subject to the school catalog. A code another subject of the school has answers 409.
+        name_km (optional Khmer name) is trimmed; over 100 characters answers 400.
       parameters:
       - description: Subject payload
         in: body
@@ -1708,7 +1733,8 @@ paths:
       - academic
   /academic/subjects/{id}:
     get:
-      description: Retrieve details of an academic subject
+      description: Retrieve details of an academic subject, with its Khmer name (name_km,
+        "" when none)
       parameters:
       - description: Subject ID
         in: path
@@ -1745,14 +1771,15 @@ paths:
       - application/json
       description: |-
         Replace the subject's code and name; no other field changes. A code another subject of the school
-        has answers 409. School admins only.
+        has answers 409. name_km (Khmer name, trimmed, at most 100 characters, else 400): absent keeps the
+        stored value, "" clears it. School admins only.
       parameters:
       - description: Subject ID
         in: path
         name: id
         required: true
         type: string
-      - description: New code and name
+      - description: New code, name and optional Khmer name
         in: body
         name: request
         required: true
@@ -2808,7 +2835,7 @@ paths:
   /internal/subjects:
     get:
       description: |-
-        Returns the id, code and name of the school's subjects among the given ids; unknown ids
+        Returns the id, code, name and Khmer name (name_km, "" when none) of the school's subjects among the given ids; unknown ids
         are left out. At most 100 ids per call. Used by assessment-service to show subject names.
         The school comes from the service token.
       parameters:
