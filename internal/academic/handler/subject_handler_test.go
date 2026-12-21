@@ -371,12 +371,12 @@ func TestSubjectArchiveRoutes_ArchiveAndRestore(t *testing.T) {
 		return types
 	}
 
-	status, body := sendAsCaller(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
+	status, body := sendAs(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
 	if status != fiber.StatusOK || archivedAt(body) == nil {
 		t.Fatalf("archive = %d %s, want 200 with archived_at", status, body)
 	}
 	first := *archivedAt(body)
-	status, body = sendAsCaller(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
+	status, body = sendAs(t, app, editAdminA, "POST", "/subjects/math-a/archive", "")
 	if status != fiber.StatusOK || archivedAt(body) == nil || !archivedAt(body).Equal(first) {
 		t.Errorf("archive again = %d %s, want 200 with the first archived_at", status, body)
 	}
@@ -384,36 +384,36 @@ func TestSubjectArchiveRoutes_ArchiveAndRestore(t *testing.T) {
 		t.Errorf("events after two archives = %v, want one %s", got, domain.EventSubjectArchived)
 	}
 
-	if _, body := sendAsCaller(t, app, editAdminA, "GET", "/subjects", ""); strings.Contains(body, "math-a") || !strings.Contains(body, "sci-a") {
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects", ""); strings.Contains(body, "math-a") || !strings.Contains(body, "sci-a") {
 		t.Errorf("default list = %s, want the archived subject left out and the active one listed", body)
 	}
-	if _, body := sendAsCaller(t, app, editAdminA, "GET", "/subjects?archived=include", ""); !strings.Contains(body, "math-a") || !strings.Contains(body, `"archived_at":null`) {
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects?archived=include", ""); !strings.Contains(body, "math-a") || !strings.Contains(body, `"archived_at":null`) {
 		t.Errorf("list?archived=include = %s, want archived and active subjects", body)
 	}
-	if _, body := sendAsCaller(t, app, editAdminA, "GET", "/subjects?archived=yes", ""); strings.Contains(body, "math-a") {
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects?archived=yes", ""); strings.Contains(body, "math-a") {
 		t.Errorf("list?archived=yes = %s, want only active subjects", body)
 	}
-	if status, body := sendAsCaller(t, app, editAdminA, "GET", "/subjects/math-a", ""); status != fiber.StatusOK || archivedAt(body) == nil {
+	if status, body := sendAs(t, app, editAdminA, "GET", "/subjects/math-a", ""); status != fiber.StatusOK || archivedAt(body) == nil {
 		t.Errorf("get archived subject = %d %s, want 200 with archived_at", status, body)
 	}
 
-	status, body = sendAsCaller(t, app, editAdminA, "POST", "/subjects/math-a/restore", "")
+	status, body = sendAs(t, app, editAdminA, "POST", "/subjects/math-a/restore", "")
 	if status != fiber.StatusOK || archivedAt(body) != nil || !strings.Contains(body, `"archived_at":null`) {
 		t.Errorf("restore = %d %s, want 200 with archived_at null", status, body)
 	}
-	if status, body := sendAsCaller(t, app, editAdminA, "POST", "/subjects/math-a/restore", ""); status != fiber.StatusOK || archivedAt(body) != nil {
+	if status, body := sendAs(t, app, editAdminA, "POST", "/subjects/math-a/restore", ""); status != fiber.StatusOK || archivedAt(body) != nil {
 		t.Errorf("restore again = %d %s, want 200 with archived_at null", status, body)
 	}
 	if got := events(); !slices.Equal(got, []string{domain.EventSubjectArchived, domain.EventSubjectRestored}) {
 		t.Errorf("events = %v, want one archive and one restore", got)
 	}
-	if _, body := sendAsCaller(t, app, editAdminA, "GET", "/subjects", ""); !strings.Contains(body, "math-a") {
+	if _, body := sendAs(t, app, editAdminA, "GET", "/subjects", ""); !strings.Contains(body, "math-a") {
 		t.Errorf("default list after restore = %s, want the subject back", body)
 	}
 
 	for _, action := range []string{"archive", "restore"} {
-		_, unknown := sendAsCaller(t, app, editAdminB, "POST", "/subjects/none/"+action, "")
-		status, foreign := sendAsCaller(t, app, editAdminB, "POST", "/subjects/math-a/"+action, "")
+		_, unknown := sendAs(t, app, editAdminB, "POST", "/subjects/none/"+action, "")
+		status, foreign := sendAs(t, app, editAdminB, "POST", "/subjects/math-a/"+action, "")
 		if status != fiber.StatusNotFound || foreign != unknown || !strings.Contains(foreign, `"subject not found"`) {
 			t.Errorf("%s another school's subject = %d %s, want 404 identical to an unknown ID (%s)", action, status, foreign, unknown)
 		}
@@ -445,7 +445,7 @@ func TestSubjectArchiveRoutes_OnlySchoolAdmin(t *testing.T) {
 	repo.subjects["sci-a"].ArchivedAt = &archived
 	for _, path := range []string{"/subjects/math-a/archive", "/subjects/sci-a/restore"} {
 		for _, c := range refused {
-			if status, body := sendAsCaller(t, app, c.who, "POST", path, ""); status != c.status {
+			if status, body := sendAs(t, app, c.who, "POST", path, ""); status != c.status {
 				t.Errorf("%s POST %s = %d %s, want %d", c.name, path, status, body, c.status)
 			}
 		}
@@ -453,7 +453,7 @@ func TestSubjectArchiveRoutes_OnlySchoolAdmin(t *testing.T) {
 	if repo.subjects["math-a"].ArchivedAt != nil || repo.subjects["sci-a"].ArchivedAt == nil || len(outbox.appended) != 0 {
 		t.Error("a refused archive or restore changed a subject or stored an event")
 	}
-	if status, _ := sendAsCaller(t, app, editAdminA, "DELETE", "/subjects/math-a", ""); status != fiber.StatusNotFound && status != fiber.StatusMethodNotAllowed {
+	if status, _ := sendAs(t, app, editAdminA, "DELETE", "/subjects/math-a", ""); status != fiber.StatusNotFound && status != fiber.StatusMethodNotAllowed {
 		t.Errorf("DELETE /subjects/math-a = %d, want no such route", status)
 	}
 	if _, ok := repo.subjects["math-a"]; !ok {

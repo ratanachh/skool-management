@@ -113,6 +113,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -298,6 +310,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -346,6 +370,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1131,6 +1167,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1319,6 +1367,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1458,7 +1518,7 @@ const docTemplateacademic = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -1924,6 +1984,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2007,7 +2079,7 @@ const docTemplateacademic = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2215,6 +2287,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2347,6 +2431,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -2393,6 +2489,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2536,6 +2644,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2640,6 +2760,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2908,6 +3040,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -3096,7 +3240,7 @@ const docTemplateacademic = `{
                         }
                     },
                     "403": {
-                        "description": "Forbidden",
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -3155,6 +3299,18 @@ const docTemplateacademic = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }

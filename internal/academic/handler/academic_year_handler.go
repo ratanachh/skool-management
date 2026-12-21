@@ -137,8 +137,10 @@ func (h *AcademicHTTPHandler) GetAcademicYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.AcademicYear}
 // @Failure      400 {object} response.APIResponse
-// @Failure      500 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
+// @Failure      500 {object} response.APIResponse
 // @Router       /academic/years [post]
 func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -172,7 +174,7 @@ func (h *AcademicHTTPHandler) CreateAcademicYear(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.AcademicYear}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -204,6 +206,8 @@ func (h *AcademicHTTPHandler) UpdateAcademicYear(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -256,6 +260,8 @@ func (h *AcademicHTTPHandler) ListAcademicTerms(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.AcademicTerm}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/terms [post]
@@ -290,7 +296,7 @@ func (h *AcademicHTTPHandler) CreateAcademicTerm(c *fiber.Ctx) error {
 // @Success      200 {object} response.APIResponse{data=domain.AcademicTerm}
 // @Failure      400 {object} response.APIResponse
 // @Failure      401 {object} response.APIResponse
-// @Failure      403 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse

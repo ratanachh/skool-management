@@ -937,6 +937,8 @@ func TestGrantPermissions_ScopedToOperator(t *testing.T) {
 		{name: "teacher without the grant can't reach the route", headers: map[string]string{"X-User-ID": "usr-t", "X-User-Role": "TEACHER", "X-Tenant-ID": schoolA}, body: `{"permissions":["attendance:write"]}`, wantStatus: 403},
 		{name: "not even a super admin can grant a permission no route checks", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["tenant:delete"]}`, wantStatus: 400},
 		{name: "super admin can't grant an unknown permission", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["wizard:fly"]}`, wantStatus: 400},
+		{name: "a school admin can't grant academic:write, which only their role opens", headers: admin, body: `{"permissions":["academic:write"]}`, wantStatus: 400},
+		{name: "a super admin can't grant academic:write either", headers: map[string]string{"X-User-ID": "usr-root", "X-User-Role": "SUPER_ADMIN"}, body: `{"permissions":["academic:write"]}`, wantStatus: 400},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
