@@ -446,7 +446,7 @@ func TestAcademicSubjectsPageShowsCodeAndNames(t *testing.T) {
 
 	// At 390 px the four columns are wider than the card: the table scrolls in its own box, the code
 	// stays on one line and the Edit button is reached by scrolling instead of being cut off.
-	assertContains(t, body, `<div class="overflow-x-auto overscroll-x-contain" data-testid="subjects-table"><table`,
+	assertContains(t, body, `<div class="relative overflow-x-auto overscroll-x-contain" data-testid="subjects-table"><table`,
 		`<td class="px-4 py-3 text-zinc-300 font-mono whitespace-nowrap">MTH</td>`,
 		`<td class="pl-2 pr-4 py-2 text-right whitespace-nowrap">`)
 

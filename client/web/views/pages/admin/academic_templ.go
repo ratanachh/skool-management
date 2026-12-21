@@ -919,7 +919,7 @@ func academicSubjects(lang string, data AcademicData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden\"><div class=\"overflow-x-auto overscroll-x-contain\" data-testid=\"subjects-table\"><table class=\"w-full text-sm\"><thead class=\"text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5\"><tr><th scope=\"col\" class=\"px-4 py-3 whitespace-nowrap\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 50, "<div class=\"bg-[#1c1c1e] border border-white/5 rounded-2xl overflow-hidden\"><div class=\"relative overflow-x-auto overscroll-x-contain\" data-testid=\"subjects-table\"><table class=\"w-full text-sm\"><thead class=\"text-left text-xs uppercase tracking-wider text-zinc-400 border-b border-white/5\"><tr><th scope=\"col\" class=\"px-4 py-3 whitespace-nowrap\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
