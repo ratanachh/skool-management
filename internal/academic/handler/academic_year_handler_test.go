@@ -431,6 +431,12 @@ func TestEditRoutes_YearEditAnswersTheStoredRows(t *testing.T) {
 	types := []string{}
 	for _, evt := range outbox.appended {
 		types = append(types, evt.Type)
+		var payload struct {
+			ActorUserID string `json:"actor_user_id"`
+		}
+		if err := json.Unmarshal(evt.Payload, &payload); err != nil || payload.ActorUserID != editAdminA.user {
+			t.Errorf("%s actor = %q (%v), want the caller's user ID %q", evt.Type, payload.ActorUserID, err, editAdminA.user)
+		}
 	}
 	if strings.Join(types, ",") != domain.EventAcademicYearUpdated+","+domain.EventAcademicTermUpdated {
 		t.Errorf("events = %v, want the year's then the term's update", types)

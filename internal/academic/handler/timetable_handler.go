@@ -89,7 +89,7 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	period, err := h.svc.CreatePeriod(ctx, schoolID, dto)
+	period, err := h.svc.CreatePeriod(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -124,7 +124,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	period, err := h.svc.UpdatePeriod(ctx, schoolID, id, dto)
+	period, err := h.svc.UpdatePeriod(ctx, schoolID, middleware.UserID(c), id, dto)
 	if err != nil {
 		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
@@ -151,7 +151,7 @@ func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeletePeriod(ctx, schoolID, id); err != nil {
+	if err := h.svc.DeletePeriod(ctx, schoolID, middleware.UserID(c), id); err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable period deleted successfully"})
@@ -243,7 +243,7 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	slot, err := h.svc.AssignSlot(ctx, schoolID, dto)
+	slot, err := h.svc.AssignSlot(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, conflictStatus(err, createStatus(err)), err)
 	}
@@ -270,7 +270,7 @@ func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteSlot(ctx, schoolID, id); err != nil {
+	if err := h.svc.DeleteSlot(ctx, schoolID, middleware.UserID(c), id); err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable slot deleted successfully"})

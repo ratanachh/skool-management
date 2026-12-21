@@ -2,7 +2,9 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +28,7 @@ func TestAcademicService_AcademicYearFlow(t *testing.T) {
 		IsCurrent: true,
 	}
 
-	year, err := svc.CreateAcademicYear(ctx, schoolID, yearDTO)
+	year, err := svc.CreateAcademicYear(ctx, schoolID, "actor-1", yearDTO)
 	if err != nil {
 		t.Fatalf("CreateAcademicYear() failed: %v", err)
 	}
@@ -47,7 +49,7 @@ func TestAcademicService_AcademicYearFlow(t *testing.T) {
 		StartDate: end,
 		EndDate:   start, // Reversed
 	}
-	_, err = svc.CreateAcademicYear(ctx, schoolID, invalidYearDTO)
+	_, err = svc.CreateAcademicYear(ctx, schoolID, "actor-1", invalidYearDTO)
 	if !errors.Is(err, domain.ErrInvalidDateRange) {
 		t.Errorf("Expected ErrInvalidDateRange, got %v", err)
 	}
@@ -65,15 +67,15 @@ func TestCalendarWritersTakeTheCalendarLock(t *testing.T) {
 		write func(ctx context.Context, svc *service.AcademicService, yearID string) error
 	}{
 		{"create year", func(ctx context.Context, svc *service.AcademicService, _ string) error {
-			_, err := svc.CreateAcademicYear(ctx, "s", service.CreateAcademicYearDTO{Name: "New", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")})
+			_, err := svc.CreateAcademicYear(ctx, "s", "actor-1", service.CreateAcademicYearDTO{Name: "New", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")})
 			return err
 		}},
 		{"create term", func(ctx context.Context, svc *service.AcademicService, yearID string) error {
-			_, err := svc.CreateAcademicTerm(ctx, "s", service.CreateTermDTO{AcademicYearID: yearID, Name: "T", StartDate: day("2026-09-01"), EndDate: day("2026-12-31")})
+			_, err := svc.CreateAcademicTerm(ctx, "s", "actor-1", service.CreateTermDTO{AcademicYearID: yearID, Name: "T", StartDate: day("2026-09-01"), EndDate: day("2026-12-31")})
 			return err
 		}},
 		{"set-active", func(ctx context.Context, svc *service.AcademicService, yearID string) error {
-			return svc.SetActiveAcademicYear(ctx, "s", yearID)
+			return svc.SetActiveAcademicYear(ctx, "s", "actor-1", yearID)
 		}},
 		{"demo seed", func(ctx context.Context, svc *service.AcademicService, _ string) error {
 			return svc.SyncInitialAcademicStructures(ctx, "seed")
@@ -109,15 +111,15 @@ func TestCreateCurrent_ClearsThePreviousCurrentInItsScope(t *testing.T) {
 	repo.terms["old-t"] = &domain.AcademicTerm{ID: "old-t", SchoolID: "s", AcademicYearID: "old", Name: "T", StartDate: day("2025-09-01"), EndDate: day("2025-12-31"), IsCurrent: true}
 	svc := newAcademicServiceForTest(repo)
 
-	year, err := svc.CreateAcademicYear(ctx, "s", service.CreateAcademicYearDTO{Name: "New", StartDate: day("2026-09-01"), EndDate: day("2027-08-31"), IsCurrent: true})
+	year, err := svc.CreateAcademicYear(ctx, "s", "actor-1", service.CreateAcademicYearDTO{Name: "New", StartDate: day("2026-09-01"), EndDate: day("2027-08-31"), IsCurrent: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := svc.CreateAcademicTerm(ctx, "s", service.CreateTermDTO{AcademicYearID: year.ID, Name: "T1", StartDate: day("2026-09-01"), EndDate: day("2026-12-31"), IsCurrent: true})
+	first, err := svc.CreateAcademicTerm(ctx, "s", "actor-1", service.CreateTermDTO{AcademicYearID: year.ID, Name: "T1", StartDate: day("2026-09-01"), EndDate: day("2026-12-31"), IsCurrent: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.CreateAcademicTerm(ctx, "s", service.CreateTermDTO{AcademicYearID: year.ID, Name: "T2", StartDate: day("2027-01-01"), EndDate: day("2027-04-30"), IsCurrent: true})
+	second, err := svc.CreateAcademicTerm(ctx, "s", "actor-1", service.CreateTermDTO{AcademicYearID: year.ID, Name: "T2", StartDate: day("2027-01-01"), EndDate: day("2027-04-30"), IsCurrent: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestSetActiveAcademicYear_UnknownOrForeignIDChangesNothing(t *testing.T) {
 			repo := newMockAcademicRepository()
 			repo.years["mine"] = &domain.AcademicYear{ID: "mine", SchoolID: "s", IsCurrent: true}
 			repo.years["other-year"] = &domain.AcademicYear{ID: "other-year", SchoolID: "other", IsCurrent: true}
-			err := newAcademicServiceForTest(repo).SetActiveAcademicYear(context.Background(), "s", id)
+			err := newAcademicServiceForTest(repo).SetActiveAcademicYear(context.Background(), "s", "actor-1", id)
 			if !errors.Is(err, domain.ErrAcademicYearNotFound) {
 				t.Errorf("err = %v, want not found", err)
 			}
@@ -185,7 +187,7 @@ func ymdPtr(s string) *time.Time {
 func TestCreateAcademicYear_WithTermsSavesTheYearAndItsTerms(t *testing.T) {
 	t.Parallel()
 	svc, repo, events := newYearRulesService(t)
-	year, err := svc.CreateAcademicYear(context.Background(), "s", service.CreateAcademicYearDTO{
+	year, err := svc.CreateAcademicYear(context.Background(), "s", "actor-1", service.CreateAcademicYearDTO{
 		Name: " 2027-2028 ", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-08-31"), IsCurrent: true,
 		Terms: []service.CreateYearTermDTO{
 			{Name: "Term 2", StartDate: ymd("2028-02-01"), EndDate: ymd("2028-06-30")},
@@ -282,7 +284,7 @@ func TestCreateAcademicYear_RefusalsWriteNothing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			svc, repo, events := newYearRulesService(t)
-			if _, err := svc.CreateAcademicYear(context.Background(), "s", tt.dto); !errors.Is(err, tt.want) {
+			if _, err := svc.CreateAcademicYear(context.Background(), "s", "actor-1", tt.dto); !errors.Is(err, tt.want) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
 			if len(repo.years) != 2 || len(repo.terms) != 0 || len(events.events()) != 0 {
@@ -296,9 +298,101 @@ func TestCreateAcademicYear_RefusalsWriteNothing(t *testing.T) {
 func TestCreateAcademicYear_OverlapIgnoresOtherSchools(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newYearRulesService(t)
-	if _, err := svc.CreateAcademicYear(context.Background(), "s", service.CreateAcademicYearDTO{
+	if _, err := svc.CreateAcademicYear(context.Background(), "s", "actor-1", service.CreateAcademicYearDTO{
 		Name: "2027-2028", StartDate: ymd("2027-09-01"), EndDate: ymd("2028-08-31"),
 	}); err != nil {
 		t.Fatalf("a year on another school's dates and name = %v, want it saved", err)
+	}
+}
+
+// A year or term edit publishes an update event only for a row whose stored values change: a resent
+// year, or a term listed as stored, gets none, and a change of case in a name is a change.
+func TestCalendarEdits_PublishOnlyForChangedRows(t *testing.T) {
+	t.Parallel()
+	seed := func(t *testing.T) (*service.AcademicService, *mockAcademicRepository, *mockOutboxAppender) {
+		t.Helper()
+		svc, repo, events := newYearRulesService(t)
+		repo.terms["t1"] = &domain.AcademicTerm{ID: "t1", SchoolID: "s", AcademicYearID: "y1", Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-01-31")}
+		repo.terms["t2"] = &domain.AcademicTerm{ID: "t2", SchoolID: "s", AcademicYearID: "y1", Name: "Term 2", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-06-30")}
+		return svc, repo, events
+	}
+	stored := func(id string) service.UpdateYearTermDTO {
+		if id == "t1" {
+			return service.UpdateYearTermDTO{ID: "t1", Name: "Term 1", StartDate: ymd("2026-09-01"), EndDate: ymd("2027-01-31")}
+		}
+		return service.UpdateYearTermDTO{ID: "t2", Name: "Term 2", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-06-30")}
+	}
+	yearEdit := func(name string, end string, terms ...service.UpdateYearTermDTO) service.UpdateAcademicYearDTO {
+		return service.UpdateAcademicYearDTO{Name: name, StartDate: ymd("2026-09-01"), EndDate: ymd(end), Terms: terms}
+	}
+	renamedT2 := stored("t2")
+	renamedT2.Name = "Spring"
+	tests := []struct {
+		name string
+		edit func(svc *service.AcademicService) error
+		want []string
+	}{
+		{"year resent as stored", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027", "2027-08-31"))
+			return err
+		}, nil},
+		{"year and its terms resent as stored", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027", "2027-08-31", stored("t1"), stored("t2")))
+			return err
+		}, nil},
+		{"year as stored, one listed term renamed", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027", "2027-08-31", stored("t1"), renamedT2))
+			return err
+		}, []string{domain.EventAcademicTermUpdated + " t2"}},
+		{"year end moved, listed terms as stored", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027", "2027-07-31", stored("t1"), stored("t2")))
+			return err
+		}, []string{domain.EventAcademicYearUpdated + " y1"}},
+		{"year name changes case only", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027 a", "2027-08-31"))
+			if err != nil {
+				return err
+			}
+			_, err = svc.UpdateAcademicYear(context.Background(), "s", "actor-1", "y1", yearEdit("2026-2027 A", "2027-08-31"))
+			return err
+		}, []string{domain.EventAcademicYearUpdated + " y1", domain.EventAcademicYearUpdated + " y1"}},
+		{"term resent as stored", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicTerm(context.Background(), "s", "actor-1", "t2", service.UpdateTermDTO{Name: "Term 2", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-06-30")})
+			return err
+		}, nil},
+		{"term renamed", func(svc *service.AcademicService) error {
+			_, err := svc.UpdateAcademicTerm(context.Background(), "s", "actor-1", "t2", service.UpdateTermDTO{Name: "Spring", StartDate: ymd("2027-02-01"), EndDate: ymd("2027-06-30")})
+			return err
+		}, []string{domain.EventAcademicTermUpdated + " t2"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			svc, repo, events := seed(t)
+			if err := tt.edit(svc); err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, evt := range events.events() {
+				var payload struct {
+					YearID string `json:"academic_year_id"`
+					TermID string `json:"academic_term_id"`
+				}
+				if err := json.Unmarshal(evt.Payload, &payload); err != nil {
+					t.Fatal(err)
+				}
+				id := payload.YearID
+				if payload.TermID != "" {
+					id = payload.TermID
+				}
+				got = append(got, evt.Type+" "+id)
+			}
+			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Errorf("events = %v, want %v", got, tt.want)
+			}
+			if repo.terms["t1"].Name != "Term 1" {
+				t.Errorf("t1 = %+v, want it unchanged", repo.terms["t1"])
+			}
+		})
 	}
 }

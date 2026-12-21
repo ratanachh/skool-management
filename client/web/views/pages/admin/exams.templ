@@ -363,7 +363,7 @@ templ scheduleList(lang string, data ExamDetailData) {
 			for _, schedule := range data.Schedules {
 				<tr id={ "exam-schedule-" + schedule.ID } class="border-b border-white/5 last:border-0">
 					<td class="py-2.5 pr-4 text-white">{ data.ScheduleClassName(schedule) }</td>
-					<td class="py-2.5 pr-4 text-zinc-300">{ data.ScheduleSubjectName(schedule) }</td>
+					<td class="py-2.5 pr-4 text-zinc-300">{ data.ScheduleSubjectName(lang, schedule) }</td>
 					<td class="py-2.5 pr-4 text-zinc-300 whitespace-nowrap">{ ExamDate(lang, schedule.ExamDate) }</td>
 					<td class="py-2.5 text-zinc-300 text-right tabular-nums">{ FormatMarks(schedule.MaxMarks) }</td>
 					if !data.ReadOnly() {
@@ -379,7 +379,7 @@ templ scheduleList(lang string, data ExamDetailData) {
 		for _, schedule := range data.Schedules {
 			<li class="rounded-xl border border-white/5 bg-zinc-900/40 p-3 flex items-start gap-2">
 				<div class="flex-1 min-w-0">
-					<p class="text-sm font-medium text-white">{ data.ScheduleSubjectName(schedule) } · { data.ScheduleClassName(schedule) }</p>
+					<p class="text-sm font-medium text-white">{ data.ScheduleSubjectName(lang, schedule) } · { data.ScheduleClassName(schedule) }</p>
 					<p class="text-sm text-zinc-400">{ ExamDate(lang, schedule.ExamDate) } · <span class="tabular-nums">{ FormatMarks(schedule.MaxMarks) }</span> { i18n.T(lang, "admin.exams.schedule.maxMarks") }</p>
 				</div>
 				if !data.ReadOnly() {
@@ -393,9 +393,9 @@ templ scheduleList(lang string, data ExamDetailData) {
 // removeScheduleButton is the per-row remove control (ui-spec S-AD-EXAMS Subjects card): an icon
 // button named "Remove {subject} for {class}" that posts a one-time token and swaps the card.
 templ removeScheduleButton(lang string, data ExamDetailData, schedule domain.ExamSchedule) {
-	<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove" } hx-target="#exam-subjects-card" hx-swap="outerHTML" hx-confirm={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.removeConfirm"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule)) } hx-disabled-elt="find button" class="inline-flex">
+	<form action={ templ.SafeURL("/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove") } method="POST" hx-post={ "/admin/exams/" + data.Exam.ID + "/schedules/" + schedule.ID + "/remove" } hx-target="#exam-subjects-card" hx-swap="outerHTML" hx-confirm={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.removeConfirm"), data.ScheduleSubjectName(lang, schedule), data.ScheduleClassName(schedule)) } hx-disabled-elt="find button" class="inline-flex">
 		<input type="hidden" name="form_token" value={ data.RemoveToken }/>
-		<button type="submit" data-testid="schedule-remove" aria-label={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.remove"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule)) } class="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60">
+		<button type="submit" data-testid="schedule-remove" aria-label={ fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.remove"), data.ScheduleSubjectName(lang, schedule), data.ScheduleClassName(schedule)) } class="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl text-zinc-400 hover:text-rose-300 hover:bg-rose-500/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60">
 			<svg class="w-5 h-5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.87 12.14A2 2 0 0116.14 21H7.86a2 2 0 01-1.99-1.86L5 7m5 4v6m4-6v6M4 7h16M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3"></path></svg>
 		</button>
 	</form>
@@ -457,6 +457,6 @@ templ addScheduleForm(lang string, data ExamDetailData) {
 templ subjectOptions(lang string, data ExamDetailData) {
 	<option value="">{ i18n.T(lang, "admin.exams.schedule.choose") }</option>
 	for _, subject := range data.Subjects {
-		<option value={ subject.ID } selected?={ subject.ID == data.ScheduleForm.SubjectID }>{ subject.Name }</option>
+		<option value={ subject.ID } selected?={ subject.ID == data.ScheduleForm.SubjectID }>{ ui.SubjectNameIn(lang, subject.Name, subject.NameKm) }</option>
 	}
 }

@@ -1049,8 +1049,9 @@ func subjectNamesIn(t *testing.T, path string, data json.RawMessage) []subjectNa
 	return out
 }
 
-// The homework DTO's key set now includes subject_name, and nothing else changed.
-func TestPortalHTTPHandler_Homework_KeySetWithSubjectName(t *testing.T) {
+// The homework DTO's key set includes subject_name, and subject_name_km when the subject has a Khmer
+// name; nothing else changed.
+func TestPortalHTTPHandler_Homework_KeySetWithSubjectNames(t *testing.T) {
 	t.Parallel()
 	srv := newFakeMembersServer(t)
 	app := setupTestPortalAppWithLookup(t, newHomeworkFixtureRepo(t), newMockAttendanceRepository(), srv, &fakeSubjectLookup{})
@@ -1067,7 +1068,14 @@ func TestPortalHTTPHandler_Homework_KeySetWithSubjectName(t *testing.T) {
 	}
 	for _, it := range items {
 		assignment, _ := it["assignment"].(map[string]any)
-		assertKeySet(t, assignment, []string{"due_date", "id", "status", "subject_id", "subject_name", "title"})
+		want := []string{"due_date", "id", "status", "subject_id", "subject_name", "title"}
+		if km := subjectCatalog[assignment["subject_id"].(string)].NameKm; km != "" {
+			want = []string{"due_date", "id", "status", "subject_id", "subject_name", "subject_name_km", "title"}
+			if assignment["subject_name_km"] != km {
+				t.Errorf("subject_name_km = %v, want %q", assignment["subject_name_km"], km)
+			}
+		}
+		assertKeySet(t, assignment, want)
 	}
 }
 

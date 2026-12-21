@@ -3469,9 +3469,9 @@ func scheduleList(lang string, data ExamDetailData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var189 string
-			templ_7745c5c3_Var189, templ_7745c5c3_Err = templ.JoinStringErrs(data.ScheduleSubjectName(schedule))
+			templ_7745c5c3_Var189, templ_7745c5c3_Err = templ.JoinStringErrs(data.ScheduleSubjectName(lang, schedule))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 366, Col: 79}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 366, Col: 85}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var189))
 			if templ_7745c5c3_Err != nil {
@@ -3549,9 +3549,9 @@ func scheduleList(lang string, data ExamDetailData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var193 string
-			templ_7745c5c3_Var193, templ_7745c5c3_Err = templ.JoinStringErrs(data.ScheduleSubjectName(schedule))
+			templ_7745c5c3_Var193, templ_7745c5c3_Err = templ.JoinStringErrs(data.ScheduleSubjectName(lang, schedule))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 382, Col: 83}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 382, Col: 89}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var193))
 			if templ_7745c5c3_Err != nil {
@@ -3564,7 +3564,7 @@ func scheduleList(lang string, data ExamDetailData) templ.Component {
 			var templ_7745c5c3_Var194 string
 			templ_7745c5c3_Var194, templ_7745c5c3_Err = templ.JoinStringErrs(data.ScheduleClassName(schedule))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 382, Col: 123}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 382, Col: 129}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var194))
 			if templ_7745c5c3_Err != nil {
@@ -3682,9 +3682,9 @@ func removeScheduleButton(lang string, data ExamDetailData, schedule domain.Exam
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var201 string
-		templ_7745c5c3_Var201, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.removeConfirm"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule))).Resolve(ctx)
+		templ_7745c5c3_Var201, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.removeConfirm"), data.ScheduleSubjectName(lang, schedule), data.ScheduleClassName(schedule))).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 396, Col: 403}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 396, Col: 409}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var201)
 		if templ_7745c5c3_Err != nil {
@@ -3708,9 +3708,9 @@ func removeScheduleButton(lang string, data ExamDetailData, schedule domain.Exam
 			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var203 string
-		templ_7745c5c3_Var203, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.remove"), data.ScheduleSubjectName(schedule), data.ScheduleClassName(schedule))).Resolve(ctx)
+		templ_7745c5c3_Var203, templ_7745c5c3_Err = templruntime.NewAttributeExpression(fmt.Sprintf(i18n.T(lang, "admin.exams.schedule.remove"), data.ScheduleSubjectName(lang, schedule), data.ScheduleClassName(schedule))).Resolve(ctx)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 398, Col: 193}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 398, Col: 199}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var203)
 		if templ_7745c5c3_Err != nil {
@@ -4493,9 +4493,9 @@ func subjectOptions(lang string, data ExamDetailData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var244 string
-			templ_7745c5c3_Var244, templ_7745c5c3_Err = templ.JoinStringErrs(subject.Name)
+			templ_7745c5c3_Var244, templ_7745c5c3_Err = templ.JoinStringErrs(ui.SubjectNameIn(lang, subject.Name, subject.NameKm))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 460, Col: 101}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `views/pages/admin/exams.templ`, Line: 460, Col: 141}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var244))
 			if templ_7745c5c3_Err != nil {

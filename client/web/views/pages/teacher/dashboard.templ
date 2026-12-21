@@ -12,8 +12,9 @@ import (
 type PeriodItem struct {
 	PeriodName  string
 	TimeRange   string
-	SubjectName string
-	ClassLabel  string
+	SubjectName   string
+	SubjectNameKm string
+	ClassLabel    string
 	RoomNumber  string
 }
 
@@ -93,7 +94,7 @@ templ DashboardContent(props DashboardProps) {
 							for _, p := range props.TodayPeriods {
 								<li class="py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
 									<div class="min-w-0">
-										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectName(props.Lang, p.SubjectName) }</p>
+										<p class="text-sm font-semibold text-white truncate">{ ui.SubjectNameIn(props.Lang, p.SubjectName, p.SubjectNameKm) }</p>
 										<p class="text-xs text-zinc-400 mt-0.5 truncate">{ p.ClassLabel }</p>
 									</div>
 									<div class="flex flex-wrap items-center gap-2 shrink-0 text-xs text-zinc-300">
@@ -124,7 +125,7 @@ templ DashboardContent(props DashboardProps) {
 
 templ periodSummaryBlock(lang string, p PeriodItem) {
 	<div class="space-y-1 min-w-0">
-		<p class="text-base font-semibold text-white truncate">{ ui.SubjectName(lang, p.SubjectName) }</p>
+		<p class="text-base font-semibold text-white truncate">{ ui.SubjectNameIn(lang, p.SubjectName, p.SubjectNameKm) }</p>
 		<p class="text-sm text-zinc-300 truncate">{ p.ClassLabel }</p>
 		<div class="flex flex-wrap items-center gap-2 pt-1 text-xs text-zinc-400">
 			if p.PeriodName != "" {

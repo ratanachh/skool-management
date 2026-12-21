@@ -76,7 +76,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 7. Test New Class & Subject Creation & Mapping
-	newClass, err := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{
+	newClass, err := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{
 		Name:        "Grade 12 Senior",
 		Code:        "G12",
 		GradeLevel:  12,
@@ -86,7 +86,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("CreateClass() failed: %v", err)
 	}
 
-	newSubj, err := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{
+	newSubj, err := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{
 		Code:          "AP-CALC",
 		Name:          "AP Calculus BC",
 		Type:          domain.SubjectTypeCore,
@@ -99,7 +99,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("CreateSubject() failed: %v", err)
 	}
 
-	mapping, err := svc.AssignClassSubject(ctx, schoolID, service.AssignClassSubjectDTO{
+	mapping, err := svc.AssignClassSubject(ctx, schoolID, "actor-1", service.AssignClassSubjectDTO{
 		ClassID:   newClass.ID,
 		SubjectID: newSubj.ID,
 	})
@@ -112,12 +112,12 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 		t.Fatalf("Expected 1 mapping for G12, got %d (err: %v)", len(mappings), err)
 	}
 
-	if err := svc.DeleteClassSubjectMapping(ctx, schoolID, mapping.ID); err != nil {
+	if err := svc.DeleteClassSubjectMapping(ctx, schoolID, "actor-1", mapping.ID); err != nil {
 		t.Fatalf("DeleteClassSubjectMapping() failed: %v", err)
 	}
 
 	// 8. Test Timetable Period Creation
-	period1, err := svc.CreatePeriod(ctx, schoolID, service.CreatePeriodDTO{
+	period1, err := svc.CreatePeriod(ctx, schoolID, "actor-1", service.CreatePeriodDTO{
 		Name:         "Period 1",
 		PeriodNumber: 1,
 		StartTime:    "08:00",
@@ -135,7 +135,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 9. Test Timetable Slot Assignment & Conflict Detection in Real Postgres
-	slot1, err := svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	slot1, err := svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: activeYear.ID,
 		ClassID:        newClass.ID,
 		SubjectID:      newSubj.ID,
@@ -152,7 +152,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// Test Teacher Clash in real postgres
-	_, err = svc.AssignSlot(ctx, schoolID, service.AssignSlotDTO{
+	_, err = svc.AssignSlot(ctx, schoolID, "actor-1", service.AssignSlotDTO{
 		AcademicYearID: activeYear.ID,
 		ClassID:        classes[0].ID,
 		SubjectID:      newSubj.ID,
@@ -175,7 +175,7 @@ func TestPostgresAcademicIntegration_WithTestcontainers(t *testing.T) {
 	}
 
 	// 11. Test Slot Deletion
-	if err := svc.DeleteSlot(ctx, schoolID, slot1.ID); err != nil {
+	if err := svc.DeleteSlot(ctx, schoolID, "actor-1", slot1.ID); err != nil {
 		t.Fatalf("DeleteSlot() failed in real postgres: %v", err)
 	}
 
@@ -255,15 +255,15 @@ func TestAcademicCreates_AskForStaffWithNoConnectionHeld(t *testing.T) {
 	ctx, section, teacher := context.Background(), "b-section", "b-staff"
 	for name, create := range map[string]func() error{
 		"section": func() error {
-			_, err := svc.CreateSection(ctx, "b", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-user"})
+			_, err := svc.CreateSection(ctx, "b", "actor-1", service.CreateSectionDTO{ClassID: "b-class", Name: "New", HeadTeacherID: "b-user"})
 			return err
 		},
 		"mapping": func() error {
-			_, err := svc.AssignClassSubject(ctx, "b", service.AssignClassSubjectDTO{ClassID: "b-class", SectionID: &section, SubjectID: "b-subject", TeacherID: &teacher})
+			_, err := svc.AssignClassSubject(ctx, "b", "actor-1", service.AssignClassSubjectDTO{ClassID: "b-class", SectionID: &section, SubjectID: "b-subject", TeacherID: &teacher})
 			return err
 		},
 		"slot": func() error {
-			_, err := svc.AssignSlot(ctx, "b", service.AssignSlotDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", PeriodID: "b-period", TeacherID: teacher})
+			_, err := svc.AssignSlot(ctx, "b", "actor-1", service.AssignSlotDTO{AcademicYearID: "b-year", ClassID: "b-class", SubjectID: "b-subject", PeriodID: "b-period", TeacherID: teacher})
 			return err
 		},
 		"lesson plan": func() error {

@@ -17,14 +17,14 @@ func TestAcademicService_LessonPlanningAndSyllabusProgress(t *testing.T) {
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
-	year, _ := svc.CreateAcademicYear(ctx, schoolID, service.CreateAcademicYearDTO{
+	year, _ := svc.CreateAcademicYear(ctx, schoolID, "actor-1", service.CreateAcademicYearDTO{
 		Name:      "2026-2027",
 		StartDate: time.Now(),
 		EndDate:   time.Now().AddDate(1, 0, 0),
 		IsCurrent: true,
 	})
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "MTH-101", Name: "Mathematics"})
+	class, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
+	subj, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "MTH-101", Name: "Mathematics"})
 
 	teacherID := "usr-teacher-sarah"
 

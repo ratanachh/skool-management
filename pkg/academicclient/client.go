@@ -31,20 +31,23 @@ const MaxIDsPerCall = 100
 // academicServiceAudience is the audience academic-service verifies service tokens against.
 const academicServiceAudience = "academic-service"
 
-// Subject is a subject's code and name, as academic-service sends them. Archived is true for an
-// archived subject: its name still resolves, but a new assignment, exam paper, mark or period record
-// must not use it (ADR-006 section 2, FU-I3-3).
+// Subject is a subject's code, name and Khmer name, as academic-service sends them. NameKm is ""
+// when the school has not entered one. Archived is true for an archived subject: its name still
+// resolves, but a new assignment, exam paper, mark or period record must not use it (ADR-006
+// section 2, FU-I3-3).
 type Subject struct {
 	Code     string
 	Name     string
+	NameKm   string
 	Archived bool
 }
 
 // subjectDTO mirrors academic-service's handler.InternalSubject.
 type subjectDTO struct {
-	ID   string `json:"id"`
-	Code string `json:"code"`
-	Name string `json:"name"`
+	ID     string `json:"id"`
+	Code   string `json:"code"`
+	Name   string `json:"name"`
+	NameKm string `json:"name_km"`
 	// Archived is absent (false) from an academic-service older than FU-I3-3.
 	Archived bool `json:"archived"`
 }
@@ -75,7 +78,7 @@ func NewClient(baseURL string, signer *servicetoken.Signer, opts ...Option) *Cli
 	return &Client{http: internalhttp.New(academicServiceAudience, baseURL, signer, opts...)}
 }
 
-// SubjectNames returns the code and name of the school's subjects among ids, keyed by subject ID.
+// SubjectNames returns the code, name and Khmer name of the school's subjects among ids, keyed by subject ID.
 // Blank and repeated ids are dropped; with none left it makes no request and returns an empty map.
 // Unknown ids are simply missing from the map. More than MaxIDsPerCall distinct ids are an error.
 func (c *Client) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]Subject, error) {
@@ -112,7 +115,7 @@ func (c *Client) SubjectNames(ctx context.Context, schoolID string, ids []string
 		return nil, fmt.Errorf("academic-service subject lookup failed: %w", err)
 	}
 	for _, s := range subjects {
-		names[s.ID] = Subject{Code: s.Code, Name: s.Name, Archived: s.Archived}
+		names[s.ID] = Subject{Code: s.Code, Name: s.Name, NameKm: s.NameKm, Archived: s.Archived}
 	}
 	return names, nil
 }

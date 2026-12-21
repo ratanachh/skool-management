@@ -62,7 +62,7 @@ func TestCreateAcademicYear_OverlappingCreatesAtTheSameMomentSaveOne(t *testing.
 		{Name: "B", StartDate: day("2027-01-01"), EndDate: day("2027-12-31"), IsCurrent: true},
 	} {
 		go func() {
-			_, err := svc.CreateAcademicYear(ctx, "s", dto)
+			_, err := svc.CreateAcademicYear(ctx, "s", "actor-1", dto)
 			errs <- err
 		}()
 	}
@@ -115,7 +115,7 @@ func TestCreateAcademicYear_WithTermsIsAllOrNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := svc.CreateAcademicYear(ctx, "s", dto); err == nil {
+	if _, err := svc.CreateAcademicYear(ctx, "s", "actor-1", dto); err == nil {
 		t.Fatal("the create succeeded with a failing term insert")
 	}
 	for table, want := range map[string]int{"academic_years": 0, "academic_terms": 0, "outbox_events": 0} {
@@ -127,7 +127,7 @@ func TestCreateAcademicYear_WithTermsIsAllOrNothing(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DROP TRIGGER refuse_term_2 ON academic_terms`); err != nil {
 		t.Fatal(err)
 	}
-	year, err := svc.CreateAcademicYear(ctx, "s", dto)
+	year, err := svc.CreateAcademicYear(ctx, "s", "actor-1", dto)
 	if err != nil {
 		t.Fatalf("the same create after the failure = %v", err)
 	}
@@ -221,40 +221,46 @@ func TestUpdateAcademicYear_YearAndItsTermsMoveTogether(t *testing.T) {
 		aloneErr  error
 		together  service.UpdateAcademicYearDTO
 		wantDates map[string]string
+		// wantEvents is one update event per row whose stored values change.
+		wantEvents int
 	}{
 		{
 			name: "case A: the year moves later and takes its terms",
 			alone: func() error {
-				_, err := svc.UpdateAcademicYear(ctx, "s", "y1", yearEdit(t, "2026-2027", "2026-10-01", "2027-07-31"))
+				_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "y1", yearEdit(t, "2026-2027", "2026-10-01", "2027-07-31"))
 				return err
 			},
 			aloneErr: domain.ErrYearExcludesTerms,
 			together: yearEdit(t, "2026-2027", "2026-10-01", "2027-07-31",
 				listedTerm(t, "t1", "Term 1", "2026-10-01", "2027-02-28"), listedTerm(t, "t2", "Term 2", "2027-03-01", "2027-07-31")),
-			wantDates: map[string]string{"y1": "2026-10-01..2027-07-31", "t1": "2026-10-01..2027-02-28", "t2": "2027-03-01..2027-07-31"},
+			wantDates:  map[string]string{"y1": "2026-10-01..2027-07-31", "t1": "2026-10-01..2027-02-28", "t2": "2027-03-01..2027-07-31"},
+			wantEvents: 3,
 		},
 		{
 			name: "case B: the year shrinks and its last term shrinks with it",
 			alone: func() error {
-				_, err := svc.UpdateAcademicTerm(ctx, "s", "t2", service.UpdateTermDTO{Name: "Term 2",
+				_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", "t2", service.UpdateTermDTO{Name: "Term 2",
 					StartDate: calendarDay(t, "2027-03-01"), EndDate: calendarDay(t, "2027-07-15")})
 				return err
 			},
-			aloneErr:  domain.ErrTermOutsideYear,
-			together:  yearEdit(t, "2026-2027", "2026-09-01", "2027-07-15", listedTerm(t, "t2", "Term 2", "2027-03-01", "2027-07-15")),
-			wantDates: map[string]string{"y1": "2026-09-01..2027-07-15", "t1": "2026-09-01..2027-01-31", "t2": "2027-03-01..2027-07-15"},
+			aloneErr:   domain.ErrTermOutsideYear,
+			together:   yearEdit(t, "2026-2027", "2026-09-01", "2027-07-15", listedTerm(t, "t2", "Term 2", "2027-03-01", "2027-07-15")),
+			wantDates:  map[string]string{"y1": "2026-09-01..2027-07-15", "t1": "2026-09-01..2027-01-31", "t2": "2027-03-01..2027-07-15"},
+			wantEvents: 2,
 		},
 		{
 			name: "two terms swap their dates",
 			alone: func() error {
-				_, err := svc.UpdateAcademicTerm(ctx, "s", "t1", service.UpdateTermDTO{Name: "Term 2",
+				_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", "t1", service.UpdateTermDTO{Name: "Term 2",
 					StartDate: calendarDay(t, "2027-03-01"), EndDate: calendarDay(t, "2027-06-30")})
 				return err
 			},
 			aloneErr: domain.ErrTermOverlap,
 			together: yearEdit(t, "2026-2027", "2026-09-01", "2027-06-30",
 				listedTerm(t, "t1", "Term 2", "2027-03-01", "2027-06-30"), listedTerm(t, "t2", "Term 1", "2026-09-01", "2027-01-31")),
-			wantDates: map[string]string{"y1": "2026-09-01..2027-06-30", "t1": "2027-03-01..2027-06-30", "t2": "2026-09-01..2027-01-31"},
+			// The year is sent as stored: only the two swapped terms change.
+			wantDates:  map[string]string{"y1": "2026-09-01..2027-06-30", "t1": "2027-03-01..2027-06-30", "t2": "2026-09-01..2027-01-31"},
+			wantEvents: 2,
 		},
 	}
 	for _, tt := range tests {
@@ -267,7 +273,7 @@ func TestUpdateAcademicYear_YearAndItsTermsMoveTogether(t *testing.T) {
 			if calendarText(t, pool) != before {
 				t.Fatal("the refused step changed the calendar")
 			}
-			year, err := svc.UpdateAcademicYear(ctx, "s", "y1", tt.together)
+			year, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "y1", tt.together)
 			if err != nil {
 				t.Fatalf("the move in one request = %v", err)
 			}
@@ -283,8 +289,8 @@ func TestUpdateAcademicYear_YearAndItsTermsMoveTogether(t *testing.T) {
 			if len(year.Terms) != 2 || !year.Terms[0].StartDate.Before(year.Terms[1].StartDate) {
 				t.Errorf("answer terms = %+v, want the year's two terms by start date", year.Terms)
 			}
-			if n := countRows(t, pool, `SELECT count(*) FROM outbox_events`); n != 1+len(tt.together.Terms) {
-				t.Errorf("%d events, want one per edited row (%d)", n, 1+len(tt.together.Terms))
+			if n := countRows(t, pool, `SELECT count(*) FROM outbox_events`); n != tt.wantEvents {
+				t.Errorf("%d events, want one per changed row (%d)", n, tt.wantEvents)
 			}
 		})
 	}
@@ -302,11 +308,11 @@ func TestCalendarEdits_RefusalsWriteNothing(t *testing.T) {
 		tooMany[i] = listedTerm(t, "t1", "Term", "2026-09-01", "2026-09-30")
 	}
 	year := func(dto service.UpdateAcademicYearDTO) func() error {
-		return func() error { _, err := svc.UpdateAcademicYear(ctx, "s", "y1", dto); return err }
+		return func() error { _, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "y1", dto); return err }
 	}
 	term := func(id string, start string, end string) func() error {
 		return func() error {
-			_, err := svc.UpdateAcademicTerm(ctx, "s", id, service.UpdateTermDTO{Name: "Edited", StartDate: calendarDay(t, start), EndDate: calendarDay(t, end)})
+			_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", id, service.UpdateTermDTO{Name: "Edited", StartDate: calendarDay(t, start), EndDate: calendarDay(t, end)})
 			return err
 		}
 	}
@@ -318,11 +324,11 @@ func TestCalendarEdits_RefusalsWriteNothing(t *testing.T) {
 		{"year: missing date", year(service.UpdateAcademicYearDTO{Name: "2026-2027", StartDate: calendarDay(t, "2026-09-01")}), domain.ErrDatesRequired},
 		{"year: more than 20 terms", year(yearEdit(t, "2026-2027", "2026-09-01", "2027-06-30", tooMany...)), domain.ErrTooManyTerms},
 		{"year: unknown ID", func() error {
-			_, err := svc.UpdateAcademicYear(ctx, "s", "none", yearEdit(t, "N", "2030-01-01", "2030-12-31"))
+			_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "none", yearEdit(t, "N", "2030-01-01", "2030-12-31"))
 			return err
 		}, domain.ErrAcademicYearNotFound},
 		{"year: another school's ID", func() error {
-			_, err := svc.UpdateAcademicYear(ctx, "s", "x1", yearEdit(t, "N", "2030-01-01", "2030-12-31"))
+			_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "x1", yearEdit(t, "N", "2030-01-01", "2030-12-31"))
 			return err
 		}, domain.ErrAcademicYearNotFound},
 		{"year: empty term ID", year(yearEdit(t, "2026-2027", "2026-09-01", "2027-06-30", listedTerm(t, "", "T", "2026-09-01", "2026-09-30"))), domain.ErrAcademicTermNotFound},
@@ -342,7 +348,7 @@ func TestCalendarEdits_RefusalsWriteNothing(t *testing.T) {
 		{"year: shrink excludes a term", year(yearEdit(t, "2026-2027", "2026-09-01", "2027-05-31")), domain.ErrYearExcludesTerms},
 		{"year: shrink excludes a listed term that keeps its dates", year(yearEdit(t, "2026-2027", "2026-09-01", "2027-05-31", listedTerm(t, "t2", "Renamed", "2027-03-01", "2027-06-30"))), domain.ErrYearExcludesTerms},
 		{"term: missing date", func() error {
-			_, err := svc.UpdateAcademicTerm(ctx, "s", "t1", service.UpdateTermDTO{Name: "T", EndDate: calendarDay(t, "2027-01-31")})
+			_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", "t1", service.UpdateTermDTO{Name: "T", EndDate: calendarDay(t, "2027-01-31")})
 			return err
 		}, domain.ErrDatesRequired},
 		{"term: unknown ID", term("none", "2026-09-01", "2026-12-31"), domain.ErrAcademicTermNotFound},
@@ -386,11 +392,11 @@ func TestCalendarEdits_BreakingRowsCanBeRenamedAndRepaired(t *testing.T) {
 		}
 	}
 	edit := func(id string, dto service.UpdateAcademicYearDTO) error {
-		_, err := svc.UpdateAcademicYear(ctx, "s", id, dto)
+		_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", id, dto)
 		return err
 	}
 	editTerm := func(id string, name string, start string, end string) error {
-		_, err := svc.UpdateAcademicTerm(ctx, "s", id, service.UpdateTermDTO{Name: name, StartDate: calendarDay(t, start), EndDate: calendarDay(t, end)})
+		_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", id, service.UpdateTermDTO{Name: name, StartDate: calendarDay(t, start), EndDate: calendarDay(t, end)})
 		return err
 	}
 
@@ -466,11 +472,11 @@ func TestCalendarEdits_WaitForTheCalendarLock(t *testing.T) {
 		editCalendar(t, pool)
 		errEdit, errCreate := race(t,
 			func() error {
-				_, err := svc.UpdateAcademicYear(ctx, "s", "y0", yearEdit(t, "2025-2026", "2025-09-01", "2026-08-31"))
+				_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "y0", yearEdit(t, "2025-2026", "2025-09-01", "2026-08-31"))
 				return err
 			},
 			func() error {
-				_, err := svc.CreateAcademicYear(ctx, "s", service.CreateAcademicYearDTO{Name: "Summer",
+				_, err := svc.CreateAcademicYear(ctx, "s", "actor-1", service.CreateAcademicYearDTO{Name: "Summer",
 					StartDate: calendarDay(t, "2026-07-01"), EndDate: calendarDay(t, "2026-08-15")})
 				return err
 			})
@@ -481,10 +487,10 @@ func TestCalendarEdits_WaitForTheCalendarLock(t *testing.T) {
 		editCalendar(t, pool)
 		errEdit, errActive := race(t,
 			func() error {
-				_, err := svc.UpdateAcademicYear(ctx, "s", "y1", yearEdit(t, "Renamed", "2026-09-01", "2027-06-30"))
+				_, err := svc.UpdateAcademicYear(ctx, "s", "actor-1", "y1", yearEdit(t, "Renamed", "2026-09-01", "2027-06-30"))
 				return err
 			},
-			func() error { return svc.SetActiveAcademicYear(ctx, "s", "y0") })
+			func() error { return svc.SetActiveAcademicYear(ctx, "s", "actor-1", "y0") })
 		if errEdit != nil || errActive != nil {
 			t.Fatalf("edit = %v, set-active = %v; want both saved", errEdit, errActive)
 		}
@@ -500,12 +506,12 @@ func TestCalendarEdits_WaitForTheCalendarLock(t *testing.T) {
 		editCalendar(t, pool)
 		errEdit, errCreate := race(t,
 			func() error {
-				_, err := svc.UpdateAcademicTerm(ctx, "s", "t1", service.UpdateTermDTO{Name: "Term 1",
+				_, err := svc.UpdateAcademicTerm(ctx, "s", "actor-1", "t1", service.UpdateTermDTO{Name: "Term 1",
 					StartDate: calendarDay(t, "2026-09-01"), EndDate: calendarDay(t, "2027-02-15")})
 				return err
 			},
 			func() error {
-				_, err := svc.CreateAcademicTerm(ctx, "s", service.CreateTermDTO{AcademicYearID: "y1", Name: "February",
+				_, err := svc.CreateAcademicTerm(ctx, "s", "actor-1", service.CreateTermDTO{AcademicYearID: "y1", Name: "February",
 					StartDate: calendarDay(t, "2027-02-01"), EndDate: calendarDay(t, "2027-02-28")})
 				return err
 			})

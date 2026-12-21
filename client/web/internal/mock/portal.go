@@ -48,13 +48,13 @@ func mockPortalHomework() []domain.PortalHomeworkItem {
 	graded := submitted.Add(48 * time.Hour)
 	marks := 17.0
 	return []domain.PortalHomeworkItem{
-		{Assignment: &domain.PortalAssignment{ID: "asg-1", SubjectName: "Mathematics", TeacherName: "Michael Chen", Title: "Quadratic equations: exercises 4.1 to 4.6", Description: "Show every step of your working.", DueDate: due, MaxMarks: 20, Status: "PUBLISHED"}},
+		{Assignment: &domain.PortalAssignment{ID: "asg-1", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា", TeacherName: "Michael Chen", Title: "Quadratic equations: exercises 4.1 to 4.6", Description: "Show every step of your working.", DueDate: due, MaxMarks: 20, Status: "PUBLISHED"}},
 		{
 			Assignment: &domain.PortalAssignment{ID: "asg-2", SubjectName: "Physics", TeacherName: "Sarah Jenkins", Title: "Lab report: measuring the acceleration due to gravity with a pendulum", DueDate: submitted.Add(-24 * time.Hour), MaxMarks: 20, Status: "PUBLISHED"},
 			Submission: &domain.PortalSubmission{ID: "sub-2", AssignmentID: "asg-2", StudentID: mockChildID, SubmittedAt: submitted, Status: "GRADED", MarksObtained: &marks, MaxMarks: 20, Feedback: "Clear method and a careful error analysis; label the axes on the second graph.", GradedBy: "Sarah Jenkins", GradedAt: &graded},
 		},
 		{
-			Assignment: &domain.PortalAssignment{ID: "asg-3", SubjectName: "Khmer Literature", TeacherName: "Sok Dara", Title: "Essay on a chosen poem", DueDate: due.Add(72 * time.Hour), MaxMarks: 10, Status: "PUBLISHED"},
+			Assignment: &domain.PortalAssignment{ID: "asg-3", SubjectName: "Khmer Literature", SubjectNameKm: "អក្សរសិល្ប៍ខ្មែរ", TeacherName: "Sok Dara", Title: "Essay on a chosen poem", DueDate: due.Add(72 * time.Hour), MaxMarks: 10, Status: "PUBLISHED"},
 			Submission: &domain.PortalSubmission{ID: "sub-3", AssignmentID: "asg-3", StudentID: mockChildID, SubmittedAt: submitted, Status: "SUBMITTED", SubmissionText: "Draft attached."},
 		},
 	}
@@ -66,17 +66,17 @@ var mockPortalExams = []domain.PortalExam{
 }
 
 func mockPortalResults(studentID string, examID string) []domain.PortalExamResult {
-	row := func(id string, subject string, marks float64, grade string, remark string) domain.PortalExamResult {
+	row := func(id string, subject string, subjectKm string, marks float64, grade string, remark string) domain.PortalExamResult {
 		return domain.PortalExamResult{
-			ID: id, ExamID: examID, StudentID: studentID, RollNumber: "07", SubjectID: "sub-" + id, SubjectName: subject,
+			ID: id, ExamID: examID, StudentID: studentID, RollNumber: "07", SubjectID: "sub-" + id, SubjectName: subject, SubjectNameKm: subjectKm,
 			MarksObtained: marks, MaxMarks: 20, Percentage: marks * 5, Grade: grade, IsPassed: marks >= 10, Remarks: remark,
 		}
 	}
 	return []domain.PortalExamResult{
-		row("r1", "Mathematics", 17, "A", "Strong algebra; revise geometry proofs before the final"),
-		row("r2", "Physics", 15.5, "B", ""),
-		row("r3", "Khmer Literature", 12, "C", "Essays need a clearer structure and more quotations from the text"),
-		row("r4", "English as a Foreign Language", 18, "A", ""),
+		row("r1", "Mathematics", "គណិតវិទ្យា", 17, "A", "Strong algebra; revise geometry proofs before the final"),
+		row("r2", "Physics", "", 15.5, "B", ""),
+		row("r3", "Khmer Literature", "អក្សរសិល្ប៍ខ្មែរ", 12, "C", "Essays need a clearer structure and more quotations from the text"),
+		row("r4", "English as a Foreign Language", "ភាសាអង់គ្លេសជាភាសាបរទេស", 18, "A", ""),
 	}
 }
 
@@ -86,7 +86,7 @@ func mockPortalReportCard(studentID string, examID string) domain.PortalReportCa
 	for _, r := range mockPortalResults(studentID, examID) {
 		total += r.MarksObtained
 		subjects = append(subjects, domain.PortalSubjectScoreReport{
-			SubjectID: r.SubjectID, SubjectName: r.SubjectName, MarksObtained: r.MarksObtained, MaxMarks: r.MaxMarks,
+			SubjectID: r.SubjectID, SubjectName: r.SubjectName, SubjectNameKm: r.SubjectNameKm, MarksObtained: r.MarksObtained, MaxMarks: r.MaxMarks,
 			Percentage: r.Percentage, Grade: r.Grade, IsPassed: r.IsPassed, TeacherRemark: r.Remarks,
 		})
 	}
@@ -282,13 +282,13 @@ func mockTeacherDashboard() domain.TeacherDashboard {
 		SlotID: "slot-1", DayOfWeek: "MONDAY", PeriodID: "per-1", PeriodName: "Period 1",
 		PeriodNumber: 1, StartTime: "08:00", EndTime: "08:45",
 		ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
-		SubjectID: "sub-math", SubjectName: "Mathematics", RoomNumber: "101",
+		SubjectID: "sub-math", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា", RoomNumber: "101",
 	}
 	second := domain.TeacherScheduleSlot{
 		SlotID: "slot-2", DayOfWeek: "MONDAY", PeriodID: "per-2", PeriodName: "Period 2",
 		PeriodNumber: 2, StartTime: "09:00", EndTime: "09:45",
 		ClassID: "cls-11", ClassName: "Grade 11", SectionID: "sec-b", SectionName: "B",
-		SubjectID: "sub-math", SubjectName: "Mathematics", RoomNumber: "202",
+		SubjectID: "sub-math", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា", RoomNumber: "202",
 	}
 	return domain.TeacherDashboard{
 		TeacherName:          "Sarah Jenkins",
@@ -309,14 +309,14 @@ func mockTeacherScope() domain.TeacherScopeView {
 				ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
 				IsHeadTeacher: true, CanTakeDaily: true, CanTakePeriod: true,
 				Subjects: []domain.TeacherScopeSubject{
-					{SubjectID: "sub-math", Name: "Mathematics"},
+					{SubjectID: "sub-math", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 				},
 			},
 			{
 				ClassID: "cls-11", ClassName: "Grade 11", SectionID: "sec-b", SectionName: "B",
 				IsHeadTeacher: false, CanTakeDaily: false, CanTakePeriod: true,
 				Subjects: []domain.TeacherScopeSubject{
-					{SubjectID: "sub-math", Name: "Mathematics"},
+					{SubjectID: "sub-math", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 					{SubjectID: "sub-phys", Name: "Physics"},
 				},
 			},
@@ -330,7 +330,7 @@ func mockTeacherSchedule() domain.TeacherSchedule {
 		Slots: []domain.TimetableSlot{
 			{
 				ID: "slot-1", ClassID: "cls-10", ClassName: "Grade 10", SectionID: "sec-a", SectionName: "A",
-				SubjectID: "sub-math", SubjectName: "Mathematics",
+				SubjectID: "sub-math", SubjectName: "Mathematics", SubjectNameKm: "គណិតវិទ្យា",
 				PeriodID: "per-1", PeriodName: "Period 1", PeriodNumber: 1,
 				StartTime: "08:00", EndTime: "08:45", DayOfWeek: "MONDAY", RoomNumber: "101",
 			},

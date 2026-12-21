@@ -16,6 +16,7 @@ import (
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/formtoken"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	errorPages "github.com/ratanachh/skool-management/client/web/views/pages/errors"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
@@ -424,11 +425,7 @@ func attendancePeriodOptions(lang string, option *domain.TeacherScopeClass, sche
 	}
 	subjects := map[string]string{}
 	for _, sub := range option.Subjects {
-		name := sub.Name
-		if lang == "km" && sub.NameKm != "" {
-			name = sub.NameKm
-		}
-		subjects[sub.SubjectID] = name
+		subjects[sub.SubjectID] = ui.SubjectNameIn(lang, sub.Name, sub.NameKm)
 	}
 	slots := make([]domain.TimetableSlot, 0, len(schedule.Slots))
 	for _, slot := range schedule.Slots {

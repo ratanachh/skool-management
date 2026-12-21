@@ -3102,6 +3102,10 @@ const docTemplateassessment = `{
                     "description": "SubjectName is filled at read time from academic-service; empty when the lookup fails.",
                     "type": "string"
                 },
+                "subject_name_km": {
+                    "description": "SubjectNameKm is the Khmer name, filled the same way; \"\" when none is entered or the lookup fails.",
+                    "type": "string"
+                },
                 "title": {
                     "type": "string"
                 }

@@ -172,12 +172,13 @@ func progressSelectedExamPanel(childID string, examID string, exams []parent.Exa
 		sel.Results = make([]parent.ResultRow, 0, len(results))
 		for _, r := range results {
 			sel.Results = append(sel.Results, parent.ResultRow{
-				Subject:  r.SubjectName,
-				Marks:    progressScore(r.MarksObtained),
-				MaxMarks: progressScore(r.MaxMarks),
-				Grade:    r.Grade,
-				Remark:   r.Remarks,
-				Absent:   r.IsAbsent,
+				Subject:   r.SubjectName,
+				SubjectKm: r.SubjectNameKm,
+				Marks:     progressScore(r.MarksObtained),
+				MaxMarks:  progressScore(r.MaxMarks),
+				Grade:     r.Grade,
+				Remark:    r.Remarks,
+				Absent:    r.IsAbsent,
 			})
 		}
 	}
@@ -217,10 +218,11 @@ func progressHomeworkRows(items []domain.PortalHomeworkItem, now time.Time) []pa
 			continue
 		}
 		row := parent.HomeworkRow{
-			ID:      item.Assignment.ID,
-			Title:   item.Assignment.Title,
-			Subject: item.Assignment.SubjectName,
-			Status:  parent.HomeworkNotSubmitted,
+			ID:        item.Assignment.ID,
+			Title:     item.Assignment.Title,
+			Subject:   item.Assignment.SubjectName,
+			SubjectKm: item.Assignment.SubjectNameKm,
+			Status:    parent.HomeworkNotSubmitted,
 		}
 		if !item.Assignment.DueDate.IsZero() {
 			row.DueDate = item.Assignment.DueDate.Format(progressDateLayout)
