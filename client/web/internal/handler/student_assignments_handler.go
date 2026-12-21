@@ -156,6 +156,7 @@ func buildAssignmentCards(items []domain.PortalHomeworkItem, now time.Time) []as
 				ID:         a.ID,
 				Title:      a.Title,
 				Subject:    a.SubjectName,
+				SubjectKm:  a.SubjectNameKm,
 				DueDate:    formatAssignmentDate(a.DueDate),
 				StatusKey:  key,
 				StatusTone: tone,
@@ -224,6 +225,7 @@ func buildAssignmentDetail(a *domain.PortalAssignment, sub *domain.PortalSubmiss
 	detail := &student.AssignmentDetail{
 		Title:        a.Title,
 		Subject:      a.SubjectName,
+		SubjectKm:    a.SubjectNameKm,
 		DueDate:      formatAssignmentDate(a.DueDate),
 		Instructions: a.Description,
 	}

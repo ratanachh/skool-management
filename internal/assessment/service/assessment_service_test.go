@@ -423,11 +423,11 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 // newAttendanceServiceForTest / newAssessmentServiceForTest wire a service against an in-memory
 // repo with no-frills tx/outbox mocks, for tests that only care about repository-visible effects.
 func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.AttendanceService {
-	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 type mockAttendanceRepository struct {
@@ -1220,7 +1220,7 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	t.Helper()
 	repo := newMockAssessmentRepository()
 	outbox := &mockOutboxAppender{}
-	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 	asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
@@ -1346,7 +1346,7 @@ func TestAssessmentService_ReadAndScaleMethods(t *testing.T) {
 	ctx := context.Background()
 	repo := newMockAssessmentRepository()
 	outbox := &mockOutboxAppender{}
-	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 	const school = "school-read-1"
 
 	scale, err := svc.CreateGradingScale(ctx, school, service.CreateGradingScaleDTO{
@@ -1443,7 +1443,7 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 				StaffID: "stf-1",
 				Grants:  []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1"}},
 			}}
-			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).
+			svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{}).
 				UseTeacherScope(service.NewTeacherScopeResolver(teacher, tt.students))
 
 			subs, err := svc.ListSubmissions(context.Background(), service.Caller{SchoolID: school, UserID: "usr-1", Role: tt.role}, "asg-n")
@@ -1469,5 +1469,110 @@ func TestListSubmissionsNamesStudents(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An assignment, exam paper or mark for a subject academic-service has archived is refused with
+// "subject is archived", and one it does not return for the school (unknown, or another school's)
+// with domain.ErrSubjectUnknown; nothing is written. A lookup that fails, or none at all, refuses the
+// create too (domain.ErrSubjectUnavailable): it is never read as "not archived". An empty or
+// whitespace subject is domain.ErrSubjectRequired and nothing is written.
+func TestCreatesRefuseAnArchivedOrUnknownSubjectAndFailClosed(t *testing.T) {
+	t.Parallel()
+	const schoolID = "tenant-archived-subject"
+	tests := []struct {
+		name      string
+		subjectID string
+		lookup    service.SubjectLookup // nil: none configured
+		wantErr   error
+	}{
+		{name: "an active subject is accepted", subjectID: "sub-math", lookup: &fakeSubjectLookup{}},
+		{name: "an archived subject is refused", subjectID: "sub-archived", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectArchived},
+		{name: "an unknown subject is refused", subjectID: "sub-unknown", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
+		{name: "another school's subject is refused like an unknown one", subjectID: foreignSubjectID, lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectUnknown},
+		{name: "a failed lookup refuses", subjectID: "sub-math", lookup: &fakeSubjectLookup{err: academicclient.ErrUnavailable}, wantErr: domain.ErrSubjectUnavailable},
+		{name: "no lookup refuses", subjectID: "sub-math", wantErr: domain.ErrSubjectUnavailable},
+		{name: "an empty subject is refused", subjectID: "", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectRequired},
+		{name: "a whitespace subject is refused", subjectID: "  \t", lookup: &fakeSubjectLookup{}, wantErr: domain.ErrSubjectRequired},
+	}
+	creates := []struct {
+		kind string
+		// create runs the create against a fresh repository holding one exam and one paper of
+		// subjectID, and returns how many rows of its kind are stored afterwards.
+		create func(t *testing.T, ctx context.Context, svc *service.AssessmentService, repo *mockAssessmentRepository, examID string, scheduleID string, subjectID string) (int, error)
+	}{
+		{kind: "assignment", create: func(t *testing.T, ctx context.Context, svc *service.AssessmentService, repo *mockAssessmentRepository, _ string, _ string, subjectID string) (int, error) {
+			_, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
+				ClassID: "cls-1", SubjectID: subjectID, TeacherID: "staff-1", Title: "Homework",
+				DueDate: time.Now().Add(24 * time.Hour), MaxMarks: 10,
+			})
+			stored, listErr := repo.ListAssignments(ctx, schoolID, "", "", "", "")
+			if listErr != nil {
+				t.Fatal(listErr)
+			}
+			return len(stored), err
+		}},
+		{kind: "exam paper", create: func(t *testing.T, ctx context.Context, svc *service.AssessmentService, repo *mockAssessmentRepository, examID string, _ string, subjectID string) (int, error) {
+			_, err := svc.CreateExamSchedule(ctx, schoolID, examID, service.CreateExamScheduleDTO{
+				ClassID: "cls-2", SubjectID: subjectID, ExamDate: "2026-10-12",
+			})
+			stored, listErr := repo.ListExamSchedules(ctx, schoolID, examID, "cls-2")
+			if listErr != nil {
+				t.Fatal(listErr)
+			}
+			return len(stored), err
+		}},
+		{kind: "mark", create: func(t *testing.T, ctx context.Context, svc *service.AssessmentService, repo *mockAssessmentRepository, examID string, scheduleID string, _ string) (int, error) {
+			_, err := svc.RecordBatchMarksheet(ctx, adminCaller(schoolID), examID, service.BatchMarksheetEntryDTO{
+				ExamScheduleID: scheduleID,
+				Entries:        []service.StudentMarkEntryDTO{{StudentID: "std-1", MarksObtained: 70}},
+			})
+			stored, listErr := repo.ListExamResults(ctx, schoolID, examID, scheduleID, "")
+			if listErr != nil {
+				t.Fatal(listErr)
+			}
+			return len(stored), err
+		}},
+	}
+	for _, c := range creates {
+		for _, tt := range tests {
+			t.Run(c.kind+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := context.Background()
+				repo := newMockAssessmentRepository()
+				exam := &domain.Exam{ID: "exam-1", SchoolID: schoolID, AcademicYearID: "year-1", Name: "Mid-term",
+					ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-10", EndDate: "2026-10-20", Status: domain.ExamStatusScheduled}
+				if err := repo.CreateExam(ctx, exam); err != nil {
+					t.Fatal(err)
+				}
+				// The paper existed before the subject was archived: it stays readable.
+				paper := &domain.ExamSchedule{ID: "sched-1", SchoolID: schoolID, ExamID: exam.ID, ClassID: "cls-1",
+					SubjectID: tt.subjectID, ExamDate: "2026-10-11", MaxMarks: 100, PassMarks: 40}
+				if err := repo.CreateExamSchedule(ctx, paper); err != nil {
+					t.Fatal(err)
+				}
+				svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
+				if tt.lookup != nil {
+					svc.UseSubjectLookup(tt.lookup)
+				}
+
+				stored, err := c.create(t, ctx, svc, repo, exam.ID, paper.ID, tt.subjectID)
+				if tt.wantErr == nil {
+					if err != nil || stored != 1 {
+						t.Fatalf("err = %v, stored = %d; want nil and 1", err, stored)
+					}
+					return
+				}
+				if !errors.Is(err, tt.wantErr) {
+					t.Fatalf("err = %v, want %v", err, tt.wantErr)
+				}
+				if stored != 0 {
+					t.Errorf("stored = %d after a refused create, want 0", stored)
+				}
+				if _, err := repo.GetExamSchedule(ctx, schoolID, paper.ID); err != nil {
+					t.Errorf("the existing paper is no longer readable: %v", err)
+				}
+			})
+		}
 	}
 }

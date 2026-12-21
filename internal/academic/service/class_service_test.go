@@ -23,7 +23,7 @@ func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
 		Description: "Sophomore Class",
 	}
 
-	class, err := svc.CreateClass(ctx, schoolID, classDTO)
+	class, err := svc.CreateClass(ctx, schoolID, "actor-1", classDTO)
 	if err != nil {
 		t.Fatalf("CreateClass() failed: %v", err)
 	}
@@ -37,7 +37,7 @@ func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
 		HeadTeacherID: "usr-teacher-001",
 	}
 
-	sec, err := svc.CreateSection(ctx, schoolID, secDTO)
+	sec, err := svc.CreateSection(ctx, schoolID, "actor-1", secDTO)
 	if err != nil {
 		t.Fatalf("CreateSection() failed: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestAcademicService_ClassAndSectionManagement(t *testing.T) {
 	}
 
 	// 3. Unhappy flow: Missing section name
-	_, err = svc.CreateSection(ctx, schoolID, service.CreateSectionDTO{
+	_, err = svc.CreateSection(ctx, schoolID, "actor-1", service.CreateSectionDTO{
 		ClassID: class.ID,
 		Name:    "",
 	})

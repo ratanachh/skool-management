@@ -69,6 +69,8 @@ func (h *AcademicHTTPHandler) GetClass(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.GradeClass}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/classes [post]
@@ -82,7 +84,7 @@ func (h *AcademicHTTPHandler) CreateClass(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	class, err := h.svc.CreateClass(ctx, schoolID, dto)
+	class, err := h.svc.CreateClass(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -147,6 +149,8 @@ func (h *AcademicHTTPHandler) GetSection(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.Section}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -161,7 +165,7 @@ func (h *AcademicHTTPHandler) CreateSection(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	section, err := h.svc.CreateSection(ctx, schoolID, dto)
+	section, err := h.svc.CreateSection(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, createStatus(err), err)
 	}

@@ -73,21 +73,22 @@ func (s *AcademicService) GetTeacherDashboard(ctx context.Context, schoolID stri
 		}
 
 		schedSlot := domain.TeacherScheduleSlot{
-			SlotID:       slot.ID,
-			DayOfWeek:    slot.DayOfWeek,
-			PeriodID:     slot.PeriodID,
-			PeriodName:   pName,
-			PeriodNumber: pNum,
-			StartTime:    startTime,
-			EndTime:      endTime,
-			ClassID:      slot.ClassID,
-			ClassName:    slot.ClassName,
-			SectionID:    slot.SectionID,
-			SectionName:  slot.SectionName,
-			SubjectID:    slot.SubjectID,
-			SubjectCode:  slot.SubjectCode,
-			SubjectName:  slot.SubjectName,
-			RoomNumber:   slot.RoomNumber,
+			SlotID:        slot.ID,
+			DayOfWeek:     slot.DayOfWeek,
+			PeriodID:      slot.PeriodID,
+			PeriodName:    pName,
+			PeriodNumber:  pNum,
+			StartTime:     startTime,
+			EndTime:       endTime,
+			ClassID:       slot.ClassID,
+			ClassName:     slot.ClassName,
+			SectionID:     slot.SectionID,
+			SectionName:   slot.SectionName,
+			SubjectID:     slot.SubjectID,
+			SubjectCode:   slot.SubjectCode,
+			SubjectName:   slot.SubjectName,
+			SubjectNameKm: slot.SubjectNameKm,
+			RoomNumber:    slot.RoomNumber,
 		}
 		todayPeriods = append(todayPeriods, schedSlot)
 
@@ -108,12 +109,13 @@ func (s *AcademicService) GetTeacherDashboard(ctx context.Context, schoolID stri
 	}
 
 	type subjProgressAccumulator struct {
-		SubjectName string
-		ClassName   string
-		ClassID     string
-		Total       int
-		Completed   int
-		TotalPct    int
+		SubjectName   string
+		SubjectNameKm string
+		ClassName     string
+		ClassID       string
+		Total         int
+		Completed     int
+		TotalPct      int
 	}
 	progressMap := make(map[string]*subjProgressAccumulator)
 
@@ -122,9 +124,10 @@ func (s *AcademicService) GetTeacherDashboard(ctx context.Context, schoolID stri
 		acc, ok := progressMap[key]
 		if !ok {
 			acc = &subjProgressAccumulator{
-				SubjectName: lp.SubjectName,
-				ClassID:     lp.ClassID,
-				ClassName:   lp.ClassName,
+				SubjectName:   lp.SubjectName,
+				SubjectNameKm: lp.SubjectNameKm,
+				ClassID:       lp.ClassID,
+				ClassName:     lp.ClassName,
 			}
 			progressMap[key] = acc
 		}
@@ -151,6 +154,7 @@ func (s *AcademicService) GetTeacherDashboard(ctx context.Context, schoolID stri
 		syllabusProgress = append(syllabusProgress, domain.SyllabusSubjectProgress{
 			SubjectID:            subjID,
 			SubjectName:          acc.SubjectName,
+			SubjectNameKm:        acc.SubjectNameKm,
 			ClassID:              acc.ClassID,
 			ClassName:            acc.ClassName,
 			TotalLessonPlans:     acc.Total,

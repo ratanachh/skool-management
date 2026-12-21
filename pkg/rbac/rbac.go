@@ -83,10 +83,12 @@ func IsPermission(permission string) bool {
 // IsGrantable reports whether permission can be granted to a user beyond their role. Only permissions
 // that some route or handler actually checks qualify: granting any other would look like access while
 // opening nothing. Permissions no route checks yet stay in the role matrix, which is reported to clients.
+// academic:write is not grantable: its routes also require the SCHOOL_ADMIN role, so a grant would open
+// nothing, and a grant stored before that stays in the database without effect.
 func IsGrantable(permission string) bool {
 	switch permission {
 	case PermTenantRead, PermTenantWrite,
-		PermAcademicRead, PermAcademicWrite,
+		PermAcademicRead,
 		PermAttendanceWrite,
 		PermMemberRead, PermMemberWrite,
 		PermAuditRead, PermSettingsWrite:

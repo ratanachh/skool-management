@@ -115,6 +115,7 @@ type PortalAssignment struct {
 	SectionName   string    `json:"section_name,omitempty"`
 	SubjectID     string    `json:"subject_id,omitempty"`
 	SubjectName   string    `json:"subject_name,omitempty"`
+	SubjectNameKm string    `json:"subject_name_km"`
 	TeacherID     string    `json:"teacher_id,omitempty"`
 	TeacherName   string    `json:"teacher_name,omitempty"`
 	Title         string    `json:"title"`
@@ -165,6 +166,7 @@ type PortalExamResult struct {
 	RollNumber     string  `json:"roll_number,omitempty"`
 	SubjectID      string  `json:"subject_id,omitempty"`
 	SubjectName    string  `json:"subject_name,omitempty"`
+	SubjectNameKm  string  `json:"subject_name_km"`
 	MarksObtained  float64 `json:"marks_obtained"`
 	MaxMarks       float64 `json:"max_marks"`
 	Percentage     float64 `json:"percentage"`
@@ -180,6 +182,7 @@ type PortalSubjectScoreReport struct {
 	SubjectID     string  `json:"subject_id"`
 	SubjectCode   string  `json:"subject_code,omitempty"`
 	SubjectName   string  `json:"subject_name"`
+	SubjectNameKm string  `json:"subject_name_km"`
 	MarksObtained float64 `json:"marks_obtained"`
 	MaxMarks      float64 `json:"max_marks"`
 	Percentage    float64 `json:"percentage"`

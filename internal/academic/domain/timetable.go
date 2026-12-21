@@ -85,6 +85,13 @@ func ParseClock(value string) (time.Time, bool) {
 	return t, err == nil
 }
 
+// SameEdit reports whether the two periods store the same values for every field an edit can
+// replace: name, number, start and end time, type and day.
+func (p *TimetablePeriod) SameEdit(other *TimetablePeriod) bool {
+	return p.Name == other.Name && p.PeriodNumber == other.PeriodNumber && p.StartTime == other.StartTime &&
+		p.EndTime == other.EndTime && p.Type == other.Type && p.DayOfWeek == other.DayOfWeek
+}
+
 // Validate checks the period and normalises it: times are stored as HH:MM so that they compare
 // as clock times, and the type and day are stored upper-case.
 func (p *TimetablePeriod) Validate() error {
@@ -132,6 +139,7 @@ type TimetableSlot struct {
 	SubjectID      string    `json:"subject_id"`
 	SubjectCode    string    `json:"subject_code,omitempty"`
 	SubjectName    string    `json:"subject_name,omitempty"`
+	SubjectNameKm  string    `json:"subject_name_km"` // Khmer name, "" when none
 	TeacherID      string    `json:"teacher_id,omitempty"`
 	PeriodID       string    `json:"period_id"`
 	PeriodName     string    `json:"period_name,omitempty"`
@@ -183,19 +191,20 @@ type TeacherSchedule struct {
 
 // TeacherScheduleSlot defines a flattened slot representation for teacher schedules and dashboards
 type TeacherScheduleSlot struct {
-	SlotID       string    `json:"slot_id"`
-	DayOfWeek    DayOfWeek `json:"day_of_week"`
-	PeriodID     string    `json:"period_id"`
-	PeriodName   string    `json:"period_name"`
-	PeriodNumber int       `json:"period_number"`
-	StartTime    string    `json:"start_time"`
-	EndTime      string    `json:"end_time"`
-	ClassID      string    `json:"class_id"`
-	ClassName    string    `json:"class_name"`
-	SectionID    string    `json:"section_id,omitempty"`
-	SectionName  string    `json:"section_name,omitempty"`
-	SubjectID    string    `json:"subject_id"`
-	SubjectCode  string    `json:"subject_code,omitempty"`
-	SubjectName  string    `json:"subject_name,omitempty"`
-	RoomNumber   string    `json:"room_number,omitempty"`
+	SlotID        string    `json:"slot_id"`
+	DayOfWeek     DayOfWeek `json:"day_of_week"`
+	PeriodID      string    `json:"period_id"`
+	PeriodName    string    `json:"period_name"`
+	PeriodNumber  int       `json:"period_number"`
+	StartTime     string    `json:"start_time"`
+	EndTime       string    `json:"end_time"`
+	ClassID       string    `json:"class_id"`
+	ClassName     string    `json:"class_name"`
+	SectionID     string    `json:"section_id,omitempty"`
+	SectionName   string    `json:"section_name,omitempty"`
+	SubjectID     string    `json:"subject_id"`
+	SubjectCode   string    `json:"subject_code,omitempty"`
+	SubjectName   string    `json:"subject_name,omitempty"`
+	SubjectNameKm string    `json:"subject_name_km"` // Khmer name, "" when none
+	RoomNumber    string    `json:"room_number,omitempty"`
 }

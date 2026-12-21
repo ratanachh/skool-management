@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/assessment/domain"
+	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"go.uber.org/zap"
@@ -136,7 +138,9 @@ func (s *AssessmentService) UseTeacherScope(scope *TeacherScopeResolver) *Assess
 	return s
 }
 
-// UseSubjectLookup sets the subject-name lookup used to enrich teacher exam lists.
+// UseSubjectLookup sets the academic-service subject lookup: it names subjects in teacher exam lists
+// and refuses an archived subject on a new assignment, exam paper or mark. Without one those creates
+// fail closed (domain.ErrSubjectUnavailable).
 func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *AssessmentService {
 	s.subjects = subjects
 	return s
@@ -150,6 +154,10 @@ func (s *AssessmentService) UseSubjectLookup(subjects SubjectLookup) *Assessment
 // they teach (for the whole class when no section is given), and is recorded as its teacher.
 func (s *AssessmentService) CreateAssignment(ctx context.Context, caller Caller, dto CreateAssignmentDTO) (*domain.Assignment, error) {
 	schoolID := caller.SchoolID
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
+	if dto.SubjectID == "" {
+		return nil, domain.ErrSubjectRequired
+	}
 	scope, err := s.scope.resolve(ctx, caller)
 	if err != nil {
 		return nil, err
@@ -179,6 +187,9 @@ func (s *AssessmentService) CreateAssignment(ctx context.Context, caller Caller,
 	}
 
 	if err := asgn.Validate(); err != nil {
+		return nil, err
+	}
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, asgn.SubjectID); err != nil {
 		return nil, err
 	}
 
@@ -727,6 +738,7 @@ func (s *AssessmentService) requireSchoolGradingScale(ctx context.Context, schoo
 // the school first: another school's exam and an unknown id both answer domain.ErrExamNotFound and
 // nothing is written.
 func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID string, examID string, dto CreateExamScheduleDTO) (*domain.ExamSchedule, error) {
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
 	exam, err := s.repo.GetExam(ctx, schoolID, examID)
 	if err != nil {
 		return nil, err
@@ -758,6 +770,9 @@ func (s *AssessmentService) CreateExamSchedule(ctx context.Context, schoolID str
 		WeightagePercentage: dto.WeightagePercentage,
 		CreatedAt:           time.Now(),
 		UpdatedAt:           time.Now(),
+	}
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, sched.SubjectID); err != nil {
+		return nil, err
 	}
 
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AssessmentRepository, tx pgx.Tx) error {
@@ -804,16 +819,18 @@ func (s *AssessmentService) ListExamSchedules(ctx context.Context, schoolID stri
 
 // TeacherExamSchedule is one exam paper visible to a teacher on GET /exams/mine.
 type TeacherExamSchedule struct {
-	ID          string   `json:"id"`
-	ClassID     string   `json:"class_id"`
-	ClassName   string   `json:"class_name,omitempty"`
-	SubjectID   string   `json:"subject_id"`
-	SubjectName string   `json:"subject_name,omitempty"`
-	SubjectCode string   `json:"subject_code,omitempty"`
-	ExamDate    string   `json:"exam_date"`
-	MaxMarks    float64  `json:"max_marks"`
-	PassMarks   float64  `json:"pass_marks"`
-	SectionIDs  []string `json:"section_ids,omitempty"`
+	ID          string `json:"id"`
+	ClassID     string `json:"class_id"`
+	ClassName   string `json:"class_name,omitempty"`
+	SubjectID   string `json:"subject_id"`
+	SubjectName string `json:"subject_name,omitempty"`
+	// SubjectNameKm is the subject's Khmer name; "" when none is entered or academic is down.
+	SubjectNameKm string   `json:"subject_name_km,omitempty"`
+	SubjectCode   string   `json:"subject_code,omitempty"`
+	ExamDate      string   `json:"exam_date"`
+	MaxMarks      float64  `json:"max_marks"`
+	PassMarks     float64  `json:"pass_marks"`
+	SectionIDs    []string `json:"section_ids,omitempty"`
 }
 
 // TeacherExamSummary is one exam entry returned by GET /exams/mine.
@@ -1076,38 +1093,66 @@ func (s *AssessmentService) GetExamMarksheet(ctx context.Context, caller Caller,
 	return view, nil
 }
 
-func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]struct{ Name, Code string } {
-	out := make(map[string]struct{ Name, Code string })
+func (s *AssessmentService) lookupSubjectNames(ctx context.Context, schoolID string, ids []string) map[string]academicclient.Subject {
 	if s.subjects == nil || len(ids) == 0 {
-		return out
+		return map[string]academicclient.Subject{}
 	}
 	found, err := s.subjects.SubjectNames(ctx, schoolID, ids)
-	if err != nil {
-		return out
+	if err != nil || found == nil {
+		return map[string]academicclient.Subject{}
 	}
-	for id, sub := range found {
-		out[id] = struct{ Name, Code string }{Name: sub.Name, Code: sub.Code}
-	}
-	return out
+	return found
 }
 
-func toTeacherExamSchedule(sched *domain.ExamSchedule, scope domain.Scope, names map[string]struct{ Name, Code string }) TeacherExamSchedule {
+// requireActiveSubject refuses a subject that cannot take a new use (ADR-006 section 2, FU-I3-3,
+// FU-I3-6). A subject academic-service does not return for the caller's school, whether unknown, of
+// another school or malformed, is domain.ErrSubjectUnknown (400); an archived one is
+// domain.ErrSubjectArchived, the same 400 as academic-service. It asks academic-service on every call
+// (no cache); a missing lookup or a failed call is domain.ErrSubjectUnavailable (503), never an allow.
+// An empty or whitespace id is domain.ErrSubjectRequired (400): every caller needs a subject, and a
+// caller whose subject is optional (DAILY attendance) skips this check when none is given.
+func requireActiveSubject(ctx context.Context, subjects SubjectLookup, schoolID string, subjectID string) error {
+	subjectID = strings.TrimSpace(subjectID)
+	if subjectID == "" {
+		return domain.ErrSubjectRequired
+	}
+	if subjects == nil {
+		return fmt.Errorf("%w: subject lookup is not configured", domain.ErrSubjectUnavailable)
+	}
+	ctx, cancel := context.WithTimeout(ctx, ScopeLookupTimeout)
+	defer cancel()
+	found, err := subjects.SubjectNames(ctx, schoolID, []string{subjectID})
+	if err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrSubjectUnavailable, err)
+	}
+	subject, ok := found[subjectID]
+	if !ok {
+		return domain.ErrSubjectUnknown
+	}
+	if subject.Archived {
+		return domain.ErrSubjectArchived
+	}
+	return nil
+}
+
+func toTeacherExamSchedule(sched *domain.ExamSchedule, scope domain.Scope, names map[string]academicclient.Subject) TeacherExamSchedule {
 	sub := names[sched.SubjectID]
 	subjectName := sched.SubjectName
 	if sub.Name != "" {
 		subjectName = sub.Name
 	}
 	return TeacherExamSchedule{
-		ID:          sched.ID,
-		ClassID:     sched.ClassID,
-		ClassName:   sched.ClassName,
-		SubjectID:   sched.SubjectID,
-		SubjectName: subjectName,
-		SubjectCode: sub.Code,
-		ExamDate:    sched.ExamDate,
-		MaxMarks:    sched.MaxMarks,
-		PassMarks:   sched.PassMarks,
-		SectionIDs:  scope.SectionsFor(sched.ClassID, sched.SubjectID),
+		ID:            sched.ID,
+		ClassID:       sched.ClassID,
+		ClassName:     sched.ClassName,
+		SubjectID:     sched.SubjectID,
+		SubjectName:   subjectName,
+		SubjectNameKm: sub.NameKm,
+		SubjectCode:   sub.Code,
+		ExamDate:      sched.ExamDate,
+		MaxMarks:      sched.MaxMarks,
+		PassMarks:     sched.PassMarks,
+		SectionIDs:    scope.SectionsFor(sched.ClassID, sched.SubjectID),
 	}
 }
 
@@ -1163,6 +1208,10 @@ func (s *AssessmentService) RecordBatchMarksheet(ctx context.Context, caller Cal
 				return 0, domain.ErrOutOfScope
 			}
 		}
+	}
+	// Marks for a paper whose subject was archived since are refused; the stored ones stay readable.
+	if err := requireActiveSubject(ctx, s.subjects, schoolID, sched.SubjectID); err != nil {
+		return 0, err
 	}
 
 	// Fetch Grading Scale

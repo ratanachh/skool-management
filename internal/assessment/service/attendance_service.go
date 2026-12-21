@@ -64,6 +64,7 @@ type AttendanceService struct {
 	outbox   OutboxAppender
 	scope    *TeacherScopeResolver
 	calendar *AttendanceCalendar
+	subjects SubjectLookup
 }
 
 func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunner, outboxStore OutboxAppender) *AttendanceService {
@@ -77,6 +78,13 @@ func NewAttendanceService(repo domain.AttendanceRepository, txs AttendanceTxRunn
 // UseTeacherScope sets the teacher-scope resolver. Without one, TEACHER writes fail closed.
 func (s *AttendanceService) UseTeacherScope(scope *TeacherScopeResolver) *AttendanceService {
 	s.scope = scope
+	return s
+}
+
+// UseSubjectLookup sets the academic-service subject lookup that refuses a period record for an
+// archived subject. Without one, a record that names a subject fails closed (domain.ErrSubjectUnavailable).
+func (s *AttendanceService) UseSubjectLookup(subjects SubjectLookup) *AttendanceService {
+	s.subjects = subjects
 	return s
 }
 
@@ -163,6 +171,11 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 	if dto.AttendanceMode == domain.ModeDaily && dto.PeriodID != "" {
 		return nil, domain.ErrDailyWithPeriod
 	}
+	// A PERIOD record needs its subject, from an admin as from a teacher; DAILY names none.
+	dto.SubjectID = strings.TrimSpace(dto.SubjectID)
+	if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
+		return nil, domain.ErrPeriodSubjectRequired
+	}
 	if _, err := s.checkDate(ctx, caller, dto.Date); err != nil {
 		return nil, err
 	}
@@ -184,9 +197,6 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 		}
 	}
 	if !scope.IsAdmin() {
-		if dto.AttendanceMode == domain.ModePeriod && dto.SubjectID == "" {
-			return nil, domain.ErrPeriodSubjectRequired
-		}
 		if !scope.CanTakeAttendance(dto.ClassID, dto.SectionID, dto.AttendanceMode, dto.SubjectID) {
 			return nil, domain.ErrOutOfScope
 		}
@@ -207,6 +217,12 @@ func (s *AttendanceService) RecordBatchAttendance(ctx context.Context, caller Ca
 			if section, ok := sections[entry.StudentID]; !ok || section != dto.SectionID {
 				return nil, domain.ErrStudentNotInClass
 			}
+		}
+	}
+	// A record naming an archived subject is refused (FU-I3-3); a daily record may name none.
+	if dto.SubjectID != "" {
+		if err := requireActiveSubject(ctx, s.subjects, schoolID, dto.SubjectID); err != nil {
+			return nil, err
 		}
 	}
 

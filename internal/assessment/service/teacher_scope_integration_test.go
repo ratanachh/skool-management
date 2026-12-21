@@ -1421,8 +1421,8 @@ func (st *tsStack) newAssessment(t *testing.T, academicURL string, memberURL str
 	resolver := service.NewTeacherScopeResolver(academic, members)
 
 	store := outbox.NewStore()
-	att := service.NewAttendanceService(attRepo, attRepo, store).UseTeacherScope(resolver)
-	asmt := service.NewAssessmentService(repo, attRepo, repo, store).UseTeacherScope(resolver)
+	att := service.NewAttendanceService(attRepo, attRepo, store).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(resolver)
+	asmt := service.NewAssessmentService(repo, attRepo, repo, store).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(resolver)
 
 	app := fiber.New()
 	app.Use(testIdentity)

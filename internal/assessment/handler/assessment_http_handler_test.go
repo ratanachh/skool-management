@@ -27,6 +27,7 @@ import (
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 // Unit tests: GRADED-only marks, the grade precondition expected_submitted_at
@@ -589,9 +590,33 @@ type fakeSubjectLookup struct {
 }
 
 var subjectCatalog = map[string]academicclient.Subject{
-	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
+	"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
+	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
+	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
+	// Subjects the other fixtures create rows for: academic-service must know a subject before a
+	// new row may name it.
+	"subj-math": {Code: "MATH-201", Name: "Mathematics II"},
+	"subj-chem": {Code: "CHEM-101", Name: "Chemistry"},
+	"subj-sci":  {Code: "SCI-201", Name: "Science II"},
+	"sub-eng":   {Code: "ENG-101", Name: "English"},
+	"sub-a":     {Code: "A-101", Name: "Subject A"},
+	"sub-b":     {Code: "B-101", Name: "Subject B"},
+	"sub-1":     {Code: "S1-101", Name: "Subject 1"},
+	"sub-m":     {Code: "M-101", Name: "Subject M"},
+	"math":      {Code: "MATH-301", Name: "Maths"},
+	"eng":       {Code: "ENG-301", Name: "English III"},
+	"m1":        {Code: "M1-101", Name: "Module 1"},
+	"m2":        {Code: "M2-101", Name: "Module 2"},
+	// sub-foreign belongs to foreignSchoolID: like academic-service, the lookup returns it to that
+	// school only, so every other school sees an unknown subject.
+	foreignSubjectID: {Code: "FOR-101", Name: "Another school's subject"},
 }
+
+const (
+	foreignSchoolID  = "tenant-foreign-subject-owner"
+	foreignSubjectID = "sub-foreign"
+)
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
 	f.mu.Lock()
@@ -603,6 +628,9 @@ func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, i
 	}
 	out := map[string]academicclient.Subject{}
 	for _, id := range ids {
+		if id == foreignSubjectID && schoolID != foreignSchoolID {
+			continue
+		}
 		if s, ok := subjectCatalog[id]; ok {
 			out[id] = s
 		}
@@ -719,11 +747,11 @@ func (o *mockOutboxAppender) Append(_ context.Context, _ pgx.Tx, evt eventbus.Ev
 // newAttendanceServiceForTest / newAssessmentServiceForTest wire a service against an in-memory
 // repo with no-frills tx/outbox mocks, for tests that only care about repository-visible effects.
 func newAttendanceServiceForTest(repo domain.AttendanceRepository) *service.AttendanceService {
-	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAttendanceService(repo, &mockAttendanceTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 func newAssessmentServiceForTest(repo domain.AssessmentRepository, attendanceRepo domain.AttendanceRepository) *service.AssessmentService {
-	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{})
+	return service.NewAssessmentService(repo, attendanceRepo, &mockAssessmentTxRunner{repo: repo}, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{})
 }
 
 type mockAttendanceRepository struct {
@@ -1337,7 +1365,7 @@ func staffSubmitFixture(t *testing.T, prior domain.SubmissionStatus) (*mockAsses
 	t.Helper()
 	repo := newMockAssessmentRepository()
 	outbox := &mockOutboxAppender{}
-	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox)
+	svc := service.NewAssessmentService(repo, newMockAttendanceRepository(), &mockAssessmentTxRunner{repo: repo}, outbox).UseSubjectLookup(&fakeSubjectLookup{})
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 	asgn, err := svc.CreateAssignment(ctx, adminCaller(schoolID), service.CreateAssignmentDTO{
@@ -1629,7 +1657,8 @@ func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
 		t.Errorf("unexpected exam summary: %v", exMap)
 	}
 	scheds := exMap["schedules"].([]any)
-	if len(scheds) != 1 || scheds[0].(map[string]any)["id"] != "sc-math" || scheds[0].(map[string]any)["subject_name"] != "Mathematics" {
+	if len(scheds) != 1 || scheds[0].(map[string]any)["id"] != "sc-math" || scheds[0].(map[string]any)["subject_name"] != "Mathematics" ||
+		scheds[0].(map[string]any)["subject_name_km"] != "គណិតវិទ្យា" {
 		t.Errorf("unexpected teacher schedules: %v", scheds)
 	}
 
@@ -1639,6 +1668,9 @@ func TestExamsMineAndMarksheet_ScopeAndCanPublish(t *testing.T) {
 		t.Fatalf("GET /exams/ex-mine/marksheet = %d, want 200", st)
 	}
 	ms := body["data"].(map[string]any)
+	if msScheds, _ := ms["schedules"].([]any); len(msScheds) != 1 || msScheds[0].(map[string]any)["subject_name_km"] != "គណិតវិទ្យា" {
+		t.Errorf("marksheet schedules = %v, want the Khmer subject name", ms["schedules"])
+	}
 	if ms["entered_count"] != float64(1) || ms["total_count"] != float64(2) || ms["can_publish"] != false || ms["publish_blocked_reason"] != domain.PublishBlockedNotWholeClassOwner {
 		t.Errorf("unexpected marksheet summary: %v", ms)
 	}
@@ -1752,5 +1784,100 @@ func TestListSubmissionsCarriesStudentName(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Over HTTP an archived subject on a new assignment, exam paper or mark answers 400 "subject is
+// archived" (academic-service's text); an unknown subject and another school's subject answer the
+// same 400 "subject not found for this school", so the answer never tells whether the ID exists; a
+// subject lookup that fails answers 503. An empty or whitespace subject answers 400 "subject_id is
+// required". Only an active subject gets a 201.
+func TestCreatesWithArchivedOrUnknownSubjectAnswer400AndFailedLookup503(t *testing.T) {
+	t.Parallel()
+	const schoolID = "tenant-greenwood-uuid-001"
+	tests := []struct {
+		name       string
+		subjectID  string
+		lookupErr  error
+		wantStatus int
+		wantText   string
+	}{
+		{name: "archived subject", subjectID: "sub-archived", wantStatus: fiber.StatusBadRequest, wantText: "subject is archived"},
+		{name: "unknown subject", subjectID: "sub-unknown", wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		{name: "another school's subject", subjectID: foreignSubjectID, wantStatus: fiber.StatusBadRequest, wantText: "subject not found for this school"},
+		// wantStatus 0: any success (a mark answers 200, the other creates 201).
+		{name: "active subject", subjectID: "sub-math"},
+		{name: "lookup unavailable", subjectID: "sub-math", lookupErr: academicclient.ErrUnavailable, wantStatus: fiber.StatusServiceUnavailable},
+		{name: "empty subject", subjectID: "", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required"},
+		{name: "whitespace subject", subjectID: " \t ", wantStatus: fiber.StatusBadRequest, wantText: "subject_id is required"},
+	}
+	requests := []struct {
+		kind string
+		path string
+		body func(subjectID string) any
+	}{
+		{kind: "assignment", path: "/api/v1/assignments", body: func(subjectID string) any {
+			return service.CreateAssignmentDTO{ClassID: "cls-10", SubjectID: subjectID, TeacherID: "staff-1", Title: "Homework",
+				DueDate: time.Now().AddDate(0, 0, 5), MaxMarks: 10}
+		}},
+		{kind: "exam paper", path: "/api/v1/exams/exam-1/schedules", body: func(subjectID string) any {
+			return service.CreateExamScheduleDTO{ClassID: "cls-11", SubjectID: subjectID, ExamDate: "2026-10-12"}
+		}},
+		{kind: "mark", path: "/api/v1/exams/exam-1/marksheet", body: func(string) any {
+			return service.BatchMarksheetEntryDTO{ExamScheduleID: "sched-1",
+				Entries: []service.StudentMarkEntryDTO{{StudentID: "std-1", MarksObtained: 70}}}
+		}},
+	}
+	for _, r := range requests {
+		for _, tt := range tests {
+			t.Run(r.kind+": "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				ctx := context.Background()
+				repo := newMockAssessmentRepository()
+				if err := repo.CreateExam(ctx, &domain.Exam{ID: "exam-1", SchoolID: schoolID, AcademicYearID: "year-1", Name: "Mid-term",
+					ExamType: domain.ExamTypeMidTerm, StartDate: "2026-10-10", EndDate: "2026-10-20", Status: domain.ExamStatusScheduled}); err != nil {
+					t.Fatal(err)
+				}
+				if err := repo.CreateExamSchedule(ctx, &domain.ExamSchedule{ID: "sched-1", SchoolID: schoolID, ExamID: "exam-1",
+					ClassID: "cls-10", SubjectID: tt.subjectID, ExamDate: "2026-10-11", MaxMarks: 100, PassMarks: 40}); err != nil {
+					t.Fatal(err)
+				}
+				svc := newAssessmentServiceForTest(repo, newMockAttendanceRepository()).UseSubjectLookup(&fakeSubjectLookup{err: tt.lookupErr})
+				app := fiber.New()
+				app.Use(func(c *fiber.Ctx) error {
+					c.Locals(middleware.LocalTenantID, schoolID)
+					c.Locals(middleware.LocalUserID, "usr-admin")
+					c.Locals(middleware.LocalUserRole, "SCHOOL_ADMIN")
+					return c.Next()
+				})
+				handler.NewAssessmentHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+
+				payload, _ := json.Marshal(r.body(tt.subjectID))
+				req := httptest.NewRequest("POST", r.path, bytes.NewReader(payload))
+				req.Header.Set("Content-Type", "application/json")
+				resp, err := app.Test(req, -1)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				if tt.wantStatus == 0 {
+					if resp.StatusCode != fiber.StatusOK && resp.StatusCode != fiber.StatusCreated {
+						t.Fatalf("status = %d, want a success (body %s)", resp.StatusCode, body)
+					}
+					return
+				}
+				if resp.StatusCode != tt.wantStatus {
+					t.Fatalf("status = %d, want %d (body %s)", resp.StatusCode, tt.wantStatus, body)
+				}
+				if tt.wantText == "" {
+					return
+				}
+				// Byte for byte, so an unknown and another school's subject answer the very same body.
+				want, _ := json.Marshal(response.APIResponse{Success: false, Error: tt.wantText})
+				if !bytes.Equal(body, want) {
+					t.Errorf("body = %s, want %s", body, want)
+				}
+			})
+		}
 	}
 }

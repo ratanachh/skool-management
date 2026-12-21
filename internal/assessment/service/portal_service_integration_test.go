@@ -83,7 +83,7 @@ func TestHandInRefusedWhenHomeworkChangesBetweenReadAndWrite_Integration(t *test
 			id := fmt.Sprintf("between-%d", i)
 			e.assignment(t, guardSchoolA, id, time.Now().Add(48*time.Hour))
 			repo := &changeAfterRead{PostgresAssessmentRepository: e.repo, change: func() { e.exec(t, tt.change, id, guardSchoolA) }}
-			svc := service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore())
+			svc := service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()).UseSubjectLookup(&fakeSubjectLookup{})
 			portal := service.NewPortalService(svc, nil, nil)
 			events := e.count(t, `SELECT count(*) FROM outbox_events`)
 
@@ -109,7 +109,7 @@ func TestHandInRefusedWhenHomeworkChangesBetweenReadAndWrite_Integration(t *test
 		repo := &changeAfterRead{PostgresAssessmentRepository: e.repo, change: func() {
 			e.exec(t, `UPDATE assignments SET due_date = NOW() - INTERVAL '1 day' WHERE id = 'between-due'`)
 		}}
-		portal := service.NewPortalService(service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()), nil, nil)
+		portal := service.NewPortalService(service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()).UseSubjectLookup(&fakeSubjectLookup{}), nil, nil)
 		sub, err := portal.SubmitStudentHomework(ctx, guardSchoolA, guardStudent, guardClass, "", "between-due", service.SubmitAssignmentDTO{SubmissionText: "answer"})
 		if err != nil || sub.Status != domain.SubmissionStatusLate {
 			t.Errorf("submission = %+v, %v, want LATE", sub, err)
@@ -516,7 +516,7 @@ func TestHandInsAndTeacherActionsTogetherKeepRowsAndEventsEqual_Integration(t *t
 		repo := &changeAfterRead{PostgresAssessmentRepository: e.repo, change: func() {
 			e.exec(t, `UPDATE assignments SET status = 'CLOSED' WHERE id = $1`, id)
 		}}
-		portal := service.NewPortalService(service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()), nil, nil)
+		portal := service.NewPortalService(service.NewAssessmentService(repo, nil, e.repo, outbox.NewStore()).UseSubjectLookup(&fakeSubjectLookup{}), nil, nil)
 		_, err := portal.SubmitStudentHomework(ctx, guardSchoolA, "std-b", guardClass, "", id, service.SubmitAssignmentDTO{SubmissionText: "late"})
 		return err
 	})
@@ -671,8 +671,8 @@ func newGuardEnv(t *testing.T) *guardEnv {
 		t.Fatal(err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	// School B has a student with the same ID in a class with the same ID.
 	members := newFakeMembers()

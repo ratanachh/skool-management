@@ -83,8 +83,9 @@ func uniqueViolation(err error) (string, bool) {
 // -------------------------------------------------------------
 
 // LockParents locks the rows FOR SHARE, so none can be deleted or changed between the check and the
-// insert that follows in the same transaction. The order (year, term, class, section, subject,
-// period, lesson plan) is fixed so that concurrent creates cannot deadlock.
+// insert that follows in the same transaction; an archived subject is ErrSubjectArchived. The order
+// (year, term, class, section, subject, period, lesson plan) is fixed so that concurrent creates
+// cannot deadlock.
 func (r *PostgresAcademicRepository) LockParents(ctx context.Context, schoolID string, refs domain.ParentRefs) error {
 	if _, ok := r.db.(pgx.Tx); !ok {
 		return errors.New("lock parents: must run inside a transaction")
@@ -128,10 +129,16 @@ func (r *PostgresAcademicRepository) LockParents(ctx context.Context, schoolID s
 		}
 	}
 	if refs.SubjectID != "" {
-		query := `SELECT id FROM subjects WHERE id = $1 AND school_id = $2 FOR SHARE`
-		var id string
-		if err := r.lockParent(ctx, query, refs.SubjectID, schoolID, domain.ErrSubjectNotFound, &id); err != nil {
+		// Every caller naming a subject creates a new use of it, which an archived subject refuses. The
+		// lock makes an archive (an UPDATE of this row) wait for the create, or the create wait for the
+		// archive and then read it.
+		query := `SELECT archived_at IS NOT NULL FROM subjects WHERE id = $1 AND school_id = $2 FOR SHARE`
+		var archived bool
+		if err := r.lockParent(ctx, query, refs.SubjectID, schoolID, domain.ErrSubjectNotFound, &archived); err != nil {
 			return err
+		}
+		if archived {
+			return domain.ErrSubjectArchived
 		}
 	}
 	if refs.PeriodID != "" {

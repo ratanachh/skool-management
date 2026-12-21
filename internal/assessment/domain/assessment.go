@@ -20,6 +20,18 @@ var (
 	// ErrExamScheduleHasMarks is returned when a schedule that already has marks is removed (409).
 	ErrExamScheduleHasMarks = apperr.New("marks have been entered for this subject, so it cannot be removed")
 	ErrExamResultNotFound   = apperr.New("exam result record not found")
+	// ErrSubjectArchived refuses a new assignment, exam paper, mark or period record for a subject
+	// academic-service has archived (400, the same text as academic-service). Existing rows stay readable.
+	ErrSubjectArchived = apperr.New("subject is archived")
+	// ErrSubjectUnknown refuses a new use of a subject academic-service does not return for the
+	// caller's school (400). An unknown ID and another school's ID get this same answer, so it never
+	// tells whether the ID exists elsewhere.
+	ErrSubjectUnknown = apperr.New("subject not found for this school")
+	// ErrSubjectRequired refuses a new assignment, exam paper, mark or period record whose subject_id
+	// is empty or only whitespace (400). Nothing is written.
+	ErrSubjectRequired = apperr.New("subject_id is required")
+	// ErrSubjectUnavailable: academic-service could not say whether the subject is archived (fail closed, 503).
+	ErrSubjectUnavailable = apperr.New("The subject cannot be checked right now. Try again in a moment.")
 	// ErrNoMarksForStudent: the pupil has no marks in the exam that the caller may read.
 	ErrNoMarksForStudent      = apperr.New("no recorded marks found for student in this exam")
 	ErrInvalidAssignmentTitle = apperr.New("assignment title is required")
@@ -193,10 +205,12 @@ type PortalAssignment struct {
 	ID        string `json:"id"`
 	SubjectID string `json:"subject_id"`
 	// SubjectName is filled at read time from academic-service; empty when the lookup fails.
-	SubjectName string           `json:"subject_name,omitempty"`
-	Title       string           `json:"title"`
-	DueDate     time.Time        `json:"due_date"`
-	Status      AssignmentStatus `json:"status"`
+	SubjectName string `json:"subject_name,omitempty"`
+	// SubjectNameKm is the Khmer name, filled the same way; "" when none is entered or the lookup fails.
+	SubjectNameKm string           `json:"subject_name_km,omitempty"`
+	Title         string           `json:"title"`
+	DueDate       time.Time        `json:"due_date"`
+	Status        AssignmentStatus `json:"status"`
 }
 
 // PortalHomeworkSubmission is the allow-listed view of the caller's own submission: its status,
@@ -452,6 +466,7 @@ type ExamResult struct {
 	RollNumber     string    `json:"roll_number,omitempty"`
 	SubjectID      string    `json:"subject_id,omitempty"`
 	SubjectName    string    `json:"subject_name,omitempty"`
+	SubjectNameKm  string    `json:"subject_name_km,omitempty"`
 	MarksObtained  float64   `json:"marks_obtained"`
 	MaxMarks       float64   `json:"max_marks"`
 	Percentage     float64   `json:"percentage"`
@@ -469,6 +484,7 @@ type SubjectScoreReport struct {
 	SubjectID     string  `json:"subject_id"`
 	SubjectCode   string  `json:"subject_code,omitempty"`
 	SubjectName   string  `json:"subject_name"`
+	SubjectNameKm string  `json:"subject_name_km"`
 	MarksObtained float64 `json:"marks_obtained"`
 	MaxMarks      float64 `json:"max_marks"`
 	Percentage    float64 `json:"percentage"`

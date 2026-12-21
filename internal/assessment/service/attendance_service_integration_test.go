@@ -878,7 +878,7 @@ func TestRosterReadsTheSavedRegisterFromPostgres(t *testing.T) {
 	teacher := &academicclient.TeacherScope{StaffID: "stf-1", Grants: []academicclient.TeacherGrant{{ClassID: "c1", SectionID: "s1", SubjectID: "m1", Source: "mapping"}}}
 	resolver := service.NewTeacherScopeResolver(&fakeScopeSource{scope: teacher, slots: &academicclient.PeriodSlots{PeriodExists: true, Slots: []academicclient.PeriodSlot{{TeacherID: "stf-1"}}}}, fakeStudents{students: pupils})
 	calendar := service.NewAttendanceCalendar(&fakeRegional{zone: "Asia/Phnom_Penh"}, currentYear).WithClock(func() time.Time { return phnomPenhMorning })
-	svc := service.NewAttendanceService(repo, repo, &mockOutboxAppender{}).UseTeacherScope(resolver).UseCalendar(calendar)
+	svc := service.NewAttendanceService(repo, repo, &mockOutboxAppender{}).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(resolver).UseCalendar(calendar)
 	caller := service.Caller{SchoolID: "school-1", UserID: "usr-1", Role: rbac.RoleTeacher}
 
 	// Rows the roster must not read as this school's DAILY register of the day.

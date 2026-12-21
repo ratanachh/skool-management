@@ -181,3 +181,95 @@ func TestAcademicTermFitsInAndOverlaps(t *testing.T) {
 		}
 	}
 }
+
+func TestAcademicYearOverlapsAndSameName(t *testing.T) {
+	t.Parallel()
+	year := &domain.AcademicYear{Name: "2026-2027", StartDate: day("2026-09-01"), EndDate: day("2027-08-31")}
+	tests := []struct {
+		name          string
+		other         *domain.AcademicYear
+		overlap, same bool
+	}{
+		{"shares the last day", &domain.AcademicYear{Name: "Next", StartDate: day("2027-08-31"), EndDate: day("2028-08-31")}, true, false},
+		{"shares the first day", &domain.AcademicYear{Name: "Prev", StartDate: day("2025-09-01"), EndDate: day("2026-09-01")}, true, false},
+		{"inside", &domain.AcademicYear{Name: "x", StartDate: day("2026-10-01"), EndDate: day("2026-10-31")}, true, false},
+		{"next day after", &domain.AcademicYear{Name: "2027-2028", StartDate: day("2027-09-01"), EndDate: day("2028-08-31")}, false, false},
+		{"ends the day before", &domain.AcademicYear{Name: "2025-2026", StartDate: day("2025-09-01"), EndDate: day("2026-08-31")}, false, false},
+		{"same name, other case and spacing", &domain.AcademicYear{Name: "  2026-2027 ", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")}, false, true},
+		{"other name", &domain.AcademicYear{Name: "2030", StartDate: day("2030-01-01"), EndDate: day("2030-12-31")}, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := year.Overlaps(tt.other); got != tt.overlap || tt.other.Overlaps(year) != tt.overlap {
+				t.Errorf("Overlaps = %v, want %v both ways", got, tt.overlap)
+			}
+			if got := year.SameName(tt.other); got != tt.same {
+				t.Errorf("SameName = %v, want %v", got, tt.same)
+			}
+		})
+	}
+	upper := &domain.AcademicYear{Name: "2026-2027"}
+	if !(&domain.AcademicYear{Name: "Year A"}).SameName(&domain.AcademicYear{Name: "year a"}) || !upper.SameName(year) {
+		t.Error("names differing only in case are the same name")
+	}
+}
+
+// An edit judges a term's name and dates only: exam dates stored outside the new dates do not refuse it.
+func TestAcademicTerm_ValidateEditJudgesNameAndDatesOnly(t *testing.T) {
+	t.Parallel()
+	exam := day("2026-01-10")
+	tests := []struct {
+		name string
+		term domain.AcademicTerm
+		want error
+	}{
+		{"valid, exam dates outside ignored", domain.AcademicTerm{Name: "T", StartDate: day("2026-02-01"), EndDate: day("2026-06-30"), ExamStartDate: &exam}, nil},
+		{"end before start", domain.AcademicTerm{Name: "T", StartDate: day("2026-06-30"), EndDate: day("2026-02-01")}, domain.ErrInvalidDateRange},
+		{"same day", domain.AcademicTerm{Name: "T", StartDate: day("2026-02-01"), EndDate: day("2026-02-01")}, domain.ErrInvalidDateRange},
+	}
+	for _, tt := range tests {
+		if err := tt.term.ValidateEdit(); !errors.Is(err, tt.want) {
+			t.Errorf("%s: %v, want %v", tt.name, err, tt.want)
+		}
+	}
+	blank := domain.AcademicTerm{Name: "  ", StartDate: day("2026-02-01"), EndDate: day("2026-06-30")}
+	if err := blank.ValidateEdit(); err == nil || err.Error() != "term name is required" {
+		t.Errorf("blank name: %v, want the name-required refusal", err)
+	}
+	long := domain.AcademicTerm{Name: strings.Repeat("x", 300), StartDate: day("2026-02-01"), EndDate: day("2026-06-30")}
+	if err := long.ValidateEdit(); err == nil {
+		t.Error("an over-long name was accepted")
+	}
+}
+
+// CalendarDate keeps the date as written in its own offset and drops the time, so an edited date
+// compares equal to the stored DATE read back at midnight UTC.
+func TestCalendarDate_KeepsTheWrittenDate(t *testing.T) {
+	t.Parallel()
+	phnomPenh := time.FixedZone("ICT", 7*60*60)
+	for _, in := range []time.Time{
+		time.Date(2026, 9, 1, 0, 0, 0, 0, phnomPenh),
+		time.Date(2026, 9, 1, 23, 59, 0, 0, time.UTC),
+		time.Date(2026, 9, 1, 6, 30, 0, 0, time.FixedZone("west", -10*60*60)),
+	} {
+		if got := domain.CalendarDate(in); !got.Equal(day("2026-09-01")) {
+			t.Errorf("CalendarDate(%s) = %s, want 2026-09-01", in, got)
+		}
+	}
+}
+
+func TestSameDates_ComparesBothEnds(t *testing.T) {
+	t.Parallel()
+	a := &domain.AcademicYear{StartDate: day("2026-09-01"), EndDate: day("2027-06-30")}
+	if !a.SameDates(&domain.AcademicYear{StartDate: day("2026-09-01"), EndDate: day("2027-06-30")}) {
+		t.Error("equal years differ")
+	}
+	if a.SameDates(&domain.AcademicYear{StartDate: day("2026-09-01"), EndDate: day("2027-06-29")}) {
+		t.Error("a moved end is the same")
+	}
+	term := &domain.AcademicTerm{StartDate: day("2026-09-01"), EndDate: day("2026-12-31")}
+	if term.SameDates(&domain.AcademicTerm{StartDate: day("2026-09-02"), EndDate: day("2026-12-31")}) {
+		t.Error("a moved start is the same")
+	}
+}

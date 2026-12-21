@@ -61,8 +61,8 @@ func newSubmissionEnv(t *testing.T) *submissionEnv {
 		t.Fatal(err)
 	}
 	outboxStore := outbox.NewStore()
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore)
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{})
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -506,8 +506,8 @@ func newAssessmentSecurityApp(t *testing.T, pool *pgxpool.Pool, dir *fakeMemberD
 	// Teachers here hold no grants (teacher scope has its own suite); their requests are decided by
 	// tenant scoping and the empty scope, never by an unavailable resolver.
 	noGrants := service.NewTeacherScopeResolver(emptyTeacherScope{}, mc)
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseTeacherScope(noGrants)
-	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore).UseTeacherScope(noGrants)
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(noGrants)
+	attSvc := service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).UseTeacherScope(noGrants)
 	portalSvc := service.NewPortalService(assessSvc, attSvc, nil)
 
 	app := fiber.New()
@@ -966,9 +966,9 @@ func TestExamPublish_TeacherScopeAndPortal_Integration(t *testing.T) {
 			},
 		},
 	}
-	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).
+	assessSvc := service.NewAssessmentService(repo, attRepo, repo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}).
 		UseTeacherScope(service.NewTeacherScopeResolver(scopeSrc, nil))
-	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore), nil)
+	portalSvc := service.NewPortalService(assessSvc, service.NewAttendanceService(attRepo, attRepo, outboxStore).UseSubjectLookup(&fakeSubjectLookup{}), nil)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {

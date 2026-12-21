@@ -21,7 +21,7 @@ func (s *AcademicService) GetClass(ctx context.Context, schoolID string, id stri
 	return s.repo.GetClass(ctx, schoolID, id)
 }
 
-func (s *AcademicService) CreateClass(ctx context.Context, schoolID string, dto CreateClassDTO) (*domain.GradeClass, error) {
+func (s *AcademicService) CreateClass(ctx context.Context, schoolID string, actorID string, dto CreateClassDTO) (*domain.GradeClass, error) {
 	class := &domain.GradeClass{
 		ID:          uuid.New().String(),
 		SchoolID:    schoolID,
@@ -43,6 +43,7 @@ func (s *AcademicService) CreateClass(ctx context.Context, schoolID string, dto 
 		}
 		return s.publish(ctx, tx, domain.EventClassCreated, schoolID, domain.ClassChangedPayload{
 			ClassID: class.ID, SchoolID: schoolID, Name: class.Name, Code: class.Code,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -59,7 +60,7 @@ func (s *AcademicService) GetSection(ctx context.Context, schoolID string, id st
 	return s.repo.GetSection(ctx, schoolID, id)
 }
 
-func (s *AcademicService) CreateSection(ctx context.Context, schoolID string, dto CreateSectionDTO) (*domain.Section, error) {
+func (s *AcademicService) CreateSection(ctx context.Context, schoolID string, actorID string, dto CreateSectionDTO) (*domain.Section, error) {
 	if dto.Capacity <= 0 {
 		dto.Capacity = 35
 	}
@@ -93,6 +94,7 @@ func (s *AcademicService) CreateSection(ctx context.Context, schoolID string, dt
 		}
 		return s.publish(ctx, tx, domain.EventSectionCreated, schoolID, domain.SectionChangedPayload{
 			SectionID: section.ID, SchoolID: schoolID, ClassID: section.ClassID, Name: section.Name,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {

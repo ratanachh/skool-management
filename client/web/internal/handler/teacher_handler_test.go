@@ -248,6 +248,48 @@ func TestTeacherSchedule_GroupedByWeekday(t *testing.T) {
 	}
 }
 
+// The dashboard and the schedule show a subject's Khmer name in km, the other name when a subject has
+// none, and never the Khmer name in en.
+func TestTeacherDashboardAndScheduleShowTheKhmerSubjectNameInKhmer(t *testing.T) {
+	t.Parallel()
+	period := func(id string, name string, nameKm string) map[string]any {
+		return map[string]any{
+			"slot_id": id, "id": id, "day_of_week": "MONDAY", "period_name": "Period 1", "period_number": 1,
+			"start_time": "08:00", "end_time": "08:45", "class_id": "cls-1", "class_name": "Grade 10",
+			"section_name": "A", "subject_id": id, "subject_name": name, "subject_name_km": nameKm,
+		}
+	}
+	gw := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/auth/me":
+			teacherAuthMeResponse(w)
+		case "/api/v1/academic/teachers/me/dashboard":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"date": "2026-12-14", "day_of_week": "MONDAY", "total_today_classes": 2,
+				"current_period": period("s1", "Mathematics", "គណិតវិទ្យា"),
+				"today_periods":  []map[string]any{period("s1", "Mathematics", "គណិតវិទ្យា"), period("s2", "Physics", "")},
+			}})
+		case "/api/v1/academic/timetable/teachers/me":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"total_periods": 2,
+				"slots":         []map[string]any{period("s1", "Mathematics", "គណិតវិទ្យា"), period("s2", "Physics", "")},
+			}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	app := newGatewayBackedApp(t, gw)
+	for _, path := range []string{"/teacher/", "/teacher/schedule"} {
+		_, body := getTeacherPage(t, app, "TEACHER", path, "km", false)
+		assertContains(t, body, "គណិតវិទ្យា", "Physics")
+		assertNotContains(t, body, "Mathematics")
+		_, body = getTeacherPage(t, app, "TEACHER", path, "en", false)
+		assertContains(t, body, "Mathematics", "Physics")
+		assertNotContains(t, body, "គណិតវិទ្យា")
+	}
+}
+
 func TestTeacherPages_EmptyStatesEnAndKm(t *testing.T) {
 	t.Parallel()
 

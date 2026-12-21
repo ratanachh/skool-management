@@ -27,8 +27,17 @@ var (
 		{ID: "sec-10a", ClassID: "cls-10", Name: "Section A", Capacity: 30, RoomNumber: "201", HeadTeacherID: "staff-1"},
 		{ID: "sec-11a", ClassID: "cls-11", Name: "Section A", Capacity: 28, RoomNumber: "305", HeadTeacherID: "staff-2"},
 	}
-	mockSubjects = []domain.Subject{{ID: "sub-math", Code: "MTH", Name: "Mathematics"}, {ID: "sub-phy", Code: "PHY", Name: "Physics"}}
-	mockStudents = []domain.Student{
+	mockSubjects = []domain.Subject{
+		{ID: "sub-math", Code: "MTH", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
+		{ID: "sub-phy", Code: "PHY", Name: "Physics"},
+		// Long codes and names like real data, so the 390 px check sees a subject table as wide as a school's.
+		{ID: "sub-cs", Code: "CS-101", Name: "Computer Science & Coding", NameKm: "វិទ្យាសាស្ត្រកុំព្យូទ័រ"},
+		{ID: "sub-ent", Code: "ENT-101", Name: "Entrepreneurship & Microeconomics", NameKm: "សហគ្រិនភាព និងមីក្រូសេដ្ឋកិច្ច"},
+		// Archived: only the academic setup page lists it (?archived=include), under "Archived".
+		{ID: "sub-geo", Code: "GEO-OLD", Name: "Geography & Environmental Studies", NameKm: "ភូមិវិទ្យា និងបរិស្ថាន", ArchivedAt: &mockArchivedAt},
+	}
+	mockArchivedAt = time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	mockStudents   = []domain.Student{
 		{ID: "stu-1", AdmissionNumber: "ADM-2026-001", FirstName: "Alex", LastName: "Morgan", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Mary Morgan", GuardianEmail: "mary@example.com", Status: "ENROLLED"},
 		{ID: "stu-2", AdmissionNumber: "ADM-2026-002", FirstName: "Sophia", LastName: "Lauren", Gender: "FEMALE", ClassID: "cls-11", SectionID: "sec-11a", GuardianName: "David Lauren", Status: "ENROLLED"},
 		{ID: "stu-3", AdmissionNumber: "ADM-2026-003", FirstName: "Ethan", LastName: "Kim", Gender: "MALE", ClassID: "cls-10", SectionID: "sec-10a", GuardianName: "Grace Kim", Status: "SUSPENDED"},
@@ -40,7 +49,7 @@ var (
 )
 
 // schoolAdminWritePaths are the endpoints the school admin pages write to.
-var schoolAdminWritePaths = []string{"/tenants/me", "/admissions", "/staff", "/auth/users", "/academic/classes", "/academic/sections", "/assets/upload"}
+var schoolAdminWritePaths = []string{"/tenants/me", "/admissions", "/staff", "/auth/users", "/academic/classes", "/academic/sections", "/academic/years", "/academic/terms", "/academic/subjects", "/assets/upload"}
 
 // isSchoolAdminPath reports whether path is one of the endpoints the school admin pages write to.
 func isSchoolAdminPath(path string) bool {
@@ -166,7 +175,27 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 	case path == "/academic/sections" && post:
 		echoMockBody(w, r, "sec-new")
 	case path == "/academic/subjects" && get:
-		writeMockData(w, http.StatusOK, mockSubjects, nil)
+		writeMockData(w, http.StatusOK, mockSubjectList(r.URL.Query().Get("archived") == "include"), nil)
+	case strings.HasPrefix(path, "/academic/subjects/") && (strings.HasSuffix(path, "/archive") || strings.HasSuffix(path, "/restore")) && post:
+		writeMockData(w, http.StatusOK, mockSubjects[0], nil)
+	case path == "/academic/subjects" && post:
+		echoMockBody(w, r, "sub-new")
+	case path == "/academic/years" && get:
+		writeMockData(w, http.StatusOK, []domain.AcademicYear{
+			{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)},
+			{ID: "year-0", Name: "2025-2026", StartDate: time.Date(2025, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 5, 29, 0, 0, 0, 0, time.UTC)},
+		}, nil)
+	case path == "/academic/years" && post:
+		echoMockBody(w, r, "year-new")
+	case path == "/academic/terms" && post:
+		echoMockBody(w, r, "term-new")
+	case strings.HasPrefix(path, "/academic/years/") && strings.HasSuffix(path, "/set-active") && post:
+		writeMockData(w, http.StatusOK, nil, nil)
+	case r.Method == http.MethodPut && (strings.HasPrefix(path, "/academic/years/") || strings.HasPrefix(path, "/academic/terms/") || strings.HasPrefix(path, "/academic/subjects/")):
+		saved := map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&saved)
+		saved["id"] = path[strings.LastIndex(path, "/")+1:]
+		writeMockData(w, http.StatusOK, saved, nil)
 	case path == "/academic/years/active" && get:
 		writeMockData(w, http.StatusOK, domain.AcademicYear{ID: "year-1", Name: "2026-2027", IsCurrent: true, StartDate: time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2027, 5, 28, 0, 0, 0, 0, time.UTC)}, nil)
 	case path == "/academic/terms" && get:
@@ -186,6 +215,21 @@ func serveSchoolAdmin(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+// mockSubjectList is the subject list as the academic service answers it: archived subjects only
+// when asked for.
+func mockSubjectList(withArchived bool) []domain.Subject {
+	if withArchived {
+		return mockSubjects
+	}
+	active := make([]domain.Subject, 0, len(mockSubjects))
+	for _, subject := range mockSubjects {
+		if subject.ArchivedAt == nil {
+			active = append(active, subject)
+		}
+	}
+	return active
 }
 
 // updateMockSchool applies a partial settings change to the in-memory school.

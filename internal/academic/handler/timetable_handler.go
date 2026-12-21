@@ -74,6 +74,8 @@ func (h *AcademicHTTPHandler) GetPeriod(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.TimetablePeriod}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods [post]
@@ -87,7 +89,7 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	period, err := h.svc.CreatePeriod(ctx, schoolID, dto)
+	period, err := h.svc.CreatePeriod(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, fiber.StatusBadRequest, err)
 	}
@@ -105,6 +107,8 @@ func (h *AcademicHTTPHandler) CreatePeriod(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse{data=domain.TimetablePeriod}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
@@ -120,7 +124,7 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	period, err := h.svc.UpdatePeriod(ctx, schoolID, id, dto)
+	period, err := h.svc.UpdatePeriod(ctx, schoolID, middleware.UserID(c), id, dto)
 	if err != nil {
 		return response.FromError(c, academicStatus(err, fiber.StatusBadRequest), err)
 	}
@@ -135,6 +139,8 @@ func (h *AcademicHTTPHandler) UpdatePeriod(c *fiber.Ctx) error {
 // @Param        id path string true "Period ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/periods/{id} [delete]
@@ -145,7 +151,7 @@ func (h *AcademicHTTPHandler) DeletePeriod(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeletePeriod(ctx, schoolID, id); err != nil {
+	if err := h.svc.DeletePeriod(ctx, schoolID, middleware.UserID(c), id); err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable period deleted successfully"})
@@ -213,6 +219,7 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // AssignSlot godoc
 // @Summary      Assign timetable slot
 // @Description  Schedule a class period slot with automatic teacher and room conflict detection
+// @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         timetable
 // @Accept       json
 // @Produce      json
@@ -220,6 +227,8 @@ func (h *AcademicHTTPHandler) GetSlot(c *fiber.Ctx) error {
 // @Security     BearerAuth
 // @Success      201 {object} response.APIResponse{data=domain.TimetableSlot}
 // @Failure      400 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Failure      503 {object} response.APIResponse
@@ -234,7 +243,7 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	slot, err := h.svc.AssignSlot(ctx, schoolID, dto)
+	slot, err := h.svc.AssignSlot(ctx, schoolID, middleware.UserID(c), dto)
 	if err != nil {
 		return response.FromError(c, conflictStatus(err, createStatus(err)), err)
 	}
@@ -249,6 +258,8 @@ func (h *AcademicHTTPHandler) AssignSlot(c *fiber.Ctx) error {
 // @Param        id path string true "Slot ID"
 // @Security     BearerAuth
 // @Success      200 {object} response.APIResponse
+// @Failure      401 {object} response.APIResponse
+// @Failure      403 {object} response.APIResponse "Not a school admin: other roles, a super admin and a stored academic:write grant are refused"
 // @Failure      404 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
 // @Router       /academic/timetable/slots/{id} [delete]
@@ -259,7 +270,7 @@ func (h *AcademicHTTPHandler) DeleteSlot(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.UserContext(), 10*time.Second)
 	defer cancel()
 
-	if err := h.svc.DeleteSlot(ctx, schoolID, id); err != nil {
+	if err := h.svc.DeleteSlot(ctx, schoolID, middleware.UserID(c), id); err != nil {
 		return response.FromError(c, fiber.StatusNotFound, err)
 	}
 	return response.Success(c, fiber.Map{"message": "Timetable slot deleted successfully"})

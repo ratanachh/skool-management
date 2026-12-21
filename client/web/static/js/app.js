@@ -293,3 +293,53 @@ if (typeof window.Alpine !== 'undefined') {
 } else {
     document.addEventListener('alpine:init', registerNoticeBoard);
 }
+
+// academicSetup runs the academic setup page's dialogs (ui-spec S-AD-ACADEMIC): one open at a time.
+// An edit dialog's fields start from the saved values (their value attributes).
+// Focus starts on the first field (Cancel in a confirm), stays inside the dialog and returns to the
+// button that opened it.
+function registerAcademicSetup() {
+    if (typeof Alpine === 'undefined') return;
+    Alpine.data('academicSetup', function() {
+        return {
+            modal: '',
+            trigger: null,
+            focusable(dialog) {
+                return Array.from(dialog.querySelectorAll('input:not([type=hidden]), button:not([disabled])'));
+            },
+            open(event) {
+                this.trigger = event.currentTarget;
+                this.modal = this.trigger.dataset.modal;
+                const dialog = this.$root.querySelector('[data-dialog="' + this.modal + '"]');
+                // x-show reveals the dialog in a later task, and a hidden element can't take focus.
+                if (dialog) setTimeout(() => this.focusable(dialog)[0].focus(), 50);
+            },
+            close() {
+                if (this.modal === '') return;
+                // Closing is Cancel: the next opening starts again from the saved values, without the
+                // last refusal (the slot's fresh form token stays).
+                const dialog = this.$root.querySelector('[data-dialog="' + this.modal + '"]');
+                const form = dialog && dialog.querySelector('form');
+                if (form) {
+                    form.reset();
+                    form.querySelectorAll('[data-form-error] > :not(input[type=hidden])').forEach((el) => el.remove());
+                }
+                this.modal = '';
+                if (this.trigger) this.trigger.focus();
+            },
+            trap(event) {
+                const items = this.focusable(event.currentTarget);
+                const edge = event.shiftKey ? items[0] : items[items.length - 1];
+                if (document.activeElement !== edge) return;
+                event.preventDefault();
+                (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+            },
+        };
+    });
+}
+
+if (typeof window.Alpine !== 'undefined') {
+    registerAcademicSetup();
+} else {
+    document.addEventListener('alpine:init', registerAcademicSetup);
+}

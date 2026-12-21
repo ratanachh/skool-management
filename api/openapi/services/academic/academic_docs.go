@@ -113,6 +113,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -251,7 +263,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Map a subject and optional teacher to a class or section",
+                "description": "Map a subject and optional teacher to a class or section\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -294,6 +306,18 @@ const docTemplateacademic = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -346,6 +370,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -439,7 +475,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new structured curriculum lesson plan with learning objectives and planned activities",
+                "description": "Add a new structured curriculum lesson plan with learning objectives and planned activities\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -769,7 +805,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Publish a new digital learning resource (PDF, presentation, worksheet, or video link)",
+                "description": "Publish a new digital learning resource (PDF, presentation, worksheet, or video link)\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1131,6 +1167,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1217,7 +1265,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Get all academic subjects, course codes, credit hours, and pass marks",
+                "description": "Get the school's active academic subjects, course codes, credit hours, and pass marks. Each subject\ncarries name_km, its Khmer name (\"\" when none), and archived_at (null while active). Archived subjects\nare left out unless archived=include (the setup page); any other value of archived is ignored.",
                 "produces": [
                     "application/json"
                 ],
@@ -1225,6 +1273,17 @@ const docTemplateacademic = `{
                     "academic"
                 ],
                 "summary": "List subject catalog",
+                "parameters": [
+                    {
+                        "enum": [
+                            "include"
+                        ],
+                        "type": "string",
+                        "description": "include: list archived subjects too",
+                        "name": "archived",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -1261,7 +1320,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Add a new subject to the school catalog",
+                "description": "Add a new subject to the school catalog. A code another subject of the school has answers 409.\nname_km (optional Khmer name) is trimmed; over 100 characters answers 400.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1308,6 +1367,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1330,7 +1401,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieve details of an academic subject",
+                "description": "Retrieve details of an academic subject, with its Khmer name (name_km, \"\" when none)",
                 "produces": [
                     "application/json"
                 ],
@@ -1364,6 +1435,238 @@ const docTemplateacademic = `{
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replace the subject's code and name; no other field changes. A code another subject of the school\nhas answers 409. name_km (Khmer name, trimmed, at most 100 characters, else 400): absent keeps the\nstored value, \"\" clears it. School admins only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Edit a subject",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subject ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New code, name and optional Khmer name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdateSubjectDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Subject"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/subjects/{id}/archive": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Archive the subject: it leaves the subject list (unless archived=include) and no new class mapping,\ntimetable slot, lesson plan or study material may name it (400 \"subject is archived\"). Existing uses,\nmarks and history stay as they are, and the subject stays readable by ID. Idempotent: archiving an\narchived subject answers 200 and publishes no event. No body. School admins only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Archive a subject",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subject ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Subject"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/subjects/{id}/restore": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Make an archived subject active again: it is listed and may be used by new records. Idempotent:\nrestoring an active subject answers 200 and publishes no event. No body. School admins only.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Restore an archived subject",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Subject ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.Subject"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
                         }
                     },
                     "404": {
@@ -1681,6 +1984,112 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/academic/terms/{id}": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replace the term's name and dates. Changed dates must lie within the term's year and share no day\nwith another term of the year. Never changes the term's year, is_current, exam dates or updated_at.\nSchool admins only.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Edit an academic term",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Academic Term ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New name and dates",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdateTermDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.AcademicTerm"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -1878,6 +2287,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {
@@ -2010,6 +2431,18 @@ const docTemplateacademic = `{
                             "$ref": "#/definitions/response.APIResponse"
                         }
                     },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {
@@ -2056,6 +2489,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2152,7 +2597,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Schedule a class period slot with automatic teacher and room conflict detection",
+                "description": "Schedule a class period slot with automatic teacher and room conflict detection\nAn archived subject is refused with 400 \"subject is archived\" and nothing is written.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2195,6 +2640,18 @@ const docTemplateacademic = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2303,6 +2760,18 @@ const docTemplateacademic = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2524,7 +2993,7 @@ const docTemplateacademic = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.",
+                "description": "Define a new school academic year calendar session. With is_current the school's previous\ncurrent year is cleared in the same transaction, so the last one created or activated is current.\nOptional terms are saved with the year in the same transaction (at most 20, at most one current);\nthe answer then includes them. A name or dates shared with another year of the school answer 409.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2567,6 +3036,18 @@ const docTemplateacademic = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2691,6 +3172,98 @@ const docTemplateacademic = `{
                         }
                     }
                 }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replace the year's name and dates, and the name and dates of the terms of the year listed in terms,\njudged together on the end state; unlisted terms are kept. A rule is judged only when the request\nchanges one of its inputs. Never changes is_current, the school, a term's year or updated_at.\nSchool admins only. The answer includes terms (all terms of the year) only when terms were sent.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "academic"
+                ],
+                "summary": "Edit an academic year",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Academic Year ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New name and dates, with optional terms",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/service.UpdateAcademicYearDTO"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/domain.AcademicYear"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    }
+                }
             }
         },
         "/academic/years/{id}/set-active": {
@@ -2726,6 +3299,18 @@ const docTemplateacademic = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Not a school admin: other roles, a super admin and a stored academic:write grant are refused",
                         "schema": {
                             "$ref": "#/definitions/response.APIResponse"
                         }
@@ -2812,7 +3397,7 @@ const docTemplateacademic = `{
         },
         "/internal/subjects": {
             "get": {
-                "description": "Returns the id, code and name of the school's subjects among the given ids; unknown ids\nare left out. At most 100 ids per call. Used by assessment-service to show subject names.\nThe school comes from the service token.",
+                "description": "Returns the id, code, name and Khmer name (name_km, \"\" when none) of the school's subjects among the given ids; unknown ids\nare left out. Archived subjects are included, with archived true. At most 100 ids per call. Used by assessment-service\nto show subject names and to refuse an archived subject on new creates.\nThe school comes from the service token.",
                 "produces": [
                     "application/json"
                 ],
@@ -3138,6 +3723,13 @@ const docTemplateacademic = `{
                 "start_date": {
                     "type": "string"
                 },
+                "terms": {
+                    "description": "Terms is filled only in the answer to a create or an edit that sent terms with the year.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/domain.AcademicTerm"
+                    }
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -3188,6 +3780,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "SubjectNameKm is the subject's Khmer name, \"\" when it has none.",
                     "type": "string"
                 },
                 "teacher_id": {
@@ -3410,6 +4006,10 @@ const docTemplateacademic = `{
         "domain.Subject": {
             "type": "object",
             "properties": {
+                "archived_at": {
+                    "description": "ArchivedAt is when the subject was archived, null while it is active. An archived subject keeps\nevery existing use and stays readable, but no new academic record may name it.",
+                    "type": "string"
+                },
                 "code": {
                     "description": "e.g. \"MATH-101\"",
                     "type": "string"
@@ -3432,6 +4032,10 @@ const docTemplateacademic = `{
                 },
                 "name": {
                     "description": "e.g. \"Mathematics\"",
+                    "type": "string"
+                },
+                "name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 },
                 "pass_marks": {
@@ -3491,6 +4095,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 },
                 "total_lesson_plans": {
@@ -3625,6 +4233,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "subject_name": {
+                    "type": "string"
+                },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 }
             }
@@ -3841,6 +4453,10 @@ const docTemplateacademic = `{
                 "subject_name": {
                     "type": "string"
                 },
+                "subject_name_km": {
+                    "description": "Khmer name, \"\" when none",
+                    "type": "string"
+                },
                 "teacher_id": {
                     "type": "string"
                 },
@@ -3868,6 +4484,10 @@ const docTemplateacademic = `{
         "handler.InternalSubject": {
             "type": "object",
             "properties": {
+                "archived": {
+                    "description": "Archived is true for an archived subject. The lookup still resolves it (names of existing rows,\nADR-006 section 2); assessment refuses it on new creates.",
+                    "type": "boolean"
+                },
                 "code": {
                     "type": "string"
                 },
@@ -3875,6 +4495,10 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "name_km": {
+                    "description": "Khmer name, \"\" when none",
                     "type": "string"
                 }
             }
@@ -3958,6 +4582,13 @@ const docTemplateacademic = `{
                 },
                 "start_date": {
                     "type": "string"
+                },
+                "terms": {
+                    "description": "Terms are saved with the year in the same transaction, under every term rule. At most one may\nbe current. Empty is the same as none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.CreateYearTermDTO"
+                    }
                 }
             }
         },
@@ -4133,6 +4764,10 @@ const docTemplateacademic = `{
                 "name": {
                     "type": "string"
                 },
+                "name_km": {
+                    "description": "optional Khmer name, trimmed",
+                    "type": "string"
+                },
                 "pass_marks": {
                     "type": "number"
                 },
@@ -4167,6 +4802,50 @@ const docTemplateacademic = `{
                 },
                 "start_date": {
                     "type": "string"
+                }
+            }
+        },
+        "service.CreateYearTermDTO": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "type": "string"
+                },
+                "exam_end_date": {
+                    "type": "string"
+                },
+                "exam_start_date": {
+                    "type": "string"
+                },
+                "is_current": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.UpdateAcademicYearDTO": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                },
+                "terms": {
+                    "description": "Terms are terms of this year edited with it, judged together on the end state. Unlisted terms\nare kept. Empty is the same as none.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/service.UpdateYearTermDTO"
+                    }
                 }
             }
         },
@@ -4263,6 +4942,51 @@ const docTemplateacademic = `{
                     "type": "string"
                 },
                 "unit_chapter": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.UpdateSubjectDTO": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "name_km": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.UpdateTermDTO": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
+                    "type": "string"
+                }
+            }
+        },
+        "service.UpdateYearTermDTO": {
+            "type": "object",
+            "properties": {
+                "end_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "start_date": {
                     "type": "string"
                 }
             }

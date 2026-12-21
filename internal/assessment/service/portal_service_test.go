@@ -488,9 +488,38 @@ type fakeSubjectLookup struct {
 }
 
 var subjectCatalog = map[string]academicclient.Subject{
-	"sub-math": {Code: "MATH-101", Name: "Mathematics"},
+	"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
 	"sub-sci":  {Code: "SCI-101", Name: "Science"},
+	// An archived subject still resolves (its name shows on old rows); new creates refuse it.
+	"sub-archived": {Code: "OLD-101", Name: "Old subject", Archived: true},
+	// Subjects the other fixtures create rows for: academic-service must know a subject before a
+	// new row may name it.
+	"subj-math":    {Code: "MATH-201", Name: "Mathematics II"},
+	"subj-chem":    {Code: "CHEM-101", Name: "Chemistry"},
+	"subj-sci":     {Code: "SCI-201", Name: "Science II"},
+	"sub-eng":      {Code: "ENG-101", Name: "English"},
+	"sub-a":        {Code: "A-101", Name: "Subject A"},
+	"sub-b":        {Code: "B-101", Name: "Subject B"},
+	"sub-1":        {Code: "S1-101", Name: "Subject 1"},
+	"sub-m":        {Code: "M-101", Name: "Subject M"},
+	"math":         {Code: "MATH-301", Name: "Maths"},
+	"eng":          {Code: "ENG-301", Name: "English III"},
+	"m1":           {Code: "M1-101", Name: "Module 1"},
+	"m2":           {Code: "M2-101", Name: "Module 2"},
+	"sub1":         {Code: "SUB1-101", Name: "Subject one"},
+	"subj-physics": {Code: "PHY-101", Name: "Physics"},
+	"ts-m1":        {Code: "TS-M1", Name: "Timetable maths"},
+	"ts-m2":        {Code: "TS-M2", Name: "Timetable science"},
+	"ts-m9":        {Code: "TS-M9", Name: "Timetable other"},
+	// sub-foreign belongs to foreignSchoolID: like academic-service, the lookup returns it to that
+	// school only, so every other school sees an unknown subject.
+	foreignSubjectID: {Code: "FOR-101", Name: "Another school's subject"},
 }
+
+const (
+	foreignSchoolID  = "tenant-foreign-subject-owner"
+	foreignSubjectID = "sub-foreign"
+)
 
 func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, ids []string) (map[string]academicclient.Subject, error) {
 	f.mu.Lock()
@@ -502,6 +531,9 @@ func (f *fakeSubjectLookup) SubjectNames(ctx context.Context, schoolID string, i
 	}
 	out := map[string]academicclient.Subject{}
 	for _, id := range ids {
+		if id == foreignSubjectID && schoolID != foreignSchoolID {
+			continue
+		}
 		if s, ok := subjectCatalog[id]; ok {
 			out[id] = s
 		}
@@ -562,17 +594,20 @@ func TestPortalService_SubjectNames(t *testing.T) {
 		lookupErr error
 		wantNames map[string]string // subject_id -> name expected on the response
 		wantCodes map[string]string // subject_id -> code expected on report cards
+		wantKm    map[string]string // subject_id -> subject_name_km expected on the response
 	}{
 		{
-			name:      "names filled from the lookup; unknown subjects stay blank",
+			name:      "names and Khmer names filled from the lookup; unknown subjects stay blank",
 			wantNames: map[string]string{"sub-math": "Mathematics", "sub-sci": "Science", "sub-unknown": ""},
 			wantCodes: map[string]string{"sub-math": "MATH-101", "sub-sci": "SCI-101", "sub-unknown": ""},
+			wantKm:    map[string]string{"sub-math": "គណិតវិទ្យា", "sub-sci": "", "sub-unknown": ""},
 		},
 		{
 			name:      "lookup fails: data still returned, names empty",
 			lookupErr: lookupDown,
 			wantNames: map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
 			wantCodes: map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
+			wantKm:    map[string]string{"sub-math": "", "sub-sci": "", "sub-unknown": ""},
 		},
 	}
 	for _, tt := range tests {
@@ -590,6 +625,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, item := range items {
 				if got := item.Assignment.SubjectName; got != tt.wantNames[item.Assignment.SubjectID] {
 					t.Errorf("%s subject_name = %q, want %q", item.Assignment.ID, got, tt.wantNames[item.Assignment.SubjectID])
+				}
+				if got := item.Assignment.SubjectNameKm; got != tt.wantKm[item.Assignment.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", item.Assignment.ID, got, tt.wantKm[item.Assignment.SubjectID])
 				}
 			}
 			// Class-wide and own-section math plus science: one call with the two distinct ids.
@@ -609,6 +647,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, r := range results {
 				if r.SubjectName != tt.wantNames[r.SubjectID] {
 					t.Errorf("%s subject_name = %q, want %q", r.SubjectID, r.SubjectName, tt.wantNames[r.SubjectID])
+				}
+				if r.SubjectNameKm != tt.wantKm[r.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", r.SubjectID, r.SubjectNameKm, tt.wantKm[r.SubjectID])
 				}
 				if r.MarksObtained != 70 {
 					t.Errorf("%s marks = %v, want 70", r.SubjectID, r.MarksObtained)
@@ -630,6 +671,9 @@ func TestPortalService_SubjectNames(t *testing.T) {
 			for _, s := range card.Subjects {
 				if s.SubjectName != tt.wantNames[s.SubjectID] || s.SubjectCode != tt.wantCodes[s.SubjectID] {
 					t.Errorf("%s = (%q, %q), want (%q, %q)", s.SubjectID, s.SubjectCode, s.SubjectName, tt.wantCodes[s.SubjectID], tt.wantNames[s.SubjectID])
+				}
+				if s.SubjectNameKm != tt.wantKm[s.SubjectID] {
+					t.Errorf("%s subject_name_km = %q, want %q", s.SubjectID, s.SubjectNameKm, tt.wantKm[s.SubjectID])
 				}
 			}
 			lookup.assertOneCall(t, examSchoolA, "sub-math", "sub-sci", "sub-unknown")

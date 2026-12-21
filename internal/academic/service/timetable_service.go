@@ -47,7 +47,7 @@ type AssignSlotDTO struct {
 	RoomNumber     string           `json:"room_number,omitempty"`
 }
 
-func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, dto CreatePeriodDTO) (*domain.TimetablePeriod, error) {
+func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, actorID string, dto CreatePeriodDTO) (*domain.TimetablePeriod, error) {
 	if dto.Type == "" {
 		dto.Type = domain.PeriodTypeLesson
 	}
@@ -78,6 +78,7 @@ func (s *AcademicService) CreatePeriod(ctx context.Context, schoolID string, dto
 		}
 		return s.publish(ctx, tx, domain.EventPeriodCreated, schoolID, domain.PeriodChangedPayload{
 			PeriodID: period.ID, SchoolID: schoolID, Name: period.Name,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -94,12 +95,15 @@ func (s *AcademicService) ListPeriods(ctx context.Context, schoolID string, dayO
 	return s.repo.ListPeriods(ctx, schoolID, string(domain.NormalizeDayOfWeek(domain.DayOfWeek(dayOfWeek))))
 }
 
-func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id string, dto UpdatePeriodDTO) (*domain.TimetablePeriod, error) {
+// UpdatePeriod replaces the fields the body names (an empty field keeps its value). An edit that
+// changes no stored value writes nothing and publishes no event.
+func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, actorID string, id string, dto UpdatePeriodDTO) (*domain.TimetablePeriod, error) {
 	existing, err := s.repo.GetPeriod(ctx, schoolID, id)
 	if err != nil {
 		return nil, err
 	}
 
+	prev := *existing
 	prevStart, prevEnd, prevDay := existing.StartTime, existing.EndTime, existing.DayOfWeek
 	if dto.Name != "" {
 		existing.Name = dto.Name
@@ -119,11 +123,14 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 	if dto.DayOfWeek != "" {
 		existing.DayOfWeek = dto.DayOfWeek
 	}
-	existing.UpdatedAt = time.Now()
-
 	if err := existing.Validate(); err != nil {
 		return nil, err
 	}
+	if existing.SameEdit(&prev) {
+		// Nothing stored changes: no write and no update event.
+		return &prev, nil
+	}
+	existing.UpdatedAt = time.Now()
 
 	timeOrDayChanged := existing.StartTime != prevStart || existing.EndTime != prevEnd || existing.DayOfWeek != prevDay
 	err = s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
@@ -152,6 +159,7 @@ func (s *AcademicService) UpdatePeriod(ctx context.Context, schoolID string, id 
 		}
 		return s.publish(ctx, tx, domain.EventPeriodUpdated, schoolID, domain.PeriodChangedPayload{
 			PeriodID: existing.ID, SchoolID: schoolID, Name: existing.Name,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -181,13 +189,14 @@ func lockDayKeys(ctx context.Context, repo domain.AcademicRepository, schoolID s
 	return nil
 }
 
-func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, id string) error {
+func (s *AcademicService) DeletePeriod(ctx context.Context, schoolID string, actorID string, id string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.DeletePeriod(ctx, schoolID, id); err != nil {
 			return err
 		}
 		return s.publish(ctx, tx, domain.EventPeriodDeleted, schoolID, domain.PeriodChangedPayload{
 			PeriodID: id, SchoolID: schoolID,
+			ActorUserID: actorID,
 		})
 	})
 }
@@ -216,7 +225,7 @@ func checkSlotConflict(ctx context.Context, repo domain.AcademicRepository, slot
 	}
 }
 
-func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto AssignSlotDTO) (*domain.TimetableSlot, error) {
+func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, actorID string, dto AssignSlotDTO) (*domain.TimetableSlot, error) {
 	if dto.DayOfWeek == "" {
 		dto.DayOfWeek = domain.DayMonday
 	}
@@ -266,6 +275,7 @@ func (s *AcademicService) AssignSlot(ctx context.Context, schoolID string, dto A
 		}
 		return s.publish(ctx, tx, domain.EventSlotAssigned, schoolID, domain.SlotChangedPayload{
 			SlotID: slot.ID, SchoolID: schoolID, ClassID: slot.ClassID, SubjectID: slot.SubjectID, TeacherID: slot.TeacherID,
+			ActorUserID: actorID,
 		})
 	})
 	if err != nil {
@@ -288,13 +298,14 @@ func (s *AcademicService) ListSlots(ctx context.Context, schoolID string, classI
 	return s.repo.ListSlots(ctx, schoolID, classID, sectionID, teacherID, string(domain.NormalizeDayOfWeek(domain.DayOfWeek(dayOfWeek))))
 }
 
-func (s *AcademicService) DeleteSlot(ctx context.Context, schoolID string, id string) error {
+func (s *AcademicService) DeleteSlot(ctx context.Context, schoolID string, actorID string, id string) error {
 	return s.txs.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, tx pgx.Tx) error {
 		if err := txRepo.DeleteSlot(ctx, schoolID, id); err != nil {
 			return err
 		}
 		return s.publish(ctx, tx, domain.EventSlotDeleted, schoolID, domain.SlotChangedPayload{
 			SlotID: id, SchoolID: schoolID,
+			ActorUserID: actorID,
 		})
 	})
 }

@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -10,13 +11,30 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
+	"github.com/ratanachh/skool-management/internal/academic/handler"
+	"github.com/ratanachh/skool-management/internal/academic/service"
+	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/servicetoken"
 )
 
 const (
-	yearBody = `{"name":"2027-2028","start_date":"2027-09-01T00:00:00Z","end_date":"2028-08-31T00:00:00Z"}`
+	yearBody = `{"name":"2027-2028","start_date":"2028-01-01T00:00:00Z","end_date":"2028-12-31T00:00:00Z"}`
 	termBody = `{"academic_year_id":"y-a","name":"Term 1","start_date":"2026-09-01T00:00:00Z","end_date":"2026-12-20T00:00:00Z"}`
 )
+
+// yearWithTerms is a year body starting on start and ending on 2028-12-31, with the given term
+// objects (joined JSON) as terms when not empty.
+func yearWithTerms(start string, terms string) string {
+	body := `{"name":"2028","start_date":"` + start + `T00:00:00Z","end_date":"2028-12-31T00:00:00Z"`
+	if terms != "" {
+		body += `,"terms":[` + terms + `]`
+	}
+	return body + "}"
+}
+
+func yearTerm(name string, start string, end string, current bool) string {
+	return fmt.Sprintf(`{"name":%q,"start_date":"%sT00:00:00Z","end_date":"%sT00:00:00Z","is_current":%t}`, name, start, end, current)
+}
 
 func newYearApp(t *testing.T) (*fiber.App, *mockAcademicRepository) {
 	t.Helper()
@@ -100,6 +118,12 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 		{"a year ending before it starts is refused", adminA, "POST", "/years", `{"name":"Y","start_date":"2027-09-01T00:00:00Z","end_date":"2027-01-01T00:00:00Z"}`, 400, "invalid date range"},
 		{"a term ending before it starts is refused", adminA, "POST", "/terms", strings.Replace(termBody, "2026-12-20", "2026-08-01", 1), 400, "invalid date range"},
 		{"a term without a year is refused", adminA, "POST", "/terms", strings.Replace(termBody, `"y-a"`, `""`, 1), 400, "academic year ID is required"},
+		{"a year overlapping another of the school is a conflict", adminA, "POST", "/years", yearWithTerms("2027-12-31", ""), 409, "academic year dates overlap another academic year"},
+		{"a year name the school has is a conflict", adminA, "POST", "/years", strings.Replace(yearBody, "2027-2028", " 2026 ", 1), 409, "academic year with this name already exists"},
+		{"more than 20 terms are refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", strings.TrimSuffix(strings.Repeat(yearTerm("T", "2028-02-01", "2028-02-02", false)+",", 21), ",")), 400, "too many terms"},
+		{"two current terms are refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2028-01-01", "2028-05-31", true)+","+yearTerm("B", "2028-06-01", "2028-12-31", true)), 400, "only one term can be current"},
+		{"a term outside its new year is refused", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2027-12-01", "2028-05-31", false)), 400, "term dates must lie within the academic year"},
+		{"terms sharing a day are a conflict", adminA, "POST", "/years", yearWithTerms("2028-01-01", yearTerm("A", "2028-01-01", "2028-05-31", false)+","+yearTerm("B", "2028-05-31", "2028-12-31", false)), 409, "term dates overlap another term"},
 		{"a missing year is not found", adminA, "GET", "/years/none", "", 404, "academic year not found"},
 		{"another school's year is not found", teachB1, "GET", "/years/y-a", "", 404, "academic year not found"},
 	}
@@ -121,6 +145,35 @@ func TestAcademicYearRoutes_RefusedRequests(t *testing.T) {
 			t.Errorf("status = %d, want 404: %s", status, body)
 		}
 	})
+}
+
+// A year created with terms answers 201 with the terms in start date order; without terms the
+// answer has no terms key.
+func TestAcademicYearRoutes_CreateWithTerms(t *testing.T) {
+	t.Parallel()
+	app, repo := newYearApp(t)
+	status, body := send(t, app, adminA, "POST", "/years", yearWithTerms("2028-01-01",
+		yearTerm("Term 2", "2028-06-01", "2028-12-31", false)+","+yearTerm("Term 1", "2028-01-01", "2028-05-31", true)))
+	if status != fiber.StatusCreated {
+		t.Fatalf("create = %d: %s", status, body)
+	}
+	var created struct {
+		Data domain.AcademicYear `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(body), &created); err != nil {
+		t.Fatal(err)
+	}
+	if len(created.Data.Terms) != 2 || created.Data.Terms[0].Name != "Term 1" || !created.Data.Terms[0].IsCurrent || created.Data.Terms[1].IsCurrent {
+		t.Errorf("terms = %+v, want Term 1 (current) then Term 2", created.Data.Terms)
+	}
+	for _, term := range created.Data.Terms {
+		if stored, ok := repo.terms[term.ID]; !ok || stored.AcademicYearID != created.Data.ID || stored.SchoolID != fixSchoolA {
+			t.Errorf("term %s not stored in the new year of the caller's school", term.Name)
+		}
+	}
+	if status, body := send(t, app, adminA, "POST", "/years", `{"name":"2029","start_date":"2029-01-01T00:00:00Z","end_date":"2029-12-31T00:00:00Z"}`); status != fiber.StatusCreated || strings.Contains(body, `"terms"`) {
+		t.Errorf("create without terms = %d %s, want 201 with no terms key", status, body)
+	}
 }
 
 func TestAcademicTermRoutes_DatesFitTheYear(t *testing.T) {
@@ -208,5 +261,187 @@ func TestAcademicCalendarRoutes_OneCurrentRefusalIsAConflict(t *testing.T) {
 		if status != fiber.StatusConflict || !strings.Contains(body, "another current academic year or term") {
 			t.Errorf("%s = %d: %s, want 409", tt.name, status, body)
 		}
+	}
+}
+
+// editCaller is who sends an edit: a school, a user, a role and the custom permissions their token
+// carries (a stored grant).
+type editCaller struct {
+	school, user, role string
+	grants             []string
+}
+
+var (
+	editAdminA = editCaller{school: fixSchoolA, user: "u-admin-a", role: "SCHOOL_ADMIN"}
+	editAdminB = editCaller{school: fixSchoolB, user: "u-admin-b", role: "SCHOOL_ADMIN"}
+)
+
+// newEditApp serves the teacher fixture, plus a current term t-a of y-a and t-b of y-b, with the
+// caller's grants set as the JWT middleware sets them. It returns the outbox to count events.
+func newEditApp(t *testing.T) (*fiber.App, *mockAcademicRepository, *mockOutboxAppender) {
+	t.Helper()
+	repo := newMockAcademicRepository()
+	seedTeacherFixture(repo)
+	for _, school := range []struct{ id, key string }{{fixSchoolA, "a"}, {fixSchoolB, "b"}} {
+		repo.years["y-"+school.key].IsCurrent = true
+		repo.terms["t-"+school.key] = &domain.AcademicTerm{ID: "t-" + school.key, SchoolID: school.id, AcademicYearID: "y-" + school.key,
+			Name: "Term 1", StartDate: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), EndDate: time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), IsCurrent: true}
+	}
+	outbox := &mockOutboxAppender{}
+	svc := service.NewAcademicService(repo, &mockTxRunner{repo: repo}, outbox, service.WithStaffDirectory(fixtureStaff()))
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("tenant_id", strings.Clone(c.Get("X-Tenant-ID")))
+		c.Locals("user_id", strings.Clone(c.Get("X-Test-User")))
+		c.Locals("user_role", strings.Clone(c.Get("X-Test-Role")))
+		if grants := c.Get("X-Test-Grants"); grants != "" {
+			c.Locals(middleware.LocalCustomPermissions, strings.Split(strings.Clone(grants), ","))
+		}
+		return c.Next()
+	})
+	handler.NewAcademicHTTPHandler(svc).RegisterRoutes(app.Group("/api/v1"))
+	return app, repo, outbox
+}
+
+// sendEdit makes one PUT to the academic route path as who and returns the status and body.
+func sendEdit(t *testing.T, app *fiber.App, who editCaller, path string, body string) (int, string) {
+	t.Helper()
+	return sendAs(t, app, who, "PUT", path, body)
+}
+
+const (
+	yearEditBody    = `{"name":"Renamed","start_date":"2026-01-01T00:00:00Z","end_date":"2027-12-31T00:00:00Z"}`
+	termEditBody    = `{"name":"Renamed","start_date":"2026-01-01T00:00:00Z","end_date":"2026-06-30T00:00:00Z"}`
+	subjectEditBody = `{"code":"MATH2","name":"Renamed"}`
+)
+
+// Only a school admin may edit a year, a term or a subject: a teacher (with or without a stored
+// academic:write grant), a student, a parent and a super admin get 403 and change nothing; no user 401.
+func TestEditRoutes_OnlySchoolAdminMayEdit(t *testing.T) {
+	t.Parallel()
+	routes := []struct{ path, body string }{
+		{"/years/y-a", yearEditBody}, {"/terms/t-a", termEditBody}, {"/subjects/math-a", subjectEditBody},
+	}
+	refused := []struct {
+		name   string
+		who    editCaller
+		status int
+	}{
+		{"teacher", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER"}, fiber.StatusForbidden},
+		{"teacher granted academic:write", editCaller{school: fixSchoolA, user: "u-a1", role: "TEACHER", grants: []string{"academic:write"}}, fiber.StatusForbidden},
+		{"student", editCaller{school: fixSchoolA, user: "u-st", role: "STUDENT"}, fiber.StatusForbidden},
+		{"parent", editCaller{school: fixSchoolA, user: "u-pa", role: "PARENT"}, fiber.StatusForbidden},
+		{"super admin", editCaller{school: fixSchoolA, user: "u-root", role: "SUPER_ADMIN"}, fiber.StatusForbidden},
+		{"no user", editCaller{school: fixSchoolA, role: "SCHOOL_ADMIN"}, fiber.StatusUnauthorized},
+	}
+	for _, route := range routes {
+		app, repo, outbox := newEditApp(t)
+		for _, c := range refused {
+			if status, body := sendEdit(t, app, c.who, route.path, route.body); status != c.status {
+				t.Errorf("%s PUT %s = %d %s, want %d", c.name, route.path, status, body, c.status)
+			}
+		}
+		if repo.years["y-a"].Name != "2026" || repo.terms["t-a"].Name != "Term 1" || repo.subjects["math-a"].Code != "MATH" || len(outbox.appended) != 0 {
+			t.Errorf("a refused PUT %s changed a row or stored an event", route.path)
+		}
+		if status, body := sendEdit(t, app, editAdminA, route.path, route.body); status != fiber.StatusOK || !strings.Contains(body, "Renamed") {
+			t.Errorf("school admin PUT %s = %d %s, want 200 with the saved row", route.path, status, body)
+		}
+	}
+}
+
+// Each year and term edit refusal answers its documented status and fixed message.
+func TestEditRoutes_YearAndTermRefusalsAnswerTheirStatus(t *testing.T) {
+	t.Parallel()
+	withTerms := func(terms string) string {
+		return `{"name":"2026","start_date":"2026-01-01T00:00:00Z","end_date":"2027-12-31T00:00:00Z","terms":[` + terms + `]}`
+	}
+	listed := func(id string, start string, end string) string {
+		return fmt.Sprintf(`{"id":%q,"name":"Term 1","start_date":"%sT00:00:00Z","end_date":"%sT00:00:00Z"}`, id, start, end)
+	}
+	tests := []struct {
+		name, path, body string
+		status           int
+		message          string
+	}{
+		{"bad body", "/years/y-a", `{"name":`, 400, "Invalid request payload"},
+		{"missing date", "/years/y-a", `{"name":"2026","start_date":"2026-01-01T00:00:00Z"}`, 400, "start and end dates are required"},
+		{"unknown year", "/years/none", yearEditBody, 404, "academic year not found"},
+		{"another school's year", "/years/y-b", yearEditBody, 404, "academic year not found"},
+		{"unknown listed term", "/years/y-a", withTerms(listed("none", "2026-01-01", "2026-06-30")), 400, "academic term not found"},
+		{"another school's listed term", "/years/y-a", withTerms(listed("t-b", "2026-01-01", "2026-06-30")), 400, "academic term not found"},
+		{"term listed twice", "/years/y-a", withTerms(listed("t-a", "2026-01-01", "2026-06-30") + "," + listed("t-a", "2026-01-01", "2026-06-30")), 400, "each term may be listed once"},
+		{"end before start", "/years/y-a", `{"name":"2026","start_date":"2027-01-01T00:00:00Z","end_date":"2026-01-01T00:00:00Z"}`, 400, "invalid date range"},
+		{"listed term outside the year", "/years/y-a", withTerms(listed("t-a", "2025-12-01", "2026-06-30")), 400, "term dates must lie within the academic year"},
+		{"year shrinks past its term", "/years/y-a", `{"name":"2026","start_date":"2026-03-01T00:00:00Z","end_date":"2027-12-31T00:00:00Z"}`, 409, "academic year dates must contain its terms"},
+		{"unknown term", "/terms/none", termEditBody, 404, "academic term not found"},
+		{"another school's term", "/terms/t-b", termEditBody, 404, "academic term not found"},
+		{"term outside its year", "/terms/t-a", `{"name":"T","start_date":"2025-12-01T00:00:00Z","end_date":"2026-06-30T00:00:00Z"}`, 400, "term dates must lie within the academic year"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			app, _, outbox := newEditApp(t)
+			status, body := sendEdit(t, app, editAdminA, tt.path, tt.body)
+			if status != tt.status || !strings.Contains(body, tt.message) {
+				t.Errorf("PUT %s = %d %s, want %d %q", tt.path, status, body, tt.status, tt.message)
+			}
+			if len(outbox.appended) != 0 {
+				t.Errorf("a refusal stored %d events", len(outbox.appended))
+			}
+		})
+	}
+	t.Run("another school's ID answers like an unknown one", func(t *testing.T) {
+		t.Parallel()
+		app, _, _ := newEditApp(t)
+		for _, pair := range [][2]string{{"/years/y-a", "/years/none"}, {"/terms/t-a", "/terms/none"}, {"/subjects/math-a", "/subjects/none"}} {
+			_, foreign := sendEdit(t, app, editAdminB, pair[0], subjectEditBody)
+			_, unknown := sendEdit(t, app, editAdminB, pair[1], subjectEditBody)
+			if foreign != unknown {
+				t.Errorf("%s from school B = %s, unknown = %s; want the same answer", pair[0], foreign, unknown)
+			}
+		}
+	})
+}
+
+// A year edit answers the stored year; with terms it adds every term of the year, by start date, and
+// stores one event per edited row. The body cannot change is_current, the school or a term's year.
+func TestEditRoutes_YearEditAnswersTheStoredRows(t *testing.T) {
+	t.Parallel()
+	app, repo, outbox := newEditApp(t)
+	body := `{"name":"Renamed","start_date":"2026-01-01T00:00:00Z","end_date":"2027-12-31T00:00:00Z","is_current":false,"school_id":"school-b",
+		"terms":[{"id":"t-a","name":"Edited","start_date":"2026-02-01T00:00:00Z","end_date":"2026-06-30T00:00:00Z","academic_year_id":"y-b","is_current":false}]}`
+	status, answer := sendEdit(t, app, editAdminA, "/years/y-a", body)
+	if status != fiber.StatusOK {
+		t.Fatalf("edit = %d %s", status, answer)
+	}
+	var got struct {
+		Data domain.AcademicYear `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(answer), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Data.Name != "Renamed" || len(got.Data.Terms) != 1 || got.Data.Terms[0].Name != "Edited" {
+		t.Errorf("answer = %+v, want the renamed year with its edited term", got.Data)
+	}
+	year, term := repo.years["y-a"], repo.terms["t-a"]
+	if !year.IsCurrent || year.SchoolID != fixSchoolA || !term.IsCurrent || term.AcademicYearID != "y-a" || term.SchoolID != fixSchoolA {
+		t.Errorf("the edit changed protected fields: year %+v, term %+v", year, term)
+	}
+	types := []string{}
+	for _, evt := range outbox.appended {
+		types = append(types, evt.Type)
+		var payload struct {
+			ActorUserID string `json:"actor_user_id"`
+		}
+		if err := json.Unmarshal(evt.Payload, &payload); err != nil || payload.ActorUserID != editAdminA.user {
+			t.Errorf("%s actor = %q (%v), want the caller's user ID %q", evt.Type, payload.ActorUserID, err, editAdminA.user)
+		}
+	}
+	if strings.Join(types, ",") != domain.EventAcademicYearUpdated+","+domain.EventAcademicTermUpdated {
+		t.Errorf("events = %v, want the year's then the term's update", types)
+	}
+	if _, answer := sendEdit(t, app, editAdminA, "/years/y-a", yearEditBody); strings.Contains(answer, `"terms"`) {
+		t.Errorf("an edit without terms answers terms: %s", answer)
 	}
 }

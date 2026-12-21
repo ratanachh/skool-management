@@ -149,12 +149,26 @@ func (s *parentStack) post(t *testing.T, school string, role string, path string
 	return status, answer
 }
 
+// put sends body as JSON in a PUT to the academic route path, as role of school.
+func (s *parentStack) put(t *testing.T, school string, role string, path string, body map[string]any) (int, string) {
+	t.Helper()
+	status, answer, err := s.request(http.MethodPut, school, role, path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return status, answer
+}
+
 func (s *parentStack) send(school string, role string, path string, body map[string]any) (int, string, error) {
+	return s.request(http.MethodPost, school, role, path, body)
+}
+
+func (s *parentStack) request(method string, school string, role string, path string, body map[string]any) (int, string, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return 0, "", err
 	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/academic"+path, strings.NewReader(string(raw)))
+	req := httptest.NewRequest(method, "/api/v1/academic"+path, strings.NewReader(string(raw)))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tenant-ID", school)
 	req.Header.Set("X-Test-Role", role)
@@ -468,6 +482,13 @@ func TestAcademicCreates_ParentRemovedOrMovedDuringCreate(t *testing.T) {
 				"moved":   `UPDATE ` + table + ` SET school_id = 'other' WHERE id = $1`,
 			}
 			messages := map[string]string{}
+			if field == "subject_id" {
+				// A used subject cannot be deleted (RESTRICT, M-arch); it is archived instead. The
+				// create waits for the archive and then refuses the subject: archive first, create 400.
+				delete(changes, "deleted")
+				changes["archived"] = `UPDATE subjects SET archived_at = NOW() WHERE id = $1`
+				messages["archived"] = "subject is archived"
+			}
 			if moved, ok := parentMoves[field]; ok {
 				changes["moved to another parent"], messages["moved to another parent"] = moved.change, moved.message
 			}
@@ -915,8 +936,8 @@ func TestOneCurrentYearAndTermMigration(t *testing.T) {
 		return s.count(t, `SELECT count(*) FROM pg_indexes WHERE indexname IN ('uq_academic_years_one_current', 'uq_academic_terms_one_current')`)
 	}
 
-	if err := m.Up(); err != nil {
-		t.Fatalf("up: %v", err)
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("up to 6: %v", err)
 	}
 	t.Run("up keeps each school's last choice, stamps nothing and keeps the cleared IDs", func(t *testing.T) {
 		if got := currents(); got != wantCurrents {
@@ -967,8 +988,8 @@ func TestOneCurrentYearAndTermMigration(t *testing.T) {
 		}
 	})
 
-	if err := m.Up(); err != nil {
-		t.Fatalf("up again: %v", err)
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("up again to 6: %v", err)
 	}
 	t.Run("up again finds nothing to clear", func(t *testing.T) {
 		if got := cleared(); got != wantCleared {
@@ -1083,4 +1104,321 @@ func TestOneCurrentRule_ConcurrentWritersWithoutTheLock(t *testing.T) {
 			t.Errorf("round %d: terms %v, want one created and the rest refused", round, results)
 		}
 	}
+}
+
+// Migration 000007 (M-km) adds subjects.name_km: existing subjects read "" and keep working. Down drops
+// the column and every Khmer name with it, and keeps every subject; up again adds it back empty.
+func TestSubjectNameKmMigration(t *testing.T) {
+	s := newParentStack(t)
+	ctx := context.Background()
+	m := s.migrator(t)
+	column := func() int {
+		return s.count(t, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'subjects' AND column_name = 'name_km'`)
+	}
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("down to 6: %v", err)
+	}
+	if n := column(); n != 0 {
+		t.Fatalf("name_km exists at version 6")
+	}
+	s.addSchool(t, "a")
+	subjects := `SELECT id, school_id, code, name, type, credit_hours, weekly_periods, pass_marks, max_marks, description, created_at, updated_at FROM subjects`
+	before := s.rowText(t, subjects)
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	t.Run("up gives existing subjects an empty Khmer name and changes nothing else", func(t *testing.T) {
+		if got := s.rowText(t, subjects); got != before {
+			t.Errorf("up changed a subject:\nbefore %s\nafter  %s", before, got)
+		}
+		subject, err := s.repo.GetSubject(ctx, "a", "a-subject")
+		if err != nil || subject.NameKm != "" || subject.Name != "-subject" {
+			t.Fatalf("existing subject after up = %+v, %v; want name_km empty", subject, err)
+		}
+		if err := s.repo.UpdateSubjectNames(ctx, "a", "a-subject", "a-subject", "-subject", "គណិតវិទ្យា"); err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.pool.Exec(ctx, `UPDATE subjects SET name_km = repeat('ក', 101) WHERE id = 'a-subject2'`)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "22001" {
+			t.Errorf("a 101-character Khmer name = %v, want the column to refuse it (22001)", err)
+		}
+	})
+
+	if err := m.Migrate(6); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	t.Run("down drops the column and keeps every subject", func(t *testing.T) {
+		if n := column(); n != 0 {
+			t.Error("name_km still exists after down")
+		}
+		if got := s.rowText(t, subjects); !strings.Contains(got, "a-subject") || s.count(t, `SELECT count(*) FROM subjects`) != 2 {
+			t.Errorf("subjects after down: %s", got)
+		}
+	})
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	t.Run("up again adds the column back empty", func(t *testing.T) {
+		if n := s.count(t, `SELECT count(*) FROM subjects WHERE name_km = ''`); n != 2 {
+			t.Errorf("%d subjects with an empty Khmer name after up again, want 2", n)
+		}
+		if _, err := s.repo.GetSubject(ctx, "a", "a-subject"); err != nil {
+			t.Errorf("read after up again: %v", err)
+		}
+	})
+}
+
+// waitUntilBlocked returns nil once some statement waits for a lock, and an error if done answers
+// first (a request that answers before it waits did not see the lock) or nothing waits in time. It
+// does not stop the test, so a caller inside a transaction can return the error and roll back.
+func (s *parentStack) waitUntilBlocked(done <-chan struct{}) error {
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		select {
+		case <-done:
+			return errors.New("the request answered without waiting for the lock")
+		case <-time.After(5 * time.Millisecond):
+		}
+		var waiting bool
+		if err := s.pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)`).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("the request neither answered nor waited")
+		}
+	}
+}
+
+// subjectCreates are the creates that make a new use of a subject.
+func subjectCreates() []parentCreate {
+	var creates []parentCreate
+	for _, create := range parentCreates() {
+		if _, ok := create.ids["subject_id"]; ok {
+			creates = append(creates, create)
+		}
+	}
+	return creates
+}
+
+// A new class mapping, timetable slot, lesson plan or study material naming an archived subject is
+// refused with 400 "subject is archived", writes nothing and publishes nothing; after a restore the same
+// create succeeds.
+func TestAcademicCreates_RefuseArchivedSubject(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	creates := subjectCreates()
+	if len(creates) != 4 {
+		t.Fatalf("%d creates name a subject, want 4 (mapping, slot, lesson plan, material)", len(creates))
+	}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/archive", nil); status != http.StatusOK {
+		t.Fatalf("archive = %d %s", status, answer)
+	}
+	for _, create := range creates {
+		t.Run(create.name, func(t *testing.T) {
+			rows, events := s.stored(t)
+			status, answer := s.post(t, "a", create.role, create.path, create.body("a"))
+			if status != http.StatusBadRequest || !strings.Contains(answer, `"subject is archived"`) {
+				t.Errorf("create = %d %s, want 400 \"subject is archived\"", status, answer)
+			}
+			if r, e := s.stored(t); r != rows || e != events {
+				t.Errorf("rows %d -> %d, events %d -> %d; want nothing written", rows, r, events, e)
+			}
+		})
+	}
+	if status, answer := s.post(t, "a", "SCHOOL_ADMIN", "/subjects/a-subject/restore", nil); status != http.StatusOK {
+		t.Fatalf("restore = %d %s", status, answer)
+	}
+	for _, create := range creates {
+		if status, answer := s.post(t, "a", create.role, create.path, create.body("a")); status != http.StatusCreated {
+			t.Errorf("%s after restore = %d %s, want 201", create.name, status, answer)
+		}
+	}
+}
+
+// An archive and a new use of the subject serialise on the subject row (LockParents FOR SHARE against
+// the archive's UPDATE). Create first: the archive waits, the use is stored, then the archive succeeds.
+// Archive first: each kind of create waits, then is refused and writes nothing.
+func TestSubjectArchive_SerialisesWithNewUse(t *testing.T) {
+	s := newParentStack(t)
+	s.addSchool(t, "a")
+	ctx := context.Background()
+
+	t.Run("create first: the use is stored, then the archive succeeds", func(t *testing.T) {
+		var status int
+		var answer string
+		done := make(chan struct{})
+		err := s.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+			if err := txRepo.LockParents(ctx, "a", domain.ParentRefs{ClassID: "a-class", SubjectID: "a-subject"}); err != nil {
+				return err
+			}
+			go func() {
+				defer close(done)
+				status, answer, _ = s.send("a", "SCHOOL_ADMIN", "/subjects/a-subject/archive", nil)
+			}()
+			if err := s.waitUntilBlocked(done); err != nil {
+				return err
+			}
+			return txRepo.CreateClassSubjectMapping(ctx, &domain.ClassSubjectMapping{ID: "race-mapping", SchoolID: "a", ClassID: "a-class",
+				SubjectID: "a-subject", CreatedAt: time.Now(), UpdatedAt: time.Now()})
+		})
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status != http.StatusOK || !strings.Contains(answer, `"archived_at":"`) {
+			t.Errorf("archive = %d %s, want 200 with archived_at", status, answer)
+		}
+		if n := s.count(t, `SELECT count(*) FROM class_subject_mappings WHERE id = 'race-mapping' AND subject_id = 'a-subject'`); n != 1 {
+			t.Error("the create that locked first was not stored")
+		}
+	})
+
+	for _, create := range subjectCreates() {
+		t.Run("archive first: "+create.name+" waits and is refused", func(t *testing.T) {
+			s.exec(t, `UPDATE subjects SET archived_at = NULL WHERE id = 'a-subject'`)
+			rows, events := s.stored(t)
+			var status int
+			var answer string
+			done := make(chan struct{})
+			err := s.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+				if changed, err := txRepo.SetSubjectArchived(ctx, "a", "a-subject", true); err != nil || !changed {
+					return fmt.Errorf("archive: changed %v, %w", changed, err)
+				}
+				go func() {
+					defer close(done)
+					status, answer, _ = s.send("a", create.role, create.path, create.body("a"))
+				}()
+				return s.waitUntilBlocked(done)
+			})
+			<-done
+			if err != nil {
+				t.Fatal(err)
+			}
+			if status != http.StatusBadRequest || !strings.Contains(answer, `"subject is archived"`) {
+				t.Errorf("create = %d %s, want 400 \"subject is archived\"", status, answer)
+			}
+			if r, e := s.stored(t); r != rows || e != events {
+				t.Errorf("rows %d -> %d, events %d -> %d; want nothing written", rows, r, events, e)
+			}
+		})
+	}
+}
+
+// Migration 000008 (M-arch) adds subjects.archived_at and makes the four subject keys refuse a delete
+// of a used subject (RESTRICT) instead of deleting its uses (CASCADE). Down restores CASCADE and drops
+// the column; up again restores both. No subject or use changes on the way.
+func TestSubjectArchiveMigration(t *testing.T) {
+	s := newParentStack(t)
+	ctx := context.Background()
+	m := s.migrator(t)
+	column := func() int {
+		return s.count(t, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'subjects' AND column_name = 'archived_at'`)
+	}
+	// Each key to subjects as table:name:delete rule (c cascade, r restrict).
+	keys := func(rule string) string {
+		var parts []string
+		for _, table := range []string{"class_subject_mappings", "lesson_plans", "study_materials", "timetable_slots"} {
+			parts = append(parts, "("+table+":"+table+"_subject_id_fkey:"+rule+")")
+		}
+		return strings.Join(parts, "\n")
+	}
+	storedKeys := func() string {
+		return s.rowText(t, `SELECT conrelid::regclass::text || ':' || conname || ':' || confdeltype::text AS k FROM pg_constraint
+			WHERE contype = 'f' AND confrelid = 'subjects'::regclass`)
+	}
+	if err := m.Migrate(7); err != nil {
+		t.Fatalf("down to 7: %v", err)
+	}
+	if column() != 0 || storedKeys() != keys("c") {
+		t.Fatalf("at version 7: archived_at columns %d, keys\n%s", column(), storedKeys())
+	}
+	s.addSchool(t, "a")
+	s.addTeaching(t, "a")
+	subjects := `SELECT id, school_id, code, name, name_km, type, credit_hours, weekly_periods, pass_marks, max_marks, description, created_at, updated_at FROM subjects`
+	uses := `SELECT (SELECT count(*) FROM class_subject_mappings) + (SELECT count(*) FROM timetable_slots)
+		+ (SELECT count(*) FROM lesson_plans) + (SELECT count(*) FROM study_materials)`
+	before, usesBefore := s.rowText(t, subjects), s.count(t, uses)
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	t.Run("up adds archived_at empty, changes no subject and restricts the four keys", func(t *testing.T) {
+		if column() != 1 || s.count(t, `SELECT count(*) FROM subjects WHERE archived_at IS NOT NULL`) != 0 {
+			t.Error("archived_at missing or set after up")
+		}
+		if got := s.rowText(t, subjects); got != before {
+			t.Errorf("up changed a subject:\nbefore %s\nafter  %s", before, got)
+		}
+		if got := storedKeys(); got != keys("r") {
+			t.Errorf("keys after up:\n%s\nwant\n%s", got, keys("r"))
+		}
+	})
+	t.Run("a raw delete of a used subject fails with 23503 and an unused one goes", func(t *testing.T) {
+		_, err := s.pool.Exec(ctx, `DELETE FROM subjects WHERE id = 'a-subject'`)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
+			t.Errorf("delete of a used subject = %v, want a foreign key violation (23503)", err)
+		}
+		for _, table := range []string{"class_subject_mappings", "timetable_slots", "lesson_plans", "study_materials"} {
+			other, err := s.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Only this table still points to the subject: its key alone must refuse the delete.
+			for _, clear := range []string{"class_subject_mappings", "timetable_slots", "lesson_plans", "study_materials"} {
+				if clear != table {
+					if _, err := other.Exec(ctx, `DELETE FROM `+clear+` WHERE subject_id = 'a-subject'`); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			_, err = other.Exec(ctx, `DELETE FROM subjects WHERE id = 'a-subject'`)
+			_ = other.Rollback(ctx)
+			if !errors.As(err, &pgErr) || pgErr.Code != "23503" || pgErr.TableName != table {
+				t.Errorf("delete with only %s using the subject = %v, want 23503 on %s", table, err, table)
+			}
+		}
+		s.exec(t, `INSERT INTO subjects (id, school_id, code, name) VALUES ('a-unused', 'a', 'UNUSED', 'Unused')`)
+		s.exec(t, `DELETE FROM subjects WHERE id = 'a-unused'`)
+		if n := s.count(t, uses); n != usesBefore {
+			t.Errorf("uses = %d after the refused deletes, want %d", n, usesBefore)
+		}
+	})
+
+	s.exec(t, `UPDATE subjects SET archived_at = NOW() WHERE id = 'a-subject2'`)
+	if err := m.Migrate(7); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	t.Run("down drops archived_at, restores CASCADE and keeps every subject", func(t *testing.T) {
+		if column() != 0 {
+			t.Error("archived_at still exists after down")
+		}
+		if got := storedKeys(); got != keys("c") {
+			t.Errorf("keys after down:\n%s\nwant\n%s", got, keys("c"))
+		}
+		if got := s.rowText(t, subjects); got != before {
+			t.Errorf("down changed a subject:\nbefore %s\nafter  %s", before, got)
+		}
+	})
+
+	if err := m.Up(); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	t.Run("up again restricts the keys and every subject is active", func(t *testing.T) {
+		if got := storedKeys(); got != keys("r") {
+			t.Errorf("keys after up again:\n%s", got)
+		}
+		if n := s.count(t, `SELECT count(*) FROM subjects WHERE archived_at IS NULL`); n != 2 {
+			t.Errorf("%d active subjects after up again, want 2", n)
+		}
+		if subject, err := s.repo.GetSubject(ctx, "a", "a-subject2"); err != nil || subject.ArchivedAt != nil {
+			t.Errorf("read after up again = %+v, %v", subject, err)
+		}
+	})
 }

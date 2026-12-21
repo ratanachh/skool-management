@@ -6,8 +6,10 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 	"github.com/ratanachh/skool-management/internal/academic/service"
+	"github.com/ratanachh/skool-management/pkg/apperr"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/rbac"
+	"github.com/ratanachh/skool-management/pkg/response"
 )
 
 type AcademicHTTPHandler struct {
@@ -26,11 +28,13 @@ func NewAcademicHTTPHandler(svc *service.AcademicService, opts ...Option) *Acade
 }
 
 func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
-	// Every role can read the academic structure (academic:read). Changing it is school-admin only
-	// (academic:write). Teachers additionally author lesson plans and study materials, and read
-	// their own schedule and dashboard.
+	// Every role can read the academic structure (academic:read). Changing it is school-admin only,
+	// by role as well as by permission (academic:write): a user holding a stored academic:write grant
+	// and a super admin are refused, since the structure decides a teacher's scope. Teachers
+	// additionally author lesson plans and study materials, and read their own schedule and dashboard.
 	read := middleware.RequirePermission(rbac.PermAcademicRead)
 	write := middleware.RequirePermission(rbac.PermAcademicWrite)
+	admin := schoolAdminOnly
 	staff := middleware.RequireRole(rbac.RoleTeacher, rbac.RoleSchoolAdmin)
 	teacher := middleware.RequireRole(rbac.RoleTeacher)
 
@@ -40,40 +44,46 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/years", read, h.ListAcademicYears)
 	academic.Get("/years/active", read, h.GetActiveAcademicYear)
 	academic.Get("/years/:id", read, h.GetAcademicYear)
-	academic.Post("/years", write, h.CreateAcademicYear)
-	academic.Post("/years/:id/set-active", write, h.SetActiveAcademicYear)
+	academic.Post("/years", write, admin, h.CreateAcademicYear)
+	academic.Put("/years/:id", write, admin, h.UpdateAcademicYear)
+	academic.Post("/years/:id/set-active", write, admin, h.SetActiveAcademicYear)
 	academic.Get("/terms", read, h.ListAcademicTerms)
-	academic.Post("/terms", write, h.CreateAcademicTerm)
+	academic.Post("/terms", write, admin, h.CreateAcademicTerm)
+	academic.Put("/terms/:id", write, admin, h.UpdateAcademicTerm)
 
 	// Classes & Sections
 	academic.Get("/classes", read, h.ListClasses)
 	academic.Get("/classes/:id", read, h.GetClass)
-	academic.Post("/classes", write, h.CreateClass)
+	academic.Post("/classes", write, admin, h.CreateClass)
 	academic.Get("/sections", read, h.ListSections)
 	academic.Get("/sections/:id", read, h.GetSection)
-	academic.Post("/sections", write, h.CreateSection)
+	academic.Post("/sections", write, admin, h.CreateSection)
 
 	// Subjects Catalog
 	academic.Get("/subjects", read, h.ListSubjects)
 	academic.Get("/subjects/:id", read, h.GetSubject)
-	academic.Post("/subjects", write, h.CreateSubject)
+	academic.Post("/subjects", write, admin, h.CreateSubject)
+	academic.Put("/subjects/:id", write, admin, h.UpdateSubject)
+	// Archive and restore; there is no delete route: a subject is archived, never removed.
+	academic.Post("/subjects/:id/archive", write, admin, h.ArchiveSubject)
+	academic.Post("/subjects/:id/restore", write, admin, h.RestoreSubject)
 
 	// Curriculum / Class-Subject Mappings
 	academic.Get("/curriculum/mappings", read, h.ListClassSubjectMappings)
-	academic.Post("/curriculum/mappings", write, h.AssignClassSubject)
-	academic.Delete("/curriculum/mappings/:id", write, h.DeleteClassSubjectMapping)
+	academic.Post("/curriculum/mappings", write, admin, h.AssignClassSubject)
+	academic.Delete("/curriculum/mappings/:id", write, admin, h.DeleteClassSubjectMapping)
 
 	// Timetable & Scheduling
 	academic.Get("/timetable/periods", read, h.ListPeriods)
 	academic.Get("/timetable/periods/:id", read, h.GetPeriod)
-	academic.Post("/timetable/periods", write, h.CreatePeriod)
-	academic.Put("/timetable/periods/:id", write, h.UpdatePeriod)
-	academic.Delete("/timetable/periods/:id", write, h.DeletePeriod)
+	academic.Post("/timetable/periods", write, admin, h.CreatePeriod)
+	academic.Put("/timetable/periods/:id", write, admin, h.UpdatePeriod)
+	academic.Delete("/timetable/periods/:id", write, admin, h.DeletePeriod)
 
 	academic.Get("/timetable/slots", read, h.ListSlots)
 	academic.Get("/timetable/slots/:id", read, h.GetSlot)
-	academic.Post("/timetable/slots", write, h.AssignSlot)
-	academic.Delete("/timetable/slots/:id", write, h.DeleteSlot)
+	academic.Post("/timetable/slots", write, admin, h.AssignSlot)
+	academic.Delete("/timetable/slots/:id", write, admin, h.DeleteSlot)
 
 	academic.Get("/timetable/grid", read, h.GetClassTimetableGrid)
 	// The /me routes come before :teacherId so "me" is never taken as a staff ID.
@@ -100,6 +110,19 @@ func (h *AcademicHTTPHandler) RegisterRoutes(router fiber.Router) {
 	academic.Get("/teachers/:teacherId/dashboard", staff, h.GetTeacherDashboard)
 }
 
+// schoolAdminOnly lets only a signed-in SCHOOL_ADMIN through: 401 without a user, otherwise 403 for
+// every other role. Unlike middleware.RequireRole it does not let SUPER_ADMIN through, so no
+// superadmin request writes a school's academic structure.
+func schoolAdminOnly(c *fiber.Ctx) error {
+	if middleware.UserID(c) == "" {
+		return response.Error(c, fiber.StatusUnauthorized, "Authentication required")
+	}
+	if middleware.UserRole(c) != rbac.RoleSchoolAdmin {
+		return response.Error(c, fiber.StatusForbidden, "Forbidden: insufficient role privileges")
+	}
+	return c.Next()
+}
+
 // createStatus maps the error of a create that may name a staff member: 503 when the staff lookup
 // could not answer, otherwise 400.
 func createStatus(err error) int {
@@ -110,13 +133,16 @@ func createStatus(err error) int {
 }
 
 // conflictStatus answers 409 for a request that clashes with a stored record (a double booking,
-// an overlapping term, a duplicate year name), otherwise fallback. A missing parent the request
+// an overlapping term or year, a duplicate year name or subject code, a year that would exclude its
+// terms), otherwise fallback. A missing parent the request
 // names stays fallback (a bad request), so use it for creates.
 func conflictStatus(err error, fallback int) int {
 	switch {
 	case errors.Is(err, domain.ErrTeacherConflict), errors.Is(err, domain.ErrRoomConflict),
 		errors.Is(err, domain.ErrClassSlotConflict), errors.Is(err, domain.ErrTermOverlap),
-		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict):
+		errors.Is(err, domain.ErrDuplicateAcademicYear), errors.Is(err, domain.ErrCurrentCalendarConflict),
+		errors.Is(err, domain.ErrYearOverlap), errors.Is(err, domain.ErrDuplicateSubjectCode),
+		errors.Is(err, domain.ErrYearExcludesTerms):
 		return fiber.StatusConflict
 	default:
 		return fallback
@@ -133,6 +159,22 @@ func academicStatus(err error, fallback int) int {
 	default:
 		return conflictStatus(err, fallback)
 	}
+}
+
+// editStatus maps the error of an edit of an existing record: 404 when it is one of notFound (the
+// record named by the path), 409 on a clash, 400 for any other refusal the client can read (an
+// apperr), otherwise 500 (a lock wait past the context, a database failure).
+func editStatus(err error, notFound error) int {
+	if errors.Is(err, notFound) {
+		return fiber.StatusNotFound
+	}
+	if status := conflictStatus(err, 0); status != 0 {
+		return status
+	}
+	if _, ok := apperr.Message(err); ok {
+		return fiber.StatusBadRequest
+	}
+	return fiber.StatusInternalServerError
 }
 
 // callerOf is the verified user and role of the request, for the service's ownership checks.

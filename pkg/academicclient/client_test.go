@@ -53,10 +53,13 @@ func (f *fakeAcademic) start(t *testing.T) string {
 		if f.status != http.StatusOK {
 			return
 		}
-		var data []map[string]string
+		var data []map[string]any
 		for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
-			if id == "sub-math" {
-				data = append(data, map[string]string{"id": id, "code": "MATH-101", "name": "Mathematics"})
+			switch id {
+			case "sub-math":
+				data = append(data, map[string]any{"id": id, "code": "MATH-101", "name": "Mathematics", "name_km": "គណិតវិទ្យា"})
+			case "sub-old":
+				data = append(data, map[string]any{"id": id, "code": "OLD-101", "name": "Old subject", "archived": true})
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
@@ -80,17 +83,27 @@ func TestClient_SubjectNames(t *testing.T) {
 		wantRequests []string // the ids query of each request the server saw
 	}{
 		{
-			name:         "decodes a 200 and leaves unknown ids out",
+			name:         "decodes a 200 with the Khmer name and leaves unknown ids out",
 			ids:          []string{"sub-math", "sub-unknown"},
 			status:       200,
-			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics"}},
+			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}},
 			wantRequests: []string{"sub-math,sub-unknown"},
+		},
+		{
+			name:   "an archived subject is resolved and marked archived",
+			ids:    []string{"sub-old", "sub-math"},
+			status: 200,
+			want: map[string]academicclient.Subject{
+				"sub-old":  {Code: "OLD-101", Name: "Old subject", Archived: true},
+				"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"},
+			},
+			wantRequests: []string{"sub-old,sub-math"},
 		},
 		{
 			name:         "deduplicates ids and drops blanks",
 			ids:          []string{"sub-math", "", "sub-math", " sub-x ", "sub-x"},
 			status:       200,
-			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics"}},
+			want:         map[string]academicclient.Subject{"sub-math": {Code: "MATH-101", Name: "Mathematics", NameKm: "គណិតវិទ្យា"}},
 			wantRequests: []string{"sub-math,sub-x"},
 		},
 		{name: "no ids makes no request", ids: nil, status: 200, want: map[string]academicclient.Subject{}},

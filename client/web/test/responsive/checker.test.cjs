@@ -29,6 +29,11 @@ test('findViolations', async (t) => {
       want: [/page scroller main scrolls sideways: scrollWidth 600px > clientWidth 390px; widest: table/],
     },
     {
+      name: 'a box that cuts off its content sideways fails',
+      m: { ...fits, clipped: [{ element: 'div.rounded-2xl', scrollWidth: 493, clientWidth: 364, causes: ['button "Edit" (right edge 470px)'] }] },
+      want: [/div.rounded-2xl cuts off its content sideways: scrollWidth 493px > clientWidth 364px; widest: button "Edit"/],
+    },
+    {
       name: 'a 40 px high target fails',
       m: { ...fits, targets: [{ element: 'button "Open"', width: 120, height: 40 }] },
       want: [/tap target 120x40px is under 44x44px: button "Open"/],
@@ -167,6 +172,36 @@ test('measurePage in headless Chrome', async (t) => {
       name: 'a marked page scroller other than <main> that scrolls sideways fails',
       body: '<div data-page-scroller style="overflow:auto"><div id="inner-wide" style="width:500px">wide</div></div>',
       want: [/page scroller div scrolls sideways.*div#inner-wide/],
+    },
+    {
+      name: 'a wide table in a rounded overflow-hidden card fails although the page does not scroll',
+      body: '<div id="card" style="overflow:hidden;border-radius:16px"><table style="width:500px"><tr><td>a</td><td><button id="edit" class="t">Edit</button></td></tr></table></div>',
+      want: [/div#card cuts off its content sideways: scrollWidth \d+px > clientWidth \d+px; widest: .*table/],
+    },
+    {
+      name: 'a wide table in a scroll box inside a rounded overflow-hidden card passes',
+      body: '<div style="overflow:hidden;border-radius:16px"><div style="overflow-x:auto"><table style="width:500px"><tr><td>a</td></tr></table></div></div>',
+      want: [],
+    },
+    {
+      name: 'a Khmer label running past an overflow-hidden box fails',
+      body: '<div id="box" style="overflow:hidden"><p lang="km" style="white-space:nowrap">ការចូលរៀនរបស់កូនប្រុសស្រីរបស់អ្នកសម្រាប់ឆមាសទីមួយឆ្នាំសិក្សាពីរពាន់ម្ភៃប្រាំមួយ</p></div>',
+      want: [/div#box cuts off its content sideways/],
+    },
+    {
+      name: 'a truncated label with an ellipsis passes',
+      body: '<p style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">ការចូលរៀនរបស់កូនប្រុសស្រីរបស់អ្នកសម្រាប់ឆមាសទីមួយឆ្នាំសិក្សាពីរពាន់ម្ភៃប្រាំមួយ</p>',
+      want: [],
+    },
+    {
+      name: 'a hidden slide past the edge of an overflow-hidden box passes',
+      body: '<div style="overflow:hidden;white-space:nowrap"><div style="display:inline-block;width:100%">one</div><div style="display:inline-block;width:100%;visibility:hidden">two</div></div>',
+      want: [],
+    },
+    {
+      name: 'an empty glow hanging past the edge of an overflow-hidden card passes',
+      body: '<div style="position:relative;overflow:hidden"><div style="position:absolute;top:0;right:-40px;width:96px;height:96px"></div><p>Paid</p></div>',
+      want: [],
     },
     {
       name: 'a 44 px tall but 30 px narrow button fails',

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"github.com/ratanachh/skool-management/internal/gateway/tenantresolver"
 	"github.com/ratanachh/skool-management/pkg/platformclient"
@@ -69,8 +71,38 @@ func (s *TenantLookupService) Lookup(ctx context.Context, subdomain string) (*Te
 	}
 	return &TenantLookupDTO{
 		TenantID: tenant.TenantID, Subdomain: tenant.Subdomain, SchoolName: tenant.Name,
-		Status: tenant.Status, PrimaryColor: tenant.PrimaryColor, LogoURL: tenant.LogoURL,
+		Status: tenant.Status, PrimaryColor: tenant.PrimaryColor, LogoURL: publicLogoURL(tenant.TenantID, tenant.LogoURL),
 		ParentSelfRegistration: parentSignup,
 		IsCachedInRAM:          fromCache,
 	}, nil
+}
+
+// publicLogoURL returns the logo a sign-in page may show before anyone has signed in: a file under
+// the school's own public assets, or an https URL. Anything else (an older placeholder such as
+// /branding/<school>-logo.png, a private asset, another school's file) is left out, so the page
+// shows its own default instead of asking for a file that answers 401 or does not exist.
+func publicLogoURL(tenantID string, raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "https://") {
+		parsed, err := url.Parse(raw)
+		if err != nil || parsed.Host == "" || parsed.User != nil {
+			return ""
+		}
+		return raw
+	}
+	if tenantID == "" {
+		return ""
+	}
+	file, ok := strings.CutPrefix(raw, "/api/v1/assets/public/"+tenantID+"/")
+	// A browser resolves dot-segments before it asks, so a path that could leave the school's
+	// folder (a dot-segment, an escape, a backslash, an empty segment) or carry a query is refused.
+	if !ok || strings.ContainsAny(file, "%\\?#") {
+		return ""
+	}
+	for _, segment := range strings.Split(file, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return ""
+		}
+	}
+	return raw
 }

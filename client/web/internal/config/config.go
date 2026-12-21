@@ -110,7 +110,8 @@ func LoadConfig() *Config {
 
 	defaultLogo := os.Getenv("DEFAULT_LOGO")
 	if defaultLogo == "" {
-		defaultLogo = "/api/v1/assets/public/school-logo.png"
+		// Served by this app, so the sign-in page needs neither the gateway nor object storage.
+		defaultLogo = "/static/assets/school-logo.png"
 	}
 
 	mockMode := os.Getenv("MOCK_API") == "true" || os.Getenv("MOCK_MODE") == "true"

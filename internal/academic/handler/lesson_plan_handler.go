@@ -76,6 +76,7 @@ func (h *AcademicHTTPHandler) GetLessonPlan(c *fiber.Ctx) error {
 // CreateLessonPlan godoc
 // @Summary      Create lesson plan
 // @Description  Add a new structured curriculum lesson plan with learning objectives and planned activities
+// @Description  An archived subject is refused with 400 "subject is archived" and nothing is written.
 // @Tags         lesson-plans
 // @Accept       json
 // @Produce      json

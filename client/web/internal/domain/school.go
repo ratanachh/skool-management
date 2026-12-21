@@ -230,6 +230,11 @@ type Subject struct {
 	ID   string `json:"id"`
 	Code string `json:"code"`
 	Name string `json:"name"`
+	// NameKm is the optional Khmer name; "" when the school has not entered one.
+	NameKm string `json:"name_km"`
+	// ArchivedAt is when the school archived the subject, nil while it is active. Only the academic
+	// setup page asks for archived subjects (?archived=include); every picker gets active ones only.
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 }
 
 // AcademicYear is a school's academic session.

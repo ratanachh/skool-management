@@ -18,8 +18,8 @@ func TestAcademicService_StudyMaterialsAndDigitalContent(t *testing.T) {
 	ctx := context.Background()
 	schoolID := "tenant-greenwood-uuid-001"
 
-	class, _ := svc.CreateClass(ctx, schoolID, service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
-	subj, _ := svc.CreateSubject(ctx, schoolID, service.CreateSubjectDTO{Code: "ENG-101", Name: "English Literature"})
+	class, _ := svc.CreateClass(ctx, schoolID, "actor-1", service.CreateClassDTO{Name: "Grade 10", Code: "G10", GradeLevel: 10})
+	subj, _ := svc.CreateSubject(ctx, schoolID, "actor-1", service.CreateSubjectDTO{Code: "ENG-101", Name: "English Literature"})
 	teacherID := "usr-teacher-john"
 
 	// 1. Upload study material

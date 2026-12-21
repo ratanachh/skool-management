@@ -178,6 +178,16 @@
       "name": "admin attendance",
       "role": "school_admin",
       "path": "/admin/attendance"
+    },
+    {
+      "name": "admin academic years",
+      "role": "school_admin",
+      "path": "/admin/academic"
+    },
+    {
+      "name": "admin academic subjects",
+      "role": "school_admin",
+      "path": "/admin/academic?tab=subjects"
     }
   ]
 }

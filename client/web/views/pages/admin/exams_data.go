@@ -9,6 +9,7 @@ import (
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 )
 
 // Exam setup page data (ui-spec S-AD-EXAMS).
@@ -217,11 +218,12 @@ func (d ExamDetailData) ScheduleClassName(schedule domain.ExamSchedule) string {
 	return schedule.ClassID
 }
 
-// ScheduleSubjectName prefers the subject list's name, then the backend's, then the ID.
-func (d ExamDetailData) ScheduleSubjectName(schedule domain.ExamSchedule) string {
+// ScheduleSubjectName prefers the subject list's name in lang (ui.SubjectNameIn), then the backend's
+// name, then the ID.
+func (d ExamDetailData) ScheduleSubjectName(lang string, schedule domain.ExamSchedule) string {
 	for _, subject := range d.Subjects {
 		if subject.ID == schedule.SubjectID && subject.Name != "" {
-			return subject.Name
+			return ui.SubjectNameIn(lang, subject.Name, subject.NameKm)
 		}
 	}
 	if schedule.SubjectName != "" {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
+	"github.com/ratanachh/skool-management/client/web/views/components/ui"
 	"github.com/ratanachh/skool-management/client/web/views/pages/teacher"
 )
 
@@ -119,12 +120,8 @@ func (h *PageHandler) TeacherClasses(c *fiber.Ctx) error {
 		for _, cls := range scope.Classes {
 			subjects := make([]string, 0, len(cls.Subjects))
 			for _, sub := range cls.Subjects {
-				name := sub.Name
-				if lang == "km" && sub.NameKm != "" {
-					name = sub.NameKm
-				}
-				if name != "" {
-					subjects = append(subjects, name)
+				if strings.TrimSpace(sub.Name) != "" || strings.TrimSpace(sub.NameKm) != "" {
+					subjects = append(subjects, ui.SubjectNameIn(lang, sub.Name, sub.NameKm))
 				}
 			}
 			props.Classes = append(props.Classes, teacher.ClassCardItem{
@@ -185,11 +182,12 @@ func (h *PageHandler) TeacherSchedule(c *fiber.Ctx) error {
 
 func toDashboardPeriodItem(s domain.TeacherScheduleSlot) teacher.PeriodItem {
 	return teacher.PeriodItem{
-		PeriodName:  s.PeriodName,
-		TimeRange:   formatTimeRange(s.StartTime, s.EndTime),
-		SubjectName: s.SubjectName,
-		ClassLabel:  classSectionLabel(s.ClassName, s.SectionName),
-		RoomNumber:  s.RoomNumber,
+		PeriodName:    s.PeriodName,
+		TimeRange:     formatTimeRange(s.StartTime, s.EndTime),
+		SubjectName:   s.SubjectName,
+		SubjectNameKm: s.SubjectNameKm,
+		ClassLabel:    classSectionLabel(s.ClassName, s.SectionName),
+		RoomNumber:    s.RoomNumber,
 	}
 }
 
@@ -215,11 +213,12 @@ func groupScheduleByDay(slots []domain.TimetableSlot) []teacher.ScheduleDayGroup
 		items := make([]teacher.PeriodItem, 0, len(daySlots))
 		for _, s := range daySlots {
 			items = append(items, teacher.PeriodItem{
-				PeriodName:  s.PeriodName,
-				TimeRange:   formatTimeRange(s.StartTime, s.EndTime),
-				SubjectName: s.SubjectName,
-				ClassLabel:  classSectionLabel(s.ClassName, s.SectionName),
-				RoomNumber:  s.RoomNumber,
+				PeriodName:    s.PeriodName,
+				TimeRange:     formatTimeRange(s.StartTime, s.EndTime),
+				SubjectName:   s.SubjectName,
+				SubjectNameKm: s.SubjectNameKm,
+				ClassLabel:    classSectionLabel(s.ClassName, s.SectionName),
+				RoomNumber:    s.RoomNumber,
 			})
 		}
 		days = append(days, teacher.ScheduleDayGroup{

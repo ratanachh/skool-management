@@ -3,6 +3,7 @@ package marksheet
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/ratanachh/skool-management/client/web/internal/domain"
 	"github.com/ratanachh/skool-management/client/web/internal/i18n"
@@ -41,14 +42,16 @@ func (d MarksheetData) IsPublished() bool {
 	return d.ExamStatus == domain.ExamStatusPublished || d.PublishBlockedReason == domain.PublishBlockedAlreadyPublished
 }
 
-func scheduleLabel(s domain.TeacherExamSchedule) string {
+// scheduleLabel names a paper by class and subject, the subject in lang (ui.SubjectNameIn); the IDs
+// stand in when academic-service sent no names.
+func scheduleLabel(lang string, s domain.TeacherExamSchedule) string {
 	cls := s.ClassName
 	if cls == "" {
 		cls = s.ClassID
 	}
-	sub := s.SubjectName
-	if sub == "" {
-		sub = s.SubjectID
+	sub := s.SubjectID
+	if strings.TrimSpace(s.SubjectName) != "" || strings.TrimSpace(s.SubjectNameKm) != "" {
+		sub = ui.SubjectNameIn(lang, s.SubjectName, s.SubjectNameKm)
 	}
 	return cls + " · " + sub
 }
@@ -166,7 +169,7 @@ templ Marksheet(data MarksheetData) {
 								data-testid="schedule-tab-active"
 								class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-sm font-semibold text-emerald-200"
 							>
-								{ scheduleLabel(sched) }
+								{ scheduleLabel(data.Lang, sched) }
 							</a>
 						} else {
 							<a
@@ -174,7 +177,7 @@ templ Marksheet(data MarksheetData) {
 								data-testid="schedule-tab"
 								class="inline-flex items-center min-h-[44px] px-4 py-2 rounded-xl bg-zinc-900/60 border border-white/10 hover:border-white/25 text-sm font-medium text-zinc-300 hover:text-white transition-colors"
 							>
-								{ scheduleLabel(sched) }
+								{ scheduleLabel(data.Lang, sched) }
 							</a>
 						}
 					}
@@ -185,7 +188,7 @@ templ Marksheet(data MarksheetData) {
 				<section class="rounded-2xl border border-white/10 bg-zinc-900/50 p-4 sm:p-6 space-y-4">
 					<div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
 						<div class="space-y-1">
-							<h3 class="text-base font-semibold text-white">{ scheduleLabel(*data.SelectedSchedule) }</h3>
+							<h3 class="text-base font-semibold text-white">{ scheduleLabel(data.Lang, *data.SelectedSchedule) }</h3>
 							<p class="text-xs sm:text-sm text-zinc-400">
 								{ i18n.T(data.Lang, "marksheet.date") }: { data.SelectedSchedule.ExamDate }
 								· { i18n.T(data.Lang, "marksheet.maxMarks") }: { formatMaxMarks(data.SelectedSchedule.MaxMarks) }

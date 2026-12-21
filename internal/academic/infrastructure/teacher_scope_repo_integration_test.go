@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ratanachh/skool-management/internal/academic/domain"
 )
 
@@ -168,4 +170,154 @@ func TestTeacherScopeRepo_LookupPeriodSlotsDecidesOrSaysWhyNot(t *testing.T) {
 			t.Errorf("another school's period = %+v, %v; want unknown, not undecided", got, err)
 		}
 	})
+}
+
+// With this year's and next year's timetables booked side by side in one period, the attendance
+// lookup answers the current year's teacher, before and after set-active moves the school to the
+// next year, and never the other year's teacher.
+func TestTeacherScopeRepo_LookupPeriodSlotsFollowsTheCurrentYearAcrossSetActive(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	// School a: a-year is current, with a-staff's Monday slot of a-period and Term 1 (2026-09-01..12-31).
+	// The admin enters next year's timetable ahead: the same class, section, period and weekday,
+	// another teacher, in a year with its own term.
+	s.exec(t, `INSERT INTO academic_years (id, school_id, name, start_date, end_date)
+		VALUES ('a-next', 'a', 'Next', '2027-09-01', '2028-08-31')`)
+	s.exec(t, `INSERT INTO academic_terms (id, school_id, academic_year_id, name, start_date, end_date)
+		VALUES ('a-next-term', 'a', 'a-next', 'T1', '2027-09-01', '2027-12-31')`)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week, room_number)
+		VALUES ('a-next-slot', 'a', 'a-next', 'a-class', 'a-section', 'a-subject', 'a-next-staff', 'a-period', 'MONDAY', 'R1')`)
+	// A slot of next year bound to its term, in a second period, beside this year's whole-year slot.
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time)
+		VALUES ('a-period2', 'a', 'P2', 2, '09:00', '09:50')`)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week)
+		VALUES ('a-period2-slot', 'a', 'a-year', 'a-class', 'a-section', 'a-subject', 'a-staff', 'a-period2', 'MONDAY'),
+		       ('a-next-period2-slot', 'a', 'a-next', 'a-class', 'a-section', 'a-subject2', 'a-next-staff', 'a-period2', 'MONDAY')`)
+	s.exec(t, `UPDATE timetable_slots SET academic_term_id = 'a-next-term' WHERE id = 'a-next-period2-slot'`)
+
+	const thisYearMonday, nextYearMonday = "2026-11-30", "2027-09-06"
+	lookup := func(t *testing.T, period string, date string) *domain.PeriodSlots {
+		t.Helper()
+		d, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.repo.LookupPeriodSlots(ctx, "a", period, "a-class", "a-section", d)
+		if err != nil {
+			t.Fatalf("lookup %s on %s: %v", period, date, err)
+		}
+		return got
+	}
+	type want struct {
+		teachers  []string
+		undecided domain.PeriodUndecidedReason
+	}
+	check := func(t *testing.T, cases []struct {
+		name, period, date string
+		want               want
+	}) {
+		t.Helper()
+		for _, c := range cases {
+			got := lookup(t, c.period, c.date)
+			teachers := []string{}
+			for _, sl := range got.Slots {
+				teachers = append(teachers, sl.TeacherID)
+			}
+			w := c.want.teachers
+			if w == nil {
+				w = []string{}
+			}
+			if !got.PeriodExists || got.Undecided != c.want.undecided || !slices.Equal(teachers, w) {
+				t.Errorf("%s: got %+v, want teachers %v undecided %q", c.name, got, w, c.want.undecided)
+			}
+		}
+	}
+
+	t.Run("before set-active", func(t *testing.T) {
+		check(t, []struct {
+			name, period, date string
+			want               want
+		}{
+			{"this year's date picks this year's slot", "a-period", thisYearMonday, want{teachers: []string{"a-staff"}}},
+			{"this year's date picks this year's slot over next year's term slot", "a-period2", thisYearMonday, want{teachers: []string{"a-staff"}}},
+			{"next year's date is not yet decided", "a-period", nextYearMonday, want{undecided: domain.PeriodDateOutsideTerms}},
+			{"next year's term date is not yet decided", "a-period2", nextYearMonday, want{undecided: domain.PeriodDateOutsideTerms}},
+		})
+	})
+
+	err := s.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.AcademicRepository, _ pgx.Tx) error {
+		return txRepo.SetActiveAcademicYear(ctx, "a", "a-next")
+	})
+	if err != nil {
+		t.Fatalf("set next year active: %v", err)
+	}
+	if n := s.count(t, `SELECT COUNT(*) FROM academic_years WHERE school_id = 'a' AND is_current AND id = 'a-next'`); n != 1 {
+		t.Fatalf("a-next is not the one current year of school a")
+	}
+
+	t.Run("after set-active on the next year", func(t *testing.T) {
+		check(t, []struct {
+			name, period, date string
+			want               want
+		}{
+			{"next year's date picks next year's slot", "a-period", nextYearMonday, want{teachers: []string{"a-next-staff"}}},
+			{"next year's term date picks next year's term slot", "a-period2", nextYearMonday, want{teachers: []string{"a-next-staff"}}},
+			{"last year's date never falls back to last year's slot", "a-period", thisYearMonday, want{undecided: domain.PeriodDateOutsideTerms}},
+			{"last year's date never falls back to last year's slot in another period", "a-period2", thisYearMonday, want{undecided: domain.PeriodDateOutsideTerms}},
+		})
+	})
+
+	t.Run("the other school keeps its own year", func(t *testing.T) {
+		d, _ := time.Parse("2006-01-02", thisYearMonday)
+		got, err := s.repo.LookupPeriodSlots(ctx, "b", "b-period", "b-class", "b-section", d)
+		if err != nil || got.Undecided != "" || len(got.Slots) != 1 || got.Slots[0].TeacherID != "b-staff" {
+			t.Errorf("school b lookup = %+v, %v; want b-staff", got, err)
+		}
+	})
+}
+
+// A term date edit moves which dates a term's slot applies on, with no slot write: the lookup reads the
+// term's new dates at once.
+func TestTeacherScopeRepo_LookupPeriodSlotsFollowsAnEditedTermsDates(t *testing.T) {
+	s := twoSchools(t)
+	ctx := context.Background()
+	// a-year is current with a-term (2026-09-01..12-31); a-p-t1 has a Monday slot bound to a-term.
+	s.exec(t, `INSERT INTO timetable_periods (id, school_id, name, period_number, start_time, end_time)
+		VALUES ('a-p-t1', 'a', 'a-p-t1', 2, '09:00', '09:50')`)
+	s.exec(t, `INSERT INTO timetable_slots (id, school_id, academic_year_id, academic_term_id, class_id, section_id, subject_id, teacher_id, period_id, day_of_week)
+		VALUES ('a-p-t1-slot', 'a', 'a-year', 'a-term', 'a-class', 'a-section', 'a-subject', 'a-other', 'a-p-t1', 'MONDAY')`)
+
+	lookup := func(date string) *domain.PeriodSlots {
+		t.Helper()
+		d, err := time.Parse(time.DateOnly, date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.repo.LookupPeriodSlots(ctx, "a", "a-p-t1", "a-class", "a-section", d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	const early, late = "2026-09-07", "2027-01-04" // Mondays: inside the old dates only, inside the new ones only
+	if got := lookup(early); len(got.Slots) != 1 || got.Undecided != "" {
+		t.Fatalf("before the edit, %s = %+v, want the term's slot", early, got)
+	}
+	if got := lookup(late); got.Undecided != domain.PeriodDateOutsideTerms {
+		t.Fatalf("before the edit, %s = %+v, want outside every term", late, got)
+	}
+
+	start, end := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC)
+	if err := s.repo.UpdateAcademicTermDates(ctx, "a", "a-term", "T", start, end); err != nil {
+		t.Fatal(err)
+	}
+	if got := lookup(late); len(got.Slots) != 1 || got.Slots[0].TeacherID != "a-other" || got.Undecided != "" {
+		t.Errorf("after the edit, %s = %+v, want the term's slot", late, got)
+	}
+	if got := lookup(early); got.Undecided != domain.PeriodDateOutsideTerms {
+		t.Errorf("after the edit, %s = %+v, want outside every term", early, got)
+	}
+	if n := s.count(t, `SELECT COUNT(*) FROM timetable_slots WHERE id = 'a-p-t1-slot' AND academic_term_id = 'a-term'`); n != 1 {
+		t.Errorf("the slot changed: %d rows as stored", n)
+	}
 }
