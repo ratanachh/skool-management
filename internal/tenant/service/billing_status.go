@@ -26,8 +26,9 @@ var errNotASubscriptionEvent = errors.New("not a usable subscription event")
 //   - Events that set no status (renewed, canceled, past due, …) are acknowledged and ignored.
 //   - An event naming no school, a school that doesn't exist, or dated more than
 //     domain.MaxBillingEventClockSkew ahead is dropped (permanent).
-//   - An event no newer than the last one that set the school's status (tenants.billing_status_at)
-//     changes nothing, so duplicates and late deliveries can't undo a newer change.
+//   - An event no newer than the last one, or the last platform status change, that set the
+//     school's status (tenants.billing_status_at) changes nothing, so duplicates and late
+//     deliveries can't undo a newer change.
 //   - A change the school's lifecycle doesn't allow (e.g. it is already in that status) is logged and
 //     acknowledged, as the in-process sync logged it; the event still counts as the newest.
 //   - A failed read or write is returned, so the event is redelivered.

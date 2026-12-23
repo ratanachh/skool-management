@@ -121,6 +121,38 @@ func TestHandleBillingEvent_OlderEventNeverOverwritesNewer(t *testing.T) {
 	}
 }
 
+// A super admin's status change wins over billing events dated before it, even when they are
+// delivered after it (an outage or consumer lag), while a billing event dated after it still applies.
+func TestHandleBillingEvent_ManualStatusChangeBeatsOlderEvents(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, repo, _ := billingTestService(domain.StatusActive)
+
+	beforeChange := time.Now().Add(-time.Minute)
+	if _, err := svc.UpdateTenantStatus(ctx, billingSchoolID, domain.StatusSuspended); err != nil {
+		t.Fatalf("UpdateTenantStatus() = %v", err)
+	}
+
+	steps := []struct {
+		name  string
+		event string
+		at    time.Time
+		want  domain.TenantStatus
+	}{
+		{"an event dated before the manual change is ignored", domain.EventBillingSubscriptionCreated, beforeChange, domain.StatusSuspended},
+		{"a reactivation dated before it is ignored too", domain.EventBillingSubscriptionReactivated, beforeChange.Add(time.Second), domain.StatusSuspended},
+		{"an event dated after it applies", domain.EventBillingSubscriptionReactivated, time.Now().Add(time.Second), domain.StatusActive},
+	}
+	for _, step := range steps {
+		if err := svc.HandleBillingEvent(ctx, billingEvent(t, step.event, billingSchoolID, "SUSPENDED", step.at)); err != nil {
+			t.Fatalf("%s: HandleBillingEvent() = %v", step.name, err)
+		}
+		if got := repo.tenants[billingSchoolID].Status; got != step.want {
+			t.Fatalf("%s: status = %s, want %s", step.name, got, step.want)
+		}
+	}
+}
+
 // Events that can't be trusted or used are dropped for good (permanent) and change nothing: no
 // school, a school that doesn't exist, two different schools, a payload that doesn't decode, or a
 // date further ahead than the allowed clock skew.
