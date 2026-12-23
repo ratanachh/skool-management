@@ -144,3 +144,50 @@ func TestPostgresStaffLeaveRepository_SchoolScoping(t *testing.T) {
 		}
 	})
 }
+
+// Approved leaves are only APPROVED ones of the school's staff that overlap the range, filtered by type.
+func TestPostgresStaffLeaveRepository_ApprovedLeavesStayInTheSchoolAndTheRange(t *testing.T) {
+	repo := newMemberRepo(t)
+	ctx := context.Background()
+	const schoolA, schoolB = "approved-school-a", "approved-school-b"
+	addStaff(t, repo, "al-stf-a", schoolA, "", "Science")
+	addStaff(t, repo, "al-stf-b", schoolB, "", "Science")
+	day := func(month time.Month, d int) time.Time { return time.Date(2027, month, d, 0, 0, 0, 0, time.UTC) }
+	now := time.Now()
+	for _, l := range []domain.StaffLeave{
+		{ID: "al-unpaid", SchoolID: schoolA, StaffID: "al-stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(3, 3), EndDate: day(3, 4), Status: domain.LeaveStatusApproved},
+		{ID: "al-edge", SchoolID: schoolA, StaffID: "al-stf-a", LeaveType: domain.LeaveTypeSick, StartDate: day(2, 27), EndDate: day(3, 1), Status: domain.LeaveStatusApproved},
+		{ID: "al-pending", SchoolID: schoolA, StaffID: "al-stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(3, 10), EndDate: day(3, 10), Status: domain.LeaveStatusPending},
+		{ID: "al-after", SchoolID: schoolA, StaffID: "al-stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(4, 1), EndDate: day(4, 2), Status: domain.LeaveStatusApproved},
+		{ID: "al-other", SchoolID: schoolB, StaffID: "al-stf-b", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(3, 5), EndDate: day(3, 6), Status: domain.LeaveStatusApproved},
+	} {
+		l.TotalDays, l.Reason, l.AppliedAt, l.CreatedAt, l.UpdatedAt = 1, "r", now, now, now
+		if err := repo.CreateLeave(ctx, &l); err != nil {
+			t.Fatalf("CreateLeave(%s): %v", l.ID, err)
+		}
+	}
+
+	got, err := repo.ListApprovedLeaves(ctx, schoolA, []string{"al-stf-a", "al-stf-b"}, day(3, 1), day(3, 31), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []domain.ApprovedLeave{
+		{StaffID: "al-stf-a", LeaveType: domain.LeaveTypeSick, StartDate: day(2, 27), EndDate: day(3, 1)},
+		{StaffID: "al-stf-a", LeaveType: domain.LeaveTypeUnpaid, StartDate: day(3, 3), EndDate: day(3, 4)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("approved leaves = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i].StaffID != want[i].StaffID || got[i].LeaveType != want[i].LeaveType || !got[i].StartDate.Equal(want[i].StartDate) || !got[i].EndDate.Equal(want[i].EndDate) {
+			t.Errorf("leave %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	if unpaid, err := repo.ListApprovedLeaves(ctx, schoolA, []string{"al-stf-a"}, day(3, 1), day(3, 31), domain.LeaveTypeUnpaid); err != nil || len(unpaid) != 1 {
+		t.Errorf("unpaid only = %+v, %v; want one", unpaid, err)
+	}
+	if other, err := repo.ListApprovedLeaves(ctx, schoolB, []string{"al-stf-a"}, day(1, 1), day(12, 31), ""); err != nil || len(other) != 0 {
+		t.Errorf("school B asking for school A's staff = %+v, %v; want none", other, err)
+	}
+}

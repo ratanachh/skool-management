@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -129,6 +130,36 @@ func (r *PostgresMemberRepository) ListLeaves(ctx context.Context, schoolID stri
 		list = append(list, &l)
 	}
 	return list, nil
+}
+
+// ListApprovedLeaves returns the APPROVED leaves of schoolID's staff among staffIDs that overlap
+// from..to (dates, inclusive), only of leaveType unless it is empty.
+func (r *PostgresMemberRepository) ListApprovedLeaves(ctx context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType domain.LeaveType) ([]domain.ApprovedLeave, error) {
+	query := `
+		SELECT staff_id, leave_type, start_date, end_date
+		FROM staff_leaves
+		WHERE school_id = $1
+		  AND staff_id = ANY($2::text[])
+		  AND status = $3
+		  AND start_date <= $5::date AND end_date >= $4::date
+		  AND (leave_type = $6 OR $6 = '')
+		ORDER BY staff_id ASC, start_date ASC, id ASC
+	`
+	rows, err := r.db.Query(ctx, query, schoolID, staffIDs, string(domain.LeaveStatusApproved), from, to, string(leaveType))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list approved leaves: %w", err)
+	}
+	leaves, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ApprovedLeave, error) {
+		var l domain.ApprovedLeave
+		var lType string
+		err := row.Scan(&l.StaffID, &lType, &l.StartDate, &l.EndDate)
+		l.LeaveType = domain.LeaveType(lType)
+		return l, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list approved leaves: %w", err)
+	}
+	return leaves, nil
 }
 
 func (r *PostgresMemberRepository) UpdateLeaveStatus(ctx context.Context, schoolID string, id string, status domain.LeaveStatus, approvedBy string, rejectionReason string) error {

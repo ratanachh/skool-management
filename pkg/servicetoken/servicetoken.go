@@ -66,8 +66,9 @@ var AllowedCallers = map[string][]string{
 	"tenant-service": {"api-gateway", "auth-service", "notification-service", "assessment-service"},
 	// Student lookups, guardian links and portal ownership checks; academic-service resolves a
 	// teacher's staff ID for the teacher-scope check (ADR-004); notification-service resolves who a
-	// message recipient is and which children a parent has.
-	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"},
+	// message recipient is and which children a parent has; payroll-service reads staff payroll
+	// profiles and approved leaves (ADR-007).
+	"member-service": {"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service", "payroll-service"},
 	// Subject codes and names for assessment's portal responses (ADR-001); teacher scope for
 	// assessment's, member-service's and notification-service's class checks (ADR-004).
 	"academic-service": {"assessment-service", "member-service", "notification-service"},

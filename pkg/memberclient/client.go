@@ -335,3 +335,97 @@ func (c *Client) GuardianUsersByStudents(ctx context.Context, schoolID string, s
 	}
 	return all, nil
 }
+
+// MaxStaffPerPayrollLookup is how many staff IDs member-service accepts in one payroll-profiles or
+// approved-leaves call; PayrollProfiles and ApprovedLeaves split longer lists.
+const MaxStaffPerPayrollLookup = 500
+
+// PayrollProfile is what payroll may learn about one staff member: the payslip header fields and the
+// bank account. Bank fields are sensitive: never log a PayrollProfile.
+type PayrollProfile struct {
+	ID                    string `json:"id"`
+	FirstName             string `json:"first_name"`
+	LastName              string `json:"last_name"`
+	EmployeeCode          string `json:"employee_code"`
+	Department            string `json:"department"`
+	Designation           string `json:"designation"`
+	BankAccountHolderName string `json:"bank_account_holder_name"`
+	BankAccountNumber     string `json:"bank_account_number"`
+	BankName              string `json:"bank_name"`
+}
+
+// PayrollProfiles returns the payroll profiles of the staff members of schoolID among staffIDs,
+// whatever their status, or of every ACTIVE staff member when staffIDs is empty. Unknown IDs and IDs
+// of another school are left out. The list is sent in calls of at most MaxStaffPerPayrollLookup IDs;
+// any failed call fails the whole lookup, so callers fail closed. Only payroll-service may call it.
+func (c *Client) PayrollProfiles(ctx context.Context, schoolID string, staffIDs []string) ([]PayrollProfile, error) {
+	if schoolID == "" {
+		return nil, fmt.Errorf("school_id is required")
+	}
+	chunks := [][]string{{}}
+	if len(staffIDs) > 0 {
+		chunks = slices.Collect(slices.Chunk(staffIDs, MaxStaffPerPayrollLookup))
+	}
+	all := []PayrollProfile{}
+	for _, chunk := range chunks {
+		var result struct {
+			Staff []PayrollProfile `json:"staff"`
+		}
+		if err := c.post(ctx, schoolID, "/staff/payroll-profiles", map[string][]string{"staff_ids": chunk}, &result); err != nil {
+			return nil, err
+		}
+		if result.Staff == nil {
+			return nil, fmt.Errorf("member-service payroll-profiles answered without a list")
+		}
+		all = append(all, result.Staff...)
+	}
+	return all, nil
+}
+
+// ApprovedLeave is one APPROVED leave of a staff member: who, which type and which days (dates at
+// midnight UTC, both inclusive).
+type ApprovedLeave struct {
+	StaffID   string
+	LeaveType string
+	StartDate time.Time
+	EndDate   time.Time
+}
+
+// ApprovedLeaves returns the APPROVED leaves of schoolID's staff members among staffIDs that overlap
+// from..to (calendar dates, inclusive), only of leaveType unless it is empty. Unknown IDs and IDs of
+// another school have no leaves. The list is sent in calls of at most MaxStaffPerPayrollLookup IDs;
+// any failed call fails the whole lookup. Only payroll-service may call it.
+func (c *Client) ApprovedLeaves(ctx context.Context, schoolID string, staffIDs []string, from time.Time, to time.Time, leaveType string) ([]ApprovedLeave, error) {
+	if schoolID == "" {
+		return nil, fmt.Errorf("school_id is required")
+	}
+	all := []ApprovedLeave{}
+	for chunk := range slices.Chunk(staffIDs, MaxStaffPerPayrollLookup) {
+		request := map[string]any{
+			"staff_ids": chunk, "from": from.Format(time.DateOnly), "to": to.Format(time.DateOnly), "leave_type": leaveType,
+		}
+		var result struct {
+			Leaves []struct {
+				StaffID   string `json:"staff_id"`
+				LeaveType string `json:"leave_type"`
+				StartDate string `json:"start_date"`
+				EndDate   string `json:"end_date"`
+			} `json:"leaves"`
+		}
+		if err := c.post(ctx, schoolID, "/staff/approved-leaves", request, &result); err != nil {
+			return nil, err
+		}
+		if result.Leaves == nil {
+			return nil, fmt.Errorf("member-service approved-leaves answered without a list")
+		}
+		for _, l := range result.Leaves {
+			start, startErr := time.Parse(time.DateOnly, l.StartDate)
+			end, endErr := time.Parse(time.DateOnly, l.EndDate)
+			if startErr != nil || endErr != nil {
+				return nil, fmt.Errorf("member-service approved-leaves answered a leave with bad dates")
+			}
+			all = append(all, ApprovedLeave{StaffID: l.StaffID, LeaveType: l.LeaveType, StartDate: start, EndDate: end})
+		}
+	}
+	return all, nil
+}
