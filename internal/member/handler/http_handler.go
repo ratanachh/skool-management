@@ -116,7 +116,7 @@ func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
 	router.Post("/guardians/verify-claim", onlyFrom(memberRecordCallers), h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", onlyFrom(memberRecordCallers), h.LinkGuardianUser)
 	router.Post("/guardians/by-students", onlyFrom(studentUserLinkReaders), h.GuardiansByStudents)
-	router.Get("/staff/by-user/:userId", onlyFrom(memberRecordCallers), h.GetStaffByUser)
+	router.Get("/staff/by-user/:userId", onlyFrom(staffByUserCallers), h.GetStaffByUser)
 	router.Post("/staff/exists", onlyFrom(memberRecordCallers), h.StaffExists)
 	router.Post("/staff/payroll-profiles", onlyFrom(payrollReaders), h.PayrollProfiles)
 	router.Post("/staff/approved-leaves", onlyFrom(payrollReaders), h.ApprovedLeaves)
@@ -130,7 +130,8 @@ type StaffByUserResponse struct {
 	Name    string `json:"name"`
 }
 
-// GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004).
+// GetStaffByUser answers academic-service's staff lookup for the teacher-scope check (ADR-004), and
+// payroll-service's for a staff member's own payslips (ADR-007).
 // @Summary      [Internal] Resolve a platform user to their staff ID, role and name
 // @Description  Returns the ID, role and name of the staff member of the token's school linked to the user, or an empty
 // @Description  staff_id when the user has no staff row there (or is TERMINATED). The school comes from the
@@ -298,6 +299,11 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 var memberRecordCallers = []string{
 	"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service",
 }
+
+// staffByUserCallers may resolve a user to their staff record: the member record callers, and
+// payroll-service for a staff member's own payslips (ADR-007 I4-C3). payroll-service reaches no
+// other of those routes.
+var staffByUserCallers = append(slices.Clone(memberRecordCallers), "payroll-service")
 
 // studentUserLinkReaders are the services that may resolve students to their linked users: only
 // notification-service, which pushes to those users.

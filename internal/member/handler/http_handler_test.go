@@ -1360,7 +1360,7 @@ func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
 		"POST /api/v1/internal/guardians/verify-claim": recordCallers,
 		"POST /api/v1/internal/guardians/link-user":    recordCallers,
 		"POST /api/v1/internal/guardians/by-students":  {"notification-service"},
-		"GET /api/v1/internal/staff/by-user/:userId":   recordCallers,
+		"GET /api/v1/internal/staff/by-user/:userId":   append(slices.Clone(recordCallers), "payroll-service"),
 		"POST /api/v1/internal/staff/exists":           recordCallers,
 		"POST /api/v1/internal/staff/payroll-profiles": {"payroll-service"},
 		"POST /api/v1/internal/staff/approved-leaves":  {"payroll-service"},

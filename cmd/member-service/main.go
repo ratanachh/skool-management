@@ -10,9 +10,6 @@ import (
 	"github.com/ratanachh/skool-management/internal/member/handler"
 	"github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/member/service"
-	payrollHandlerPkg "github.com/ratanachh/skool-management/internal/payroll/handler"
-	payrollInfra "github.com/ratanachh/skool-management/internal/payroll/infrastructure"
-	payrollSvcPkg "github.com/ratanachh/skool-management/internal/payroll/service"
 	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
 	"github.com/ratanachh/skool-management/pkg/academicclient"
 	"github.com/ratanachh/skool-management/pkg/middleware"
@@ -38,9 +35,10 @@ func main() {
 		Name:       "member-service",
 		Title:      "Skool Member & Admissions Service",
 		Migrations: memberMigrations.MigrationFiles,
+		// PAYROLL_EVENTS belongs to payroll-service (ADR-007). The payroll tables stay in this
+		// database, unread and unwritten, as the rollback source until v0.5.0 (decision 016 Q4).
 		Streams: []serviceapp.Stream{
 			{Name: "MEMBER_EVENTS", Subjects: []string{"skool.member.>"}},
-			{Name: "PAYROLL_EVENTS", Subjects: []string{"skool.payroll.>"}},
 		},
 	})
 	if err != nil {
@@ -59,18 +57,6 @@ func main() {
 	cfg := rt.Config
 	academicSvcClient := academicclient.NewClient(cfg.Services.AcademicService.TargetURL("academic-service", 8083), rt.ServiceTokenSigner())
 	memberSvc := service.NewMemberService(repo, repo, rt.Outbox, service.WithTeacherScope(academicSvcClient))
-
-	// Payroll is hosted in this same binary and database, like internal/billing in tenant-service,
-	// since it exists purely to pay the staff this service already owns. It shares this database's
-	// outbox_events table, so it needs no migration of its own.
-	payrollRepo, err := payrollInfra.NewPostgresPayrollRepository(rt.DB.Pool)
-	if err != nil {
-		log.Fatalf("Failed to initialize PostgreSQL payroll repository: %v", err)
-	}
-	salarySvc := payrollSvcPkg.NewSalaryService(payrollRepo, repo, payrollRepo, rt.Outbox)
-	payrollSvc := payrollSvcPkg.NewPayrollService(payrollRepo, repo, payrollRepo, rt.Outbox)
-	salaryHandler := payrollHandlerPkg.NewSalaryHTTPHandler(salarySvc)
-	payrollHandler := payrollHandlerPkg.NewPayrollHTTPHandler(payrollSvc)
 
 	// Setup Fiber Web Server
 	app := rt.NewServer(fiber.Config{
@@ -93,19 +79,17 @@ func main() {
 	// Everything below is tenant data: a request without a school stops here.
 	api.Use(middleware.RequireTenant())
 
-	registerTenantRoutes(api, httpHandler, portalHandler, salaryHandler, payrollHandler)
+	registerTenantRoutes(api, httpHandler, portalHandler)
 
 	if err := rt.Serve(app); err != nil {
 		log.Fatalf("member-service stopped: %v", err)
 	}
 }
 
-// registerTenantRoutes registers the tenant routes of this service. Fiber serves a request with the
-// first matching route, so payroll goes first: its fixed GET /staff/payslips paths must come before
-// the member routes' GET /staff/:id, which would otherwise take "payslips" for a staff ID.
-func registerTenantRoutes(api fiber.Router, member *handler.MemberHTTPHandler, portal *handler.PortalHTTPHandler, salary *payrollHandlerPkg.SalaryHTTPHandler, payroll *payrollHandlerPkg.PayrollHTTPHandler) {
-	salary.RegisterRoutes(api)
-	payroll.RegisterRoutes(api)
+// registerTenantRoutes registers the tenant routes of this service. Payroll's GET /staff/payslips
+// routes are served by payroll-service: the gateway sends that prefix there before /staff reaches
+// this service.
+func registerTenantRoutes(api fiber.Router, member *handler.MemberHTTPHandler, portal *handler.PortalHTTPHandler) {
 	member.RegisterRoutes(api)
 	portal.RegisterRoutes(api)
 }

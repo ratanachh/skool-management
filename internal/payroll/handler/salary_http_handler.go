@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
 	"github.com/ratanachh/skool-management/pkg/middleware"
@@ -47,6 +46,7 @@ func (h *SalaryHTTPHandler) RegisterRoutes(router fiber.Router) {
 // @Failure      401 {object} response.APIResponse
 // @Failure      409 {object} response.APIResponse
 // @Failure      500 {object} response.APIResponse
+// @Failure      503 {object} response.APIResponse "Staff records cannot be read now; nothing was written"
 // @Router       /salary-structures [post]
 func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 	schoolID := middleware.TenantID(c)
@@ -59,10 +59,10 @@ func (h *SalaryHTTPHandler) CreateSalaryStructure(c *fiber.Ctx) error {
 	}
 	ss, err := h.svc.CreateSalaryStructure(ctx, schoolID, dto)
 	if err != nil {
-		if errors.Is(err, memberDomain.ErrStaffNotFound) {
+		if errors.Is(err, domain.ErrStaffNotFound) {
 			return response.FromError(c, fiber.StatusNotFound, err)
 		}
-		return response.FromError(c, fiber.StatusBadRequest, err)
+		return response.FromError(c, staffStatus(err, fiber.StatusBadRequest), err)
 	}
 	return response.Created(c, ss)
 }

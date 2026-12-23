@@ -997,6 +997,7 @@ var endpointTargets = []struct {
 	{"NOTIFICATION", 8086, func(s config.ServicesConfig) config.ServiceEndpoint { return s.NotificationService }},
 	{"FINANCE", 8087, func(s config.ServicesConfig) config.ServiceEndpoint { return s.FinanceService }},
 	{"ASSET", 8088, func(s config.ServicesConfig) config.ServiceEndpoint { return s.AssetService }},
+	{"PAYROLL", 8089, func(s config.ServicesConfig) config.ServiceEndpoint { return s.PayrollService }},
 }
 
 // loadServices loads the config with only env set among the endpoint variables.
@@ -1172,5 +1173,30 @@ func TestWebPushProductionRejectsExampleInvalidSubject(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "WEBPUSH_SUBJECT") {
 		t.Errorf("expected error to mention WEBPUSH_SUBJECT, got: %v", err)
+	}
+}
+
+// payroll-service listens on its own port (8089; 8090 is zitadel-api's) and uses its own database
+// when PAYROLL_DATABASE_URL names one, like every service with a database.
+func TestLoadConfig_PayrollServiceGetsItsPortAndDatabase(t *testing.T) {
+	for _, key := range []string{"APP_ENV", "PORT", "PAYROLL_SERVICE_PORT", "PAYROLL_DATABASE_URL"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("DATABASE_URL", "postgres://u:p@localhost:5432/shared")
+	t.Setenv("PAYROLL_DATABASE_URL", "postgres://u:p@localhost:5432/skool_payroll")
+	t.Setenv("ZITADEL_URL", "http://localhost:8090")
+	t.Setenv("SERVICE_TOKEN_KEY_PAYROLL_SERVICE", servicetokentest.ServiceKey("payroll-service"))
+	t.Setenv("GATEWAY_IDENTITY_PUBLIC_KEY", servicetokentest.PublicKey)
+	t.Chdir(t.TempDir())
+
+	cfg, err := config.LoadConfig("payroll-service")
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if cfg.Port != 8089 || cfg.Database.URL != "postgres://u:p@localhost:5432/skool_payroll" {
+		t.Errorf("port %d, database %q; want 8089 and skool_payroll", cfg.Port, cfg.Database.URL)
 	}
 }

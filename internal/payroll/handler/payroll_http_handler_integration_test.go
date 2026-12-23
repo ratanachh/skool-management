@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -17,13 +18,12 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
-	memberDomain "github.com/ratanachh/skool-management/internal/member/domain"
-	memberInfra "github.com/ratanachh/skool-management/internal/member/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/domain"
 	"github.com/ratanachh/skool-management/internal/payroll/handler"
 	"github.com/ratanachh/skool-management/internal/payroll/infrastructure"
 	"github.com/ratanachh/skool-management/internal/payroll/service"
-	memberMigrations "github.com/ratanachh/skool-management/migrations/member"
+	payrollMigrations "github.com/ratanachh/skool-management/migrations/payroll"
+	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/middleware"
 	"github.com/ratanachh/skool-management/pkg/outbox"
 	"github.com/ratanachh/skool-management/pkg/testutil"
@@ -54,21 +54,19 @@ func payrollCall(t *testing.T, app *fiber.App, method, path, tenantID, userID, r
 // and self-service routes, and that staff payslips only list/return APPROVED or PAID runs (DRAFT,
 // PENDING_APPROVAL, and CANCELLED runs are excluded and return 404), against real PostgreSQL.
 func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(t *testing.T) {
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, payrollMigrations.MigrationFiles)
 	defer cleanup()
 
 	ctx := context.Background()
-	memberRepo, err := memberInfra.NewPostgresMemberRepository(pool)
-	if err != nil {
-		t.Fatalf("NewPostgresMemberRepository: %v", err)
-	}
+	members := &fakeMemberService{}
+	staffDirectory := infrastructure.NewMemberStaffDirectory(memberclienttest.NewClient(memberclienttest.NewServer(t, members.serve).URL))
 	payrollRepo, err := infrastructure.NewPostgresPayrollRepository(pool)
 	if err != nil {
 		t.Fatalf("NewPostgresPayrollRepository: %v", err)
 	}
 	ob := outbox.NewStore()
-	salarySvc := service.NewSalaryService(payrollRepo, memberRepo, payrollRepo, ob)
-	payrollSvc := service.NewPayrollService(payrollRepo, memberRepo, payrollRepo, ob)
+	salarySvc := service.NewSalaryService(payrollRepo, staffDirectory, payrollRepo, ob)
+	payrollSvc := service.NewPayrollService(payrollRepo, staffDirectory, payrollRepo, ob)
 
 	app := fiber.New()
 	app.Use(func(c *fiber.Ctx) error {
@@ -91,17 +89,12 @@ func TestPayrollSecurity_TenantIsolationAndPayslipVisibility_WithTestcontainers(
 		schoolA = "school-a-isolation"
 		schoolB = "school-b-isolation"
 	)
-	now := time.Now().UTC()
-	seedStaff := func(schoolID, userID, first string) (*memberDomain.StaffMember, *domain.SalaryStructure) {
-		st := &memberDomain.StaffMember{
+	seedStaff := func(schoolID, userID, first string) (*publicAnswerStaff, *domain.SalaryStructure) {
+		st := &publicAnswerStaff{
 			ID: uuid.NewString(), SchoolID: schoolID, UserID: userID,
-			EmployeeCode: "EMP-" + uuid.NewString()[:8], FirstName: first, LastName: "Staff",
-			Email: first + "-" + uuid.NewString()[:6] + "@school.edu", Role: memberDomain.StaffRoleTeacher,
-			Status: memberDomain.StaffStatusActive, CreatedAt: now, UpdatedAt: now,
+			Code: "EMP-" + uuid.NewString()[:8], First: first, Last: "Staff", Status: "ACTIVE",
 		}
-		if err := memberRepo.CreateStaff(ctx, st); err != nil {
-			t.Fatalf("CreateStaff(%s): %v", first, err)
-		}
+		members.staff = append(members.staff, *st)
 		ss, err := salarySvc.CreateSalaryStructure(ctx, schoolID, service.CreateSalaryStructureDTO{
 			StaffID: st.ID, BaseSalary: 1500,
 		})
@@ -500,46 +493,112 @@ func TestPayrollPublicAnswers_MatchTheRecordedAnswers_WithTestcontainers(t *test
 	}
 }
 
-// newPublicAnswersApp serves the public payroll routes as member-service did, over its database.
+// newPublicAnswersApp serves the public payroll routes as payroll-service does: its own database,
+// and the staff records read over HTTP from a member-service that holds staff and leaves.
 func newPublicAnswersApp(t *testing.T, staff []publicAnswerStaff, leaves []publicAnswerLeave) *fiber.App {
 	t.Helper()
-	pool, cleanup := testutil.SetupTestPostgres(t, memberMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, payrollMigrations.MigrationFiles)
 	t.Cleanup(cleanup)
-	ctx := context.Background()
-	memberRepo, err := memberInfra.NewPostgresMemberRepository(pool)
-	if err != nil {
-		t.Fatal(err)
-	}
 	payrollRepo, err := infrastructure.NewPostgresPayrollRepository(pool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
-	for _, s := range staff {
-		if err := memberRepo.CreateStaff(ctx, &memberDomain.StaffMember{
-			ID: s.ID, SchoolID: s.SchoolID, UserID: s.UserID, EmployeeCode: s.Code, FirstName: s.First, LastName: s.Last,
-			Email: s.UserID + "@school.edu", Role: memberDomain.StaffRoleTeacher, Department: s.Department, Designation: s.Designation,
-			BankAccountHolderName: s.BankHolder, BankAccountNumber: s.BankNumber, BankName: s.BankName,
-			Status: memberDomain.StaffStatus(s.Status), CreatedAt: now, UpdatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateStaff(%s): %v", s.First, err)
-		}
-	}
-	for _, l := range leaves {
-		days := int(l.End.Sub(l.Start).Hours()/24) + 1
-		if err := memberRepo.CreateLeave(ctx, &memberDomain.StaffLeave{
-			ID: l.ID, SchoolID: l.SchoolID, StaffID: l.StaffID, LeaveType: memberDomain.LeaveType(l.LeaveType),
-			StartDate: l.Start, EndDate: l.End, TotalDays: days, Status: memberDomain.LeaveStatusApproved,
-			ApprovedBy: "usr-admin-a", AppliedAt: now, CreatedAt: now, UpdatedAt: now,
-		}); err != nil {
-			t.Fatalf("CreateLeave(%s): %v", l.ID, err)
-		}
-	}
+	members := &fakeMemberService{staff: staff, leaves: leaves}
+	directory := infrastructure.NewMemberStaffDirectory(memberclienttest.NewClient(memberclienttest.NewServer(t, members.serve).URL))
 	ob := outbox.NewStore()
 	return newPayrollTestApp(
-		service.NewSalaryService(payrollRepo, memberRepo, payrollRepo, ob),
-		service.NewPayrollService(payrollRepo, memberRepo, payrollRepo, ob),
+		service.NewSalaryService(payrollRepo, directory, payrollRepo, ob),
+		service.NewPayrollService(payrollRepo, directory, payrollRepo, ob),
 	)
+}
+
+// fakeMemberService answers member-service's internal staff routes for payroll as member-service
+// does (internal/member/handler): the token's school only; payroll profiles of the named staff with
+// any status, or of every ACTIVE one, ordered by name; APPROVED leaves of the type overlapping the
+// dates; the staff ID of a user who is staff of the school and not TERMINATED.
+type fakeMemberService struct {
+	staff  []publicAnswerStaff
+	leaves []publicAnswerLeave
+}
+
+func (m *fakeMemberService) serve(w http.ResponseWriter, r *http.Request) {
+	school := memberclienttest.TenantID(r)
+	var data any
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/staff/payroll-profiles":
+		var req struct {
+			StaffIDs []string `json:"staff_ids"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		type profile struct {
+			ID                    string `json:"id"`
+			FirstName             string `json:"first_name"`
+			LastName              string `json:"last_name"`
+			EmployeeCode          string `json:"employee_code"`
+			Department            string `json:"department"`
+			Designation           string `json:"designation"`
+			BankAccountHolderName string `json:"bank_account_holder_name"`
+			BankAccountNumber     string `json:"bank_account_number"`
+			BankName              string `json:"bank_name"`
+		}
+		found := []profile{}
+		for _, s := range m.staff {
+			named := slices.Contains(req.StaffIDs, s.ID)
+			if s.SchoolID != school || (len(req.StaffIDs) > 0 && !named) || (len(req.StaffIDs) == 0 && s.Status != "ACTIVE") {
+				continue
+			}
+			found = append(found, profile{ID: s.ID, FirstName: s.First, LastName: s.Last, EmployeeCode: s.Code, Department: s.Department,
+				Designation: s.Designation, BankAccountHolderName: s.BankHolder, BankAccountNumber: s.BankNumber, BankName: s.BankName})
+		}
+		sort.Slice(found, func(i, j int) bool {
+			a, b := found[i], found[j]
+			if a.FirstName != b.FirstName {
+				return a.FirstName < b.FirstName
+			}
+			if a.LastName != b.LastName {
+				return a.LastName < b.LastName
+			}
+			return a.ID < b.ID
+		})
+		data = map[string]any{"staff": found}
+	case r.Method == http.MethodPost && r.URL.Path == "/staff/approved-leaves":
+		var req struct {
+			StaffIDs  []string `json:"staff_ids"`
+			From      string   `json:"from"`
+			To        string   `json:"to"`
+			LeaveType string   `json:"leave_type"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		type leave struct {
+			StaffID   string `json:"staff_id"`
+			LeaveType string `json:"leave_type"`
+			StartDate string `json:"start_date"`
+			EndDate   string `json:"end_date"`
+		}
+		found := []leave{}
+		for _, l := range m.leaves {
+			start, end := l.Start.Format(time.DateOnly), l.End.Format(time.DateOnly)
+			if l.SchoolID == school && slices.Contains(req.StaffIDs, l.StaffID) && (req.LeaveType == "" || l.LeaveType == req.LeaveType) &&
+				end >= req.From && start <= req.To {
+				found = append(found, leave{StaffID: l.StaffID, LeaveType: l.LeaveType, StartDate: start, EndDate: end})
+			}
+		}
+		data = map[string]any{"leaves": found}
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/staff/by-user/"):
+		userID := strings.TrimPrefix(r.URL.Path, "/staff/by-user/")
+		answer := map[string]string{"staff_id": "", "role": "", "name": ""}
+		for _, s := range m.staff {
+			if s.SchoolID == school && s.UserID == userID && s.Status != "TERMINATED" {
+				answer = map[string]string{"staff_id": s.ID, "role": "TEACHER", "name": s.First + " " + s.Last}
+			}
+		}
+		data = answer
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": data})
 }
 
 // newPayrollTestApp mounts the payroll routes under /api/v1 behind test identity headers.
