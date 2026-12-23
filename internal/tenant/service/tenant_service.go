@@ -109,7 +109,8 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		planID = domain.NormalizePlanID(defaults.PlanID)
 	}
 
-	quota, err := s.planQuota(ctx, planID, defaults)
+	schoolID := uuid.New().String()
+	quota, err := s.planQuota(ctx, schoolID, planID, defaults)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +123,7 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 	}
 
 	tenant := &domain.SchoolTenant{
-		ID:             uuid.New().String(),
+		ID:             schoolID,
 		Name:           dto.SchoolName,
 		Subdomain:      dto.Subdomain,
 		CustomDomain:   dto.CustomDomain,
@@ -242,7 +243,8 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 }
 
 // ActivateSchool sets the school ACTIVE because its subscription started or a suspended one was
-// paid again. Billing calls it while it runs in this service's process (billing's SchoolStatusSync).
+// paid again (billing's SchoolStatusSync). Since billing runs in billing-service, tenant-service
+// follows its events instead (HandleBillingEvent); nothing in tenant-service's binary calls this.
 func (s *TenantService) ActivateSchool(ctx context.Context, tenantID string) error {
 	_, err := s.UpdateTenantStatus(ctx, tenantID, domain.StatusActive)
 	return err

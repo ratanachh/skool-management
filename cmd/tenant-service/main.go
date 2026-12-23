@@ -2,16 +2,12 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"log"
 
 	"github.com/ratanachh/skool-management/pkg/secretbox"
 	"github.com/ratanachh/skool-management/pkg/serviceapp"
 
 	"github.com/gofiber/fiber/v2"
-	billingDomain "github.com/ratanachh/skool-management/internal/billing/domain"
-	billingInfra "github.com/ratanachh/skool-management/internal/billing/infrastructure"
 	platformHandlerPkg "github.com/ratanachh/skool-management/internal/platform/handler"
 	platformInfra "github.com/ratanachh/skool-management/internal/platform/infrastructure"
 	platformSvcPkg "github.com/ratanachh/skool-management/internal/platform/service"
@@ -20,9 +16,14 @@ import (
 	"github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	"github.com/ratanachh/skool-management/internal/tenant/service"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
+	"github.com/ratanachh/skool-management/pkg/billingclient"
 	"github.com/ratanachh/skool-management/pkg/logger"
 	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/outbox"
 )
+
+// billingStatusDurable is tenant-service's durable consumer of billing's subscription events.
+const billingStatusDurable = "tenant-service-billing-status"
 
 // @title           Skool Tenant & Platform Service API
 // @version         1.0.0
@@ -38,29 +39,6 @@ import (
 // @in header
 // @name X-Service-Token
 // @description Service-to-service token (pkg/servicetoken) that services send on /internal/* calls. User tokens are not accepted here.
-
-// billingPlanReader is the part of billing's repository billingPlanLimits needs.
-type billingPlanReader interface {
-	GetPlan(ctx context.Context, id string) (*billingDomain.SubscriptionPlan, error)
-}
-
-// billingPlanLimits gives the tenant service the limits of billing's subscription plans, so a new
-// school's quota is its plan's. A plan that is missing or no longer offered can't be joined.
-type billingPlanLimits struct {
-	plans billingPlanReader
-}
-
-// PlanLimits implements service.PlanLimitsSource.
-func (b billingPlanLimits) PlanLimits(ctx context.Context, planID string) (*service.PlanLimits, error) {
-	plan, err := b.plans.GetPlan(ctx, planID)
-	if errors.Is(err, billingDomain.ErrPlanNotFound) || (err == nil && !plan.IsActive) {
-		return nil, tenantDomain.ErrUnknownPlan
-	}
-	if err != nil {
-		return nil, fmt.Errorf("failed to read plan %s: %w", planID, err)
-	}
-	return &service.PlanLimits{MaxStudents: plan.MaxStudents, MaxTeachers: plan.MaxTeachers, MaxStorageMB: plan.MaxStorageMB}, nil
-}
 
 // platformSchoolDefaults gives the tenant service the platform's defaults for new schools. Both live in
 // this binary, and this is the one place that knows about both packages.
@@ -96,6 +74,8 @@ func main() {
 		Streams: []serviceapp.Stream{
 			{Name: "TENANT_EVENTS", Subjects: []string{"skool.tenant.>"}},
 			{Name: "PLATFORM_EVENTS", Subjects: []string{"skool.platform.>"}},
+			// billing-service's stream, declared the same way so tenant-service can start first.
+			{Name: "BILLING_EVENTS", Subjects: []string{"skool.billing.>"}},
 		},
 	})
 	if err != nil {
@@ -126,14 +106,19 @@ func main() {
 	platformHandler := platformHandlerPkg.NewPlatformHandler(platformSvc)
 	tenantSvc.UseNewSchoolDefaults(platformSchoolDefaults{platformSvc})
 
-	// Billing runs in billing-service, which serves every billing route (ADR-007). Until tenant-service
-	// reads plan limits from billing-service (I4-B2), a new school's quota still comes from the plans
-	// in this database; nothing here writes billing tables any more (kept until v0.5.0, decision 016).
-	billingRepo, err := billingInfra.NewPostgresBillingRepository(rt.DB.Pool)
-	if err != nil {
-		log.Fatalf("Failed to initialize PostgreSQL billing repository: %v", err)
+	// A new school's quota comes from its plan in billing-service (ADR-007). When billing-service
+	// can't answer, the school gets the platform's default quota, as before the split.
+	plans := billingclient.NewClient(rt.Config.Services.BillingService.TargetURL("billing-service", 8091), rt.ServiceTokenSigner())
+	tenantSvc.UsePlanLimits(infrastructure.NewBillingPlanLimits(plans))
+
+	// A school's status follows its subscription through billing-service's events (durable consumer,
+	// each event handled once, acknowledged only once applied).
+	inbox := outbox.NewInbox(rt.DB.Pool)
+	rt.Go(inbox.PruneDaily)
+	if err := rt.Bus.Subscribe(rt.Ctx, "BILLING_EVENTS", service.BillingSubscriptionSubjects, billingStatusDurable,
+		inbox.Idempotent(billingStatusDurable, tenantSvc.HandleBillingEvent)); err != nil {
+		log.Fatalf("Failed to subscribe to BILLING_EVENTS: %v", err)
 	}
-	tenantSvc.UsePlanLimits(billingPlanLimits{billingRepo})
 
 	app := rt.NewServer(fiber.Config{
 		AppName: "Skool Tenant & Platform Service",

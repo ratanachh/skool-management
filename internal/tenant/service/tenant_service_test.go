@@ -50,6 +50,8 @@ func newTenantServiceForTest(repo domain.TenantRepository) *service.TenantServic
 type mockTenantRepository struct {
 	mu      sync.RWMutex
 	tenants map[string]*domain.SchoolTenant
+	// billingAt is each school's billing_status_at.
+	billingAt map[string]time.Time
 }
 
 func newMockTenantRepository() *mockTenantRepository {
@@ -116,6 +118,22 @@ func (m *mockTenantRepository) List(ctx context.Context, status domain.TenantSta
 
 func (m *mockTenantRepository) Update(ctx context.Context, tenant *domain.SchoolTenant) error {
 	return m.Save(ctx, tenant)
+}
+
+func (m *mockTenantRepository) MarkBillingStatusAt(ctx context.Context, id string, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, exists := m.tenants[id]; !exists {
+		return false, domain.ErrTenantNotFound
+	}
+	if last, ok := m.billingAt[id]; ok && !last.Before(at) {
+		return false, nil
+	}
+	if m.billingAt == nil {
+		m.billingAt = map[string]time.Time{}
+	}
+	m.billingAt[id] = at
+	return true, nil
 }
 
 func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status domain.TenantStatus) error {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -289,6 +290,27 @@ func (r *PostgresTenantRepository) UpdateStatus(ctx context.Context, id string, 
 		return domain.ErrTenantNotFound
 	}
 	return nil
+}
+
+// MarkBillingStatusAt stores at as the school's billing_status_at when no billing event at least as
+// new set its status (see domain.TenantRepository).
+func (r *PostgresTenantRepository) MarkBillingStatusAt(ctx context.Context, id string, at time.Time) (bool, error) {
+	var exists, marked bool
+	err := r.db.QueryRow(ctx, `
+	WITH marked AS (
+		UPDATE tenants SET billing_status_at = $2
+		WHERE id = $1 AND (billing_status_at IS NULL OR billing_status_at < $2)
+		RETURNING id
+	)
+	SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1), EXISTS (SELECT 1 FROM marked);
+	`, id, at).Scan(&exists, &marked)
+	if err != nil {
+		return false, fmt.Errorf("failed to record billing status time: %w", err)
+	}
+	if !exists {
+		return false, domain.ErrTenantNotFound
+	}
+	return marked, nil
 }
 
 // UpdateSettings stores what a school edits about itself: its profile and its configuration. It's two

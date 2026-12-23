@@ -17,10 +17,11 @@ type PlanLimits struct {
 	MaxStorageMB int64
 }
 
-// PlanLimitsSource reads a plan's limits from the platform's subscription plans. It returns
-// domain.ErrUnknownPlan when no plan has that ID.
+// PlanLimitsSource reads a plan's limits from billing-service's subscription plans, for the school
+// schoolID is about to become. It returns domain.ErrUnknownPlan when no plan has that ID or it is no
+// longer offered.
 type PlanLimitsSource interface {
-	PlanLimits(ctx context.Context, planID string) (*PlanLimits, error)
+	PlanLimits(ctx context.Context, schoolID string, planID string) (*PlanLimits, error)
 }
 
 // UsePlanLimits has new schools take their quota from their plan, so editing a plan's limits
@@ -29,11 +30,11 @@ func (s *TenantService) UsePlanLimits(source PlanLimitsSource) {
 	s.plans = source
 }
 
-// planQuota is the quota a new school on planID starts with: the plan's own limits. An unknown plan
-// is the caller's or the platform settings' mistake and is refused. When the plans can't be read,
-// or no source is set, the school gets the platform's default quota instead: a failed read must not
-// stop a registration.
-func (s *TenantService) planQuota(ctx context.Context, planID string, defaults NewSchoolDefaults) (domain.TenantQuota, error) {
+// planQuota is the quota the new school schoolID on planID starts with: the plan's own limits. An
+// unknown plan is the caller's or the platform settings' mistake and is refused. When the plans can't
+// be read (billing-service down or failing), or no source is set, the school gets the platform's
+// default quota instead: a failed read must not stop a registration (ADR-007, as before the split).
+func (s *TenantService) planQuota(ctx context.Context, schoolID string, planID string, defaults NewSchoolDefaults) (domain.TenantQuota, error) {
 	fallback := domain.TenantQuota{
 		MaxStudents:  defaults.MaxStudents,
 		MaxTeachers:  defaults.MaxTeachers,
@@ -42,7 +43,7 @@ func (s *TenantService) planQuota(ctx context.Context, planID string, defaults N
 	if s.plans == nil {
 		return fallback, nil
 	}
-	limits, err := s.plans.PlanLimits(ctx, planID)
+	limits, err := s.plans.PlanLimits(ctx, schoolID, planID)
 	switch {
 	case errors.Is(err, domain.ErrUnknownPlan):
 		return domain.TenantQuota{}, fmt.Errorf("plan %q: %w", planID, domain.ErrUnknownPlan)

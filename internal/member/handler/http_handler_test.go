@@ -1352,7 +1352,7 @@ func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
 	t.Parallel()
 	app := setupMemberServiceApp(t, newMockMemberRepository())
 
-	recordCallers := []string{"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
+	recordCallers := []string{"auth-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
 	routeCallers := map[string][]string{
 		"GET /api/v1/internal/students":                      append(slices.Clone(recordCallers), "billing-service"),
 		"GET /api/v1/internal/students/authorized":           recordCallers,

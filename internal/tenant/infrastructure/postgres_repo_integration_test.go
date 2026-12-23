@@ -389,7 +389,7 @@ func TestMoveSchoolConfigMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"address", "created_at", "custom_domain", "email", "id", "name", "onboarding_step", "plan_id", "quota_json", "registration_no", "status", "subdomain", "trial_ends_at", "updated_at"}
+	want := []string{"address", "billing_status_at", "created_at", "custom_domain", "email", "id", "name", "onboarding_step", "plan_id", "quota_json", "registration_no", "status", "subdomain", "trial_ends_at", "updated_at"}
 	if !reflect.DeepEqual(columns, want) {
 		t.Errorf("tenants columns:\n got %s\nwant %s", strings.Join(columns, ","), strings.Join(want, ","))
 	}
@@ -908,4 +908,121 @@ func deref(s *string) string {
 		return "<nil>"
 	}
 	return *s
+}
+
+// billing_status_at keeps the newest billing event that set the school's status: an older or equal
+// time is not recorded, a newer one is, and only for that school.
+func TestMarkBillingStatusAt_KeepsTheNewestEventTime(t *testing.T) {
+	f, cleanup := newConfigFixture(t)
+	defer cleanup()
+	ctx := context.Background()
+	school := f.register(t, "billing-time")
+	other := f.register(t, "billing-other")
+	// Registered after the migration: no billing event yet.
+	if _, err := f.pool.Exec(ctx, "UPDATE tenants SET billing_status_at = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	steps := []struct {
+		name string
+		at   time.Time
+		want bool
+	}{
+		{"the first event is recorded", t0, true},
+		{"the same time again is not", t0, false},
+		{"an older event is not", t0.Add(-time.Minute), false},
+		{"a newer event is", t0.Add(time.Second), true},
+	}
+	for _, step := range steps {
+		var got bool
+		err := f.repo.RunInTx(ctx, func(ctx context.Context, txRepo domain.TenantRepository, _ pgx.Tx) error {
+			var err error
+			got, err = txRepo.MarkBillingStatusAt(ctx, school.ID, step.at)
+			return err
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if got != step.want {
+			t.Errorf("%s: recorded = %v, want %v", step.name, got, step.want)
+		}
+	}
+	var at time.Time
+	var otherAt *time.Time
+	if err := f.pool.QueryRow(ctx, "SELECT billing_status_at FROM tenants WHERE id = $1", school.ID).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.pool.QueryRow(ctx, "SELECT billing_status_at FROM tenants WHERE id = $1", other.ID).Scan(&otherAt); err != nil {
+		t.Fatal(err)
+	}
+	if !at.Equal(t0.Add(time.Second)) || otherAt != nil {
+		t.Errorf("billing_status_at = %v and %v for the other school, want %v and none", at, otherAt, t0.Add(time.Second))
+	}
+	if _, err := f.repo.MarkBillingStatusAt(ctx, "no-such-school", t0); !errors.Is(err, domain.ErrTenantNotFound) {
+		t.Errorf("unknown school: err = %v, want ErrTenantNotFound", err)
+	}
+}
+
+// The migration gives every existing school a billing_status_at of the upgrade time, so replaying
+// billing events its status already reflects changes nothing; a school registered later has none.
+// Down removes the column and the inbox and keeps the schools.
+func TestFollowBillingEventsMigration(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs Docker")
+	}
+	ctx := context.Background()
+	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanup()
+	source, err := iofs.New(tenantMigrations.MigrationFiles, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := migrate.NewWithSourceInstance("iofs", source, pool.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+
+	if err := m.Migrate(13); err != nil {
+		t.Fatalf("down to 13: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenants (id, name, subdomain, email, trial_ends_at) VALUES ('before', 'Before', 'before', 'b@b.edu', NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	beforeUp := time.Now().Add(-time.Minute)
+	if err := m.Migrate(14); err != nil {
+		t.Fatalf("up to 14: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO tenants (id, name, subdomain, email, trial_ends_at) VALUES ('after', 'After', 'after', 'a@a.edu', NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	var existing *time.Time
+	var later *time.Time
+	if err := pool.QueryRow(ctx, "SELECT billing_status_at FROM tenants WHERE id = 'before'").Scan(&existing); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT billing_status_at FROM tenants WHERE id = 'after'").Scan(&later); err != nil {
+		t.Fatal(err)
+	}
+	if existing == nil || existing.Before(beforeUp) || later != nil {
+		t.Errorf("billing_status_at = %v (existing), %v (later), want the upgrade time and none", existing, later)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO processed_events (consumer, event_id, event_type) VALUES ('c', 'e', 't')"); err != nil {
+		t.Fatalf("inbox missing after up: %v", err)
+	}
+
+	if err := m.Migrate(13); err != nil {
+		t.Fatalf("down to 13: %v", err)
+	}
+	var columns, tables, schools int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM information_schema.columns WHERE table_name = 'tenants' AND column_name = 'billing_status_at'),
+		(SELECT count(*) FROM information_schema.tables WHERE table_name = 'processed_events'),
+		(SELECT count(*) FROM tenants)`).Scan(&columns, &tables, &schools); err != nil {
+		t.Fatal(err)
+	}
+	if columns != 0 || tables != 0 || schools != 2 {
+		t.Errorf("after down: %d billing_status_at columns, %d inbox tables, %d schools; want 0, 0, 2", columns, tables, schools)
+	}
 }

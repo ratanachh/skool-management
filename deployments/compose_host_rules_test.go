@@ -23,7 +23,7 @@ import (
 var serviceCalls = map[string][]string{
 	"api-gateway":          {"auth", "tenant", "academic", "member", "assessment", "notification", "finance", "asset", "payroll", "billing"},
 	"auth-service":         {"tenant", "member"},
-	"tenant-service":       {},
+	"tenant-service":       {"billing"},
 	"academic-service":     {"member"},
 	"assessment-service":   {"tenant", "academic", "member"},
 	"notification-service": {"tenant", "academic", "member"},

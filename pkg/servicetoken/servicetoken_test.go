@@ -213,6 +213,14 @@ func TestTrustedCallers(t *testing.T) {
 			t.Errorf("%s trusts billing-service = %v, want only member-service to", receiver, ok)
 		}
 	}
+	// tenant-service calls only billing-service (plan limits): it lost its member-service entry with
+	// billing's code (ADR-007).
+	for receiver := range servicetoken.AllowedCallers {
+		_, ok := servicetoken.TrustedCallers(receiver, keys)["tenant-service"]
+		if ok != (receiver == "billing-service") {
+			t.Errorf("%s trusts tenant-service = %v, want only billing-service to", receiver, ok)
+		}
+	}
 	// Least privilege: the gateway can reach tenant-service, never member-service.
 	if _, ok := servicetoken.TrustedCallers("member-service", keys)["api-gateway"]; ok {
 		t.Error("member-service trusts api-gateway")

@@ -334,6 +334,8 @@ services:
       SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-academic-service=pbpLhZExHZNqDKjrGCnNMLBaIyZqaUpkws24kI5/dZw=,api-gateway=chmEOJNnBIQSYRm9xDHjNuovZhjZRMGnGB9ruymkW+8=,assessment-service=Qy8gdMqyMA8NEC9DPaai+dmCG6/t7VniWVLCPihJkEs=,asset-service=wEwYpe/B3n4K9GYFQyJXrOZRSBF1LS2bWtsSYlQdg5U=,auth-service=FNpmclNIszczRXRKFoD14KRXUsC9vwVADoAhfpTsAU8=,billing-service=FcwO7CAiwtf7XIgTKU7vdFtiqBLZ6KrzUAfhAWJ9aAI=,finance-service=qfloIYK5IV1wZMhJNmpGpQO2+S1D3RIzg0MCsMN1/mU=,member-service=5nu4FqqaBej/tMHpUfZJiO+2LvfkXIsxTuYES8lgQbk=,notification-service=0NyGxhSpC4OTwETcTiQHYKdajQdhVs20w+CFqOGU2oE=,payroll-service=ho586jylG15Nv2lX7eoF2MVgDbVvTLXwXWbkuEGT+q0=,tenant-service=OQq2D8e2AUzmVh8WVL69fZSprvGDt+Q9WJ4P6+oyn3I=}
       GATEWAY_IDENTITY_PUBLIC_KEY: ${GATEWAY_IDENTITY_PUBLIC_KEY:-Vgco2sNhxk0KKV108SCMFz+QVFe6Rq1Q+y+z8obwC1o=}
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/skool_tenant?sslmode=disable
+      # A new school's quota comes from its plan in billing-service (ADR-007).
+      BILLING_SERVICE_HOST: billing-service
       NATS_URL: nats://nats:4222
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/ready" ]

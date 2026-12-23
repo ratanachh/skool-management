@@ -34,6 +34,7 @@ const (
 // Their first argument must be written as cfg.Services.<Endpoint>.TargetURL(...).
 var clientConstructors = map[string]string{
 	modulePath + "/pkg/academicclient.NewClient":        "AcademicService",
+	modulePath + "/pkg/billingclient.NewClient":         "BillingService",
 	modulePath + "/pkg/memberclient.NewClient":          "MemberService",
 	modulePath + "/pkg/platformclient.NewClient":        "TenantService",
 	modulePath + "/pkg/tenantclient.NewClient":          "TenantService",
