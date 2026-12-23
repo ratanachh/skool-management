@@ -61,3 +61,7 @@ services:
   finance-service:
     container_name: !reset null
     ports: !reset []
+
+  asset-service:
+    container_name: !reset null
+    ports: !reset []

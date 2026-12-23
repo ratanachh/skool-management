@@ -83,7 +83,7 @@ func tokenSchool(c *fiber.Ctx) string {
 
 // GetGatewayPolicy returns the maintenance state and upload limits the gateway enforces.
 // @Summary      [Internal] Get the policy the gateway enforces
-// @Description  Maintenance state and upload limits. Only api-gateway may call it.
+// @Description  Maintenance state and upload limits. Only api-gateway and asset-service may call it.
 // @Tags         internal
 // @Produce      json
 // @Security     ServiceToken
