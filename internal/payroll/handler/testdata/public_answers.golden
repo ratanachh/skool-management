@@ -1,0 +1,235 @@
+### create Alice's structure
+POST /salary-structures (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"id":"<id-1>","school_id":"school-a-golden","staff_id":"<id-2>","base_salary":3100,"allowances":[{"type":"HOUSING","amount":200},{"type":"TRANSPORT","name":"Bus pass","amount":50.5}],"deductions":[{"type":"TAX","amount":10,"is_percentage":true},{"type":"PENSION","name":"Fund","amount":25,"is_percentage":false}],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### create Bob's first structure
+POST /salary-structures (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"id":"<id-3>","school_id":"school-a-golden","staff_id":"<id-4>","base_salary":1000,"allowances":[],"deductions":[],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### create Bob's second structure supersedes the first
+POST /salary-structures (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"id":"<id-5>","school_id":"school-a-golden","staff_id":"<id-4>","base_salary":1200,"allowances":[],"deductions":[],"effective_from":"2026-02-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### create for an unknown staff member
+POST /salary-structures (SCHOOL_ADMIN)
+404
+{"success":false,"error":"staff member not found"}
+
+### create for another school's staff member
+POST /salary-structures (SCHOOL_ADMIN)
+404
+{"success":false,"error":"staff member not found"}
+
+### create without a staff member
+POST /salary-structures (SCHOOL_ADMIN)
+404
+{"success":false,"error":"staff member not found"}
+
+### create with a negative salary
+POST /salary-structures (SCHOOL_ADMIN)
+400
+{"success":false,"error":"school_id, staff_id, and a positive base_salary are required (whole cents, gross at most 9999999999.99)"}
+
+### create with a malformed body
+POST /salary-structures (SCHOOL_ADMIN)
+400
+{"success":false,"error":"Invalid request payload"}
+
+### list structures
+GET /salary-structures (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"id":"<id-5>","school_id":"school-a-golden","staff_id":"<id-4>","base_salary":1200,"allowances":[],"deductions":[],"effective_from":"2026-02-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"},{"id":"<id-1>","school_id":"school-a-golden","staff_id":"<id-2>","base_salary":3100,"allowances":[{"type":"HOUSING","amount":200},{"type":"TRANSPORT","name":"Bus pass","amount":50.5}],"deductions":[{"type":"TAX","amount":10,"is_percentage":true},{"type":"PENSION","name":"Fund","amount":25,"is_percentage":false}],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"},{"id":"<id-3>","school_id":"school-a-golden","staff_id":"<id-4>","base_salary":1000,"allowances":[],"deductions":[],"effective_from":"2026-01-01T00:00:00Z","is_active":false,"created_at":"<time>","updated_at":"<time>"}]}
+
+### list Bob's active structures
+GET /salary-structures?staff_id=<id-4>&active_only=true (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"id":"<id-5>","school_id":"school-a-golden","staff_id":"<id-4>","base_salary":1200,"allowances":[],"deductions":[],"effective_from":"2026-02-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}]}
+
+### get Alice's structure
+GET /salary-structures/<id-1> (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-1>","school_id":"school-a-golden","staff_id":"<id-2>","base_salary":3100,"allowances":[{"type":"HOUSING","amount":200},{"type":"TRANSPORT","name":"Bus pass","amount":50.5}],"deductions":[{"type":"TAX","amount":10,"is_percentage":true},{"type":"PENSION","name":"Fund","amount":25,"is_percentage":false}],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### get an unknown structure
+GET /salary-structures/<id-6> (SCHOOL_ADMIN)
+404
+{"success":false,"error":"salary structure not found"}
+
+### update Alice's structure
+PUT /salary-structures/<id-1> (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-1>","school_id":"school-a-golden","staff_id":"<id-2>","base_salary":3000,"allowances":[{"type":"HOUSING","amount":200},{"type":"TRANSPORT","name":"Bus pass","amount":50.5}],"deductions":[{"type":"TAX","amount":10,"is_percentage":true},{"type":"PENSION","name":"Fund","amount":25,"is_percentage":false}],"effective_from":"2026-01-01T00:00:00Z","is_active":true,"created_at":"<time>","updated_at":"<time>"}}
+
+### delete Bob's old structure
+DELETE /salary-structures/<id-3> (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"deleted":true}}
+
+### delete it again
+DELETE /salary-structures/<id-3> (SCHOOL_ADMIN)
+404
+{"success":false,"error":"salary structure not found"}
+
+### another school cannot read Alice's structure
+GET /salary-structures/<id-1> (SCHOOL_ADMIN)
+404
+{"success":false,"error":"salary structure not found"}
+
+### generate March
+POST /payroll-runs (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"run":{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3771.42,"staff_count":2,"created_at":"<time>","updated_at":"<time>"},"payslips_created":2,"skipped_staff_ids":["<id-8>"]}}
+
+### generate March again
+POST /payroll-runs (SCHOOL_ADMIN)
+400
+{"success":false,"error":"a payroll run already exists for this period or an overlapping one"}
+
+### generate an overlapping period
+POST /payroll-runs (SCHOOL_ADMIN)
+400
+{"success":false,"error":"a payroll run already exists for this period or an overlapping one"}
+
+### generate for an unknown staff member
+POST /payroll-runs (SCHOOL_ADMIN)
+400
+{"success":false,"error":"staff member not found"}
+
+### generate for another school's staff member
+POST /payroll-runs (SCHOOL_ADMIN)
+400
+{"success":false,"error":"staff member not found"}
+
+### generate with the end before the start
+POST /payroll-runs (SCHOOL_ADMIN)
+400
+{"success":false,"error":"period_end cannot be before period_start"}
+
+### generate April for named staff, one on leave
+POST /payroll-runs (SCHOOL_ADMIN)
+201
+{"success":true,"data":{"run":{"id":"<id-9>","school_id":"school-a-golden","period_label":"2026-04","period_start":"2026-04-01T00:00:00Z","period_end":"2026-04-30T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":1200,"total_deductions":0,"total_net_amount":1200,"staff_count":1,"created_at":"<time>","updated_at":"<time>"},"payslips_created":1,"skipped_staff_ids":["<id-10>"]}}
+
+### list runs
+GET /payroll-runs (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"id":"<id-9>","school_id":"school-a-golden","period_label":"2026-04","period_start":"2026-04-01T00:00:00Z","period_end":"2026-04-30T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":1200,"total_deductions":0,"total_net_amount":1200,"staff_count":1,"created_at":"<time>","updated_at":"<time>"},{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3771.42,"staff_count":2,"created_at":"<time>","updated_at":"<time>"}]}
+
+### get the March run
+GET /payroll-runs/<id-7> (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"DRAFT","generated_by_user_id":"usr-admin-a","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3771.42,"staff_count":2,"created_at":"<time>","updated_at":"<time>"}}
+
+### list March payslips
+GET /payroll-runs/<id-7>/payslips (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"id":"<id-11>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","department":"Mathematics","designation":"Senior Teacher","period_label":"2026-03","base_salary":3000,"line_items":[{"category":"ALLOWANCE","name":"HOUSING Allowance","amount":200},{"category":"ALLOWANCE","name":"Bus pass","amount":50.5},{"category":"DEDUCTION","name":"TAX Deduction","amount":-325.05},{"category":"DEDUCTION","name":"Fund","amount":-25},{"category":"UNPAID_LEAVE","name":"Unpaid leave (3 day(s))","amount":-290.32}],"unpaid_leave_days":3,"gross_amount":3250.5,"total_deductions":640.37,"total_additions":0,"net_amount":2610.13,"status":"DRAFT","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","created_at":"<time>","updated_at":"<time>"},{"id":"<id-12>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-4>","staff_name":"Bob Brown","employee_code":"EMP-002","department":"Science","designation":"Teacher","period_label":"2026-03","base_salary":1200,"line_items":[{"category":"UNPAID_LEAVE","name":"Unpaid leave (1 day(s))","amount":-38.71}],"unpaid_leave_days":1,"gross_amount":1200,"total_deductions":38.71,"total_additions":0,"net_amount":1161.29,"status":"DRAFT","created_at":"<time>","updated_at":"<time>"}]}
+
+### get a payslip
+GET /payslips/<id-11> (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-11>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","department":"Mathematics","designation":"Senior Teacher","period_label":"2026-03","base_salary":3000,"line_items":[{"category":"ALLOWANCE","name":"HOUSING Allowance","amount":200},{"category":"ALLOWANCE","name":"Bus pass","amount":50.5},{"category":"DEDUCTION","name":"TAX Deduction","amount":-325.05},{"category":"DEDUCTION","name":"Fund","amount":-25},{"category":"UNPAID_LEAVE","name":"Unpaid leave (3 day(s))","amount":-290.32}],"unpaid_leave_days":3,"gross_amount":3250.5,"total_deductions":640.37,"total_additions":0,"net_amount":2610.13,"status":"DRAFT","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","created_at":"<time>","updated_at":"<time>"}}
+
+### add a bonus
+POST /payslips/<id-11>/adjustments (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-11>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","department":"Mathematics","designation":"Senior Teacher","period_label":"2026-03","base_salary":3000,"line_items":[{"category":"ALLOWANCE","name":"HOUSING Allowance","amount":200},{"category":"ALLOWANCE","name":"Bus pass","amount":50.5},{"category":"DEDUCTION","name":"TAX Deduction","amount":-325.05},{"category":"DEDUCTION","name":"Fund","amount":-25},{"category":"UNPAID_LEAVE","name":"Unpaid leave (3 day(s))","amount":-290.32},{"category":"BONUS","name":"Exam marking","amount":75.25}],"unpaid_leave_days":3,"gross_amount":3250.5,"total_deductions":640.37,"total_additions":75.25,"net_amount":2685.38,"status":"DRAFT","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","created_at":"<time>","updated_at":"<time>"}}
+
+### add an invalid adjustment
+POST /payslips/<id-11>/adjustments (SCHOOL_ADMIN)
+400
+{"success":false,"error":"invalid payslip line item category"}
+
+### teacher sees no draft payslip
+GET /staff/payslips/<id-11> (TEACHER)
+404
+{"success":false,"error":"payslip not found"}
+
+### submit March
+POST /payroll-runs/<id-7>/submit (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"PENDING_APPROVAL","generated_by_user_id":"usr-admin-a","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3846.67,"staff_count":2,"created_at":"<time>","updated_at":"<time>"}}
+
+### adjust after submit
+POST /payslips/<id-11>/adjustments (SCHOOL_ADMIN)
+400
+{"success":false,"error":"payslips can only be adjusted while the payroll run is in DRAFT"}
+
+### mark paid before approval
+POST /payroll-runs/<id-7>/mark-paid (SCHOOL_ADMIN)
+400
+{"success":false,"error":"invalid payroll run status transition"}
+
+### approve March
+POST /payroll-runs/<id-7>/approve (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"APPROVED","generated_by_user_id":"usr-admin-a","approved_by_user_id":"usr-approver","approved_at":"<time>","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3846.67,"staff_count":2,"created_at":"<time>","updated_at":"<time>"}}
+
+### disbursement report
+GET /payroll-runs/<id-7>/disbursement-report (SCHOOL_ADMIN)
+200
+{"success":true,"data":[{"staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","net_amount":2685.38,"deduction_shortfall":0,"has_bank_details":true},{"staff_id":"<id-4>","staff_name":"Bob Brown","employee_code":"EMP-002","net_amount":1161.29,"deduction_shortfall":0,"has_bank_details":false}]}
+
+### mark March paid
+POST /payroll-runs/<id-7>/mark-paid (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-7>","school_id":"school-a-golden","period_label":"2026-03","period_start":"2026-03-01T00:00:00Z","period_end":"2026-03-31T00:00:00Z","status":"PAID","generated_by_user_id":"usr-admin-a","approved_by_user_id":"usr-approver","approved_at":"<time>","paid_at":"<time>","total_gross_amount":4450.5,"total_deductions":679.08,"total_net_amount":3846.67,"staff_count":2,"created_at":"<time>","updated_at":"<time>"}}
+
+### cancel a paid run
+POST /payroll-runs/<id-7>/cancel (SCHOOL_ADMIN)
+400
+{"success":false,"error":"invalid payroll run status transition"}
+
+### cancel April
+POST /payroll-runs/<id-9>/cancel (SCHOOL_ADMIN)
+200
+{"success":true,"data":{"id":"<id-9>","school_id":"school-a-golden","period_label":"2026-04","period_start":"2026-04-01T00:00:00Z","period_end":"2026-04-30T00:00:00Z","status":"CANCELLED","generated_by_user_id":"usr-admin-a","total_gross_amount":1200,"total_deductions":0,"total_net_amount":1200,"staff_count":1,"created_at":"<time>","updated_at":"<time>"}}
+
+### get an unknown run
+GET /payroll-runs/<id-13> (SCHOOL_ADMIN)
+404
+{"success":false,"error":"payroll run not found"}
+
+### another school cannot read the run
+GET /payroll-runs/<id-7> (SCHOOL_ADMIN)
+404
+{"success":false,"error":"payroll run not found"}
+
+### Alice lists her payslips
+GET /staff/payslips (TEACHER)
+200
+{"success":true,"data":[{"id":"<id-11>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","department":"Mathematics","designation":"Senior Teacher","period_label":"2026-03","base_salary":3000,"line_items":[{"category":"ALLOWANCE","name":"HOUSING Allowance","amount":200},{"category":"ALLOWANCE","name":"Bus pass","amount":50.5},{"category":"DEDUCTION","name":"TAX Deduction","amount":-325.05},{"category":"DEDUCTION","name":"Fund","amount":-25},{"category":"UNPAID_LEAVE","name":"Unpaid leave (3 day(s))","amount":-290.32},{"category":"BONUS","name":"Exam marking","amount":75.25}],"unpaid_leave_days":3,"gross_amount":3250.5,"total_deductions":640.37,"total_additions":75.25,"net_amount":2685.38,"status":"PAID","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","disbursed_at":"<time>","created_at":"<time>","updated_at":"<time>"}]}
+
+### Alice reads her payslip
+GET /staff/payslips/<id-11> (TEACHER)
+200
+{"success":true,"data":{"id":"<id-11>","school_id":"school-a-golden","payroll_run_id":"<id-7>","staff_id":"<id-2>","staff_name":"Alice Anders","employee_code":"EMP-001","department":"Mathematics","designation":"Senior Teacher","period_label":"2026-03","base_salary":3000,"line_items":[{"category":"ALLOWANCE","name":"HOUSING Allowance","amount":200},{"category":"ALLOWANCE","name":"Bus pass","amount":50.5},{"category":"DEDUCTION","name":"TAX Deduction","amount":-325.05},{"category":"DEDUCTION","name":"Fund","amount":-25},{"category":"UNPAID_LEAVE","name":"Unpaid leave (3 day(s))","amount":-290.32},{"category":"BONUS","name":"Exam marking","amount":75.25}],"unpaid_leave_days":3,"gross_amount":3250.5,"total_deductions":640.37,"total_additions":75.25,"net_amount":2685.38,"status":"PAID","bank_account_holder_name":"Alice Anders","bank_account_number":"000111222","bank_name":"ABA","disbursed_at":"<time>","created_at":"<time>","updated_at":"<time>"}}
+
+### Bob cannot read Alice's payslip
+GET /staff/payslips/<id-11> (TEACHER)
+404
+{"success":false,"error":"payslip not found"}
+
+### a user with no staff record
+GET /staff/payslips (TEACHER)
+404
+{"success":false,"error":"staff member not found"}
+
+### a staff user of another school
+GET /staff/payslips (TEACHER)
+404
+{"success":false,"error":"staff member not found"}
+
+### a teacher on the admin routes
+GET /payroll-runs (TEACHER)
+403
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+
+### a parent on self-service
+GET /staff/payslips (PARENT)
+403
+{"success":false,"error":"Forbidden: insufficient role privileges"}
+
