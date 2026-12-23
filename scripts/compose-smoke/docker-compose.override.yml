@@ -65,3 +65,7 @@ services:
   asset-service:
     container_name: !reset null
     ports: !reset []
+
+  billing-service:
+    container_name: !reset null
+    ports: !reset []

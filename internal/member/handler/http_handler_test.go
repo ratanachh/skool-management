@@ -1354,7 +1354,7 @@ func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
 
 	recordCallers := []string{"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service"}
 	routeCallers := map[string][]string{
-		"GET /api/v1/internal/students":                recordCallers,
+		"GET /api/v1/internal/students":                append(slices.Clone(recordCallers), "billing-service"),
 		"GET /api/v1/internal/students/authorized":     recordCallers,
 		"GET /api/v1/internal/students/:id":            recordCallers,
 		"POST /api/v1/internal/guardians/verify-claim": recordCallers,

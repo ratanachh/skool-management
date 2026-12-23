@@ -19,6 +19,8 @@ const (
 	ServiceFinance      ServiceName = "finance"
 	// ServiceAsset is asset-service: uploads and downloads of stored files.
 	ServiceAsset ServiceName = "asset"
+	// ServiceBilling is billing-service: platform plans, coupons, subscriptions, invoices (ADR-007).
+	ServiceBilling ServiceName = "billing"
 
 	// ServiceParentChildren marks the "/parent/children/*" prefix, whose target depends on the
 	// sub-resource segment (see RoutingService.TargetFor).
@@ -51,10 +53,11 @@ var routeTable = []Route{
 	{"/auth", ServiceAuth},
 	{"/tenants", ServiceTenant},
 	{"/platform", ServiceTenant},
-	{"/plans", ServiceTenant},
-	{"/coupons", ServiceTenant},
-	{"/subscriptions", ServiceTenant},
-	{"/billing", ServiceTenant},
+	// Platform billing (super admin only) moved to billing-service (ADR-007).
+	{"/plans", ServiceBilling},
+	{"/coupons", ServiceBilling},
+	{"/subscriptions", ServiceBilling},
+	{"/billing", ServiceBilling},
 	{"/academic", ServiceAcademic},
 	{"/members", ServiceMember},
 	{"/staff", ServiceMember},
@@ -130,6 +133,7 @@ func NewRoutingService(cfg *config.Config) *RoutingService {
 		ServiceNotification: cfg.Services.NotificationService.TargetURL("127.0.0.1", 8086),
 		ServiceFinance:      cfg.Services.FinanceService.TargetURL("127.0.0.1", 8087),
 		ServiceAsset:        cfg.Services.AssetService.TargetURL("127.0.0.1", 8088),
+		ServiceBilling:      cfg.Services.BillingService.TargetURL("127.0.0.1", 8091),
 	}}
 }
 
@@ -165,7 +169,7 @@ func (s *RoutingService) TargetFor(route Route, path string) string {
 
 // Services lists every concrete downstream service the gateway forwards to.
 func (s *RoutingService) Services() []ServiceName {
-	return []ServiceName{ServiceAuth, ServiceTenant, ServiceAcademic, ServiceMember, ServiceAssessment, ServiceNotification, ServiceFinance, ServiceAsset}
+	return []ServiceName{ServiceAuth, ServiceTenant, ServiceAcademic, ServiceMember, ServiceAssessment, ServiceNotification, ServiceFinance, ServiceAsset, ServiceBilling}
 }
 
 // childSubResource extracts the path SEGMENT immediately following "/children/:studentId/" (empty

@@ -79,6 +79,14 @@ const (
 
 // SubscriptionPlan defines a purchasable platform subscription tier: its pricing model, price,
 // feature entitlement matrix, and resource quotas.
+// PlanLimits are the quotas a plan grants a school: what tenant-service gives a new school on that
+// plan. Public pricing data; no school's data (ADR-007).
+type PlanLimits struct {
+	MaxStudents  int   `json:"max_students"`
+	MaxTeachers  int   `json:"max_teachers"`
+	MaxStorageMB int64 `json:"max_storage_mb"`
+}
+
 type SubscriptionPlan struct {
 	ID              string       `json:"id"`
 	Name            string       `json:"name"`

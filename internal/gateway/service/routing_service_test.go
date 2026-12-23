@@ -143,11 +143,14 @@ func TestRoutingService_StaticRoutes(t *testing.T) {
 	svc := service.NewRoutingService(cfg)
 
 	want := map[string]string{
-		"/payroll-runs": "http://127.0.0.1:9999",
-		"/invoices":     "http://127.0.0.1:8087",
-		"/auth":         "http://127.0.0.1:8081",
-		"/plans":        "http://127.0.0.1:8082",
-		"/assets":       "http://127.0.0.1:8088",
+		"/payroll-runs":  "http://127.0.0.1:9999",
+		"/invoices":      "http://127.0.0.1:8087",
+		"/auth":          "http://127.0.0.1:8081",
+		"/plans":         "http://127.0.0.1:8091",
+		"/coupons":       "http://127.0.0.1:8091",
+		"/subscriptions": "http://127.0.0.1:8091",
+		"/billing":       "http://127.0.0.1:8091",
+		"/assets":        "http://127.0.0.1:8088",
 	}
 	seen := map[string]bool{}
 	for _, r := range svc.Routes() {
@@ -164,6 +167,39 @@ func TestRoutingService_StaticRoutes(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("routes missing from table: %v", want)
+	}
+}
+
+// Every public billing route goes to billing-service (ADR-007), and nothing of tenant-service's does.
+func TestRouting_BillingPathsGoToBillingService(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{}
+	cfg.Services.BillingService.URL = "http://billing"
+	svc := service.NewRoutingService(cfg)
+	tests := map[string]service.ServiceName{
+		"/api/v1/plans":                           service.ServiceBilling,
+		"/api/v1/plans/plan-1":                    service.ServiceBilling,
+		"/api/v1/coupons/GOLD10":                  service.ServiceBilling,
+		"/api/v1/subscriptions/sub-1/change-plan": service.ServiceBilling,
+		"/api/v1/billing/invoices/inv-1/payments": service.ServiceBilling,
+		"/api/v1/billing/payments/pay-1/confirm":  service.ServiceBilling,
+		"/api/v1/billing/tenants/school-1/usage":  service.ServiceBilling,
+		"/api/v1/billing/process-renewals":        service.ServiceBilling,
+		"/api/v1/tenants/me":                      service.ServiceTenant,
+		"/api/v1/platform/settings":               service.ServiceTenant,
+		"/api/v1/invoices":                        service.ServiceFinance,
+	}
+	for path, want := range tests {
+		got := resolveService(t, svc, path)
+		if got != want {
+			t.Errorf("%s -> %s, want %s", path, got, want)
+		}
+		if want == service.ServiceBilling && svc.BaseURL(got) != "http://billing" {
+			t.Errorf("%s -> %s, want http://billing", path, svc.BaseURL(got))
+		}
+	}
+	if got := service.ServiceBilling.Audience(); got != "billing-service" {
+		t.Errorf("identity assertions for billing are signed for %q, want billing-service", got)
 	}
 }
 

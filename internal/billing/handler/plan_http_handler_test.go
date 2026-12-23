@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -30,9 +31,26 @@ import (
 	"github.com/ratanachh/skool-management/pkg/eventbus"
 	"github.com/ratanachh/skool-management/pkg/memberclient"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
+	"github.com/ratanachh/skool-management/pkg/middleware"
+	"github.com/ratanachh/skool-management/pkg/servicetoken"
+	"github.com/ratanachh/skool-management/pkg/servicetoken/servicetokentest"
 )
 
 func setupTestBillingApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
+	t.Helper()
+	return setupBillingAppWith(t, repo, newTestSubscriptionService(t, repo, 10))
+}
+
+// setupBillingServiceApp wires the public routes as cmd/billing-service does: no school status
+// sync in process (the subscription events carry it to tenant-service).
+func setupBillingServiceApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
+	t.Helper()
+	memberClient := memberclienttest.NewClient(newFakeMemberService(t, 10).URL)
+	subscriptionSvc := billingService.NewSubscriptionService(repo, nil, memberClient, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	return setupBillingAppWith(t, repo, subscriptionSvc)
+}
+
+func setupBillingAppWith(t *testing.T, repo *mockBillingRepository, subscriptionSvc *billingService.SubscriptionService) *fiber.App {
 	t.Helper()
 	// Immutable as in pkg/serviceapp.NewServer: services keep request strings (ids) past the request.
 	app := fiber.New(fiber.Config{Immutable: true})
@@ -46,7 +64,6 @@ func setupTestBillingApp(t *testing.T, repo *mockBillingRepository) *fiber.App {
 	txs := &mockBillingTxRunner{repo: repo}
 	outboxStore := &mockOutboxAppender{}
 	planSvc := billingService.NewPlanService(repo, txs, outboxStore)
-	subscriptionSvc := newTestSubscriptionService(t, repo, 10)
 	invoiceSvc := billingService.NewInvoiceService(repo, txs, outboxStore)
 	paymentSvc := billingService.NewPaymentService(repo, subscriptionSvc, txs, outboxStore)
 
@@ -407,6 +424,8 @@ type mockBillingRepository struct {
 	// used to test that a mid-batch failure never leaves other state (e.g. a subscription's
 	// billing period) silently advanced without the invoice that was supposed to justify it.
 	failNextCreateInvoice bool
+	// getPlanErr, when set, is what every GetPlan call answers (a database failure).
+	getPlanErr error
 }
 
 func newMockBillingRepository() *mockBillingRepository {
@@ -457,6 +476,9 @@ func (m *mockBillingRepository) CreatePlan(ctx context.Context, plan *domain.Sub
 func (m *mockBillingRepository) GetPlan(ctx context.Context, id string) (*domain.SubscriptionPlan, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if m.getPlanErr != nil {
+		return nil, m.getPlanErr
+	}
 	p, ok := m.plans[id]
 	if !ok {
 		return nil, domain.ErrPlanNotFound
@@ -932,7 +954,7 @@ func normalizeGolden(body string, ids map[string]string) string {
 // same, byte for byte apart from generated IDs and clock times.
 func TestPublicRoutes_AnswerAsBeforeTheMove(t *testing.T) {
 	repo := newMockBillingRepository()
-	app := setupTestBillingApp(t, repo)
+	app := setupBillingServiceApp(t, repo)
 
 	steps := []publicRouteStep{
 		{method: "GET", path: "/api/v1/plans", role: roleSuperAdmin},
@@ -1066,4 +1088,140 @@ func firstDifference(want string, got string) string {
 // (the real repository orders its lists too).
 func sortByCreation[T any](list []T, createdAt func(T) time.Time) {
 	slices.SortStableFunc(list, func(a T, b T) int { return createdAt(a).Compare(createdAt(b)) })
+}
+
+// setupBillingInternalApp wires billing-service's /internal group as cmd/billing-service does,
+// with a verifier that trusts callers (servicetoken.AllowedCallers["billing-service"] in production).
+func setupBillingInternalApp(t *testing.T, repo *mockBillingRepository, callers ...string) *fiber.App {
+	t.Helper()
+	app := fiber.New(fiber.Config{Immutable: true})
+	planSvc := billingService.NewPlanService(repo, &mockBillingTxRunner{repo: repo}, &mockOutboxAppender{})
+	internal := app.Group("/api/v1/internal", middleware.RequireServiceToken(servicetokentest.ServiceVerifier("billing-service", callers...)))
+	handler.NewPlanHTTPHandler(planSvc).RegisterInternalRoutes(internal)
+	return app
+}
+
+// getInternal sends GET path with a service token signed by caller for school (no token when caller
+// is empty) and returns the status and raw body.
+func getInternal(t *testing.T, app *fiber.App, path string, caller string, school string) (int, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if caller != "" {
+		token, err := servicetokentest.ServiceSigner(caller).Sign("billing-service", school)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set(servicetoken.Header, token)
+	}
+	resp, err := app.Test(req, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(body)
+}
+
+// The plan-limit route gives tenant-service a joinable plan's quotas and nothing else: the same
+// answer whatever school the token names, 404 for a missing or inactive plan, a generic 500 for a
+// database failure, and 401 without a token or with one from a service billing-service does not trust.
+func TestPlanLimits_AnswersTenantServiceOnly(t *testing.T) {
+	t.Parallel()
+	repo := newMockBillingRepository()
+	active := seedHandlerPlan(t, repo, "Active", 100)
+	active.MaxStudents, active.MaxTeachers, active.MaxStorageMB = 300, 25, 25600
+	if err := repo.UpdatePlan(context.Background(), active); err != nil {
+		t.Fatal(err)
+	}
+	retired := seedHandlerPlan(t, repo, "Retired", 50)
+	retired.IsActive = false
+	if err := repo.UpdatePlan(context.Background(), retired); err != nil {
+		t.Fatal(err)
+	}
+	app := setupBillingInternalApp(t, repo, servicetoken.AllowedCallers["billing-service"]...)
+	limits := `{"success":true,"data":{"max_students":300,"max_teachers":25,"max_storage_mb":25600}}`
+
+	tests := []struct {
+		name       string
+		plan       string
+		caller     string
+		school     string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "an active plan's limits", plan: active.ID, caller: "tenant-service", school: "school-a", wantStatus: 200, wantBody: limits},
+		{name: "the same answer for another school", plan: active.ID, caller: "tenant-service", school: "school-b", wantStatus: 200, wantBody: limits},
+		{name: "an inactive plan is unknown", plan: retired.ID, caller: "tenant-service", school: "school-a", wantStatus: 404, wantBody: `{"success":false,"error":"subscription plan not found"}`},
+		{name: "a missing plan is unknown", plan: "plan-nope", caller: "tenant-service", school: "school-a", wantStatus: 404, wantBody: `{"success":false,"error":"subscription plan not found"}`},
+		{name: "no service token", plan: active.ID, wantStatus: 401},
+		{name: "a service billing-service does not trust", plan: active.ID, caller: "api-gateway", school: "school-a", wantStatus: 401},
+		{name: "member-service is not trusted either", plan: active.ID, caller: "member-service", school: "school-a", wantStatus: 401},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, body := getInternal(t, app, "/api/v1/internal/plans/"+tt.plan+"/limits", tt.caller, tt.school)
+			if status != tt.wantStatus || (tt.wantBody != "" && body != tt.wantBody) {
+				t.Errorf("answer = %d %s, want %d %s", status, body, tt.wantStatus, tt.wantBody)
+			}
+			if strings.Contains(body, "Active") || strings.Contains(body, "flat_price") {
+				t.Errorf("answer %s reveals more than the limits", body)
+			}
+		})
+	}
+
+	t.Run("a database failure is a generic 500", func(t *testing.T) {
+		failing := newMockBillingRepository()
+		failing.getPlanErr = errors.New("connection refused to 10.0.0.5")
+		status, body := getInternal(t, setupBillingInternalApp(t, failing, "tenant-service"), "/api/v1/internal/plans/p1/limits", "tenant-service", "school-a")
+		if status != 500 || strings.Contains(body, "10.0.0.5") {
+			t.Errorf("answer = %d %s, want a generic 500", status, body)
+		}
+	})
+}
+
+// Every internal billing route names the services it serves. A route registered without a declared
+// caller list fails here, and so does a guard that lets in (or keeps out) a service the list does
+// not say, checked with every service billing-service trusts and one it might come to trust.
+func TestInternalRoutes_EachRouteServesOnlyItsCallers(t *testing.T) {
+	t.Parallel()
+	trusted := append(slices.Clone(servicetoken.AllowedCallers["billing-service"]), "member-service", "payroll-service", "api-gateway")
+	app := setupBillingInternalApp(t, newMockBillingRepository(), trusted...)
+	routeCallers := map[string][]string{
+		"GET /api/v1/internal/plans/:id/limits": {"tenant-service"},
+	}
+
+	registered := map[string]bool{}
+	for _, route := range app.GetRoutes(true) {
+		if route.Method == fiber.MethodHead || !strings.HasPrefix(route.Path, "/api/v1/internal/") {
+			continue
+		}
+		key := route.Method + " " + route.Path
+		registered[key] = true
+		callers, declared := routeCallers[key]
+		if !declared {
+			t.Errorf("%s has no declared callers", key)
+			continue
+		}
+		path := strings.ReplaceAll(route.Path, ":id", "placeholder")
+		for _, caller := range trusted {
+			t.Run(key+" as "+caller, func(t *testing.T) {
+				status, body := getInternal(t, app, path, caller, "school-a")
+				refused := status == fiber.StatusForbidden && strings.Contains(body, "This service may not use this route")
+				if want := !slices.Contains(callers, caller); refused != want {
+					t.Errorf("answer = %d %s, want refused = %v", status, body, want)
+				}
+			})
+		}
+	}
+	for key := range routeCallers {
+		if !registered[key] {
+			t.Errorf("%s is declared but not registered", key)
+		}
+	}
+	if got := servicetoken.AllowedCallers["billing-service"]; !slices.Equal(got, []string{"tenant-service"}) {
+		t.Errorf("billing-service trusts %v, want only tenant-service", got)
+	}
 }

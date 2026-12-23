@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/ratanachh/skool-management/internal/billing/domain"
 	"github.com/ratanachh/skool-management/internal/billing/infrastructure"
-	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
+	billingMigrations "github.com/ratanachh/skool-management/migrations/billing"
 	"github.com/ratanachh/skool-management/pkg/testutil"
 )
 
@@ -26,7 +26,7 @@ func newTestRepository(t *testing.T) *infrastructure.PostgresBillingRepository {
 	if testing.Short() {
 		t.Skip("Skipping integration test in short mode")
 	}
-	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	pool, cleanup := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
 	t.Cleanup(cleanup)
 	repo, err := infrastructure.NewPostgresBillingRepository(pool)
 	if err != nil {

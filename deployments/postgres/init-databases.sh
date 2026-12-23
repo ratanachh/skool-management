@@ -19,6 +19,7 @@ create_db_if_not_exists "skool_member"
 create_db_if_not_exists "skool_assessment"
 create_db_if_not_exists "skool_notification"
 create_db_if_not_exists "skool_finance"
+create_db_if_not_exists "skool_billing"
 create_db_if_not_exists "zt_skool_saas"
 
 echo "==> All microservice databases initialized successfully!"

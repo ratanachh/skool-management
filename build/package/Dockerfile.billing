@@ -1,0 +1,14 @@
+# Multi-stage Dockerfile for billing-service
+FROM golang:1.26.6-alpine AS builder
+WORKDIR /app
+COPY go.mod go.sum ./
+RUN go mod download || true
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /bin/billing-service ./cmd/billing-service
+
+FROM alpine:3.19
+RUN apk --no-cache add ca-certificates tzdata
+WORKDIR /app
+COPY --from=builder /bin/billing-service /app/billing-service
+EXPOSE 8091
+ENTRYPOINT ["/app/billing-service"]

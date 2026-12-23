@@ -111,7 +111,7 @@ func failureStatus(err error, fallback int) int {
 // router must already require a service token (middleware.RequireServiceToken), which also
 // supplies the tenant.
 func (h *MemberHTTPHandler) RegisterInternalRoutes(router fiber.Router) {
-	router.Get("/students", onlyFrom(memberRecordCallers), h.ListStudentsInternal)
+	router.Get("/students", onlyFrom(studentListCallers), h.ListStudentsInternal)
 	router.Get("/students/:id", onlyFrom(memberRecordCallers), h.GetStudentInternal)
 	router.Post("/guardians/verify-claim", onlyFrom(memberRecordCallers), h.VerifyGuardianClaim)
 	router.Post("/guardians/link-user", onlyFrom(memberRecordCallers), h.LinkGuardianUser)
@@ -298,6 +298,10 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 var memberRecordCallers = []string{
 	"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service",
 }
+
+// studentListCallers may list a school's students: the record callers, and billing-service, which
+// counts them for a per-student plan's usage and nothing else (ADR-007).
+var studentListCallers = append(slices.Clone(memberRecordCallers), "billing-service")
 
 // studentUserLinkReaders are the services that may resolve students to their linked users: only
 // notification-service, which pushes to those users.

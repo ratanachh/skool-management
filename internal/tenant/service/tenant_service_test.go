@@ -286,6 +286,45 @@ func TestTenantStatusTransitions(t *testing.T) {
 	}
 }
 
+// Billing's subscription changes move the school's status: suspended when dunning gives up,
+// active again when it is paid, and an unknown school is an error.
+func TestSchoolStatusFollowsSubscription(t *testing.T) {
+	repo := newMockTenantRepository()
+	svc := newTenantServiceForTest(repo)
+	ctx := context.Background()
+	tenantID := "tenant-greenwood-uuid-001"
+
+	tests := []struct {
+		name    string
+		change  func(ctx context.Context, tenantID string) error
+		school  string
+		want    domain.TenantStatus
+		wantErr bool
+	}{
+		{name: "dunning suspends the school", change: svc.SuspendSchool, school: tenantID, want: domain.StatusSuspended},
+		{name: "a payment activates it again", change: svc.ActivateSchool, school: tenantID, want: domain.StatusActive},
+		{name: "an unknown school is an error", change: svc.ActivateSchool, school: "no-such-school", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.change(ctx, tt.school)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			got, err := svc.GetTenantByID(ctx, tt.school)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != tt.want {
+				t.Errorf("status = %s, want %s", got.Status, tt.want)
+			}
+		})
+	}
+}
+
 func TestOnboardingWizardFlow(t *testing.T) {
 	repo := newMockTenantRepository()
 	svc := newTenantServiceForTest(repo)
