@@ -421,6 +421,50 @@ func TestUpdateTenantStatus_KeepsAConcurrentSchoolChange(t *testing.T) {
 	})
 }
 
+// A super admin's status change is stored with its time, so on real Postgres a billing event dated
+// before it, delivered after it, leaves the school as the admin set it; a later event still applies.
+func TestUpdateTenantStatus_LateBillingEventCannotUndoIt(t *testing.T) {
+	_, svc, pool, cleanup := newPostgresTenantService(t)
+	defer cleanup()
+	ctx := context.Background()
+	school, err := svc.RegisterTenant(ctx, service.RegisterTenantDTO{SchoolName: "Late Event", Subdomain: "late-event", AdminEmail: "a@late.edu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeChange := time.Now().Add(-time.Second)
+	if _, err := svc.UpdateTenantStatus(ctx, school.ID, domain.StatusDeactivated); err != nil {
+		t.Fatal(err)
+	}
+	var stamped *time.Time
+	if err := pool.QueryRow(ctx, "SELECT billing_status_at FROM tenants WHERE id = $1", school.ID).Scan(&stamped); err != nil {
+		t.Fatal(err)
+	}
+	if stamped == nil || !stamped.After(beforeChange) {
+		t.Fatalf("billing_status_at = %v, want the time of the manual change (after %v)", stamped, beforeChange)
+	}
+
+	steps := []struct {
+		name string
+		at   time.Time
+		want domain.TenantStatus
+	}{
+		{"an event dated before the change is ignored", beforeChange, domain.StatusDeactivated},
+		{"an event dated after the change applies", time.Now().Add(time.Second), domain.StatusActive},
+	}
+	for _, step := range steps {
+		if err := svc.HandleBillingEvent(ctx, billingEvent(t, domain.EventBillingSubscriptionCreated, school.ID, "", step.at)); err != nil {
+			t.Fatalf("%s: HandleBillingEvent() = %v", step.name, err)
+		}
+		got, err := svc.GetTenantByID(ctx, school.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Status != step.want {
+			t.Fatalf("%s: status = %s, want %s", step.name, got.Status, step.want)
+		}
+	}
+}
+
 // subdomainBarrier holds every availability check until parties callers are inside it, so all of
 // them see the subdomain as free.
 type subdomainBarrier struct {

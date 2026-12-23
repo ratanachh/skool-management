@@ -40,12 +40,15 @@ type CouponChangedPayload struct {
 	Code     string `json:"code,omitempty"`
 }
 
-// SubscriptionChangedPayload backs EventSubscriptionCreated/Renewed/Canceled/Suspended.
+// SubscriptionChangedPayload backs EventSubscriptionCreated/Renewed/Canceled/Suspended/Reactivated.
 type SubscriptionChangedPayload struct {
 	SubscriptionID string `json:"subscription_id"`
 	TenantID       string `json:"tenant_id"`
 	PlanID         string `json:"plan_id,omitempty"`
 	Status         string `json:"status"`
+	// PreviousStatus is the status before the change; set on EventSubscriptionReactivated, so
+	// tenant-service reactivates the school only when the subscription was SUSPENDED.
+	PreviousStatus string `json:"previous_status,omitempty"`
 }
 
 // InvoiceChangedPayload backs EventInvoiceCreated/Updated.

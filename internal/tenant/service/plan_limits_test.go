@@ -11,13 +11,15 @@ import (
 
 // fakePlanLimits stands in for billing's subscription plans.
 type fakePlanLimits struct {
-	plans map[string]service.PlanLimits
-	err   error
-	asked []string
+	plans    map[string]service.PlanLimits
+	err      error
+	asked    []string
+	askedFor []string
 }
 
-func (f *fakePlanLimits) PlanLimits(_ context.Context, planID string) (*service.PlanLimits, error) {
+func (f *fakePlanLimits) PlanLimits(_ context.Context, schoolID string, planID string) (*service.PlanLimits, error) {
 	f.asked = append(f.asked, planID)
+	f.askedFor = append(f.askedFor, schoolID)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -67,7 +69,7 @@ func TestRegisterTenant_QuotaComesFromThePlan(t *testing.T) {
 			wantErr: domain.ErrUnknownPlan,
 		},
 		{
-			name: "plans that can't be read fall back to the default quota", plans: &fakePlanLimits{err: errors.New("db down")},
+			name: "billing-service down: the default quota, as before the split", plans: &fakePlanLimits{err: errors.New("billing-service unavailable")},
 			dto:      service.RegisterTenantDTO{PlanTier: "growth"},
 			wantPlan: domain.PlanGrowthMonthly, wantQuota: defaultQuota,
 		},
@@ -99,6 +101,10 @@ func TestRegisterTenant_QuotaComesFromThePlan(t *testing.T) {
 			}
 			if len(tt.plans.asked) != 1 || tt.plans.asked[0] != tt.wantPlan {
 				t.Errorf("plan limits asked for %v, want just %q", tt.plans.asked, tt.wantPlan)
+			}
+			// billing-service is asked as the new school, the one the token names.
+			if len(tt.plans.askedFor) != 1 || tt.plans.askedFor[0] != tenant.ID {
+				t.Errorf("plan limits asked for school %v, want the new school %q", tt.plans.askedFor, tenant.ID)
 			}
 		})
 	}

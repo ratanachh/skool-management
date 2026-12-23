@@ -77,6 +77,14 @@ linters:
           deny:
             - pkg: github.com/ratanachh/skool-management/internal/member
               desc: payroll-service reads staff through pkg/memberclient (ADR-007), never member-service's code
+        tenant-runs-no-billing:
+          files:
+            - "**/internal/tenant/**"
+            - "**/internal/platform/**"
+            - "**/cmd/tenant-service/**"
+          deny:
+            - pkg: github.com/ratanachh/skool-management/internal/billing
+              desc: billing-service runs billing (ADR-007); tenant-service reads plan limits through pkg/billingclient and follows BILLING_EVENTS
         domain-stays-pure:
           files:
             - "**/internal/*/domain/**"

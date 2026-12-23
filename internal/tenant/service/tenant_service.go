@@ -109,7 +109,8 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 		planID = domain.NormalizePlanID(defaults.PlanID)
 	}
 
-	quota, err := s.planQuota(ctx, planID, defaults)
+	schoolID := uuid.New().String()
+	quota, err := s.planQuota(ctx, schoolID, planID, defaults)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +123,7 @@ func (s *TenantService) RegisterTenant(ctx context.Context, dto RegisterTenantDT
 	}
 
 	tenant := &domain.SchoolTenant{
-		ID:             uuid.New().String(),
+		ID:             schoolID,
 		Name:           dto.SchoolName,
 		Subdomain:      dto.Subdomain,
 		CustomDomain:   dto.CustomDomain,
@@ -242,23 +243,34 @@ func (s *TenantService) CompleteOnboardingStep(ctx context.Context, tenantID str
 }
 
 // ActivateSchool sets the school ACTIVE because its subscription started or a suspended one was
-// paid again. Billing calls it while it runs in this service's process (billing's SchoolStatusSync).
+// paid again (billing's SchoolStatusSync). Since billing runs in billing-service, tenant-service
+// follows its events instead (HandleBillingEvent); nothing in tenant-service's binary calls this.
 func (s *TenantService) ActivateSchool(ctx context.Context, tenantID string) error {
-	_, err := s.UpdateTenantStatus(ctx, tenantID, domain.StatusActive)
+	_, err := s.setStatus(ctx, tenantID, domain.StatusActive, false)
 	return err
 }
 
 // SuspendSchool sets the school SUSPENDED because dunning gave up on its subscription (billing's
 // SchoolStatusSync, as ActivateSchool).
 func (s *TenantService) SuspendSchool(ctx context.Context, tenantID string) error {
-	_, err := s.UpdateTenantStatus(ctx, tenantID, domain.StatusSuspended)
+	_, err := s.setStatus(ctx, tenantID, domain.StatusSuspended, false)
 	return err
 }
 
 // UpdateTenantStatus transitions tenant lifecycle (ACTIVE, SUSPENDED, DEACTIVATED). The row is read
 // and locked inside the transaction and only the status is written, so a concurrent rename or
 // onboarding step is neither undone nor checked against a stale status.
+//
+// This is a platform (super admin) decision, so it also records now as the school's billing status
+// time: a billing event dated before it, delivered late, can't undo it (HandleBillingEvent), while
+// a later billing event still applies.
 func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string, newStatus domain.TenantStatus) (*domain.SchoolTenant, error) {
+	return s.setStatus(ctx, tenantID, newStatus, true)
+}
+
+// setStatus moves the school to newStatus in one transaction. manual marks a platform decision,
+// which also records its time as the school's billing status time (see UpdateTenantStatus).
+func (s *TenantService) setStatus(ctx context.Context, tenantID string, newStatus domain.TenantStatus, manual bool) (*domain.SchoolTenant, error) {
 	if !newStatus.IsKnown() {
 		return nil, domain.ErrUnknownStatus
 	}
@@ -274,6 +286,11 @@ func (s *TenantService) UpdateTenantStatus(ctx context.Context, tenantID string,
 		}
 		if err := txRepo.UpdateStatus(ctx, current.ID, newStatus); err != nil {
 			return fmt.Errorf("failed to persist status transition: %w", err)
+		}
+		if manual {
+			if _, err := txRepo.MarkBillingStatusAt(ctx, current.ID, time.Now()); err != nil {
+				return fmt.Errorf("failed to record manual status time: %w", err)
+			}
 		}
 		current.Status = newStatus
 		tenant = current

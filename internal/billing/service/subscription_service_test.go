@@ -526,6 +526,11 @@ func (m *mockTenantRepository) UpdateSettings(ctx context.Context, tenant *tenan
 	return nil
 }
 
+// MarkBillingStatusAt: these tests send no billing events, so every event is the newest.
+func (m *mockTenantRepository) MarkBillingStatusAt(ctx context.Context, id string, at time.Time) (bool, error) {
+	return true, nil
+}
+
 func (m *mockTenantRepository) UpdateStatus(ctx context.Context, id string, status tenantDomain.TenantStatus) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -59,9 +59,8 @@ type ChangePlanResult struct {
 // SchoolStatusSync moves a school's own status with its subscription: active when a subscription
 // starts or a suspended one is paid again, suspended when dunning gives up on it.
 //
-// Where billing runs in tenant-service's process, tenant-service passes its tenant service. In
-// billing-service there is none (nil): the status travels by the billing.subscription.* events
-// the same changes publish, which tenant-service consumes (ADR-007).
+// billing-service passes none (nil): the status travels by the billing.subscription.* events the
+// same changes publish, which tenant-service consumes (ADR-007). Only tests still pass one.
 type SchoolStatusSync interface {
 	ActivateSchool(ctx context.Context, tenantID string) error
 	SuspendSchool(ctx context.Context, tenantID string) error
@@ -445,7 +444,8 @@ func (s *SubscriptionService) ReactivateAfterPayment(ctx context.Context, subscr
 	if sub.Status != domain.SubscriptionStatusPastDue && sub.Status != domain.SubscriptionStatusSuspended {
 		return nil
 	}
-	wasSuspended := sub.Status == domain.SubscriptionStatusSuspended
+	previous := sub.Status
+	wasSuspended := previous == domain.SubscriptionStatusSuspended
 	sub.Status = domain.SubscriptionStatusActive
 	sub.FailedPaymentAttempts = 0
 	sub.GracePeriodEndsAt = nil
@@ -455,6 +455,7 @@ func (s *SubscriptionService) ReactivateAfterPayment(ctx context.Context, subscr
 		}
 		return publishBillingEvent(ctx, s.outbox, tx, domain.EventSubscriptionReactivated, sub.TenantID, domain.SubscriptionChangedPayload{
 			SubscriptionID: sub.ID, TenantID: sub.TenantID, PlanID: sub.PlanID, Status: string(sub.Status),
+			PreviousStatus: string(previous),
 		})
 	})
 	if err != nil {

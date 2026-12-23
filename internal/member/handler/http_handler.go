@@ -297,7 +297,7 @@ func (h *MemberHTTPHandler) LinkGuardianUser(c *fiber.Ctx) error {
 // routes. Every internal route names its callers with onlyFrom: a service trusted by member-service
 // (servicetoken.AllowedCallers) reaches only the routes that list it.
 var memberRecordCallers = []string{
-	"auth-service", "tenant-service", "assessment-service", "finance-service", "academic-service", "notification-service",
+	"auth-service", "assessment-service", "finance-service", "academic-service", "notification-service",
 }
 
 // studentListCallers may list a school's students: the record callers, and billing-service, which

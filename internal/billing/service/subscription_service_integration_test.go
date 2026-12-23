@@ -300,3 +300,126 @@ func TestPostgresBillingIntegration_RenewalCarriesUnusedCreditForward(t *testing
 		})
 	}
 }
+
+// waitForSchoolStatus waits until tenant-service's school has the given status.
+func waitForSchoolStatus(t *testing.T, tenants *tenantService.TenantService, tenantID string, want tenantDomain.TenantStatus) {
+	t.Helper()
+	var got tenantDomain.TenantStatus
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		school, err := tenants.GetTenantByID(context.Background(), tenantID)
+		if err != nil {
+			t.Fatalf("GetTenantByID() failed: %v", err)
+		}
+		if got = school.Status; got == want {
+			return
+		}
+	}
+	t.Fatalf("school %s status = %s, want %s", tenantID, got, want)
+}
+
+// A school's status follows its subscription across the service split, with no in-process sync (as
+// billing-service runs): billing-service's outbox, the relay, NATS and tenant-service's consumer move
+// the school to ACTIVE when the subscription starts, SUSPENDED when dunning gives up and ACTIVE again
+// when the suspended subscription is paid.
+func TestSubscriptionEvents_MoveSchoolStatusThroughOutboxAndNATS(t *testing.T) {
+	if testing.Short() {
+		t.Skip("Skipping integration test in short mode")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	billingPool, cleanupBilling := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
+	defer cleanupBilling()
+	tenantPool, cleanupTenant := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	defer cleanupTenant()
+	bus := startEventStreams(t)
+
+	// tenant-service: its consumer of billing's subscription events, through the inbox.
+	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, tenantPool)
+	if err != nil {
+		t.Fatalf("NewPostgresTenantRepository() failed: %v", err)
+	}
+	tenantSvc := tenantService.NewTenantService(tenantRepo, tenantRepo, outbox.NewStore())
+	const durable = "tenant-service-billing-status"
+	inbox := outbox.NewInbox(tenantPool)
+	if err := bus.Subscribe(ctx, "BILLING_EVENTS", tenantService.BillingSubscriptionSubjects, durable,
+		inbox.Idempotent(durable, tenantSvc.HandleBillingEvent)); err != nil {
+		t.Fatalf("Subscribe() failed: %v", err)
+	}
+
+	// billing-service: no school status sync in process, only its outbox and relay.
+	billingRepo, err := billingInfra.NewPostgresBillingRepository(billingPool)
+	if err != nil {
+		t.Fatalf("NewPostgresBillingRepository() failed: %v", err)
+	}
+	memberSrv := memberclienttest.NewServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []memberclient.Student{{ID: "std-1"}}})
+	})
+	defer memberSrv.Close()
+	outboxStore := outbox.NewStore()
+	planSvc := billingService.NewPlanService(billingRepo, billingRepo, outboxStore)
+	subscriptionSvc := billingService.NewSubscriptionService(billingRepo, nil, memberclienttest.NewClient(memberSrv.URL), billingRepo, outboxStore)
+	relayDone := make(chan struct{})
+	go func() {
+		outbox.NewRelay(billingPool, bus, 20*time.Millisecond, 100).Run(ctx)
+		close(relayDone)
+	}()
+	defer func() { cancel(); <-relayDone }()
+
+	school, err := tenantSvc.RegisterTenant(ctx, tenantService.RegisterTenantDTO{
+		SchoolName: "Hillside", Subdomain: "hillside-events", AdminEmail: "admin@hillside.edu",
+	})
+	if err != nil {
+		t.Fatalf("RegisterTenant() failed: %v", err)
+	}
+	if school.Status != tenantDomain.StatusTrial {
+		t.Fatalf("new school status = %s, want TRIAL", school.Status)
+	}
+	plan, err := planSvc.CreatePlan(ctx, billingService.CreatePlanDTO{
+		Name: "Growth", Tier: "GROWTH", PricingModel: "PER_STUDENT", PricePerStudent: 4, BillingCycle: "MONTHLY",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan() failed: %v", err)
+	}
+
+	// A new subscription activates the school.
+	sub, err := subscriptionSvc.CreateSubscription(ctx, billingService.CreateSubscriptionDTO{TenantID: school.ID, PlanID: plan.ID})
+	if err != nil {
+		t.Fatalf("CreateSubscription() failed: %v", err)
+	}
+	waitForSchoolStatus(t, tenantSvc, school.ID, tenantDomain.StatusActive)
+
+	// Dunning giving up suspends it.
+	if _, err := subscriptionSvc.MarkRenewalPaymentFailed(ctx, sub.ID); err != nil {
+		t.Fatalf("MarkRenewalPaymentFailed() failed: %v", err)
+	}
+	pastDue, err := billingRepo.GetSubscription(ctx, sub.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Now().Add(-time.Hour)
+	pastDue.GracePeriodEndsAt = &elapsed
+	if err := billingRepo.UpdateSubscription(ctx, pastDue); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := subscriptionSvc.ProcessDunning(ctx); err != nil || result.Suspended != 1 {
+		t.Fatalf("ProcessDunning() = %+v, %v; want one suspended", result, err)
+	}
+	waitForSchoolStatus(t, tenantSvc, school.ID, tenantDomain.StatusSuspended)
+
+	// Paying the suspended subscription reactivates it.
+	if err := subscriptionSvc.ReactivateAfterPayment(ctx, sub.ID); err != nil {
+		t.Fatalf("ReactivateAfterPayment() failed: %v", err)
+	}
+	waitForSchoolStatus(t, tenantSvc, school.ID, tenantDomain.StatusActive)
+
+	// Each event was handled once, through the inbox.
+	var handled int
+	if err := tenantPool.QueryRow(ctx, "SELECT count(*) FROM processed_events WHERE consumer = $1", durable).Scan(&handled); err != nil {
+		t.Fatal(err)
+	}
+	if handled < 3 {
+		t.Errorf("inbox recorded %d events, want at least the 3 status events", handled)
+	}
+}

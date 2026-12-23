@@ -23,8 +23,9 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// startTenantStream runs a JetStream NATS container with tenant-service's TENANT_EVENTS stream.
-func startTenantStream(t *testing.T) *eventbus.NATSBus {
+// startEventStreams runs a JetStream NATS container with tenant-service's TENANT_EVENTS and
+// billing-service's BILLING_EVENTS streams.
+func startEventStreams(t *testing.T) *eventbus.NATSBus {
 	t.Helper()
 	ctx := context.Background()
 	container, err := tcnats.Run(ctx, "nats:2.10-alpine", testcontainers.WithWaitStrategy(
@@ -43,6 +44,9 @@ func startTenantStream(t *testing.T) *eventbus.NATSBus {
 	}
 	t.Cleanup(bus.Close)
 	if err := bus.EnsureStream(ctx, "TENANT_EVENTS", []string{"skool.tenant.>"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := bus.EnsureStream(ctx, "BILLING_EVENTS", []string{"skool.billing.>"}); err != nil {
 		t.Fatal(err)
 	}
 	return bus
@@ -80,7 +84,7 @@ func TestSchoolDirectory_FillsFromTenantOutboxThroughNATS(t *testing.T) {
 	defer cleanupBilling()
 	tenantPool, cleanupTenant := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
 	defer cleanupTenant()
-	bus := startTenantStream(t)
+	bus := startEventStreams(t)
 
 	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, tenantPool)
 	if err != nil {
