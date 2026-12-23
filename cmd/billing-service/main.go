@@ -35,6 +35,8 @@ func main() {
 		Migrations: billingMigrations.MigrationFiles,
 		Streams: []serviceapp.Stream{
 			{Name: "BILLING_EVENTS", Subjects: []string{"skool.billing.>"}},
+			// tenant-service's stream, declared the same way so billing-service can start first.
+			{Name: "TENANT_EVENTS", Subjects: []string{"skool.tenant.>"}},
 		},
 	})
 	if err != nil {
@@ -57,6 +59,13 @@ func main() {
 	payments := service.NewPaymentService(repo, subscriptions, repo, rt.Outbox)
 
 	planHandler := handler.NewPlanHTTPHandler(plans)
+
+	// Schools' names and subdomains for subscription answers, kept from tenant-service's events
+	// (durable consumer: acknowledged only once stored).
+	schools := service.NewSchoolDirectory(repo)
+	if err := rt.Bus.Subscribe(rt.Ctx, "TENANT_EVENTS", "skool.tenant.school.>", "billing-service-schools", schools.HandleTenantEvent); err != nil {
+		log.Fatalf("Failed to subscribe to TENANT_EVENTS: %v", err)
+	}
 
 	app := rt.NewServer(fiber.Config{
 		AppName: "Skool Billing Service",

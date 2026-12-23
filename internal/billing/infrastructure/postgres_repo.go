@@ -20,11 +20,9 @@ type Querier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// PostgresBillingRepository implements domain.BillingRepository against PostgreSQL via pgxpool.
-// It shares the tenant-service's connection pool and database (skool_tenant), the same way
-// internal/platform's repository does — billing is a bounded context hosted in the tenant-service
-// binary rather than a standalone microservice, since it exists purely to bill the tenants that
-// service already owns. It also shares tenant-service's outbox_events table (same database).
+// PostgresBillingRepository implements domain.BillingRepository against PostgreSQL via pgxpool, on
+// billing-service's own database (ADR-007), with its own outbox_events table. Schools' names come
+// from its schools read model, never from tenant-service's tables.
 type PostgresBillingRepository struct {
 	db   Querier
 	pool *pgxpool.Pool

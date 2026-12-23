@@ -14,6 +14,7 @@ import (
 	billingService "github.com/ratanachh/skool-management/internal/billing/service"
 	tenantInfra "github.com/ratanachh/skool-management/internal/tenant/infrastructure"
 	tenantService "github.com/ratanachh/skool-management/internal/tenant/service"
+	billingMigrations "github.com/ratanachh/skool-management/migrations/billing"
 	tenantMigrations "github.com/ratanachh/skool-management/migrations/tenant"
 	"github.com/ratanachh/skool-management/pkg/memberclient/memberclienttest"
 	"github.com/ratanachh/skool-management/pkg/outbox"
@@ -217,10 +218,13 @@ func runConcurrently(n int, fn func(i int) error) []error {
 func newPostgresPaymentFixture(t *testing.T, total float64) (*billingService.PaymentService, *billingInfra.PostgresBillingRepository, *pgxpool.Pool, string) {
 	t.Helper()
 	ctx := context.Background()
-	pool, cleanup := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	// Billing and tenant data live in their own databases, as billing-service's and tenant-service's.
+	pool, cleanup := testutil.SetupTestPostgres(t, billingMigrations.MigrationFiles)
 	t.Cleanup(cleanup)
+	tenantPool, cleanupTenant := testutil.SetupTestPostgres(t, tenantMigrations.MigrationFiles)
+	t.Cleanup(cleanupTenant)
 
-	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, pool)
+	tenantRepo, err := tenantInfra.NewPostgresTenantRepository(ctx, tenantPool)
 	if err != nil {
 		t.Fatalf("NewPostgresTenantRepository() failed: %v", err)
 	}
