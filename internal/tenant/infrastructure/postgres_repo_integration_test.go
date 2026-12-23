@@ -966,7 +966,8 @@ func TestMarkBillingStatusAt_KeepsTheNewestEventTime(t *testing.T) {
 
 // The migration gives every existing school a billing_status_at of the upgrade time, so replaying
 // billing events its status already reflects changes nothing; a school registered later has none.
-// Down removes the column and the inbox and keeps the schools.
+// Down (the v0.4.0 rollback) drops only that column: schools and their statuses are untouched and
+// the inbox stays. Up again works and starts every school at the new upgrade time.
 func TestFollowBillingEventsMigration(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs Docker")
@@ -1012,17 +1013,32 @@ func TestFollowBillingEventsMigration(t *testing.T) {
 		t.Fatalf("inbox missing after up: %v", err)
 	}
 
+	if _, err := pool.Exec(ctx, "UPDATE tenants SET status = 'SUSPENDED' WHERE id = 'after'"); err != nil {
+		t.Fatal(err)
+	}
 	if err := m.Migrate(13); err != nil {
 		t.Fatalf("down to 13: %v", err)
 	}
-	var columns, tables, schools int
+	var columns, inboxRows, schools, suspended int
 	if err := pool.QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM information_schema.columns WHERE table_name = 'tenants' AND column_name = 'billing_status_at'),
-		(SELECT count(*) FROM information_schema.tables WHERE table_name = 'processed_events'),
-		(SELECT count(*) FROM tenants)`).Scan(&columns, &tables, &schools); err != nil {
+		(SELECT count(*) FROM processed_events),
+		(SELECT count(*) FROM tenants),
+		(SELECT count(*) FROM tenants WHERE id = 'after' AND status = 'SUSPENDED')`).Scan(&columns, &inboxRows, &schools, &suspended); err != nil {
 		t.Fatal(err)
 	}
-	if columns != 0 || tables != 0 || schools != 2 {
-		t.Errorf("after down: %d billing_status_at columns, %d inbox tables, %d schools; want 0, 0, 2", columns, tables, schools)
+	if columns != 0 || inboxRows != 1 || schools != 2 || suspended != 1 {
+		t.Errorf("after down: %d billing_status_at columns, %d inbox rows, %d schools, %d suspended; want 0, 1, 2, 1", columns, inboxRows, schools, suspended)
+	}
+
+	if err := m.Migrate(14); err != nil {
+		t.Fatalf("up to 14 again: %v", err)
+	}
+	var missing int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM tenants WHERE billing_status_at IS NULL").Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 0 {
+		t.Errorf("after up again: %d schools without billing_status_at, want none", missing)
 	}
 }
